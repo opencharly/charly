@@ -279,8 +279,12 @@ github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026319.925 h1:F4HzeXU/+mnz28
 github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026319.925/go.mod h1:hdz2kr4NUyYNzowrtV2JX1wFIyaQbIpipcCQ5jL88ac=
 github.com/opencharly/sdk v0.2026331.2334 h1:VzQ7j+Ws1NTE06gTfBJYShio4ZiSKEr0+v7q1hMNjOY=
 github.com/opencharly/sdk v0.2026331.2334/go.mod h1:pDgPddy0Icv4DYw9vgVEqRz9Mis5AYR/Gya0dacgkps=
+github.com/opencharly/sdk v0.2026332.2129 h1:/+ptsh8XKllrn/SpvMAiqz82u2xRLnzcl1Go+L0G6qA=
+github.com/opencharly/sdk v0.2026332.2129/go.mod h1:XaBI6377Mts3ffwQ4GQ/dohnNXWRzYs3TNoFpccNvuo=
 github.com/opencharly/spec v0.2026331.1553 h1:iab+dWO+JDxsY52PIjIvTBtfIQNDhsCAQGXtaqPW64M=
 github.com/opencharly/spec v0.2026331.1553/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
+github.com/opencharly/spec v0.2026332.1206 h1:coWgUxaxNybAb0ne7/EUF6DCiWDnHbEmXvpa0JjBhJM=
+github.com/opencharly/spec v0.2026332.1206/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=
 github.com/opencontainers/go-digest v1.0.0/go.mod h1:0JzlMkj0TRzQZfJkVvzbP0HBR3IKzErnv2BNG4W4MAM=
 github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJwooC2xJA040=
