@@ -16,7 +16,7 @@ func TestStepWindowCallSiteUsesTheClassSelector(t *testing.T) {
 		t.Fatalf("reading plugin_dispatch_reverse.go: %v", err)
 	}
 	body := string(src)
-	if !strings.Contains(body, "idleBoundedContext(ctx, pluginInvokeNoProgressFor(class), activity)") {
+	if !strings.Contains(body, "idleBoundedContext(ctx, pluginInvokeNoProgressFor(class, req.GetOp()), activity)") {
 		t.Fatal("the dispatch call site does not pass the class to the idle-window selector")
 	}
 	if strings.Contains(body, "idleBoundedContext(ctx, pluginInvokeNoProgress(), activity)") {
