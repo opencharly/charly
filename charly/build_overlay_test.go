@@ -63,3 +63,38 @@ func TestOverlayBuildInputsCtxRoundTrip(t *testing.T) {
 		t.Error("parentNode not round-tripped")
 	}
 }
+
+// TestParentVolumesFrom proves the nested-overlay venue translation input: the container path is
+// the layer's (from the parent image label), the host path is the parent's local placement, and
+// only a placement with an explicit host is translatable. The bind and encrypted arms both go
+// through ResolveVolumeBacking, so the shared/exclusive distinction cannot change a bind path.
+func TestParentVolumesFrom(t *testing.T) {
+	label := []spec.VolumeMount{
+		{VolumeName: "project", ContainerPath: "/workspace"},
+		{VolumeName: "secrets", ContainerPath: "/run/secrets"},
+		{VolumeName: "models", ContainerPath: "/models", Sharing: "shared"},
+	}
+	explicit := []spec.DeployVolume{
+		{Name: "project", Type: "bind", Host: "/home/u/repo"},
+		{Name: "secrets", Type: "encrypted", Host: "/srv/enc"},
+		{Name: "models", Type: "bind", Host: "/srv/models"},
+		{Name: "undeclared", Type: "bind", Host: "/srv/other"},
+	}
+	got := parentVolumesFrom(label, explicit)
+	want := map[string]string{
+		"/home/u/repo":   "/workspace",
+		"/srv/enc/plain": "/run/secrets",
+		"/srv/models":    "/models",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("parent volumes = %+v, want %d entries", got, len(want))
+	}
+	for _, pv := range got {
+		if want[pv.Host] != pv.ContainerPath {
+			t.Errorf("parent volume %+v not in %v", pv, want)
+		}
+	}
+	if got := parentVolumesFrom(label, []spec.DeployVolume{{Name: "project", Type: "bind"}}); len(got) != 0 {
+		t.Errorf("a default bind path must not translate to a guess: %+v", got)
+	}
+}

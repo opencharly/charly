@@ -10,6 +10,7 @@ import (
 
 	"github.com/opencharly/spec/container"
 	specexec "github.com/opencharly/spec/exec"
+	"github.com/opencharly/spec/hostenv"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -194,10 +195,7 @@ func hostBuildOverlay(ctx context.Context, req spec.OverlayBuildRequest, _ build
 		parentNode = in.parentNode
 	}
 	_ = parentExec
-	var parentVolumes []spec.DeployVolume
-	if parentNode != nil {
-		parentVolumes = parentNode.Volume
-	}
+	parentVolumes := resolveParentVolumes(parentNode)
 
 	base := req.Image
 	if base == "" {
@@ -291,6 +289,67 @@ func hostBuildOverlay(ctx context.Context, req spec.OverlayBuildRequest, _ build
 		CalVer:        ComputeCalVer(),
 		ParentVolumes: parentVolumes,
 	}, nil
+}
+
+// resolveParentVolumes maps a nested parent deployment's host-side bind volumes to the
+// (host path, container path) pairs the overlay build needs to translate the project tree into
+// the parent venue. The container path comes from the parent IMAGE's label — the layer owns it
+// (D-VOL-1) — and the host path from the parent's local placement (D-VOL-2). Only a placement
+// with an explicit host: is translatable: a default bind path is derived from the parent's own
+// deploy key, which this prep does not receive, and a named volume has no host path at all.
+//
+// The parent's image is the locally built/tagged one; when it cannot be resolved or inspected,
+// the reply carries no parent volumes and the candy's translation reports its actionable error
+// rather than translating against a guess.
+func resolveParentVolumes(node *spec.DeployNode) []spec.ParentVolume {
+	if node == nil || node.Image == "" {
+		return nil
+	}
+	if len(node.Volume) == 0 {
+		return nil
+	}
+	ref, err := container.ResolveNewestLocalCalVer(hostEngineBinary(), node.Image)
+	if err != nil {
+		return nil
+	}
+	meta, err := container.ExtractMetadata(hostEngineBinary(), ref)
+	if err != nil || meta == nil {
+		return nil
+	}
+	return parentVolumesFrom(meta.Volume, node.Volume)
+}
+
+// parentVolumesFrom projects the parent image's label volumes onto the parent's local bind
+// placements: a label entry carries the authored volume name and the container path, and the
+// placement carries where the bytes live on this host. The image label is written with the
+// authored (bare) name, so the join is exact.
+//
+// Only an explicit host: is translatable — a default bind path is derived from the parent's own
+// deploy key, which this prep does not receive, and a named volume has no host path at all. The
+// two host-path arms are the deploy-time policy in deploykit.resolveVolumeHostPath (explicit
+// host, expanded; encrypted adds its plain mount point); the resolver itself stays the pod
+// plugin's, because core may import spec/* only.
+func parentVolumesFrom(labelVolumes []spec.VolumeMount, deployVolumes []spec.DeployVolume) []spec.ParentVolume {
+	containerPath := make(map[string]string, len(labelVolumes))
+	for _, v := range labelVolumes {
+		containerPath[v.VolumeName] = v.ContainerPath
+	}
+	var out []spec.ParentVolume
+	for _, dv := range deployVolumes {
+		if dv.Host == "" {
+			continue
+		}
+		cp, ok := containerPath[dv.Name]
+		if !ok {
+			continue
+		}
+		host := hostenv.ExpandHostHome(dv.Host)
+		if dv.Type == "encrypted" {
+			host = filepath.Join(host, "plain")
+		}
+		out = append(out, spec.ParentVolume{Host: host, ContainerPath: cp})
+	}
+	return out
 }
 
 // Register the overlay host-builder on the F10 HostBuild seam at package-var init.
