@@ -239,6 +239,8 @@ github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026332.49 h1:qiKc7S0akyN7C
 github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026332.49/go.mod h1:IrtNYTSC5eolxrgVMa+HRDalGDe56VEPz0V4NmhIkkc=
 github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026334.1138 h1:lzkD/wtqV/qrqxYh1mexAl/T58kvaUbMl8IOQB0zNG0=
 github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026334.1138/go.mod h1:1SCO0IfD26FeKyoXQMYRHsPTUed2MMUf+iRLOcruycc=
+github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026334.1211 h1:Iw5WZgZf+Ed9I7hzcCsyquSigbYX12AqFrbqqyJGBzs=
+github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026334.1211/go.mod h1:1SCO0IfD26FeKyoXQMYRHsPTUed2MMUf+iRLOcruycc=
 github.com/opencharly/plugin-port/candy/plugin-port v0.2026272.414 h1:W++tspAaHg83oYtu4On2M7dT8KPxcg/AxeArhbH5ius=
 github.com/opencharly/plugin-port/candy/plugin-port v0.2026272.414/go.mod h1:YQ6T7HZv0kY5yfleXGZz125nhboLx7rjgqK6rBUIB/I=
 github.com/opencharly/plugin-preempt/candy/plugin-preempt v0.2026274.646 h1:u4azj3SGbyNqRPO/qjBB2/y8a4IsDLtIHq/RXRpZOV4=
