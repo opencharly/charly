@@ -1,3 +1,21 @@
+nested-parent-volumes:
+    candy:
+        description: >-
+            Declares the parent's project container path: the layer owns path + sharing, the
+            deploy places the bind host, and the image label carries the pair the overlay build
+            translates.
+        candy:
+            - '@github.com/opencharly/layer-supervisord:v2026.271.1817'
+        volume:
+            - name: project
+              path: /workspace
+        plan:
+            - check: fixture
+              id: fixture
+              context:
+                - build
+              command: "true"
+
 nested-parent-box:
     candy:
         base: quay.io/fedora/fedora-minimal:43
@@ -9,6 +27,7 @@ nested-parent-box:
         candy:
             - '@github.com/opencharly/layer-supervisord:v2026.271.1817'
             - '@github.com/opencharly/pod-nested-podman-socket:v2026.314.0717'
+            - nested-parent-volumes
         plan:
             - check: fixture
               id: fixture
