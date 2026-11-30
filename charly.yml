@@ -5136,9 +5136,9 @@ check-nested-overlay:
             fixture (charly/testdata/nested-overlay) from a FIXED host path: its parent pod
             bind-mounts that path, and a nested child pod's add_candy overlay build must translate
             the project tree through the parent's RESOLVED bind volumes (hostBuildOverlay ->
-            resolveParentVolumes). Requires network (the nesting layer's build step pulls an image)
-            and nested rootless podman; the deploy is the instrument — a regression fails the build
-            with the actionable refusal, never silently.
+            resolveParentVolumes). Requires network (the fixture's fedora-minimal base image and the
+            @github candy refs resolve at build) and nested rootless podman; the deploy is the
+            instrument — a regression fails the deploy with the actionable refusal, never silently.
         plan:
             - check: the nested parent deploys and its child overlay builds through the parent's bind volumes
               id: nested-overlay-builds
