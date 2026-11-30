@@ -10,8 +10,8 @@ import (
 
 	"github.com/opencharly/spec/container"
 	specexec "github.com/opencharly/spec/exec"
-	"github.com/opencharly/spec/hostenv"
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/volumeplace"
 )
 
 // build_overlay.go — the HOST-SIDE pod-overlay build prep seam (M4 + P11c, SHRUNK further in #55
@@ -316,40 +316,10 @@ func resolveParentVolumes(node *spec.DeployNode) []spec.ParentVolume {
 	if err != nil || meta == nil {
 		return nil
 	}
-	return parentVolumesFrom(meta.Volume, node.Volume)
-}
-
-// parentVolumesFrom projects the parent image's label volumes onto the parent's local bind
-// placements: a label entry carries the authored volume name and the container path, and the
-// placement carries where the bytes live on this host. The image label is written with the
-// authored (bare) name, so the join is exact.
-//
-// Only an explicit host: is translatable — a default bind path is derived from the parent's own
-// deploy key, which this prep does not receive, and a named volume has no host path at all. The
-// two host-path arms are the deploy-time policy in deploykit.resolveVolumeHostPath (explicit
-// host, expanded; encrypted adds its plain mount point); the resolver itself stays the pod
-// plugin's, because core may import spec/* only.
-func parentVolumesFrom(labelVolumes []spec.VolumeMount, deployVolumes []spec.DeployVolume) []spec.ParentVolume {
-	containerPath := make(map[string]string, len(labelVolumes))
-	for _, v := range labelVolumes {
-		containerPath[v.VolumeName] = v.ContainerPath
-	}
-	var out []spec.ParentVolume
-	for _, dv := range deployVolumes {
-		if dv.Host == "" {
-			continue
-		}
-		cp, ok := containerPath[dv.Name]
-		if !ok {
-			continue
-		}
-		host := hostenv.ExpandHostHome(dv.Host)
-		if dv.Type == "encrypted" {
-			host = filepath.Join(host, "plain")
-		}
-		out = append(out, spec.ParentVolume{Host: host, ContainerPath: cp})
-	}
-	return out
+	// The projection itself is spec/volumeplace's, the ONE implementation of the pairing and
+	// the explicit-host policy (D-VOL-2), shared with sdk/deploykit's resolver. The image label
+	// is written with the authored (bare) name, which is the policy this caller passes.
+	return volumeplace.ParentVolumesFrom(meta.Volume, node.Volume)
 }
 
 // Register the overlay host-builder on the F10 HostBuild seam at package-var init.

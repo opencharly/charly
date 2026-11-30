@@ -64,49 +64,13 @@ func TestOverlayBuildInputsCtxRoundTrip(t *testing.T) {
 	}
 }
 
-// TestParentVolumesFrom proves the nested-overlay venue translation input: the container path is
-// the layer's (from the parent image label), the host path is the parent's local placement, and
-// only a placement with an explicit host is translatable. The arms project the deploy-time
-// policy (explicit host expanded; encrypted -> its plain mount point) with spec primitives,
-// because core may not import the sdk/deploykit resolver.
-func TestParentVolumesFrom(t *testing.T) {
-	label := []spec.VolumeMount{
-		{VolumeName: "project", ContainerPath: "/workspace"},
-		{VolumeName: "secrets", ContainerPath: "/run/secrets"},
-		{VolumeName: "models", ContainerPath: "/models", Sharing: "shared"},
-	}
-	explicit := []spec.DeployVolume{
-		{Name: "project", Type: "bind", Host: "/home/u/repo"},
-		{Name: "secrets", Type: "encrypted", Host: "/srv/enc"},
-		{Name: "models", Type: "bind", Host: "/srv/models"},
-		{Name: "undeclared", Type: "bind", Host: "/srv/other"},
-	}
-	got := parentVolumesFrom(label, explicit)
-	want := map[string]string{
-		"/home/u/repo":   "/workspace",
-		"/srv/enc/plain": "/run/secrets",
-		"/srv/models":    "/models",
-	}
-	if len(got) != len(want) {
-		t.Fatalf("parent volumes = %+v, want %d entries", got, len(want))
-	}
-	for _, pv := range got {
-		if want[pv.Host] != pv.ContainerPath {
-			t.Errorf("parent volume %+v not in %v", pv, want)
-		}
-	}
-	if got := parentVolumesFrom(label, []spec.DeployVolume{{Name: "project", Type: "bind"}}); len(got) != 0 {
-		t.Errorf("a default bind path must not translate to a guess: %+v", got)
-	}
-}
-
-// TestParentVolumesGuards covers the arms TestParentVolumesFrom cannot reach without an engine:
-// no volumes, and a parent node that cannot be resolved (nil / no image). Each must yield no
-// parent volumes, never a guess.
+// The label↔placement pairing and the explicit-host policy are proved in spec/volumeplace
+// (ParentVolumesFrom, ExplicitHostPath, IndexPlacements) — the ONE implementation both this prep
+// and sdk/deploykit call; a second copy here would be the duplication R2 forbids.
+//
+// TestParentVolumesGuards covers the engine-facing arms: a parent node that cannot be resolved
+// (nil / no image / no placements) must yield no parent volumes, never a guess.
 func TestParentVolumesGuards(t *testing.T) {
-	if got := parentVolumesFrom(nil, nil); got != nil {
-		t.Errorf("no volumes must yield no parent volumes: %+v", got)
-	}
 	if got := resolveParentVolumes(nil); got != nil {
 		t.Errorf("resolveParentVolumes(nil) = %+v, want nil", got)
 	}
