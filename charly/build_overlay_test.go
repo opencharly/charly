@@ -66,8 +66,9 @@ func TestOverlayBuildInputsCtxRoundTrip(t *testing.T) {
 
 // TestParentVolumesFrom proves the nested-overlay venue translation input: the container path is
 // the layer's (from the parent image label), the host path is the parent's local placement, and
-// only a placement with an explicit host is translatable. The bind and encrypted arms both go
-// through ResolveVolumeBacking, so the shared/exclusive distinction cannot change a bind path.
+// only a placement with an explicit host is translatable. The arms project the deploy-time
+// policy (explicit host expanded; encrypted -> its plain mount point) with spec primitives,
+// because core may not import the sdk/deploykit resolver.
 func TestParentVolumesFrom(t *testing.T) {
 	label := []spec.VolumeMount{
 		{VolumeName: "project", ContainerPath: "/workspace"},
