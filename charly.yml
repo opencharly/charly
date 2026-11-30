@@ -5132,13 +5132,15 @@ check-nested-overlay:
         disposable: true
         lifecycle: dev
         description: >-
-            R10 witness for the nested-overlay parent-volume translation. Deploys the committed
-            fixture (charly/testdata/nested-overlay) from a FIXED host path: its parent pod
-            bind-mounts that path, and a nested child pod's add_candy overlay build must translate
-            the project tree through the parent's RESOLVED bind volumes (hostBuildOverlay ->
-            resolveParentVolumes). Requires network (the fixture's fedora-minimal base image and the
-            @github candy refs resolve at build) and nested rootless podman; the deploy is the
-            instrument — a regression fails the deploy with the actionable refusal, never silently.
+            Host-build regression guard for the nested-overlay path. Deploys the committed fixture
+            (charly/testdata/nested-overlay) from a FIXED host path: the parent supplies its
+            RESOLVED parent volumes (hostBuildOverlay -> resolveParentVolumes) and the nested child
+            pod's add_candy overlay build must still succeed ON THE HOST — the venue translation
+            applies only to a build that runs through the parent's venue
+            (opencharly/plugin-deploy-pod#122), which `deploy add` is not. A regression in the host
+            prep or in the plugin's venue gate fails this deploy. Requires network (the fixture's
+            fedora-minimal base image and the @github candy refs resolve at build) and nested
+            rootless podman.
         plan:
             - check: the nested parent deploys and its child overlay builds through the parent's bind volumes
               id: nested-overlay-builds

@@ -18,6 +18,9 @@ nested-parent-volumes:
 
 nested-parent-box:
     candy:
+        description: |-
+            Fixture parent image for the host-build regression guard: a fedora-minimal base with
+            the nesting layer and the layer that declares the project volume's container path.
         base: quay.io/fedora/fedora-minimal:43
         distro:
             - fedora:43
@@ -36,6 +39,9 @@ nested-parent-box:
               command: "true"
 nested-child-box:
     candy:
+        description: |-
+            Fixture child image for the host-build regression guard: a fedora-minimal base plus
+            supervisord; the bed's nested child composes it with an add_candy overlay.
         base: quay.io/fedora/fedora-minimal:43
         distro:
             - fedora:43
@@ -52,6 +58,9 @@ nested-child-box:
               command: "true"
 nested-parent:
     pod:
+        description: >-
+            Fixture nested deployment: the parent bind-mounts a fixed host path and the child pod's
+            add_candy overlay must build on the host with the parent's resolved volumes supplied.
         image: nested-parent-box
         disposable: true
         lifecycle: dev

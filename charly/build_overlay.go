@@ -291,6 +291,14 @@ func hostBuildOverlay(ctx context.Context, req spec.OverlayBuildRequest, _ build
 	}, nil
 }
 
+// The two engine lookups the projection makes are seams so a test can drive the SUCCESSFUL
+// mapping (a fixed image ref + its label) without an engine; they default to the real container
+// helpers, so the production path is unchanged.
+var (
+	resolveNewestLocalCalVer = container.ResolveNewestLocalCalVer
+	extractMetadata          = container.ExtractMetadata
+)
+
 // resolveParentVolumes maps a nested parent deployment's host-side bind volumes to the
 // (host path, container path) pairs the overlay build needs to translate the project tree into
 // the parent venue. The container path comes from the parent IMAGE's label — the layer owns it
@@ -308,11 +316,11 @@ func resolveParentVolumes(node *spec.DeployNode) []spec.ParentVolume {
 	if len(node.Volume) == 0 {
 		return nil
 	}
-	ref, err := container.ResolveNewestLocalCalVer(hostEngineBinary(), node.Image)
+	ref, err := resolveNewestLocalCalVer(hostEngineBinary(), node.Image)
 	if err != nil {
 		return nil
 	}
-	meta, err := container.ExtractMetadata(hostEngineBinary(), ref)
+	meta, err := extractMetadata(hostEngineBinary(), ref)
 	if err != nil || meta == nil {
 		return nil
 	}

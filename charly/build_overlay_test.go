@@ -68,6 +68,39 @@ func TestOverlayBuildInputsCtxRoundTrip(t *testing.T) {
 // (ParentVolumesFrom, ExplicitHostPath, IndexPlacements) — the ONE implementation both this prep
 // and sdk/deploykit call; a second copy here would be the duplication R2 forbids.
 //
+// TestResolveParentVolumes_MapsLabelToPlacement drives the SUCCESS path of the mapping: the two
+// engine lookups are seamed to a fixed ref + label, so a mapping that returns nil (or loses the
+// join) fails here — the labels carry the image box's scope and the placement the authored name.
+func TestResolveParentVolumes_MapsLabelToPlacement(t *testing.T) {
+	savedRef, savedMeta := resolveNewestLocalCalVer, extractMetadata
+	t.Cleanup(func() { resolveNewestLocalCalVer, extractMetadata = savedRef, savedMeta })
+
+	resolveNewestLocalCalVer = func(engine, image string) (string, error) { return "localhost/box:1", nil }
+	extractMetadata = func(engine, ref string) (*spec.BoxMetadata, error) {
+		return &spec.BoxMetadata{
+			Box: "box",
+			Volume: []spec.VolumeMount{
+				{VolumeName: "charly-box-project", ContainerPath: "/workspace"},
+				{VolumeName: "charly-box-storage", ContainerPath: "/var/lib/storage"},
+			},
+		}, nil
+	}
+	node := &spec.DeployNode{
+		Image: "box",
+		Volume: []spec.DeployVolume{
+			{Name: "project", Type: "bind", Host: "/srv/project"},
+			{Name: "default-bind", Type: "bind"},
+		},
+	}
+	got := resolveParentVolumes(node)
+	if len(got) != 1 {
+		t.Fatalf("resolveParentVolumes = %+v, want exactly the explicit-host pair", got)
+	}
+	if got[0].Host != "/srv/project" || got[0].ContainerPath != "/workspace" {
+		t.Errorf("pair = %+v, want {Host:/srv/project ContainerPath:/workspace}", got[0])
+	}
+}
+
 // TestParentVolumesGuards covers the engine-facing arms: a parent node that cannot be resolved
 // (nil / no image / no placements) must yield no parent volumes, never a guess.
 func TestParentVolumesGuards(t *testing.T) {
