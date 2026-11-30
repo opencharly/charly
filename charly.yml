@@ -5109,3 +5109,51 @@ check-repo-cache-local:
               command:
                 command: bash scripts/check-repo-cache.sh miss "${CHARLY_BIN}"
                 in_container: false
+
+check-nested-overlay-app:
+    local:
+        description: |-
+            Minimal kind:local template for check-nested-overlay — the bed drives the host charly
+            binary over the committed nested-overlay fixture project.
+        candy: []
+        plan:
+            - check: the bed's host has a charly binary
+              id: charly-present
+              context:
+                - runtime
+              command:
+                command: "test -x ${CHARLY_BIN}"
+                in_container: false
+
+check-nested-overlay:
+    local:
+        from: check-nested-overlay-app
+        host: local
+        disposable: true
+        lifecycle: dev
+        description: >-
+            R10 witness for the nested-overlay parent-volume translation. Deploys the committed
+            fixture (charly/testdata/nested-overlay) from a FIXED host path: its parent pod
+            bind-mounts that path, and a nested child pod's add_candy overlay build must translate
+            the project tree through the parent's RESOLVED bind volumes (hostBuildOverlay ->
+            resolveParentVolumes). Requires network (the nesting layer's build step pulls an image)
+            and nested rootless podman; the deploy is the instrument — a regression fails the build
+            with the actionable refusal, never silently.
+        plan:
+            - check: the nested parent deploys and its child overlay builds through the parent's bind volumes
+              id: nested-overlay-builds
+              exit_status: 0
+              timeout: 1800s
+              context:
+                - runtime
+              command:
+                command: |
+                  set -eu
+                  d=/tmp/charly-nested-bed
+                  rm -rf "$d"; mkdir -p "$d"
+                  cp -a charly/testdata/nested-overlay/. "$d/"
+                  trap '${CHARLY_BIN} -C "$d" deploy del nested-parent >/dev/null 2>&1 || true; rm -rf "$d"' EXIT
+                  ${CHARLY_BIN} -C "$d" box build nested-parent-box
+                  ${CHARLY_BIN} -C "$d" box build nested-child-box
+                  ${CHARLY_BIN} -C "$d" deploy add nested-parent
+                in_container: false
