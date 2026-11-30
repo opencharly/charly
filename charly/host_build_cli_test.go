@@ -220,3 +220,33 @@ func TestRunCliSubcommandHonoursRequestDir(t *testing.T) {
 		t.Fatalf("empty Dir: child cwd = %q, want the caller's cwd %q", got, caller)
 	}
 }
+
+// TestRunCliSubcommandBestEffortSuppressesChildError pins the deploy:pod rebuild pre-stop contract:
+// `charly update` runs `charly stop <name>` best-effort before re-configuring, and a target that
+// was never started makes that stop exit 1 with "no such container". A best-effort call has
+// already declined the failure (cliExitResult returns no error), so its stderr must not print as
+// the ENCLOSING command's `charly: error:` — while a non-best-effort call must keep it. Without
+// the fix the child inherits the host's stderr and the first assertion fails.
+func TestRunCliSubcommandBestEffortSuppressesChildError(t *testing.T) {
+	helper := writeShellHelper(t, "printf 'no such container\\n' >&2; exit 1")
+
+	var out, errs strings.Builder
+	reply := runCliSubcommandWithIO(context.Background(), helper,
+		spec.CliRequest{Argv: []string{"stop", "tagproof"}, BestEffort: true}, &out, &errs)
+	if reply.ExitCode != 1 || reply.Error != "" {
+		t.Fatalf("best-effort reply = %#v, want exit 1 and no error", reply)
+	}
+	if errs.Len() != 0 {
+		t.Fatalf("best-effort child stderr leaked to the host: %q", errs.String())
+	}
+
+	var out2, errs2 strings.Builder
+	reply = runCliSubcommandWithIO(context.Background(), helper,
+		spec.CliRequest{Argv: []string{"stop", "tagproof"}}, &out2, &errs2)
+	if reply.ExitCode != 1 || !strings.Contains(reply.Error, "exited 1") {
+		t.Fatalf("non-best-effort reply = %#v, want exit 1 and an error", reply)
+	}
+	if !strings.Contains(errs2.String(), "no such container") {
+		t.Fatalf("non-best-effort child stderr was suppressed: %q", errs2.String())
+	}
+}

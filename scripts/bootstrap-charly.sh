@@ -94,6 +94,13 @@ CALVER="$(bash scripts/calver.sh)"
 (cd charly && GOWORK="$GOWORK_PATH" go build -buildvcs=false \
   -ldflags "-X main.BuildCalVer=${CALVER}" -o ../bin/.charly.next .)
 
+# A workspace-mode `go build` can materialize go.work.sum beside the generated go.work when the
+# module cache is cold. The workspace has ONE member, whose go.sum carries every hash
+# (opencharly/charly#1065), so that file is never part of the build's output — and
+# TestWorkspaceHasOneMemberAndNoSumFile fails while it exists. Remove it so a successful build
+# leaves the contract's clean tree.
+rm -f go.work.sum
+
 # pluginsgen and workspace-mode Go both REWRITE TRACKED files, so a nominally successful
 # build must not leave an unexplained dirty tree. plugins_generated.go + go.work follow from
 # charly.yml and the go.mod pins, and
