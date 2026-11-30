@@ -11,6 +11,7 @@ import (
 	"github.com/opencharly/spec/container"
 	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/volumeplace"
 )
 
 // build_overlay.go — the HOST-SIDE pod-overlay build prep seam (M4 + P11c, SHRUNK further in #55
@@ -194,10 +195,7 @@ func hostBuildOverlay(ctx context.Context, req spec.OverlayBuildRequest, _ build
 		parentNode = in.parentNode
 	}
 	_ = parentExec
-	var parentVolumes []spec.DeployVolume
-	if parentNode != nil {
-		parentVolumes = parentNode.Volume
-	}
+	parentVolumes := resolveParentVolumes(parentNode)
 
 	base := req.Image
 	if base == "" {
@@ -291,6 +289,45 @@ func hostBuildOverlay(ctx context.Context, req spec.OverlayBuildRequest, _ build
 		CalVer:        ComputeCalVer(),
 		ParentVolumes: parentVolumes,
 	}, nil
+}
+
+// The two engine lookups the projection makes are seams so a test can drive the SUCCESSFUL
+// mapping (a fixed image ref + its label) without an engine; they default to the real container
+// helpers, so the production path is unchanged.
+var (
+	resolveNewestLocalCalVer = container.ResolveNewestLocalCalVer
+	extractMetadata          = container.ExtractMetadata
+)
+
+// resolveParentVolumes maps a nested parent deployment's host-side bind volumes to the
+// (host path, container path) pairs the overlay build needs to translate the project tree into
+// the parent venue. The container path comes from the parent IMAGE's label — the layer owns it
+// (D-VOL-1) — and the host path from the parent's local placement (D-VOL-2). Only a placement
+// with an explicit host: is translatable: a default bind path is derived from the parent's own
+// deploy key, which this prep does not receive, and a named volume has no host path at all.
+//
+// The parent's image is the locally built/tagged one; when it cannot be resolved or inspected,
+// the reply carries no parent volumes and the candy's translation reports its actionable error
+// rather than translating against a guess.
+func resolveParentVolumes(node *spec.DeployNode) []spec.ParentVolume {
+	if node == nil || node.Image == "" {
+		return nil
+	}
+	if len(node.Volume) == 0 {
+		return nil
+	}
+	ref, err := resolveNewestLocalCalVer(hostEngineBinary(), node.Image)
+	if err != nil {
+		return nil
+	}
+	meta, err := extractMetadata(hostEngineBinary(), ref)
+	if err != nil || meta == nil {
+		return nil
+	}
+	// The projection itself is spec/volumeplace's, the ONE implementation of the pairing and
+	// the explicit-host policy (D-VOL-2), shared with sdk/deploykit's resolver. The image label
+	// is written with the authored (bare) name, which is the policy this caller passes.
+	return volumeplace.ParentVolumesFrom(meta.Volume, node.Volume, meta.Box)
 }
 
 // Register the overlay host-builder on the F10 HostBuild seam at package-var init.

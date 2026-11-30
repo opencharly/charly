@@ -1,0 +1,75 @@
+nested-parent-volumes:
+    candy:
+        description: >-
+            Declares the parent's project container path: the layer owns path + sharing, the
+            deploy places the bind host, and the image label carries the pair the overlay build
+            translates.
+        candy:
+            - '@github.com/opencharly/layer-supervisord:v2026.271.1817'
+        volume:
+            - name: project
+              path: /workspace
+        plan:
+            - check: fixture
+              id: fixture
+              context:
+                - build
+              command: "true"
+
+nested-parent-box:
+    candy:
+        description: |-
+            Fixture parent image for the host-build regression guard: a fedora-minimal base with
+            the nesting layer and the layer that declares the project volume's container path.
+        base: quay.io/fedora/fedora-minimal:43
+        distro:
+            - fedora:43
+            - fedora
+        build:
+            - rpm
+        candy:
+            - '@github.com/opencharly/layer-supervisord:v2026.271.1817'
+            - '@github.com/opencharly/layer-container-nesting:v2026.321.0754'
+            - nested-parent-volumes
+        plan:
+            - check: fixture
+              id: fixture
+              context:
+                - build
+              command: "true"
+nested-child-box:
+    candy:
+        description: |-
+            Fixture child image for the host-build regression guard: a fedora-minimal base plus
+            supervisord; the bed's nested child composes it with an add_candy overlay.
+        base: quay.io/fedora/fedora-minimal:43
+        distro:
+            - fedora:43
+            - fedora
+        build:
+            - rpm
+        candy:
+            - '@github.com/opencharly/layer-supervisord:v2026.271.1817'
+        plan:
+            - check: fixture
+              id: fixture
+              context:
+                - build
+              command: "true"
+nested-parent:
+    pod:
+        description: >-
+            Fixture nested deployment: the parent bind-mounts a fixed host path and the child pod's
+            add_candy overlay must build on the host with the parent's resolved volumes supplied.
+        image: nested-parent-box
+        disposable: true
+        lifecycle: dev
+        volume:
+            - name: project
+              type: bind
+              host: /tmp/charly-nested-bed
+        nested-child:
+            pod:
+                image: nested-child-box
+                add_candy:
+                    - '@github.com/opencharly/layer-ripgrep:v2026.235.1653'

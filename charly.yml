@@ -5109,3 +5109,53 @@ check-repo-cache-local:
               command:
                 command: bash scripts/check-repo-cache.sh miss "${CHARLY_BIN}"
                 in_container: false
+
+check-nested-overlay-app:
+    local:
+        description: |-
+            Minimal kind:local template for check-nested-overlay — the bed drives the host charly
+            binary over the committed nested-overlay fixture project.
+        candy: []
+        plan:
+            - check: the bed's host has a charly binary
+              id: charly-present
+              context:
+                - runtime
+              command:
+                command: "test -x ${CHARLY_BIN}"
+                in_container: false
+
+check-nested-overlay:
+    local:
+        from: check-nested-overlay-app
+        host: local
+        disposable: true
+        lifecycle: dev
+        description: >-
+            Host-build regression guard for the nested-overlay path. Deploys the committed fixture
+            (charly/testdata/nested-overlay) from a FIXED host path: the parent supplies its
+            RESOLVED parent volumes (hostBuildOverlay -> resolveParentVolumes) and the nested child
+            pod's add_candy overlay build must still succeed ON THE HOST — the venue translation
+            applies only to a build that runs through the parent's venue
+            (opencharly/plugin-deploy-pod#122), which `deploy add` is not. A regression in the host
+            prep or in the plugin's venue gate fails this deploy. Requires network (the fixture's
+            fedora-minimal base image and the @github candy refs resolve at build) and nested
+            rootless podman.
+        plan:
+            - check: the nested parent deploys and its child overlay builds through the parent's bind volumes
+              id: nested-overlay-builds
+              exit_status: 0
+              timeout: 1800s
+              context:
+                - runtime
+              command:
+                command: |
+                  set -eu
+                  d=/tmp/charly-nested-bed
+                  rm -rf "$d"; mkdir -p "$d"
+                  cp -a charly/testdata/nested-overlay/. "$d/"
+                  trap '${CHARLY_BIN} -C "$d" deploy del nested-parent >/dev/null 2>&1 || true; rm -rf "$d"' EXIT
+                  ${CHARLY_BIN} -C "$d" box build nested-parent-box
+                  ${CHARLY_BIN} -C "$d" box build nested-child-box
+                  ${CHARLY_BIN} -C "$d" deploy add nested-parent
+                in_container: false
