@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -73,6 +74,12 @@ func mergedChildEnv(extra map[string]string) []string {
 }
 
 func runCliSubcommand(ctx context.Context, executable string, req spec.CliRequest) spec.CliReply {
+	return runCliSubcommandWithIO(ctx, executable, req, os.Stdout, os.Stderr)
+}
+
+// runCliSubcommandWithIO is runCliSubcommand with the host-side streams injected, so the
+// best-effort stderr policy below is testable without mutating the process's os.Stderr.
+func runCliSubcommandWithIO(ctx context.Context, executable string, req spec.CliRequest, hostStdout, hostStderr io.Writer) spec.CliReply {
 	cmd := exec.Command(executable, req.Argv...)
 	// A caller that runs a subcommand on behalf of an IMPORTED project passes that project's root
 	// here, because the child must read THAT project while this process stands in the importer's
@@ -113,9 +120,21 @@ func runCliSubcommand(ctx context.Context, executable string, req spec.CliReques
 		combined = &combinedLineCapture{}
 		cmd.Stdout, cmd.Stderr = combined.stream(), combined.stream()
 	case req.Capture:
-		cmd.Stdout, cmd.Stderr = &stdoutOnly, os.Stderr
+		cmd.Stdout, cmd.Stderr = &stdoutOnly, hostStderr
 	default:
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		// A BEST-EFFORT call has already declined the child's exit status (cliExitResult returns
+		// no error), so the child's failure text must not print as the ENCLOSING command's
+		// failure. The deploy:pod rebuild pre-stop is this caller: it runs `charly stop <name>`
+		// best-effort before re-configuring, and a target that was never started makes that stop
+		// exit 1 with "no such container" — inheriting stderr made `charly update` print a
+		// `charly: error:` line for a condition it deliberately tolerates. Scope is exactly the
+		// non-capturing best-effort lane: an ordinary `charly stop` (or any non-best-effort cli
+		// call) still prints its error, and the pre-stop's exit code still rides reply.ExitCode.
+		stderr := hostStderr
+		if req.BestEffort {
+			stderr = io.Discard
+		}
+		cmd.Stdout, cmd.Stderr = hostStdout, stderr
 	}
 
 	err := cmd.Run()
