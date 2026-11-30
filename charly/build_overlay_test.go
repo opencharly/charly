@@ -98,3 +98,21 @@ func TestParentVolumesFrom(t *testing.T) {
 		t.Errorf("a default bind path must not translate to a guess: %+v", got)
 	}
 }
+
+// TestParentVolumesGuards covers the arms TestParentVolumesFrom cannot reach without an engine:
+// no volumes, and a parent node that cannot be resolved (nil / no image). Each must yield no
+// parent volumes, never a guess.
+func TestParentVolumesGuards(t *testing.T) {
+	if got := parentVolumesFrom(nil, nil); got != nil {
+		t.Errorf("no volumes must yield no parent volumes: %+v", got)
+	}
+	if got := resolveParentVolumes(nil); got != nil {
+		t.Errorf("resolveParentVolumes(nil) = %+v, want nil", got)
+	}
+	if got := resolveParentVolumes(&spec.DeployNode{}); got != nil {
+		t.Errorf("a parent without an image must yield nothing: %+v", got)
+	}
+	if got := resolveParentVolumes(&spec.DeployNode{Image: "base"}); got != nil {
+		t.Errorf("a parent with no volume placements must yield nothing: %+v", got)
+	}
+}
