@@ -319,7 +319,7 @@ func resolveParentVolumes(node *spec.DeployNode) []spec.ParentVolume {
 	// The projection itself is spec/volumeplace's, the ONE implementation of the pairing and
 	// the explicit-host policy (D-VOL-2), shared with sdk/deploykit's resolver. The image label
 	// is written with the authored (bare) name, which is the policy this caller passes.
-	return volumeplace.ParentVolumesFrom(meta.Volume, node.Volume)
+	return volumeplace.ParentVolumesFrom(meta.Volume, node.Volume, meta.Box)
 }
 
 // Register the overlay host-builder on the F10 HostBuild seam at package-var init.
