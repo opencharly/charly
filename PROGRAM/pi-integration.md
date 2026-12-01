@@ -106,7 +106,7 @@ One canonical implementation owns each behavior.
 ### C7 — No Workarounds
 No sleeps, blind retries, manual infrastructure commands.
 
-### R4a — Fix the Product First
+### C7 — Fix the Product First
 Documentation never routes around a defect. Fix the code before the prose.
 
 ### C6 — Delete Legacy Completely
@@ -119,7 +119,7 @@ rewrite, hook bypass, or direct push to main.
 ### C8 — Prove Behavior, Not Compilation
 A green compile proves nothing. Run the changed path live.
 
-### R7a — Live or Skip — Never Fake a Live Service
+### C8 — Live or Skip — Never Fake a Live Service
 A test / harness / gate crossing a live-service boundary (a `gh`/GitHub API call,
 an LLM or provider endpoint, a network or `charly` call) runs against the REAL
 service, or SKIPS cleanly when its credential/endpoint is absent — never a mock,
