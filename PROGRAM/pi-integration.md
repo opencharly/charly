@@ -96,14 +96,14 @@ trigger column matches the task. The dispatcher table is in AGENTS.md.
 Every failure, warning, or doc-vs-reality divergence triggers
 /charly-internals:root-cause-analyzer before any remediation.
 
-### C4 — Finish the Cutover
+### C6 — Finish the Cutover
 Every issue surfaced during an active cutover is fixed. No "pre-existing",
 "out of scope", "follow-up PR" classifications.
 
-### C5 — No Duplication
+### C4 — No Duplication
 One canonical implementation owns each behavior.
 
-### C7 — No Workarounds
+### C5 — No Workarounds
 No sleeps, blind retries, manual infrastructure commands.
 
 ### C7 — Fix the Product First
@@ -119,7 +119,7 @@ rewrite, hook bypass, or direct push to main.
 ### C8 — Prove Behavior, Not Compilation
 A green compile proves nothing. Run the changed path live.
 
-### C8 — Live or Skip — Never Fake a Live Service
+### C9 — Live or Skip — Never Fake a Live Service
 A test / harness / gate crossing a live-service boundary (a `gh`/GitHub API call,
 an LLM or provider endpoint, a network or `charly` call) runs against the REAL
 service, or SKIPS cleanly when its credential/endpoint is absent — never a mock,
@@ -127,7 +127,7 @@ stub, or fake of that boundary. A fake certifies the behaviour its author
 imagined, not what the service does, and hides a real break behind green. Gate
 the skip on the real credential (`LIVE_*` unset → skip, visibly reported).
 
-### C9 — Preserve Emitted Artifacts
+### C8 — Preserve Emitted Artifacts
 Validate labels, plans, configs, schemas at their actual boundary.
 
 ### C10 — Binary Equals Source

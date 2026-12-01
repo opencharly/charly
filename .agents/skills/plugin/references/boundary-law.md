@@ -212,7 +212,7 @@ it does not consume the sdk mechanism libraries, and it contains zero aliases/sh
    the call site into its owning plugin. → P16 gate (c): the `charly/*_aliases.go` glob is empty.
 
 **Why the seams die.** Today's oci-inspect seam (the config-resolve / config-persist seams are
-ALREADY DELETED — the consumers self-serve via `sdk/loaderkit`, K-wave 2 cone C4 bank D) exists
+ALREADY DELETED — the consumers self-serve via `sdk/loaderkit`, K-wave 2 cone R2 bank D) exists
 only because plugins could not load the project or touch the store. Once the loader is
 `sdk/loaderkit` (the kind-blind parse) and state is the flock'd,
 any-process-safe `sdk/kit` state family (`filelock.go` + `install_ledger.go` + `deployconfig.go`), a

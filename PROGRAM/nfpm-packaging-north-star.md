@@ -103,7 +103,7 @@ Replace the `pkg/` packaging workflow (three `pkg/*` git submodules + the contai
    `/usr/lib/charly/plugins/`), then runs `charly generate-packages` project-less via
    `discoverBakedPluginWords` — no charly.yml, no Go toolchain, no network fetch of
    plugin source, deterministic.
-5. **A variant naming a plugin absent from the `--plugins` dir fails loudly** (C7 — never
+5. **A variant naming a plugin absent from the `--plugins` dir fails loudly** (C5 — never
    a silently-dropped plugin).
 6. **The bed's "anchored on the MECHANISM" rule.** A check probe must discriminate the
    mechanism it names: the deploy stages its own host binary at a versioned `/tmp` path

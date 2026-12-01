@@ -25,7 +25,7 @@ fixes. It owns the *tooling + method*; the rule definitions live in `/charly-int
 `golangci-lint` is **v2** — the config schema is `version: "2"` (not v1). `dupl` is a BUNDLED
 linter, NOT a standalone tool (it is absent from the AUR — do not try to install it). There is
 no `deadcode`/`staticcheck`/`misspell` standalone install either; all are bundled. No
-`go install` of any linter (that would be an C5 workaround).
+`go install` of any linter (that would be a C5 workaround).
 
 ## The config — `charly/.golangci.yml`
 
@@ -209,7 +209,7 @@ EDITS within a cutover parallelize by file-cluster.
 Cyclomatic complexity scores a 60-case config `switch` identically to deeply-nested branching,
 but the switch is trivially readable and extracting it just relocates the cases. So per function:
 - **REFACTOR** a *sequential phase orchestrator / emitter* (a build pipeline, a Containerfile
-  generator, an C11-sequence runner) — extract each cohesive phase into a named helper in the
+  generator, a C11-sequence runner) — extract each cohesive phase into a named helper in the
   SAME file (behavior-preserving; byte-identical output for emitters). Genuinely clarifies.
 - **`//nolint:gocyclo // <reason>`** a *flat cohesive* function — a config-key switch, a verb-set
   enumeration, a protocol decoder/state-machine, a sequential peer-validator, a diagnostic
