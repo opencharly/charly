@@ -38,7 +38,7 @@ import:
     # still carries `build: [pac, aur]`, which the spec this tree ships refuses.
     # (charly#1236 advanced this same line to v2026.326.1724; 1804 is that release plus
     # the cutover, so the newer tag subsumes it.)
-    - cachyos: '@github.com/opencharly/distro-cachyos:v2026.331.0903'
+    - cachyos: '@github.com/opencharly/distro-cachyos:v2026.335.1533'
     - debian: '@github.com/opencharly/distro-debian:v2026.274.0746'
     - fedora: '@github.com/opencharly/distro-fedora:v2026.325.1900'
     - ubuntu: '@github.com/opencharly/distro-ubuntu:v2026.274.0752'
