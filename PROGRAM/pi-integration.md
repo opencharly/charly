@@ -55,7 +55,7 @@ The validator caught 4 issues across 3+ rounds. Each round was a different failu
 1. **No evidence in PR body** → missing `## How tested`, no pasted output, no `*Assisted-by:*` footer
 2. **Missing bed gate** → the docs-site config change was not exercised by the docs-site C11 bed before merge (that bed has since moved to its owning repo, `opencharly/layer-docs-site`)
 3. **Wrong attribution tier** → claimed `fully tested and validated` without the bed gate
-4. **C4 deferred split** → sdk+spec bumps deferred without naming a thematic batch
+4. **C6 deferred split** → sdk+spec bumps deferred without naming a thematic batch
 5. **Missing rule-compliance section** → no `## Project-rulebook rule-compliance` table
 
 The common thread: **the agent had all the rules in the context file (AGENTS.md) but did not follow them.** The rules were in the context but not in the system prompt, and after compaction or across turns, the model lost track of specific requirements like "every PR body must have a rule-compliance section."

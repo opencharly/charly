@@ -112,7 +112,7 @@ $ R 1323 1333; R 1372 1385; R 1436 1442; R 2067 2081; R 3896 3916
 1378| 8| ram: 2G
 1379| 8| lifecycle: dev
 1380| 8| description: >-
-1381| 12| C11 witness for the POST-MIGRATE member-tree
+1381| 12| R10 witness for the POST-MIGRATE member-tree
 1385| 4| check-group-member:
 1436| 4| check-structkind-vm:
 1437| 8| vm:
@@ -141,7 +141,7 @@ $ R 1323 1333; R 1372 1385; R 1436 1442; R 2067 2081; R 3896 3916
 3901| 8| ram: 2G
 3902| 8| lifecycle: dev
 3903| 8| description: >-
-3904| 12| C11 witness for the Phase 5 kind-host profil
+3904| 12| R10 witness for the Phase 5 kind-host profil
 3905| 12| eval-vm guest (off the operator's workstatio
 3906| 12| under this vm node applies the profile (`fro
 3907| 12| via kit.NestedExecutor — the eval-vm canonic
