@@ -66,7 +66,7 @@ source of truth"). The recipe:
 7. **Guards (all must pass):** `cd charly && go test ./...` (reproducibility +
    bijection + corpus + closedness + embedded-defaults via
    `TestEmbeddedDefaults_SchemaConformance`) +
-   `charly box validate` on the repo and every `box/<distro>` submodule + the R10
+   `charly box validate` on the repo and every `box/<distro>` submodule + the C11
    bed gate.
 
 Do NOT reintroduce a hand-maintained vocab list, a per-verb dispatch switch, or

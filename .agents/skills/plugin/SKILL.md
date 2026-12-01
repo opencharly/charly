@@ -77,7 +77,7 @@ reach a repo it does not have, so its author publishes from the identical surfac
   verifies each capability is well-formed and, for the LEGACY `source: builtin` linkage form, that
   the provider is actually compiled in; an external `source: github.com/...` candy needs no
   compiled-in wiring at all).
-- R10: a disposable bed composing a builtin AND an external plugin, driven to a fresh `charly update` — the
+- C11: a disposable bed composing a builtin AND an external plugin, driven to a fresh `charly update` — the
   builtin's baked check + the external's out-of-process check both pass.
 
 ## Cross-References

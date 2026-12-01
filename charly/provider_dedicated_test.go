@@ -41,7 +41,7 @@ func TestExternalizedBuilders_NoInProcProvider(t *testing.T) {
 // TestDedicatedProviders_BulkStepResolveAndAbsent proves how every InstallStep kind is SERVED
 // after K5-A item 2 relocated the LAST per-kind dispatch decision out of core. The 12 kinds in
 // pluginEmitStepWords have NO in-proc StepProvider (that category no longer exists at all — the
-// former StepProvider interface/stepProviderFor/builtinStepBase are deleted, R1: zero live callers
+// former StepProvider interface/stepProviderFor/builtinStepBase are deleted, C1: zero live callers
 // once ExternalPlugin's EmitOCI dispatch relocated too): their build-emit is served by the
 // compiled-in class:step plugin candy/plugin-installstep, resolved by its lowercase word with a
 // declared StepContract. The ONE remaining kind (ExternalPlugin) has NO ClassStep registry entry

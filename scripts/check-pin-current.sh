@@ -6,7 +6,7 @@
 # not a gate: if the currency verdict never turned red on a behind pin, or the
 # wrapper's mode never reached the verb, the control would be a green light that
 # proves nothing — and a green light nobody can trust is worse than no control at
-# all, because it teaches every reader that the pin surface is watched. R7 asks for
+# all, because it teaches every reader that the pin surface is watched. C8 asks for
 # a test that FAILS without the change; this is that test for THIS repo's wiring.
 #
 # WHAT IT PROVES, on real scratch git repos, with the SHIPPED task wiring, and with
@@ -39,7 +39,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# The binary under test, in the order that keeps it WORKTREE-LOCAL (R9): an explicit
+# The binary under test, in the order that keeps it WORKTREE-LOCAL (C10): an explicit
 # argument, then the binary the caller stamped (CHARLY_BIN — a bed's own binary,
 # which is the right one inside a bed), then this worktree's built binary.
 #

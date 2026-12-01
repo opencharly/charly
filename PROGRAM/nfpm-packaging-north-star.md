@@ -75,8 +75,8 @@ Replace the `pkg/` packaging workflow (three `pkg/*` git submodules + the contai
       `dispatchPkg`/`pkgGrammar`/`runBoxPkg`, no `pkg:*` taskfile targets,
       `release-packages.yml` gone, all four `download_template` URLs pointing at the distro
       repos, and all five `check-{alpine,arch,fedora,debian,ubuntu}-repo` beds present. The
-      R5 sweep is clean — every surviving mention of a removed identifier is prose
-      describing the removal, which R5 permits.
+      C6 sweep is clean — every surviving mention of a removed identifier is prose
+      describing the removal, which C6 permits.
 - [x] **Phase 3 remainder — the superproject shim.** `tools/generate-packages/` declares the
       external `charly generate-packages` plugin to the superproject: a thin re-export module
       (charly.yml + `cmd/serve` + `go.mod` `require`) under a discovered candy.
@@ -89,7 +89,7 @@ Replace the `pkg/` packaging workflow (three `pkg/*` git submodules + the contai
 
 ## Ordered decision heuristics
 
-1. **Producer-first landing (B6).** A consumer's R10 cannot see an unmerged producer
+1. **Producer-first landing (B6).** A consumer's C11 cannot see an unmerged producer
    change; the producer PR must MERGE first. Critical path: Phase 0 → Phase 2 (first
    publish) → Phase 3. Phase 1 runs in parallel.
 2. **The plugin is the command surface only.** Every nFPM/parsing/variant/optdepends
@@ -103,7 +103,7 @@ Replace the `pkg/` packaging workflow (three `pkg/*` git submodules + the contai
    `/usr/lib/charly/plugins/`), then runs `charly generate-packages` project-less via
    `discoverBakedPluginWords` — no charly.yml, no Go toolchain, no network fetch of
    plugin source, deterministic.
-5. **A variant naming a plugin absent from the `--plugins` dir fails loudly** (R4 — never
+5. **A variant naming a plugin absent from the `--plugins` dir fails loudly** (C5 — never
    a silently-dropped plugin).
 6. **The bed's "anchored on the MECHANISM" rule.** A check probe must discriminate the
    mechanism it names: the deploy stages its own host binary at a versioned `/tmp` path

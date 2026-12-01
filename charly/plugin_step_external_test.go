@@ -77,7 +77,7 @@ func TestExternalPluginStep_Derivations(t *testing.T) {
 	}
 	// StepKindExternalPlugin's pod-overlay build-emit is an unconditional Go-level type-switch arm
 	// in candy/plugin-installstep's "oci-dispatch" word (K5-A item 2) — it has no ClassStep registry
-	// entry to check anymore (the former externalPluginStepProvider/EmitOCI is deleted, R1: zero live
+	// entry to check anymore (the former externalPluginStepProvider/EmitOCI is deleted, C1: zero live
 	// callers after the relocation). checkStepProviderBijection (provider_step.go) is the compile-time
 	// bijection proof for this kind now; see TestDedicatedProviders_BulkStepResolveAndAbsent.
 }

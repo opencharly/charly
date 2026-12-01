@@ -6,13 +6,13 @@
 > have MOVED there; `charly/` no longer carries any of them. Read the paths below as
 > `<umbrella>/…`. The mechanism is unchanged — the gates still run, from the umbrella.
 >
-> **UPDATE (the spine is R0–R12, opencharly/opencharly#1283 — issue opencharly/opencharly#1278):** the org rulebook's
-> ground-truth rules now run R0–R12. R11 conforms to DESIGN; R12 says to spike every
-> candidate solution before implementing. Read the `R0–R10` below as the spine as it stood
+> **UPDATE (the spine is C0–C12, opencharly/opencharly#1283 — issue opencharly/opencharly#1278):** the org rulebook's
+> ground-truth rules now run C0–C12. C3 conforms to DESIGN; C2 says to spike every
+> candidate solution before implementing. Read the `C0, C1, C4, C5, C6, C7, C8, C9, C10, C11, C12` below as the spine as it stood
 > when this programme was written. The pi binding now injects the section headed
-> `The ground-truth rules R1–R12`.
+> `The ground-truth rules C1–C12`.
 
-**North-star:** Pi sessions on the charly repository follow the same R0–R10
+**North-star:** Pi sessions on the charly repository follow the same C0, C1, C4, C5, C6, C7, C8, C9, C10, C11, C12
 discipline as Claude Code sessions, enforced mechanically where possible and
 guided by prompt injection where it is not. The agent loads the right skill
 before the first tool call of every task, and produces PR bodies that pass the
@@ -53,9 +53,9 @@ before the first tool call of every task, and produces PR bodies that pass the
 The validator caught 4 issues across 3+ rounds. Each round was a different failure mode:
 
 1. **No evidence in PR body** → missing `## How tested`, no pasted output, no `*Assisted-by:*` footer
-2. **Missing bed gate** → the docs-site config change was not exercised by the docs-site R10 bed before merge (that bed has since moved to its owning repo, `opencharly/layer-docs-site`)
+2. **Missing bed gate** → the docs-site config change was not exercised by the docs-site C11 bed before merge (that bed has since moved to its owning repo, `opencharly/layer-docs-site`)
 3. **Wrong attribution tier** → claimed `fully tested and validated` without the bed gate
-4. **R2 deferred split** → sdk+spec bumps deferred without naming a thematic batch
+4. **C6 deferred split** → sdk+spec bumps deferred without naming a thematic batch
 5. **Missing rule-compliance section** → no `## Project-rulebook rule-compliance` table
 
 The common thread: **the agent had all the rules in the context file (AGENTS.md) but did not follow them.** The rules were in the context but not in the system prompt, and after compaction or across turns, the model lost track of specific requirements like "every PR body must have a rule-compliance section."
@@ -64,7 +64,7 @@ The common thread: **the agent had all the rules in the context file (AGENTS.md)
 
 ### Layer 1: System prompt injection (extension)
 
-**What:** Extend `charly-gates.ts` to inject condensed R0–R10 rules, the skill
+**What:** Extend `charly-gates.ts` to inject condensed C0, C1, C4, C5, C6, C7, C8, C9, C10, C11, C12 rules, the skill
 dispatcher table, and PR body requirements into the system prompt every turn
 via `before_agent_start`.
 
@@ -88,38 +88,38 @@ pi.on("before_agent_start", async (event) => {
 
   const rules = `## Charly Engineering Rules
 
-### R0 — Skills First
+### C0 — Skills First
 Before the first tool call of every task, read the SKILL.md files whose
 trigger column matches the task. The dispatcher table is in AGENTS.md.
 
-### R1 — RCA Every Anomaly
+### C1 — RCA Every Anomaly
 Every failure, warning, or doc-vs-reality divergence triggers
 /charly-internals:root-cause-analyzer before any remediation.
 
-### R2 — Finish the Cutover
+### C6 — Finish the Cutover
 Every issue surfaced during an active cutover is fixed. No "pre-existing",
 "out of scope", "follow-up PR" classifications.
 
-### R3 — No Duplication
+### C4 — No Duplication
 One canonical implementation owns each behavior.
 
-### R4 — No Workarounds
+### C5 — No Workarounds
 No sleeps, blind retries, manual infrastructure commands.
 
-### R4a — Fix the Product First
+### C7 — Fix the Product First
 Documentation never routes around a defect. Fix the code before the prose.
 
-### R5 — Delete Legacy Completely
+### C6 — Delete Legacy Completely
 Hard cutover removes the old path and every stale reference in one commit.
 
-### R6 — Git Safety
+### C12 — Git Safety
 Check git status before destructive actions. No force-push, pushed-history
 rewrite, hook bypass, or direct push to main.
 
-### R7 — Prove Behavior, Not Compilation
+### C8 — Prove Behavior, Not Compilation
 A green compile proves nothing. Run the changed path live.
 
-### R7a — Live or Skip — Never Fake a Live Service
+### C9 — Live or Skip — Never Fake a Live Service
 A test / harness / gate crossing a live-service boundary (a `gh`/GitHub API call,
 an LLM or provider endpoint, a network or `charly` call) runs against the REAL
 service, or SKIPS cleanly when its credential/endpoint is absent — never a mock,
@@ -127,13 +127,13 @@ stub, or fake of that boundary. A fake certifies the behaviour its author
 imagined, not what the service does, and hides a real break behind green. Gate
 the skip on the real credential (`LIVE_*` unset → skip, visibly reported).
 
-### R8 — Preserve Emitted Artifacts
+### C8 — Preserve Emitted Artifacts
 Validate labels, plans, configs, schemas at their actual boundary.
 
-### R9 — Binary Equals Source
+### C10 — Binary Equals Source
 Build with scripts/bootstrap-charly.sh, invoke through bin/, verify version.
 
-### R10 — Fresh Disposable Proof
+### C11 — Fresh Disposable Proof
 Verify on targets explicitly marked disposable: true only. Fresh rebuild
 from the final committed tree.
 
@@ -142,12 +142,12 @@ Every PR body must contain:
 1. ## Summary — what changed and why
 2. ## How tested — pasted command + output for every verification step
 3. ## Project-rulebook rule-compliance — table with every applicable rule
-4. ## Change Classification — change class, R10 gate, attribution tier
+4. ## Change Classification — change class, C11 gate, attribution tier
 5. *Assisted-by: ...* — italicized footer at the end
 
 ### Attribution Tiers
-- fully tested and validated: every runtime standard + fresh-rebuild R10
-- analysed on a live system: changed path ran live, but full R10 incomplete
+- fully tested and validated: every runtime standard + fresh-rebuild C11
+- analysed on a live system: changed path ran live, but full C11 incomplete
 - documentation reviewed: docs-only (forbidden if code/config changed)
 - syntax check only: compile/unit/dry-run only — do not commit
 - theoretical suggestion: no validation — never ship
@@ -257,7 +257,7 @@ pi.registerTool({
 - Returns full SKILL.md content so the agent has the complete procedure without
   additional `read` calls.
 - Added to `promptGuidelines` so the system prompt instructs the model to use
-  it at the start of every task (R0 enforcement via guidance).
+  it at the start of every task (C0 enforcement via guidance).
 
 **Trade-off:** Parsing the Markdown table at runtime is fragile. Alternative:
 generate a JSON mapping alongside the dispatcher (see Layer 4). For now, the
@@ -274,7 +274,7 @@ provide structured starting points that enforce the correct format.
 harness mirror cleanup (matching the umbrella's #61 slim). Structured prompting for
 cutovers, PR bodies, and review/verification is now provided by the corpus agents
 (`charly-internals: pr-validator` / `check-bed-runner` / `root-cause-analyzer`, loaded
-per the R0 dispatcher) and the standing system-prompt + Attribution-tier discipline
+per the C0 dispatcher) and the standing system-prompt + Attribution-tier discipline
 (`AGENTS.md`).
 
 ### Layer 4: Machine-readable skill dispatcher
@@ -337,7 +337,7 @@ In pi sessions, use the `subagent` tool for delegation:
 - **Single delegate:** `subagent({ agent: "reviewer", task: "Review this diff for ...", skill: "charly-check:check" })`
   - The `skill` parameter makes the named skill available to the child.
   - The child sees the skill in its system prompt and can load it.
-  - Use `context: "fresh"` for independent judgment (R10 validators).
+  - Use `context: "fresh"` for independent judgment (C11 validators).
   - Use `context: "fork"` when the child needs the parent's session history.
 
 - **Parallel fan-out:** Use `workflowScript` with `runs.all()`:
@@ -357,7 +357,7 @@ In pi sessions, use the `subagent` tool for delegation:
   ```typescript
   subagent({
     agent: "reviewer",
-    task: "Validate PR #N against R0-R10...",
+    task: "Validate PR #N against C0, C1, C4, C5, C6, C7, C8, C9, C10, C11, C12...",
     context: "fresh",
     skill: "charly-internals:agents,charly-internals:git-workflow,charly-check:check",
   })
@@ -461,7 +461,7 @@ pi.registerTool({
 
 | Decision | Choice | Rationale |
 |---|---|---|
-| R0 enforcement | System prompt injection + custom tool (Layer 1 + 2) | Mechanical blocking is fragile and risks false positives. Injection every turn keeps rules in the model's active context. The custom tool provides a reliable way to load skills. |
+| C0 enforcement | System prompt injection + custom tool (Layer 1 + 2) | Mechanical blocking is fragile and risks false positives. Injection every turn keeps rules in the model's active context. The custom tool provides a reliable way to load skills. |
 | Dispatcher parsing | Generate JSON from the same pipeline (Layer 4) | The Markdown table is hand-maintained prose, not generated. Layer 4 would require authoring a generator (no existing pipeline emits it). Until then, the tool parses the Markdown table at runtime. |
 | PR body formatting | Pre-push gate (Layer 6) | Catches errors before the validator runs. The gate already exists and runs on every push. Adding a `gh pr view` check is cheap. |
 | Attribution model | `model-agnostic` is correct for pi | Pi is model-agnostic by design. The exact provider/model name is not exposed to extensions. The umbrella `AGENTS.md` AI Attribution section already documents this. |
@@ -472,7 +472,7 @@ pi.registerTool({
 
 | Layer | File | What changes |
 |---|---|---|
-| 1 | `.pi/extensions/charly-gates.ts` | Add `before_agent_start` handler that injects condensed R0–R10 + PR body rules |
+| 1 | `.pi/extensions/charly-gates.ts` | Add `before_agent_start` handler that injects condensed C0, C1, C4, C5, C6, C7, C8, C9, C10, C11, C12 + PR body rules |
 | 2 | `.pi/extensions/charly-gates.ts` | Add `charly_load_skills` custom tool with `promptGuidelines` |
 | 3 | `.pi/prompts/*.md` | Create 6 prompt templates |
 | 4 | a new dispatcher generator (no existing pipeline emits the hand-maintained table) | Emit `skill_triggers.json` |

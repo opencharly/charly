@@ -269,7 +269,7 @@ indent 4 to 8 — which is the position their own comments always claimed.
 5. **The `sdk` guard + the marking sweep — its own chain.** The load-error control (end-state 5) fires at project resolve, so it lands only once every deliberate host-side member in the org carries `host: local`.
 6. **docs** — the gated pages (`start/quickstart.md`, `concepts/02`, `concepts/12`, `guides/containers-and-nesting.md`) follow the shipped behaviour, not before.
 
-## Acceptance / R10
+## Acceptance / C11
 
 - **Unit (fails without the change):** the parse test — an authored member inside a **core
   resource kind** body classifies `PositionInSubstrate`. The guard's own test arrives with the
@@ -277,7 +277,7 @@ indent 4 to 8 — which is the position their own comments always claimed.
 - **Live (the class gate):** every affected bed runs its OWN disposable `check run`
   and asserts the **guest-side** marker — a regression to the sibling shape makes
   the marker land on the host and the bed FAIL. One `kind:check-roster` roster over
-  the affected beds is the R10 gate.
+  the affected beds is the C11 gate.
 - **Zero warnings** on the roster; `charly box validate` 0/0 — the guard's own leg adds its
   zero-warning run when it lands with the marking sweep.
 
