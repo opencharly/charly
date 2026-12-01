@@ -1,7 +1,7 @@
 ---
 name: go-quality
 description: |-
-  Check charly's Go source for AGENTS.md compliance + code quality: golangci-lint v2, gopls, go vet, gofmt, the .go compliance checklist (R2/R3/R5), the legitimate-pattern allowlist. Use before a Go code-quality audit or lint sweep.
+  Check charly's Go source for AGENTS.md compliance + code quality: golangci-lint v2, gopls, go vet, gofmt, the .go compliance checklist (C4/C5/C6), the legitimate-pattern allowlist. Use before a Go code-quality audit or lint sweep.
 ---
 
 # go-quality — checking & fixing charly Go source for project-rulebook compliance (`AGENTS.md`)
@@ -9,7 +9,7 @@ description: |-
 The `charly/` CLI is one large `package main` (~570 files, ~169K LOC). This skill is the
 operational HOW for auditing it against the checkable subset of the project rulebook and driving the
 fixes. It owns the *tooling + method*; the rule definitions live in `/charly-internals:strict-policy`
-(R1–R5), the source map in `/charly-internals:go`, and landing in `/charly-internals:cutover-policy`
+(C1, C4, C5, C6, C7), the source map in `/charly-internals:go`, and landing in `/charly-internals:cutover-policy`
 + `/charly-internals:git-workflow`.
 
 ## Toolchain (all declared in the `dev-tools` candy)
@@ -20,12 +20,12 @@ fixes. It owns the *tooling + method*; the rule definitions live in `/charly-int
 | `gopls` | references / call-sites / rename — confirm a symbol is truly unused before deleting | `gopls references`, `gopls call_hierarchy` |
 | `go vet` | compiler-adjacent correctness | `go vet ./...` |
 | `gofmt` | formatting drift | `gofmt -l .` |
-| `go test ./...` | unit smoke (NOT the R10 gate) | `go test ./...` |
+| `go test ./...` | unit smoke (NOT the C11 gate) | `go test ./...` |
 
 `golangci-lint` is **v2** — the config schema is `version: "2"` (not v1). `dupl` is a BUNDLED
 linter, NOT a standalone tool (it is absent from the AUR — do not try to install it). There is
 no `deadcode`/`staticcheck`/`misspell` standalone install either; all are bundled. No
-`go install` of any linter (that would be an R3 workaround).
+`go install` of any linter (that would be an C5 workaround).
 
 ## The config — `charly/.golangci.yml`
 
@@ -35,7 +35,7 @@ set + the broadest curated quality/idiom/duplication linters, uncapped (`max-iss
 orchestrating CLI its findings are dominated by the legitimate `exec.Command` pattern (the exact
 false-positive class below); vulnerability scanning is `govulncheck`'s separate job.
 
-## The pre-PR FORMATTER gate + the docstring/comment R5 sweep (both cost real review rounds)
+## The pre-PR FORMATTER gate + the docstring/comment C6 sweep (both cost real review rounds)
 
 Before opening ANY Go PR, run BOTH of these — `golangci-lint run` alone catches NEITHER,
 and each has cost a CHANGES-REQUESTED review round in a real landing:
@@ -44,7 +44,7 @@ and each has cost a CHANGES-REQUESTED review round in a real landing:
    `golangci-lint fmt --diff` (must print nothing) — the second catches
    formatter-class drift (import grouping, gofumpt-style spacing) that plain
    `golangci-lint run` does NOT report and `gofmt` does not fix.
-2. **The docstring/comment sweep (R5, claim-keyed)**: a refactor that MOVES or
+2. **The docstring/comment sweep (C6, claim-keyed)**: a refactor that MOVES or
    DELETES a function must sweep its textual references, not just its call sites —
    grep for (a) ORPHANED DOCSTRINGS: a doc-comment still describing a function that
    moved elsewhere, and (b) STALE COMMENTS naming deleted/renamed identifiers or
@@ -149,7 +149,7 @@ intentionally retained — deleting them is wrong. Flag (don't delete) a symbol 
 - is deliberately-unwired scaffolding for a not-yet-shipped path.
 Always confirm with `go build ./...` + `go test ./...` after deletions: a deletion that breaks
 either means the symbol WAS used (transitively) — restore + flag it. A stale retention comment
-whose named consumer no longer exists is its own R1 incident (fix the comment, then re-evaluate).
+whose named consumer no longer exists is its own C1 incident (fix the comment, then re-evaluate).
 
 **RCA each dead symbol — removable vs missing-caller bug.** An unused exported symbol the
 `unused` linter CANNOT see (it skips exported) is found by grepping call sites repo-wide; an
@@ -167,13 +167,13 @@ call). Verdict A (genuinely dead) only after the behavior is confirmed relocated
 **Linter-covered (deterministic — let golangci-lint find these, agents only triage + dedup):**
 dead code/`unused`, `ineffassign`, `unconvert`, `staticcheck` correctness, `gocritic` idiom,
 `misspell`, `gocyclo` complexity, `errcheck` unchecked errors, `errorlint` wrapping, `unparam`,
-`prealloc`, and `dupl` cross-file/in-file duplication (R2).
+`prealloc`, and `dupl` cross-file/in-file duplication (C4).
 
 **Agent-only (linters cannot express — grep + judgment):**
-- **R3 workarounds**: `time.Sleep` poll/retry loops lacking a sync primitive; unnamed magic
+- **C5 workarounds**: `time.Sleep` poll/retry loops lacking a sync primitive; unnamed magic
   numbers/durations; retry-on-flake; environment-specific shims; ad-hoc
   `podman`/`docker`/`virsh`/`systemctl` that BYPASS charly (see allowlist for the legitimate ones).
-- **R5 stale paths**: `deprecated`/`DEPRECATED`/`TODO` markers with un-swept old code paths;
+- **C6 stale paths**: `deprecated`/`DEPRECATED`/`TODO` markers with un-swept old code paths;
   references to deleted identifiers (grep the identifier — only `CHANGELOG/` should remain).
 - **Repo invariants**: YAML-tag ↔ Go-identifier plural/singular symmetry; mode purity
   (`LoadConfig` must NOT read the deploy overlay / `charly.yml`); InstallPlan IR sync points;
@@ -200,8 +200,8 @@ idiom), **defaulting to refuted when uncertain**. Only majority-confirmed findin
 ## Fixing — a handful of large thematic cutovers (NOT per-finding)
 
 Group ALL confirmed findings into ~8 large cutovers, each fixing a whole homogeneous category
-(tens-to-hundreds) as ONE atomic commit, R10-gated as a whole. Order low-risk/high-value →
-higher-churn: dead-code → dupl(R2) → staticcheck → errcheck → idiom/quality → gocyclo →
+(tens-to-hundreds) as ONE atomic commit, C11-gated as a whole. Order low-risk/high-value →
+higher-churn: dead-code → dupl(C4) → staticcheck → errcheck → idiom/quality → gocyclo →
 agent-only rules. Cutovers land SEQUENTIALLY (one Go package — no concurrent mega-edits); the
 EDITS within a cutover parallelize by file-cluster.
 
@@ -209,7 +209,7 @@ EDITS within a cutover parallelize by file-cluster.
 Cyclomatic complexity scores a 60-case config `switch` identically to deeply-nested branching,
 but the switch is trivially readable and extracting it just relocates the cases. So per function:
 - **REFACTOR** a *sequential phase orchestrator / emitter* (a build pipeline, a Containerfile
-  generator, an R10-sequence runner) — extract each cohesive phase into a named helper in the
+  generator, an C11-sequence runner) — extract each cohesive phase into a named helper in the
   SAME file (behavior-preserving; byte-identical output for emitters). Genuinely clarifies.
 - **`//nolint:gocyclo // <reason>`** a *flat cohesive* function — a config-key switch, a verb-set
   enumeration, a protocol decoder/state-machine, a sequential peer-validator, a diagnostic
@@ -217,23 +217,23 @@ but the switch is trivially readable and extracting it just relocates the cases.
 - When in doubt, nolint (zero-risk) over a risky extraction; a huge function (139) that can't
   reach the threshold by extraction alone gets the major phases extracted AND a residual nolint.
 
-**`//nolint` shifts the cross-linter dedup — watch for unmasked findings (R1).** Adding
+**`//nolint` shifts the cross-linter dedup — watch for unmasked findings (C1).** Adding
 `//nolint:gocyclo` to a function that was ALSO (silently) an `unparam`/`unusedparams` hit removes
 the gocyclo report, so the configured run now surfaces the previously-deduped finding. Resolve
 the unmasked finding in the SAME cutover (e.g. remove an always-constant param, or `//nolint:
 unparam` a uniform-handler signature) — don't nolint-stack blindly.
 
-## R10 gate by change class (the commit gate)
+## C11 gate by change class (the commit gate)
 
-`go test ./...` + `golangci-lint run` + `scripts/bootstrap-charly.sh` are smoke, not the gate — the gate is `charly check run <bed>` on the bed(s) that exercise the change, disposable-only, fresh-rebuild, zero warnings, pasted proof. The bed-selection matrix (incl. cross-cutting fan-out by owner) is owned by `/charly-check:check` "R10 gate by change class"; see also `/charly-internals:cutover-policy`.
+`go test ./...` + `golangci-lint run` + `scripts/bootstrap-charly.sh` are smoke, not the gate — the gate is `charly check run <bed>` on the bed(s) that exercise the change, disposable-only, fresh-rebuild, zero warnings, pasted proof. The bed-selection matrix (incl. cross-cutting fan-out by owner) is owned by `/charly-check:check` "C11 gate by change class"; see also `/charly-internals:cutover-policy`.
 
 **A mechanical pre-commit backstop is wired in every harness that roots here, and is
-separate from the R10 gate.** The `pre-commit-gate.sh` hook (`.claude/hooks/`) runs the
+separate from the C11 gate.** The `pre-commit-gate.sh` hook (`.claude/hooks/`) runs the
 CONFIGURED `golangci-lint run` on every module a commit's `*.go` change touches and blocks
 a commit that is not lint-clean (fail-open when golangci-lint is absent). It is wired as a
 `PreToolUse(Bash)` hook in `.claude/settings.json` (Claude Code, since umbrella `5e485a8`,
 2026-08-28) and via `~/.kimi-code/config.toml`, which
-delegates to `.claude/hooks/`. Where it runs, it does NOT replace the bed R10 gate (a green
+delegates to `.claude/hooks/`. Where it runs, it does NOT replace the bed C11 gate (a green
 linter proves compilation, not behaviour); it only guarantees the `golangci-lint` smoke is
 green at commit time. Doctrine: `/charly-internals:agents` "Hooks doctrine".
 
@@ -247,11 +247,11 @@ sandboxed /tmp + Go temp dirs"; see there for the diagnosis and the fix.
 
 ## Cross-References
 
-- `/charly-internals:strict-policy` — R1–R5, RDD, the forbidden-pattern catalogs (the WHAT).
+- `/charly-internals:strict-policy` — C1, C4, C5, C6, C7, RDD, the forbidden-pattern catalogs (the WHAT).
 - `/charly-internals:go` — the Go source map (file → responsibility).
 - `/charly-internals:skills` — the companion **skill↔code source-map sync audit** (docs side).
 - `/charly-internals:cutover-policy` + `/charly-internals:git-workflow` — landing the fixes.
-- `/charly-check:check` — the R10 bed gate every code cutover passes.
+- `/charly-check:check` — the C11 bed gate every code cutover passes.
 
 ## When to Use This Skill
 

@@ -2,13 +2,13 @@
 
 **The org-wide rulebook comes first and applies here in full.** It is the umbrella
 `AGENTS.md` in [opencharly/opencharly](https://github.com/opencharly/opencharly/blob/main/AGENTS.md):
-R0 Skills first and its Skill Dispatcher, Candyboxing, RDD, ADE, SDD, R1–R12,
+C0 Skills first and its Skill Dispatcher, Candyboxing, RDD, ADE, SDD, C1–C12,
 Disposable-Only Autonomy, Hard Cutover, the Acceptance checklist, landing, and AI
 attribution. Read it before acting. This file adds only the rules specific to the charly
 core — the Go kernel / plugin host in this repository — and does not restate the umbrella's.
 History belongs only in `CHANGELOG/`.
 
-## R0 for the core
+## C0 for the core
 
 Load these skills, in addition to every row the umbrella dispatcher selects, before
 touching the matching code:
@@ -66,12 +66,12 @@ types are generated with `charly task cue-gen` (`cue exp gengotypes` →
 is a no-op; any generation exception requires RCA and a live schema spike. *Detail:*
 `/charly-internals:go`.
 
-## R9 and the core Go gate
+## C10 and the core Go gate
 
 - Build the CalVer-stamped, worktree-local binary with `scripts/bootstrap-charly.sh`, invoke
   it through that worktree's `bin/`, confirm `bin/charly version` and dependency/gitlink
   consistency, and never install it as a shared binary.
-- The core gate is `go test ./...` and `go vet ./...` from `charly/`, then the R9 build
+- The core gate is `go test ./...` and `go vet ./...` from `charly/`, then the C10 build
   above. Never run bare module-wide Go commands from the superproject.
 - Runtime OS dependencies belong in the charly candy's `packaging:` section
   (`packaging/charly.yml`). Repository maintenance is the `kind: task` surface in
@@ -145,7 +145,7 @@ prose only.
   finding, not a silent pass.
 - **It is run two ways.** `charly task pin-verb-scope` runs the control and
   `charly task pin-verb-scope-proof` runs its own proof; both are steps of the
-  `check-task` R10 bed, and `.github/workflows/pin-verb-scope.yml` runs the control
+  `check-task` C11 bed, and `.github/workflows/pin-verb-scope.yml` runs the control
   in CI.
 - **The tracked tree is the INDEX, and its exemptions are ONE rule.** The tree is
   `git ls-files -s -z`: the index decides WHICH files are in scope, and each tracked
@@ -155,7 +155,7 @@ prose only.
   control (`charly/retired_build_selector_test.go`) read — so the exemptions have ONE
   home and no reader can drift on WHICH modes are exempt. Each reader parses
   that file in its own language, so a copy of the LIST in a reader would be a second
-  list, and two lists drift (R2). That file's own header specifies its grammar, and
+  list, and two lists drift (C4). That file's own header specifies its grammar, and
   the ONE HOME arm holds that: the grammar and the LIST live in that header and
   nowhere else, and every reader the file names still reads it — read the grammar
   there, never copy it here. Edit that file, never a reader's copy.

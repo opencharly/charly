@@ -109,7 +109,7 @@ pod-in-pod, cross-member `${HOST:…}` checks) — but they CANNOT ride `op.Para
 the plugin's CLOSED `#<Kind>Input` def, which the member subtree would violate. So the HOST pre-decodes the
 authored member children via the SAME `sdk/loaderkit.BuildDeployNode` recursion the builtin path uses,
 reached through the ProjectLoader seam (`loaderkit.BuildResourceMemberChildren` — ONE member-decode source of
-truth, R2) and threads the decoded subtree to
+truth, C4) and threads the decoded subtree to
 `OpLoad` via `op.Env` (`spec.StructuralKindLoadEnv{Members}`). The plugin decodes only its kind-specific scalar
 body from `op.Params` and ATTACHES the host-threaded members to its `spec.Deploy` reply — Members for a
 targetless kind (group), Children for a workload — so the reconstructed `uf.Deploy` entry is BYTE-EQUIVALENT to
@@ -167,7 +167,7 @@ See "Authoring an external COMMAND plugin" below.
   builder resolves, ValidateEgress, EmitPluginOp, localpkg). `bake_plugin:` baking is INLINE via `deploykit.EmitBakedPlugins` (the former `bake-plugins` host-builder is DELETED — no HostBuild). The rest: `overlay`
   (the pod overlay build), `step-emit` (host-coupled step fragments), `plugin-binary`
   (the F10 plugin host build), `cli` (run-any-charly-command
-  reentry), `validate-project-checks`, `remote-image-resolve`, `box-fetch-resolve` (`hostprobe` DIED with doctor's plugin-side hostfacts.go — peer InvokeProvider to verb:gpu/verb:credential; `retention-defaults` DIED at K-wave 2 cone R6 — the defaults resolve plugin-side via loaderkit.ResolveRetentionDefaultsViaExecutor; `feature` DIED at K-wave 2 cone R6 — the enumeration loads the project plugin-side via loaderkit; `render-service` DIED in the W3 B4 InvokeProvider move; `config-resolve` DIED at K-wave 2 cone R2 bank D — the consumers self-serve via loaderkit)
+  reentry), `validate-project-checks`, `remote-image-resolve`, `box-fetch-resolve` (`hostprobe` DIED with doctor's plugin-side hostfacts.go — peer InvokeProvider to verb:gpu/verb:credential; `retention-defaults` DIED at K-wave 2 cone C12 — the defaults resolve plugin-side via loaderkit.ResolveRetentionDefaultsViaExecutor; `feature` DIED at K-wave 2 cone C12 — the enumeration loads the project plugin-side via loaderkit; `render-service` DIED in the W3 B4 InvokeProvider move; `config-resolve` DIED at K-wave 2 cone C4 bank D — the consumers self-serve via loaderkit)
   (config-persist is DELETED — persist moved plugin-side to candy/plugin-vm/vm_host_persist.go), the `deploy-*-resolve` / `resolve-target-add` / `deploy-node-del-dispatch` / `deploy-plugins-connect` / `deploy-from-box` family (`deploy-members-*` DIED, K-wave W3a A4 — candy/plugin-fleet calls sdk/deploykit.BringUpMembers/TearDownMembers directly), the `loader-*` and `pod-*` (lifecycle verbs) and `pod-config-*` families, `arbiter-bracket-acquire` + `-release`, `construct-step`, `check-load-plugins`,
   `check-bed-gpu-prereq` (the ONE narrow seam surviving `check-bed`'s full dissolution, K-wave W3 B2-full — every other former responsibility moved into candy/plugin-check/bed_session.go), `check-run`. The build engine is in core TODAY — K3 build-engine
   migration inventory, not permanent core — the box-build podman DRIVE moved to candy/plugin-build in
@@ -198,11 +198,11 @@ See "Authoring an external COMMAND plugin" below.
   step** composed INSIDE a deploy (a `local:`/`vm:` target, where the install runs ON the target, not baked
   into an image) likewise EXECUTES at deploy: it lowers to an `ExternalPluginStep` IR node which the external
   `local:`/`vm:` deploy walk reaches as a host-engine step over `RunHostStep`, where the shared `invokeExternalStep`
-  dispatch (`charly/plugin_executor_reverse.go`, S4/R2) `Invoke(OpExecute)`s over the PLUGIN↔PLUGIN
+  dispatch (`charly/plugin_executor_reverse.go`, S4/C4) `Invoke(OpExecute)`s over the PLUGIN↔PLUGIN
   `InvokeProvider` leg (a nested reverse channel delegating to the SAME venue executor), so the plugin runs
   its deploy-context effect on the target and RETURNS its teardown `ReverseOp`s, which the host records to
   the ledger and replays at `charly deploy del` (record-and-replay, the SAME `spec.DeployReply` wire the
-  deploy-substrate dispatch uses — R2). Only an EXTERNAL provider is routed there (the `executorInvoker` discriminator,
+  deploy-substrate dispatch uses — C4). Only an EXTERNAL provider is routed there (the `executorInvoker` discriminator,
   satisfied SOLELY by the out-of-process `grpcProvider`); a builtin `ProvisionActor` verb keeps its in-proc
   shell path. So the verb/step class is external-capable at BOTH build (`OpEmit`, next bullet) AND deploy
   (`OpExecute`), placement-agnostic. Detail → `/charly-internals:install-plan` (the `pluginDeployTarget`

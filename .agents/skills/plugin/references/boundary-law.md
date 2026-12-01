@@ -51,7 +51,7 @@ thing stays kernel only because it is E/M/B/D, never because moving it is hard.
 **The un-gameable self-test — the "incomplete seam".** The four kernel escapes are each kind-AGNOSTIC and
 may never name a concrete kind in code. So a kernel `import` of a `spec.<Kind>` struct read for its
 fields, a `switch` on a kind word, or a per-kind Go map is BY DEFINITION an R-item that leaked — an
-**incomplete seam: a bug fixed immediately (one R10-gated cutover each), never a kept exception, never
+**incomplete seam: a bug fixed immediately (one C11-gated cutover each), never a kept exception, never
 parked as a "remaining candidate."** Those three tells are what you grep for.
 
 **The per-kind-map tell — spelled out, because it is the one most often self-excused.** A
@@ -157,7 +157,7 @@ generic `candy/plugin-fleet` `OpDeployDispatch` dispatch every substrate now sha
 existing seams a de-typing rides — no new seam is usually needed, only the consumer stops re-typing.
 
 **Every K-wave move is a generalization, not a mechanical relocation.** Moving a capability's call site
-into its owning plugin is R2 ("no duplication; generic, reusable solutions over ad-hoc patches") and
+into its owning plugin is C4 ("no duplication; generic, reusable solutions over ad-hoc patches") and
 Prioritize Clean Architecture applied to the migration itself (see the project rulebook — not restated here). In
 practice: reach for an EXISTING generic seam first (`HostBuild`, `InvokeProvider`, `OpResolve`/`OpEmit`,
 the substrate lifecycle/preresolve `InvokeProvider` legs, `OpDeployDispatch`) or build ONE generic, F11-reviewed, class-generic action noun — never a
@@ -212,7 +212,7 @@ it does not consume the sdk mechanism libraries, and it contains zero aliases/sh
    the call site into its owning plugin. → P16 gate (c): the `charly/*_aliases.go` glob is empty.
 
 **Why the seams die.** Today's oci-inspect seam (the config-resolve / config-persist seams are
-ALREADY DELETED — the consumers self-serve via `sdk/loaderkit`, K-wave 2 cone R2 bank D) exists
+ALREADY DELETED — the consumers self-serve via `sdk/loaderkit`, K-wave 2 cone C4 bank D) exists
 only because plugins could not load the project or touch the store. Once the loader is
 `sdk/loaderkit` (the kind-blind parse) and state is the flock'd,
 any-process-safe `sdk/kit` state family (`filelock.go` + `install_ledger.go` + `deployconfig.go`), a
