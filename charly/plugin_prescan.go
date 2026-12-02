@@ -88,9 +88,9 @@ var (
 	declaredKind = map[string]bool{}
 	// declaredKindAttempted records each (kind word, boundary dir) pair the connect pass has
 	// already tried in this process, so a word that cannot connect from that dir is not retried at
-	// every later walk boundary. Each retry costs two full project loads (LoadConfig +
-	// ScanAllCandyWithConfigOpts); without this record one unconnectable word cost 106 of 110 loads
-	// of a single `charly config` (opencharly/charly#1340). The key carries the DIR because the
+	// every later walk boundary. Each retry costs a full project load of that dir; without this
+	// record one unconnectable word cost 106 of 110 loads of a single `charly config`
+	// (opencharly/charly#1340). The key carries the DIR because the
 	// connect scans that dir's own candy map: a word unreachable from one project may still connect
 	// from an imported project that composes its plugin. Shares declaredDeployMu (the one lock).
 	declaredKindAttempted = map[kindConnectAttempt]bool{}
@@ -260,8 +260,8 @@ func claimKindConnects(dir string, declared []string, connected func(string) boo
 // project's declared external KIND words (F4), so a `kind: <plugin-word>` entity decodes via
 // runPluginKind during load. Called at the walk's Boundary seam AFTER the prescan and BEFORE the
 // host materialize (loaderkit.MaterializeLoadedProject, #48) decodes/folds the entity nodes.
-// The connect re-loads the project (LoadConfig +
-// ScanAllCandyWithConfigOpts → LoadUnified, which fetches @github kind candies too), so it is
+// The connect loads the boundary dir's project once (loadProject → LoadUnified, shared by its config
+// and projectLoad.scanCandies, which fetches @github kind candies too), so it is
 // GUARDED by inKindConnectPass — the nested load skips this pre-pass and DEFERS its kind nodes
 // (the materialize dispatch), so the scan succeeds; this OUTER pass then has the providers registered.
 // Best-effort + idempotent: a project with no external kind plugins (or one whose kinds are
@@ -307,11 +307,15 @@ func connectDeclaredKindPlugins(dir string) {
 // Each failure keeps its own causal message, which recordDeclaredKindConnectError retains for the
 // warn-skip that names it.
 func connectDeclaredKindsFromProject(dir string, need map[string]struct{}) error {
-	cfg, err := LoadConfig(dir)
+	proj, err := loadProject(dir)
 	if err != nil {
 		return fmt.Errorf("load project configuration: %w", err)
 	}
-	candyMap, err := ScanAllCandyWithConfigOpts(dir, cfg, spec.ResolveOpts{})
+	cfg, err := proj.config()
+	if err != nil {
+		return fmt.Errorf("load project configuration: %w", err)
+	}
+	candyMap, err := proj.scanCandies(cfg, spec.ResolveOpts{})
 	if err != nil {
 		return fmt.Errorf("scan project candies: %w", err)
 	}

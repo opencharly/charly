@@ -9,6 +9,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -50,5 +52,23 @@ func TestClaimKindConnectsTriesEachWordOncePerDir(t *testing.T) {
 	}
 	if got := claimKindConnects(t.TempDir(), []string{"served"}, func(w string) bool { return w == "served" }); len(got) != 0 {
 		t.Fatalf("a connected word was handed to the connect: %v", got)
+	}
+}
+
+// TestConnectDeclaredKindsLoadsItsDirOnce pins the opencharly/charly#1024 contract on the connect
+// pass: a declared-kind connect loads its boundary dir ONCE, sharing that load between the config
+// projection and the candy scan. It loaded the dir twice (LoadConfig, then the scan's own
+// LoadUnified), at every boundary the connect ran.
+func TestConnectDeclaredKindsLoadsItsDirOnce(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "charly.yml"), []byte("defaults: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := loadUnifiedCalls.Load()
+	if err := connectDeclaredKindsFromProject(dir, map[string]struct{}{"test-no-such-kind": {}}); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	if got := loadUnifiedCalls.Load() - before; got != 1 {
+		t.Fatalf("a declared-kind connect made %d full project loads of %s, want 1", got, dir)
 	}
 }

@@ -499,7 +499,7 @@ func TestInlineCandySourceDirIsProjectRoot(t *testing.T) {
 	if err != nil || !ok || uf == nil {
 		t.Fatalf("LoadUnified(%s): ok=%v err=%v", root, ok, err)
 	}
-	scanned, scanErr := ScanAllCandyWithConfig(root, uf.ProjectConfig())
+	scanned, scanErr := projectLoad{dir: root, uf: uf, present: ok}.scanCandies(uf.ProjectConfig(), spec.ResolveOpts{})
 	if scanErr != nil {
 		t.Fatalf("scan failed: %v", scanErr)
 	}

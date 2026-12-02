@@ -36,7 +36,11 @@ import (
 // closes.
 func hostBuildConnectPlugins(_ context.Context, req spec.ResolvedProjectRequest, _ buildEngineContext) (map[string]string, error) {
 	dir := reqDirOrCwd(req.Dir)
-	cfg, err := LoadConfig(dir)
+	proj, err := loadProject(dir)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := proj.config()
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +49,7 @@ func hostBuildConnectPlugins(_ context.Context, req spec.ResolvedProjectRequest,
 	if _, _, initCfg, derr := LoadDefaultBuildConfig(dir); derr == nil {
 		opts.InitCfg = initCfg
 	}
-	layers, err := ScanAllCandyWithConfigOpts(dir, cfg, opts)
+	layers, err := proj.scanCandies(cfg, opts)
 	if err != nil {
 		return nil, err
 	}

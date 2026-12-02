@@ -247,13 +247,17 @@ func TestDeployCompileParity_PluginRoundTrip(t *testing.T) {
 	if err := os.Chdir(parityDir); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := LoadConfig(parityDir)
+	proj, err := loadProject(parityDir)
 	if err != nil {
-		t.Fatalf("LoadConfig: %v", err)
+		t.Fatalf("loadProject: %v", err)
 	}
-	layers, err := ScanAllCandyWithConfig(parityDir, cfg)
+	cfg, err := proj.config()
 	if err != nil {
-		t.Fatalf("ScanAllCandyWithConfig: %v", err)
+		t.Fatalf("config: %v", err)
+	}
+	layers, err := proj.scanCandies(cfg, spec.ResolveOpts{})
+	if err != nil {
+		t.Fatalf("scanCandies: %v", err)
 	}
 
 	golden := loadCompileParityGolden(t, dir)

@@ -138,9 +138,13 @@ func TestScanRemoteCandies(t *testing.T) {
 }
 
 func TestScanAllCandiesNoRemote(t *testing.T) {
-	layers, err := ScanAllCandyWithConfig("testdata", nil)
+	proj, err := loadProject("testdata")
 	if err != nil {
-		t.Fatalf("ScanAllCandyWithConfig() error = %v", err)
+		t.Fatalf("loadProject() error = %v", err)
+	}
+	layers, err := proj.scanCandies(nil, spec.ResolveOpts{})
+	if err != nil {
+		t.Fatalf("scanCandies() error = %v", err)
 	}
 
 	localCandies, err := ScanCandy("testdata")

@@ -545,16 +545,16 @@ func TestCandyPortRelayMultiple(t *testing.T) {
 	}
 }
 
-// TestScanAllCandyWithConfigOpts_LocalCandyGetsInitSystemsCompletion is the choke-point pinning
+// TestProjectLoadScanCandies_LocalCandyGetsInitSystemsCompletion is the choke-point pinning
 // fixture: a LOCAL-only project (legacyScanCandiesDirScanned, zero remote refs — the early-return
-// leg of ScanAllCandyWithConfigOpts) with a packaged-service candy + a supplied opts.InitCfg must
+// leg of projectLoad.scanCandies) with a packaged-service candy + a supplied opts.InitCfg must
 // have InitSystems completed with that SAME InitCfg, exactly like a remote-arbitrated winner would.
 // Before the loaderkit.FinalizeScannedCandies choke-point consolidation, locals wrapped inside
 // legacyScanCandiesDir/ProjectCandies with NO InitCfg in scope (loaderkit.PopulateCandyInitSystem ran only
 // over the remote `winners` map) — so HasInit was unconditionally false for every local candy
 // regardless of what generate.go supplied. This test FAILS on that shape and passes on the
 // consolidated one.
-func TestScanAllCandyWithConfigOpts_LocalCandyGetsInitSystemsCompletion(t *testing.T) {
+func TestProjectLoadScanCandies_LocalCandyGetsInitSystemsCompletion(t *testing.T) {
 	dir := t.TempDir()
 	candyDir := filepath.Join(dir, "candy", "svc")
 	if err := os.MkdirAll(candyDir, 0o755); err != nil {
@@ -572,9 +572,13 @@ func TestScanAllCandyWithConfigOpts_LocalCandyGetsInitSystemsCompletion(t *testi
 		},
 	}}
 
-	layers, err := ScanAllCandyWithConfigOpts(dir, &spec.Config{}, spec.ResolveOpts{InitCfg: initCfg})
+	proj, err := loadProject(dir)
 	if err != nil {
-		t.Fatalf("ScanAllCandyWithConfigOpts: %v", err)
+		t.Fatalf("loadProject: %v", err)
+	}
+	layers, err := proj.scanCandies(&spec.Config{}, spec.ResolveOpts{InitCfg: initCfg})
+	if err != nil {
+		t.Fatalf("scanCandies: %v", err)
 	}
 	svc, ok := layers["svc"]
 	if !ok {

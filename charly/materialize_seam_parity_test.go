@@ -57,7 +57,7 @@ func TestMaterializeSeam_RealFixtureDeterministic(t *testing.T) {
 	// Sanity: the seam-routed dispatch actually populated real data, not empty maps (a silently
 	// no-op'd Materializer would still return ok=true with everything empty).
 	// box/fedora vendors NO local candies (every candy is a remote @github ref, resolved later
-	// by ScanAllCandyWithConfigOpts — not by LoadUnified's discover: fold), so only Box is
+	// by projectLoad.scanCandies — not by LoadUnified's discover: fold), so only Box is
 	// asserted non-empty here.
 	if len(uf1.Box) == 0 {
 		t.Fatal("uf1.Box is empty — the Materializer seam did not fold any images")

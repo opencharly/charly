@@ -15,7 +15,7 @@ import (
 // M-mechanism (the kernel/plugin boundary law's clause M: plugin discovery/loading/connect stays
 // core), so this seam is the entry point the plugin calls BEFORE dispatching a live check plan
 // whose verbs may need an out-of-process candy connected. It runs the UNCHANGED core engine
-// (resolveCheckRunnerContext: ScanAllCandyWithConfigOpts + collectReferencedPluginWords +
+// (resolveCheckRunnerContext: projectLoad.scanCandies + collectReferencedPluginWords +
 // loadProjectPlugins, charly/check_cmd.go) as a pure SIDE EFFECT on this process's own
 // providerRegistry — every subsequent InvokeProvider call in this same `charly check run`
 // invocation then resolves. Class-generic action noun "check-load-plugins" (F11 — never a
@@ -30,13 +30,17 @@ func hostBuildCheckLoadPlugins(_ context.Context, req spec.CheckLoadPluginsReque
 			return spec.CheckLoadPluginsReply{}, err
 		}
 	}
-	cfg, err := LoadConfig(dir)
+	proj, err := loadProject(dir)
 	if err != nil {
 		// Best-effort, mirroring resolveCheckRunnerContext's own graceful degrade: an unresolvable
 		// plugin fails loudly later, at actual verb dispatch, never here.
 		return spec.CheckLoadPluginsReply{}, fmt.Errorf("check-load-plugins: %w", err)
 	}
-	resolveCheckRunnerContext(req.Name, dir, cfg)
+	cfg, err := proj.config()
+	if err != nil {
+		return spec.CheckLoadPluginsReply{}, fmt.Errorf("check-load-plugins: %w", err)
+	}
+	resolveCheckRunnerContext(req.Name, proj, cfg)
 	return spec.CheckLoadPluginsReply{}, nil
 }
 

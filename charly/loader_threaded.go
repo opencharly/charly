@@ -6,6 +6,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"cuelang.org/go/cue"
 	"github.com/opencharly/spec/spec"
@@ -511,21 +512,23 @@ func noCharlyYmlErr(dir string) error {
 // gates, walk, materialize, venue flatten, member fold, descent stamp, the validation chain) lives
 // in loaderkit, driven by the plugin.
 func LoadUnified(dir string) (*spec.UnifiedFile, bool, error) {
+	loadUnifiedCalls.Add(1)
 	return requireProjectLoader().LoadUnified(dir, hostLoaderExecutor{})
 }
+
+// loadUnifiedCalls counts this process's full project loads. Each one walks and materializes the
+// whole project, so the count is the load-path cost a test can bound (opencharly/charly#1024).
+var loadUnifiedCalls atomic.Int64
 
 // LoadConfig reads charly.yml and returns the spec.Config (defaults + boxes) projection. Mode purity
 // preserved: this reads the PROJECT charly.yml only and never merges the per-host charly.yml overlay.
 // Deploy-mode commands must call LoadDeployConfig + MergeDeployOntoMetadata explicitly.
 func LoadConfig(dir string) (*spec.Config, error) {
-	uf, present, err := LoadUnified(dir)
+	p, err := loadProject(dir)
 	if err != nil {
-		return nil, fmt.Errorf("loading charly.yml: %w", err)
+		return nil, err
 	}
-	if !present {
-		return nil, noCharlyYmlErr(dir)
-	}
-	return uf.ProjectConfig(), nil
+	return p.config()
 }
 
 // LoadBuildConfigForBox loads the distro, builder and init vocabularies for the project at dir, via
