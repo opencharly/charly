@@ -584,6 +584,16 @@ func TestReleaseWorkflowPublishesEveryArchitecture(t *testing.T) {
 				t.Errorf("release-binary.yml does not upload %q — the %s artifact would be built but never published", asset, a)
 			}
 		}
+		// 7. Each welded plugin's candy ships beside its binary in this arch's
+		// tarball dir, so the packager can union the OS packages the plugin declares
+		// into every variant that lists it (D-CANDY-6, opencharly/sdk#679).
+		candyDir := "bin/plugins"
+		if suf := pluginDirSuffix(a); suf != "" {
+			candyDir += "-" + suf
+		}
+		if candy := candyDir + "/$p.candy.yml"; !strings.Contains(src, candy) {
+			t.Errorf("release-binary.yml never writes %q — the %s tarball would ship no plugin candies to union", candy, a)
+		}
 	}
 
 }
