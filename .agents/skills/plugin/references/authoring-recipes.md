@@ -120,7 +120,10 @@ FLAT kind carrying member children is a HARD error (never a silent drop). The pa
 under a recognized external STRUCTURAL kind (`externalKindMayNestMembers`), core non-resource kinds stay guarded.
 Reference (out-of-process-only): `candy/plugin-example-structkind` (decodes deploy-config scalars from
 `op.Params`, attaches host-threaded members); the host fold is `runPluginKind` (`/charly-internals:go`); the
-byte-equivalence witness is `TestExternalStructKind_StructuralDecode` + the `check-structkind` runtime bed.
+byte-equivalence witness is `TestExternalStructKind_StructuralDecode`. A structural kind with no deploy traits is
+targetless by construction (the loader sets a node's target from its kind's deploy traits), so it can be loaded and
+folded but never deployed: DESIGN admits no targetless node (spec#105). Its former runtime bed `check-structkind` was
+retired for that reason (opencharly/charly#1348).
 
 **Rich-value variant (C2-substrate + C2-candy — the HOST-pre-decode+ECHO case).** The `op.Params`-decode above
 works for a kind whose value is SCALAR-simple (group's `#GroupInput`). The substrate kinds
