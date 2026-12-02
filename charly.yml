@@ -3571,7 +3571,7 @@ docs:
         # output — the hand-authored doc tree the generated pages are spliced
         # into (the generator leaves non-owned trees untouched).
         output:
-            hand_authored: [start, concepts, guides]
+            hand_authored: [dock, drawing-office, forge, inspection, perimeter, shipping, operator, machine-shop, media-room]
 
 # This bed exercises documentation discovery, not host installation. Its only
 # writes are retained generation inputs, caches and output below .check/.
