@@ -12,7 +12,7 @@ import (
 // moved to sdk/deploykit/labels_singular_test.go with ExtractMetadata, K3-rem.)
 func TestLabelConstantsAreSingular(t *testing.T) {
 	pairs := []struct{ got, want string }{
-		{spec.LabelPort, "ai.opencharly.port"},
+		{spec.LabelEndpoint, "ai.opencharly.endpoint"},
 		{spec.LabelVolume, "ai.opencharly.volume"},
 		{spec.LabelAlias, "ai.opencharly.alias"},
 		{spec.LabelHook, "ai.opencharly.hook"},
@@ -21,7 +21,6 @@ func TestLabelConstantsAreSingular(t *testing.T) {
 		{spec.LabelService, "ai.opencharly.service"},
 		{spec.LabelSkill, "ai.opencharly.skill"},
 		{spec.LabelEnvCandy, "ai.opencharly.env_candy"},
-		{spec.LabelPortProto, "ai.opencharly.port_proto"},
 		{spec.LabelCandyVersion, "ai.opencharly.candy_version"},
 		{spec.LabelPlatformFormat, "ai.opencharly.platform.format"},
 		{spec.LabelBuilderUse, "ai.opencharly.builder.use"},

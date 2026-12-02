@@ -179,7 +179,7 @@ func hostBuildPodLifecycle(_ context.Context, req spec.PodLifecycleRequest, _ bu
 			return spec.PodLifecycleReply{}, perr
 		}
 		opts := podStartOpts{
-			Env: p.Env, EnvFile: p.EnvFile, Port: p.Port, VolumeFlag: p.VolumeFlag,
+			Env: p.Env, EnvFile: p.EnvFile, Publish: p.Publish, VolumeFlag: p.VolumeFlag,
 			Bind: p.Bind, NoAutoDetect: p.NoAutoDetect,
 		}
 		err := dispatchAndRunLifecycle("start", req.Node, req.Box, req.Instance, func(lt spec.LifecycleTarget) error {

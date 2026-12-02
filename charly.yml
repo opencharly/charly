@@ -122,7 +122,6 @@ vm:
             mode: user
         ssh:
             user: fedora
-            port_auto: true
             key_source: generate
         cloud_init:
             package:
@@ -153,21 +152,12 @@ k3s-vm:
         firmware: bios
         network:
             mode: user
-            # `port_forwards` (plural) is the canonical key — VmNetwork.PortForwards
-            # (yaml:"port_forwards"). The host side is the `auto` sentinel: the host
-            # port is auto-allocated at vm-create (persisted in vm_state, the sibling
-            # of ssh.port_auto), so the two beds sharing this entity (check-k3s-vm +
-            # check-k8s-deploy) never collide on a hardcoded host port — the
-            # concurrent host-port collision this feature removed. k3s_post rewrites the
-            # retrieved kubeconfig's :6443 to the allocated host port from vm_state automatically.
-            port_forwards:
-                - "auto:6443"
+            # The k3s API (guest :6443) is NOT declared here: a template names no host port. Each
+            # deployment of this template provides it as the `k8s-api` endpoint and publishes it
+            # (DESIGN D-PUB-1, D-CAP-3), so the beds sharing this entity each get their own
+            # derived host port; k3s_post rewrites the retrieved kubeconfig's :6443 to it.
         ssh:
-            # port_auto auto-allocates the host SSH port at create (was a fixed
-            # 2225 chosen to dodge collisions — port_auto does that automatically).
-            # This bed is also the R10 for the ssh.port_auto feature: the entire
-            # k3s deploy connects over SSH on the auto-allocated port.
-            port_auto: true
+            # The host ssh port is the deployment's `ssh` publication, derived per deployment.
             key_source: generate
         cloud_init:
             timezone: UTC
@@ -211,7 +201,6 @@ eval-vm:
         machine: q35
         firmware: bios
         ssh:
-            port_auto: true
             key_source: generate
         cloud_init:
             timezone: UTC
@@ -249,7 +238,6 @@ eval-host-vm:
         machine: q35
         firmware: bios
         ssh:
-            port_auto: true
             key_source: generate
         cloud_init:
             timezone: UTC
@@ -283,7 +271,6 @@ charly-vm:
         machine: q35
         firmware: bios
         ssh:
-            port_auto: true
             key_source: generate
         cloud_init:
             timezone: UTC
@@ -566,19 +553,21 @@ kimi:
 check-k3s-vm:
     vm:
         from: k3s-vm
+        # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
+        provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
         disposable: true
         # Cap every check-bed VM: 2 vCPU / 2G RAM is sufficient for all beds.
         cpu: 2
         ram: 2G
         lifecycle: dev
         description: >-
-            Sole deterministic proof of the external-vm-deploy->kubernetes end-to-end path and the full 13-method kubernetes probe surface against a real k3s control plane, and the R10 for ssh.port_auto. A disposable libvirt Arch cloud VM (an auto-allocated host->guest 6443 forward, charly installed post-boot via the vm substrate (EnsureCharlyInGuest)) overlays k3s-server over SSH, then runs guest command/process/port/file probes plus the full kubernetes suite (nodes/wait-nodes/pods/wait-ready/addons/ingressclass/storageclass/raw/service) against its own dedicated per-deploy-domain-scoped cluster context (cluster: "check-k3s-vm-ctx" — task #18: each bed sharing the k3s-vm entity gets its OWN kind:kubernetes profile pinned to its OWN collision-free kubeconfig context, since DEPLOY_NAME cannot distinguish sibling VM beds sharing one entity), an agent-check matching probe, and a host-side charly status --json (status-shows-vm).
+            Sole deterministic proof of the external-vm-deploy->kubernetes end-to-end path and the full 13-method kubernetes probe surface against a real k3s control plane, and the R10 for VM publication. A disposable libvirt Arch cloud VM (its `k8s-api` endpoint published on a derived host port, charly installed post-boot via the vm substrate (EnsureCharlyInGuest)) overlays k3s-server over SSH, then runs guest command/process/port/file probes plus the full kubernetes suite (nodes/wait-nodes/pods/wait-ready/addons/ingressclass/storageclass/raw/service) against its own dedicated per-deploy-domain-scoped cluster context (cluster: "check-k3s-vm-ctx" — task #18: each bed sharing the k3s-vm entity gets its OWN kind:kubernetes profile pinned to its OWN collision-free kubeconfig context, since DEPLOY_NAME cannot distinguish sibling VM beds sharing one entity), an agent-check matching probe, and a host-side charly status --json (status-shows-vm).
         add_candy:
             - k3s-server
         env:
-            # The host port is auto-allocated (network.port_forwards: ["auto:6443"]);
-            # k3s_post rewrites the retrieved kubeconfig's :6443 to the allocated host
-            # port from vm_state automatically, so NO hardcoded K3S_KUBECONFIG_SERVER
+            # The host port is this deployment's `k8s-api` publication (derived, D-PUB-3);
+            # k3s_post rewrites the retrieved kubeconfig's :6443 to that published
+            # port automatically, so NO hardcoded K3S_KUBECONFIG_SERVER
             # override is set (a fixed value would force a stale port). K3S_SERVER_HOSTNAME
             # stays for the tls-san / hostname rewrite.
             K3S_SERVER_HOSTNAME: 127.0.0.1
@@ -737,6 +726,8 @@ check-k3s-vm:
 check-helm-vm:
     vm:
         from: k3s-vm
+        # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
+        provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
         disposable: true
         # Cap every check-bed VM: 2 vCPU / 2G RAM is sufficient for all beds.
         cpu: 2
@@ -749,9 +740,9 @@ check-helm-vm:
             - kubernetes
             - helm-chart
         env:
-            # The host port is auto-allocated (network.port_forwards: ["auto:6443"]);
-            # k3s_post rewrites the retrieved kubeconfig's :6443 to the allocated host
-            # port from vm_state automatically, so NO hardcoded K3S_KUBECONFIG_SERVER
+            # The host port is this deployment's `k8s-api` publication (derived, D-PUB-3);
+            # k3s_post rewrites the retrieved kubeconfig's :6443 to that published
+            # port automatically, so NO hardcoded K3S_KUBECONFIG_SERVER
             # override is set. K3S_SERVER_HOSTNAME stays for the tls-san / hostname
             # rewrite.
             K3S_SERVER_HOSTNAME: 127.0.0.1
@@ -857,7 +848,6 @@ check-kubevirt-vm-box:
         firmware: bios
         ssh:
             user: arch
-            port_auto: true
             key_source: generate
         cloud_init:
             timezone: UTC
@@ -898,6 +888,8 @@ check-kubevirt-vm-ctx:
 check-kubevirt-vm:
     vm:
         from: k3s-vm
+        # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
+        provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
         disposable: true
         cpu: 2
         # 8G: the 4G node's ~3.8G allocatable could not fit a 2G guest VMI alongside
@@ -1006,6 +998,8 @@ check-kubevirt-vm:
 check-kubevirt-operator:
     vm:
         from: k3s-vm
+        # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
+        provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
         disposable: true
         cpu: 2
         ram: 4G
@@ -1164,10 +1158,12 @@ check-k8s-deploy:
     # and group check-live runs them only after BOTH members are up).
     vm:
         from: k3s-vm
+        # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
+        provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
         add_candy:
             - k3s-server
         env:
-            # Host port auto-allocated (port_forwards: ["auto:6443"]); k3s_post
+            # Host port = the `k8s-api` publication (derived, D-PUB-3); k3s_post
             # rewrites the kubeconfig to the allocated port from vm_state
             # automatically — no hardcoded K3S_KUBECONFIG_SERVER (cf. check-k3s-vm).
             K3S_SERVER_HOSTNAME: 127.0.0.1
@@ -3305,7 +3301,6 @@ r10-vm:
             mode: user
         ssh:
             user: fedora
-            port_auto: true
             key_source: generate
         cloud_init:
             package:
