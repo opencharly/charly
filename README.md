@@ -1,6 +1,5 @@
 # OpenCharly
 
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/opencharly/charly)
 [![Docs](https://img.shields.io/badge/docs-opencharly.ai-blue)](https://opencharly.ai)
 
 **The Agentic DevOps Factory for you and your agents.**
@@ -374,7 +373,6 @@ has the full development model.
 | something is broken | [Troubleshooting](https://opencharly.ai/guides/troubleshooting/) |
 | who charly is | [Our soul](https://github.com/opencharly/opencharly/blob/main/SOUL.md) |
 | why the project looks like this | [The vision](https://github.com/opencharly/opencharly/blob/main/VISION.md) · [What it is reacting to](https://github.com/opencharly/opencharly/blob/main/GRIEVANCES.md) · [Liberation](https://github.com/opencharly/opencharly/blob/main/LIBERATION.md) |
-| to ask questions about the code | [DeepWiki](https://deepwiki.com/opencharly/charly) |
 | dated history | [`CHANGELOG/`](CHANGELOG/README.md), one file per CalVer version |
 
 ## License
