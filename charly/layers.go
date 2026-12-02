@@ -47,34 +47,83 @@ import (
 // form (W9: the type-Candy move — core never holds a concrete Candy struct; every
 // candy is a spec.CandyModel + spec.CandyView pair scanned by the registered loader
 // plugin's typed CandyScanner seam, then wrapped via deploykit.NewSpecCandyModel).
-// Delegates to scanLocalCandies + the ONE choke point (FinalizeScannedCandies, reached via the
-// ProjectLoader seam, no InitCfg in scope for a standalone call) — see ScanAllCandyWithConfigOpts's
+// Delegates to projectLoad.localCandies + the ONE choke point (FinalizeScannedCandies, reached via
+// the ProjectLoader seam, no InitCfg in scope for a standalone call) — see projectLoad.scanCandies's
 // doc comment for why a local candy is NEVER wrapped anywhere else.
 func ScanCandy(dir string) (map[string]spec.CandyReader, error) {
-	scanned, err := scanLocalCandies(dir)
+	p, err := loadProject(dir)
+	if err != nil {
+		return nil, err
+	}
+	scanned, err := p.localCandies()
 	if err != nil {
 		return nil, err
 	}
 	return requireProjectLoader().FinalizeScannedCandies(scanned, nil), nil
 }
 
-// scanLocalCandies is the UNWRAPPED local-scan dispatcher — the ONE place every construction
-// path (ScanCandy directly, or ScanAllCandyWithConfigOpts combining locals with remote winners)
-// gets a project's local candies as pre-completion, pre-finalize spec.ScannedCandy values, so
-// completion (RunOps + InitSystems, the latter opts.InitCfg-gated) always runs at the SAME final
-// choke point a remote candy goes through — never earlier, never with a different InitCfg.
-func scanLocalCandies(dir string) (map[string]spec.ScannedCandy, error) {
+// projectLoad is ONE LoadUnified of a project dir, shared by its config projection and its candy
+// scan. A caller that needs both — every plugin connect, the check runner, the build engine — loads
+// the project once through it instead of loading it for the config and again for the scan
+// (opencharly/charly#1024: each declared-kind connect loaded its boundary dir twice).
+type projectLoad struct {
+	dir     string
+	uf      *spec.UnifiedFile
+	present bool
+}
+
+// loadProject loads the project at dir once.
+func loadProject(dir string) (projectLoad, error) {
 	uf, present, err := LoadUnified(dir)
 	if err != nil {
-		return nil, fmt.Errorf("loading charly.yml: %w", err)
+		return projectLoad{}, fmt.Errorf("loading charly.yml: %w", err)
 	}
-	if present {
-		if err := ApplyDiscover(uf, dir); err != nil {
+	return projectLoad{dir: dir, uf: uf, present: present}, nil
+}
+
+// config returns the project's spec.Config projection (defaults + boxes), or the no-charly.yml
+// error when dir holds no project.
+func (p projectLoad) config() (*spec.Config, error) {
+	if !p.present {
+		return nil, noCharlyYmlErr(p.dir)
+	}
+	return p.uf.ProjectConfig(), nil
+}
+
+// scanCandies scans the project's local and remote candies into their FINAL wrapped
+// spec.CandyReader form, from this load. Collects remote refs from @-prefixed candy references and
+// auto-downloads repos. opts is forwarded to CollectRemoteRefsOpts so a build with
+// `--include-disabled <name>` also fetches the named disabled image's remote candies — keeping the
+// FETCH set aligned with the RESOLVE set.
+//
+// Internally the whole scan→fetch→qualify→arbitrate pipeline (W9) carries each candidate as a
+// mutable (spec.CandyModel, spec.CandyView, spec.CandyRefs) triple (spec.ScannedCandy) in place of
+// the pre-move *Candy — the RICH CandyRefEntry form survives through remote-sibling qualification.
+// LOCAL candies stay UNWRAPPED here too (localCandies, not ScanCandy) so opts.InitCfg reaches them
+// at the SAME loaderkit.FinalizeScannedCandies choke point the remote winners go through — a
+// local-only project must complete InitSystems/RunOps identically to one with remote candies,
+// never via a separate, InitCfg-less wrap.
+func (p projectLoad) scanCandies(cfg *spec.Config, opts spec.ResolveOpts) (map[string]spec.CandyReader, error) {
+	localScanned, err := p.localCandies()
+	if err != nil {
+		return nil, err
+	}
+	return scanCandyFromLocal(localScanned, cfg, opts)
+}
+
+// localCandies is the UNWRAPPED local-scan dispatcher — the ONE place every construction path
+// (ScanCandy directly, or scanCandies combining locals with remote winners) gets a project's local
+// candies as pre-completion, pre-finalize spec.ScannedCandy values, so completion (RunOps +
+// InitSystems, the latter opts.InitCfg-gated) always runs at the SAME final choke point a remote
+// candy goes through — never earlier, never with a different InitCfg.
+func (p projectLoad) localCandies() (map[string]spec.ScannedCandy, error) {
+	if p.present {
+		if err := ApplyDiscover(p.uf, p.dir); err != nil {
 			return nil, fmt.Errorf("discover: %w", err)
 		}
-		return projectCandiesScanned(uf, dir)
+		return projectCandiesScanned(p.uf, p.dir)
 	}
-	return legacyScanCandiesDirScanned(dir)
+	return legacyScanCandiesDirScanned(p.dir)
 }
 
 // legacyScanCandiesDirScanned is the pre-unified filesystem walk's UNWRAPPED body. Kept for test
@@ -110,45 +159,11 @@ func legacyScanCandiesDirScanned(dir string) (map[string]spec.ScannedCandy, erro
 // rule lives in the shared fabric module both sides import instead of being duplicated across the
 // boundary. See its doc comment there for the pinned-remote-dep rationale.
 
-// ScanAllCandyWithConfig is the default-opts wrapper (enabled images only)
-// around ScanAllCandyWithConfigOpts. Most call sites (deploy-mode, runtime,
-// inspect) want enabled-only scanning and keep this two-arg form.
-func ScanAllCandyWithConfig(dir string, cfg *spec.Config) (map[string]spec.CandyReader, error) {
-	return ScanAllCandyWithConfigOpts(dir, cfg, spec.ResolveOpts{})
-}
-
-// ScanAllCandyWithConfigOpts scans local and remote candies, returning each in its
-// FINAL wrapped spec.CandyReader form. Collects remote refs from @-prefixed candy
-// references and auto-downloads repos. opts is forwarded to CollectRemoteRefsOpts so
-// a build with `--include-disabled <name>` also fetches the named disabled image's
-// remote candies — keeping the FETCH set aligned with the RESOLVE set.
-//
-// Internally the whole scan→fetch→qualify→arbitrate pipeline (W9) carries each
-// candidate as a mutable (spec.CandyModel, spec.CandyView, spec.CandyRefs) triple
-// (spec.ScannedCandy) in place of the pre-move *Candy — the RICH CandyRefEntry form
-// survives through remote-sibling qualification. LOCAL candies stay UNWRAPPED here
-// too (scanLocalCandies, not ScanCandy) so opts.InitCfg reaches them at the SAME
-// loaderkit.FinalizeScannedCandies choke point the remote winners go through — a local-only
-// project (or the early-return below) must complete InitSystems/RunOps identically
-// to one with remote candies, never via a separate, InitCfg-less wrap. The one
-// exception is the throwaway wrap CollectRemoteRefsOpts needs (it walks Require/
-// IncludedCandy edges, unaffected by initCfg) — loaderkit.FinalizeScannedCandies never mutates
-// its input map (each candidate is completed off a range-loop COPY), so calling it
-// twice (once throwaway, once final) is safe and cheap.
-func ScanAllCandyWithConfigOpts(dir string, cfg *spec.Config, opts spec.ResolveOpts) (map[string]spec.CandyReader, error) {
-	// 1. Scan local candies (unwrapped — see doc comment above).
-	localScanned, err := scanLocalCandies(dir)
-	if err != nil {
-		return nil, err
-	}
-	return scanCandyFromLocal(localScanned, cfg, opts)
-}
-
-// scanCandyFromLocal is ScanAllCandyWithConfigOpts's step-2-onward body (remote-ref collect,
+// scanCandyFromLocal is projectLoad.scanCandies's step-2-onward body (remote-ref collect,
 // fix-point fetch, per-entity-version arbitration, host-completion + finalize) — now a THIN host
 // wrapper (K3 U4-b) that builds the ScanSeams host-coupled legs and delegates the pure fix-point to
 // the loaderkit scan mechanism through the ProjectLoader seam (requireProjectLoader). The ROOT
-// project's ScanAllCandyWithConfigOpts calls this with its own (localScanned, cfg); the
+// project's projectLoad.scanCandies calls this with its own (localScanned, cfg); the
 // namespaced-box resolve used to call it too (via the deleted host namespaced-box fill), but that
 // whole walk now runs plugin-side — candy/plugin-build's fillNamespacedBoxes calls
 // loaderkit.ScanCandyFromLocal over inputs it scans and collects itself.

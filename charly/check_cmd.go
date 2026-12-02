@@ -35,7 +35,8 @@ import (
 // populated CandyDirs, so such a check passed under check live yet failed to anchor
 // ("0 candies scanned") under feature run. Any RunModeLive runner that executes a baked plan
 // MUST fold its result into the RunnerConfig (CandyDirs + CandyScanErr).
-func resolveCheckRunnerContext(box, dir string, cfg *spec.Config) checkRunnerContext {
+func resolveCheckRunnerContext(box string, proj projectLoad, cfg *spec.Config) checkRunnerContext {
+	dir := proj.dir
 	// Scan the RESOLVED candy set ONCE (local + @github-fetched): it carries each
 	// candy's SourceDir (committed-artifact anchoring) AND its `plugin:` block, so one
 	// scan feeds BOTH consumers (R3). A box that vendors all its candies via @github
@@ -60,7 +61,7 @@ func resolveCheckRunnerContext(box, dir string, cfg *spec.Config) checkRunnerCon
 		// composition the arbiter treats as SILENT). Never a constant label (#739).
 		addCandy = append(addCandy, spec.ExtraCandyRef{Ref: ref})
 	}
-	candyMap, scanErr := ScanAllCandyWithConfigOpts(dir, cfg, spec.ResolveOpts{ExtraCandyRefs: addCandy})
+	candyMap, scanErr := proj.scanCandies(cfg, spec.ResolveOpts{ExtraCandyRefs: addCandy})
 	if scanErr != nil {
 		return checkRunnerContext{CandyScanErr: fmt.Errorf("scanning candy source dirs: %w", scanErr)}
 	}

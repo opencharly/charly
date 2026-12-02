@@ -667,7 +667,7 @@ func connectBakedPlugin(class ProviderClass, word, parent string) (Provider, boo
 // connectPluginByWord resolves the Provider for (class, word), lazily connecting it by any
 // available means: (1) already-registered or a BAKED binary (connectBakedPlugin), then
 // (2) BUILT from the project's candy source on a dev host with the repo checked out (the
-// LoadConfig → ScanAllCandyWithConfigOpts → loadProjectPlugins scan, scoped to this one word so
+// LoadConfig → projectLoad.scanCandies → loadProjectPlugins scan, scoped to this one word so
 // only the referenced plugin is built). The project dir is the post-chdir cwd (main resolved
 // -C/--dir/--repo before dispatch). Returns (nil,false) on any failure — surfaced loudly by the
 // caller (the credential store adapter). The ONE on-demand plugin-connect entry point for a word
@@ -737,7 +737,11 @@ func connectPluginByWordRef(class ProviderClass, word, parent, extraRef string) 
 	if err != nil {
 		return nil, false
 	}
-	cfg, cerr := LoadConfig(dir)
+	proj, perr := loadProject(dir)
+	if perr != nil {
+		return nil, false
+	}
+	cfg, cerr := proj.config()
 	if cerr != nil {
 		return nil, false
 	}
@@ -754,7 +758,7 @@ func connectPluginByWordRef(class ProviderClass, word, parent, extraRef string) 
 		passes = append(passes, spec.ResolveOpts{ExtraCandyRefs: []spec.ExtraCandyRef{{Ref: ref}}})
 	}
 	for _, opts := range passes {
-		candyMap, scanErr := ScanAllCandyWithConfigOpts(dir, cfg, opts)
+		candyMap, scanErr := proj.scanCandies(cfg, opts)
 		if scanErr != nil || candyMap == nil {
 			continue
 		}
@@ -1104,7 +1108,7 @@ func pluginProvidesReferencedWord(providers []string, refs map[string]struct{}) 
 // loadProjectPlugins gates every builtin plugin unit's schema (process-start pass)
 // and connects the out-of-tree plugin candies the work at hand REFERENCES (the words
 // in refs) before checks/deploys/builds dispatch to their providers. It takes the
-// scanned set (ScanAllCandyWithConfig) — which, unlike LoadUnified's project-local
+// scanned set (projectLoad.scanCandies) — which, unlike LoadUnified's project-local
 // Candy map, includes @github-fetched candies and carries each candy's own .SourceDir
 // + .Plugin (so a box that vendors all its candies via @github, like box/<distro>,
 // still loads its plugins). refs (from collectReferencedPluginWords) SCOPES the load:
@@ -1152,9 +1156,9 @@ func resolveMergedDeployTree(dir string) (map[string]spec.DeployNode, error) {
 // path (loadDeployPlugins) both need (R3 — one helper, both paths):
 //
 //   - addCandy: the deploy's `add_candy:` refs. The project candy scan
-//     (ScanAllCandyWithConfig) collects only IMAGE-closure candies (CollectRemoteRefs
+//     (projectLoad.scanCandies) collects only IMAGE-closure candies (CollectRemoteRefs
 //     walks base/builder/require edges); add_candy candies are NOT in that set, so both
-//     callers feed these to ScanAllCandyWithConfigOpts' ExtraCandyRefs to fetch them.
+//     callers feed these to projectLoad.scanCandies' ExtraCandyRefs to fetch them.
 //   - refWords: the plugin WORDS the node references DIRECTLY — its substrate kind (an
 //     external deploy-substrate plugin word, e.g. `exampledeploy`) + every inline
 //     Op.Plugin in its FLATTENED plan. flattenVenuesByPosition hoists member/nested steps
@@ -1347,7 +1351,7 @@ func resolveDeployNodeByPath(tree map[string]spec.DeployNode, name string) (*spe
 // loadDeployPlugins connects the project's OUT-OF-TREE plugin candies BEFORE a
 // deploy verb resolves the target, so a deploy whose SUBSTRATE / step / verb is
 // served by an external provider resolves out-of-process. It scans the WHOLE
-// project (ScanAllCandyWithConfigOpts) but loads ONLY the plugin candies the
+// project (projectLoad.scanCandies) but loads ONLY the plugin candies the
 // deployment REFERENCES (perf-scoped): collectReferencedPluginWords unions the
 // candy/box plans + candy external_builder selections, and deployNodePluginContext
 // adds the deploy's OWN references — its substrate kind + the inline Op.Plugin words
@@ -1371,13 +1375,17 @@ func resolveDeployNodeByPath(tree map[string]spec.DeployNode, name string) (*spe
 // resolution moving to candy/plugin-fleet, K-wave 2 cone R2 bank C) and called directly by two
 // more core files (pod_lifecycle_verb.go, update_deploy_dispatch.go).
 func loadDeployPlugins(dir, deployName string, extraAddCandy []spec.ExtraCandyRef) error {
-	cfg, cerr := LoadConfig(dir)
+	proj, cerr := loadProject(dir)
+	if cerr != nil {
+		return fmt.Errorf("load plugin configuration: %w", cerr)
+	}
+	cfg, cerr := proj.config()
 	if cerr != nil {
 		return fmt.Errorf("load plugin configuration: %w", cerr)
 	}
 	addCandy, refWords := deployNodePluginContext(cfg, dir, deployName)
 	extra := append(append([]spec.ExtraCandyRef(nil), extraAddCandy...), addCandy...)
-	candyMap, scanErr := ScanAllCandyWithConfigOpts(dir, cfg, spec.ResolveOpts{ExtraCandyRefs: extra})
+	candyMap, scanErr := proj.scanCandies(cfg, spec.ResolveOpts{ExtraCandyRefs: extra})
 	if scanErr != nil {
 		return fmt.Errorf("scan deploy plugins: %w", scanErr)
 	}
