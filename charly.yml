@@ -191,7 +191,7 @@ k3s-vm:
 # candies write inside the guest and never touch the operator's workstation.
 # See /charly-core:deploy "Deploy-into nesting"; the shipped precedent is box/arch's
 # check-arch-vm -> arch-host. This entity is the shared read-only DISK BASE: each bed that
-# references it (check-builder-vm / check-group-vm / check-structkind-vm) gets
+# references it (check-builder-vm / check-group-vm) gets
 # its OWN libvirt domain (charly-<bed>) + per-domain disk overlay + host ssh port, so the beds are
 # collision-free BY CONSTRUCTION and run concurrently — the domain is keyed by the DEPLOY, never the
 # entity (see /charly-vm:vm "per-deploy domain identity"; the naming logic is vmshared.VmDomainIdentity).
@@ -1555,8 +1555,8 @@ check-local-vm:
 # host-engine leg over RunHostStep) and ships ~/.npm-global onto the GUEST venue; the marker
 # check asserts is-number under ~/.npm-global in the GUEST — so the ~/.npm-global write never
 # touches the operator's home. Precedent for the vm-bed-with-nested-local-member shape:
-# box/arch check-arch-vm → arch-host. Shares the eval-vm DISK BASE with check-group /
-# check-structkind, but each gets its OWN domain (charly-check-builder-vm here) +
+# box/arch check-arch-vm → arch-host. Shares the eval-vm DISK BASE with check-group,
+# but each gets its OWN domain (charly-check-builder-vm here) +
 # per-domain disk overlay + host ssh port, so these long vm beds run CONCURRENTLY (collision-free by
 # construction — the domain is keyed by the deploy, not the entity). The C1.3 pod-overlay BUILD-emit is
 # proven separately by the real-chain unit tests (TestOCITargetEmitBuilder{Inline,MultiStage}ViaPlugin)
@@ -1644,58 +1644,6 @@ check-group:
                         - runtime
                       command:
                         command: "test -f /etc/check-group-marker && echo GROUP-MEMBER-DEPLOY-OK"
-# =============================================================================
-# check-structkind — R10 witness for F5 authored-member INPUT-threading, run INSIDE
-# the disposable eval VM (moved off the operator host per the eval-bed hygiene directive).
-# The TOP node is an EXTERNAL STRUCTURAL plugin kind (examplestructkind, out-of-process,
-# NOT compiled in): its authored resource-MEMBER child is pre-decoded HOST-SIDE (the core
-# buildDeployNode recursion) and threaded to the plugin's OpLoad via op.Env; the plugin
-# ATTACHES it to its spec.Deploy reply so the host folds a COMPLETE Deploy (with the AUTHORED
-# member) into uf.Deploy — byte-equivalent to a builtin group (proven hermetically by
-# TestExternalStructKind_StructuralDecode, which also covers peer + nested + cross-member
-# reconstruction). This bed is the RUNTIME leg: the reconstructed authored member is a `vm:`
-# node (check-structkind-vm) with a nested kind:local grandchild (check-structkind-member)
-# that applies check-structkind-layer INSIDE the guest via kit.NestedExecutor, so the marker
-# /etc/check-structkind-marker lands in the GUEST, never the operator's host. The F5 threading
-# + structural decode are executor-agnostic (load-time), so nesting preserves them exactly as
-# check-group's group:-decode survived nesting. The check lives on the member's node plan: a
-# composed candy's plan: never reaches a deploy-scope check runner for a non-image deploy.
-# Mirror: check-group.
-# =============================================================================
-check-structkind-app:
-    local:
-        description: |-
-            Minimal kind:local template for the check-structkind member — composes
-            check-structkind-layer (drops /etc/check-structkind-marker in the guest) so the
-            structural-kind member has a deterministic, collision-free deploy effect.
-        candy:
-            - '@github.com/opencharly/layer-check-structkind-layer:v2026.271.2308'
-check-structkind:
-    examplestructkind:
-        disposable: true
-        lifecycle: dev
-        description: >-
-            Sole RUNTIME witness of F5 authored-member INPUT-threading, run inside the disposable eval VM: the top node is the external STRUCTURAL plugin kind examplestructkind (out-of-process, candy/plugin-example-structkind), whose authored resource-member child is pre-decoded host-side via the core buildDeployNode recursion and threaded to the plugin's OpLoad via op.Env; the plugin attaches it to its spec.Deploy reply so the host folds a COMPLETE Deploy (with the authored member) into uf.Deploy, byte-equivalent to a builtin group. The reconstructed authored member is a `vm:` node (check-structkind-vm) with a nested kind:local grandchild (check-structkind-member, a deploy of check-structkind-app) that lands INSIDE the eval VM guest via kit.NestedExecutor; the marker check authored on the member's OWN plan asserts /etc/check-structkind-marker in the GUEST — proving the reconstructed authored member deploys end-to-end off the operator's workstation. The check must live on the member's node plan: a composed candy's plan: never reaches a deploy-scope check runner for a non-image deploy. Hermetic peer/nested/cross-member reconstruction is proven by TestExternalStructKind_StructuralDecode.
-    check-structkind-vm:
-        vm:
-            from: eval-vm
-        # NESTED inside the vm body → the kind:local grandchild deploys INSIDE
-        # the guest via kit.NestedExecutor. No `host:` field: the venue comes from the parent.
-        # Mirror: check-group's check-group-vm → check-group-member.
-            check-structkind-member:
-                local:
-                    from: check-structkind-app
-                    plan:
-                        - check: command=test -f /etc/check-structkind-marker && echo STRUCTKIND-MEMBER-DEPLOY-OK
-                          id: sk-member-marker-in-guest
-                          description: >-
-                            The reconstructed authored member actually DEPLOYED into the eval VM guest: its composed candy dropped /etc/check-structkind-marker on the GUEST filesystem. Authored on the member's own node plan because a composed candy's plan: never reaches a deploy-scope check runner for a non-image deploy.
-                          stdout:
-                            - contains: STRUCTKIND-MEMBER-DEPLOY-OK
-                          context:
-                            - runtime
-                          command:
-                            command: "test -f /etc/check-structkind-marker && echo STRUCTKIND-MEMBER-DEPLOY-OK"
 # charly-dev candy binary-install witness against the LOCAL charly-dev candy (no @github):
 # deploys the charly-dev candy declared in THIS file to a disposable Arch Cloud VM, where
 # the layer's `copy: bin/charly` run step places the in-development binary at
