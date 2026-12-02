@@ -527,8 +527,8 @@ func candyDirKeys(m map[string]string) []string {
 }
 
 // releaseWorkflow = the release-binary workflow, the ONLY producer of the
-// `charly-linux-<arch>` + `charly-plugins-linux-<arch>.tar.gz` assets the distro
-// package repos consume.
+// `charly-linux-<arch>` assets the distro package repos consume and of the
+// `charly-plugins-linux-<arch>.tar.gz` assets the org pr-validator installs.
 const releaseWorkflow = "../.github/workflows/release-binary.yml"
 
 // TestReleaseWorkflowPublishesEveryArchitecture pins the arch set the release

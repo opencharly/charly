@@ -13,12 +13,15 @@
 #
 # This is the BINARY source the per-distro package repos consume: each distro
 # workflow (opencharly/charly-{alpine,arch,fedora,ubuntu,debian,openwrt})
-# downloads `charly-linux-<arch>` + `charly-plugins-linux-<arch>.tar.gz` +
-# `charly-candy-charly.yml` for the version it is asked to package, then runs the
+# downloads `charly-linux-<arch>` + `charly-candy-charly.yml` for the version it is
+# asked to package, takes the welded plugins from the opencharly/charly-lib release
+# (the shared host + each plugin's `.providers`), then runs the
 # `charly generate-packages` plugin (nFPM) to build the native packages. The
 # `charly-candy-charly.yml` asset is packaging/charly.yml — the
 # `packaging:` section is the SINGLE source of truth for package metadata + the
-# per-variant plugin sets.
+# per-variant plugin sets. The `charly-plugins-linux-<arch>.tar.gz` assets built
+# here are consumed by the org pr-validator (opencharly/.github), which installs
+# charly and its welded plugins on a runner.
 #
 # Every binary is built with `-ldflags "-s -w"`. Go emits DWARF + a full symbol
 # table by default; for `charly` + its welded plugins that is ~47% of each
