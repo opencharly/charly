@@ -76,18 +76,25 @@ func TestPackagingSectionWellFormed(t *testing.T) {
 		t.Error("packaging.maintainer is empty")
 	}
 
+	for tag, names := range pkg.Depend {
+		checkPlainNames(t, "depend."+tag, names...)
+	}
 	for fname, f := range pkg.Formats {
-		checkPlainNames(t, fname+".depends", f.Depends...)
 		checkPlainNames(t, fname+".recommends", f.Recommends...)
 		checkPlainNames(t, fname+".suggests", f.Suggests...)
 		checkPlainNames(t, fname+".optdepends", optdepNames(f)...)
 	}
 
-	for vname, v := range pkg.Variants {
+	for vname, v := range pkg.Variant {
 		if v.Description == "" {
 			t.Errorf("variant %q has an empty description", vname)
 		}
-		checkPlainNames(t, "variant "+vname+" plugins", v.Plugins...)
+		checkPlainNames(t, "variant "+vname+" plugin", v.Plugin...)
+		checkPlainNames(t, "variant "+vname+" depend", v.Depend...)
+	}
+	// D-CANDY-6: the variant keyed by the packaging name is the plain package.
+	if pkg.Variant[pkg.Name] == nil {
+		t.Errorf("no variant keyed by the packaging name %q (the plain package)", pkg.Name)
 	}
 }
 
@@ -98,25 +105,25 @@ func TestPackagingSectionWellFormed(t *testing.T) {
 func TestPackagingDeclaresTheContainerdEngineStack(t *testing.T) {
 	pkg := loadPackaging(t)
 	stack := []string{"nerdctl", "cni-plugins", "rootlesskit", "buildkit"}
-	for _, distro := range []string{"archlinux", "apk"} {
-		f, ok := pkg.Formats[distro]
+	for _, tag := range []string{"pac", "apk"} {
+		names, ok := pkg.Depend[tag]
 		if !ok {
-			t.Fatalf("format %q missing", distro)
+			t.Fatalf("depend.%s missing", tag)
 		}
 		for _, p := range stack {
-			if !slices.Contains(f.Depends, p) {
-				t.Errorf("%s.depends must include %q (the containerd engine stack)", distro, p)
+			if !slices.Contains(names, p) {
+				t.Errorf("depend.%s must include %q (the containerd engine stack)", tag, p)
 			}
 		}
 	}
-	for _, distro := range []string{"rpm", "deb", "ipk"} {
-		f, ok := pkg.Formats[distro]
+	for _, tag := range []string{"rpm", "deb"} {
+		names, ok := pkg.Depend[tag]
 		if !ok {
-			t.Fatalf("format %q missing — the negative assertion must not silently vanish", distro)
+			t.Fatalf("depend.%s missing — the negative assertion must not silently vanish", tag)
 		}
 		for _, p := range stack {
-			if slices.Contains(f.Depends, p) {
-				t.Errorf("%s.depends must NOT include %q — no such package exists", distro, p)
+			if slices.Contains(names, p) {
+				t.Errorf("depend.%s must NOT include %q — no such package exists", tag, p)
 			}
 		}
 	}
@@ -129,12 +136,13 @@ func TestPackagingDeclaresTheContainerdEngineStack(t *testing.T) {
 func TestPackagingDeclaresTheKindClusterTool(t *testing.T) {
 	pkg := loadPackaging(t)
 
-	arch := pkg.Formats["archlinux"]
 	for _, p := range []string{"kind", "containerd"} {
-		if !slices.Contains(arch.Depends, p) {
-			t.Errorf("archlinux.depends must include %q (the kindcluster substrate tool)", p)
+		if !slices.Contains(pkg.Depend["pac"], p) {
+			t.Errorf("depend.pac must include %q (the kindcluster substrate tool)", p)
 		}
 	}
+	// rpm/deb/apk are both the nFPM format names (formats) and the charly package
+	// formats (depend), so one word indexes both maps here.
 	// The distros with no native kind package SUGGEST it (not depend — it is
 	// optional tooling; the layer-kind candy downloads the pinned binary there).
 	for _, distro := range []string{"rpm", "deb", "apk"} {
@@ -145,8 +153,8 @@ func TestPackagingDeclaresTheKindClusterTool(t *testing.T) {
 		if !slices.Contains(f.Suggests, "kind") {
 			t.Errorf("%s.suggests must include %q (the kindcluster substrate tool)", distro, "kind")
 		}
-		if slices.Contains(f.Depends, "kind") {
-			t.Errorf("%s.depends must NOT include %q — no native package exists there", distro, "kind")
+		if slices.Contains(pkg.Depend[distro], "kind") {
+			t.Errorf("%s: depend must NOT include %q — no native package exists there", distro, "kind")
 		}
 	}
 }
@@ -171,8 +179,8 @@ func TestPackagingDeclaresTheVirtctlClient(t *testing.T) {
 		if !slices.Contains(f.Suggests, "virtctl") {
 			t.Errorf("%s.suggests must include %q (the KubeVirt client)", distro, "virtctl")
 		}
-		if slices.Contains(f.Depends, "virtctl") {
-			t.Errorf("%s.depends must NOT include %q — it is not a hard native dep", distro, "virtctl")
+		if slices.Contains(pkg.Depend[distro], "virtctl") {
+			t.Errorf("%s: depend must NOT include %q — it is not a hard native dep", distro, "virtctl")
 		}
 	}
 }
@@ -197,8 +205,8 @@ func TestPackagingVariantsCoverWeldedPlugins(t *testing.T) {
 
 	welded := readWeldedPlugins(t)
 	union := map[string]bool{}
-	for _, v := range pkg.Variants {
-		for _, p := range v.Plugins {
+	for _, v := range pkg.Variant {
+		for _, p := range v.Plugin {
 			union[p] = true
 			if !welded[p] {
 				t.Errorf("variant plugin %q is not in scripts/host-command-plugins.txt", p)
@@ -221,12 +229,12 @@ func TestPackagingVariantsCoverWeldedPlugins(t *testing.T) {
 func TestPackagingFullVariantIsComplete(t *testing.T) {
 	pkg := loadPackaging(t)
 
-	full, ok := pkg.Variants["full"]
+	full, ok := pkg.Variant["full"]
 	if !ok {
 		t.Fatal("no `full` variant")
 	}
 	have := map[string]bool{}
-	for _, p := range full.Plugins {
+	for _, p := range full.Plugin {
 		have[p] = true
 	}
 	for w := range readWeldedPlugins(t) {
