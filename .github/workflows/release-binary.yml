@@ -13,12 +13,15 @@
 #
 # This is the BINARY source the per-distro package repos consume: each distro
 # workflow (opencharly/charly-{alpine,arch,fedora,ubuntu,debian,openwrt})
-# downloads `charly-linux-<arch>` + `charly-plugins-linux-<arch>.tar.gz` +
-# `charly-candy-charly.yml` for the version it is asked to package, then runs the
+# downloads `charly-linux-<arch>` + `charly-candy-charly.yml` for the version it is
+# asked to package, takes the welded plugins from the opencharly/charly-lib release
+# (the shared host + each plugin's `.providers`), then runs the
 # `charly generate-packages` plugin (nFPM) to build the native packages. The
 # `charly-candy-charly.yml` asset is packaging/charly.yml — the
 # `packaging:` section is the SINGLE source of truth for package metadata + the
-# per-variant plugin sets.
+# per-variant plugin sets. The `charly-plugins-linux-<arch>.tar.gz` assets built
+# here are consumed by the org pr-validator (opencharly/.github), which installs
+# charly and its welded plugins on a runner.
 #
 # Every binary is built with `-ldflags "-s -w"`. Go emits DWARF + a full symbol
 # table by default; for `charly` + its welded plugins that is ~47% of each
@@ -123,7 +126,7 @@ jobs:
         if: env.SKIP != 'true'
         run: |
           cd charly && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -ldflags "-s -w -X main.BuildCalVer=${CALVER}" -o ../bin/charly-linux-amd64 .
-      - name: Build the 12 welded plugins for amd64 + .providers + .candy.yml
+      - name: Build the 12 welded plugins for amd64 + .providers
         if: env.SKIP != 'true'
         run: |
           mkdir -p bin/plugins .plugin-src
@@ -137,17 +140,13 @@ jobs:
             t="."; [ -d "$d/cmd/serve" ] && t="./cmd/serve"
             ( cd "$d" && GOWORK=off GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w" -o "$GITHUB_WORKSPACE/bin/plugins/$p" "$t" )
             ./bin/charly-linux-amd64 __plugin-providers "$d" > "bin/plugins/$p.providers"
-            # The plugin's own candy ships beside it, so the packager can union the OS
-            # packages the plugin declares into the variants that list it (DESIGN
-            # D-CANDY-6, opencharly/sdk#679). It is the candy this binary was built from.
-            cp "$d/charly.yml" "bin/plugins/$p.candy.yml"
           done < scripts/host-command-plugins.txt
           tar -czf charly-plugins-linux-amd64.tar.gz -C bin/plugins .
       - name: Build arm64 charly (cross-compile)
         if: env.SKIP != 'true'
         run: |
           cd charly && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -buildvcs=false -ldflags "-s -w -X main.BuildCalVer=${CALVER}" -o ../bin/charly-linux-arm64 .
-      - name: Build the 12 welded plugins for arm64 (copy amd64 .providers + .candy.yml)
+      - name: Build the 12 welded plugins for arm64 (copy amd64 .providers)
         if: env.SKIP != 'true'
         run: |
           mkdir -p bin/plugins-arm64
@@ -159,7 +158,6 @@ jobs:
             t="."; [ -d "$d/cmd/serve" ] && t="./cmd/serve"
             ( cd "$d" && GOWORK=off GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w" -o "$GITHUB_WORKSPACE/bin/plugins-arm64/$p" "$t" )
             cp "bin/plugins/$p.providers" "bin/plugins-arm64/$p.providers"
-            cp "bin/plugins/$p.candy.yml" "bin/plugins-arm64/$p.candy.yml"
           done < scripts/host-command-plugins.txt
           tar -czf charly-plugins-linux-arm64.tar.gz -C bin/plugins-arm64 .
       - name: Stage the charly candy's charly.yml (the packaging source)
