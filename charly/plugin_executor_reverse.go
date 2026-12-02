@@ -47,6 +47,10 @@ type executorReverseServer struct {
 	// wedged plugin. nil for a server with no guard (a short in-proc dispatch) — touches
 	// are then no-ops.
 	activity *pluginActivity
+	// deployment is the deployment this dispatch operates on, and whether this server's caller owns
+	// its kind — the D-PROTO-12 scope of the host `get`/`put`/`state_commit` (plugin_host_state.go).
+	// nil for every dispatch that serves no deployment: a `state` call there is denied.
+	deployment *deploymentScope
 }
 
 // errNoVenue is the NAMED answer a VENUE-LESS reverse channel gives a venue op.
