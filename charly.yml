@@ -2929,7 +2929,11 @@ check-plugin-buildcache-local:
                   # counts WORK, never exit codes.
                   shim="${work}/shim"
                   mkdir -p "${shim}"
-                  real_go="$(command -v go)"
+                  # The REAL toolchain binary, never a wrapper: `command -v go` can name a version
+                  # manager's shim (mise, asdf, goenv) that re-resolves `go` through PATH, finds
+                  # THIS shim first, and fails every build with a recursion error
+                  # (opencharly/charly#1138). GOROOT names the toolchain itself.
+                  real_go="$(go env GOROOT)/bin/go"
                   build_log="${work}/gobuilds.log"
                   : > "${build_log}"
                   cat > "${shim}/go" <<SHIM
@@ -2988,6 +2992,14 @@ check-plugin-buildcache-local:
                   # produce it.
                   run_arm cold
                   cold_after="$(count_builds)"
+                  # The positive control counts SUCCESSFUL work: a build that ran and failed is
+                  # warn-skipped by the loader, so `box validate` still exits 0, and an attempt
+                  # would otherwise count as a build (opencharly/charly#1138).
+                  if grep -q 'provider build/connect failed' "${work}/arm-cold.log"; then
+                    echo "FAIL: the COLD arm's plugin build FAILED, so it is no positive control:" >&2
+                    grep 'provider build/connect failed' "${work}/arm-cold.log" >&2
+                    exit 1
+                  fi
                   if [ "${cold_after}" -lt 1 ]; then
                     echo "FAIL: the COLD arm issued no 'go build' (${cold_after}) — the path under test does not build, so neither the hit nor the miss assertion below would mean anything" >&2
                     exit 1
