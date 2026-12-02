@@ -587,12 +587,15 @@ func TestReleaseWorkflowPublishesEveryArchitecture(t *testing.T) {
 		// 7. Each welded plugin's candy ships beside its binary in this arch's
 		// tarball dir, so the packager can union the OS packages the plugin declares
 		// into every variant that lists it (D-CANDY-6, opencharly/sdk#679).
-		candyDir := "bin/plugins"
+		// amd64 copies the candy from the checkout the binary is built from; a cross
+		// arch copies amd64's, as it does the .providers. The exact cp line is
+		// asserted per arch, so neither arch's copy can be dropped unnoticed.
+		copyLine := `cp "$d/charly.yml" "bin/plugins/$p.candy.yml"`
 		if suf := pluginDirSuffix(a); suf != "" {
-			candyDir += "-" + suf
+			copyLine = `cp "bin/plugins/$p.candy.yml" "bin/plugins-` + suf + `/$p.candy.yml"`
 		}
-		if candy := candyDir + "/$p.candy.yml"; !strings.Contains(src, candy) {
-			t.Errorf("release-binary.yml never writes %q — the %s tarball would ship no plugin candies to union", candy, a)
+		if !strings.Contains(src, copyLine) {
+			t.Errorf("release-binary.yml lacks %q — the %s tarball would ship no plugin candies to union", copyLine, a)
 		}
 	}
 
