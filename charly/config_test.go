@@ -63,7 +63,7 @@ func TestImageNames(t *testing.T) {
 // TestResolveImage / TestResolveImageNotFound / TestResolveImageBuilders / TestCollectBoxPorts /
 // TestFullTag / TestEnabledField / TestResolveImageDistroBaseChain / TestResolveImageBuildBaseChain
 // moved to candy/plugin-build/box_resolve_test.go (#55 decoupling cone, Batch B) — each asserts
-// buildkit.ResolveBox / ResolveAllBox / deploykit.CollectBoxPorts directly, zero charly coupling.
+// buildkit.ResolveBox / ResolveAllBox / deploykit.CollectBoxEndpoints directly, zero charly coupling.
 
 // TestResolveOpts_ShouldIncludeDisabled covers the scoping helper used by
 // ResolveBox / ResolveAllBox / validateBoxDAG. The scope semantics
