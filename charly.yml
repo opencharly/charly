@@ -1381,6 +1381,7 @@ check-sidecar-pod:
               exit_status: 0
               context:
                 - runtime
+              timeout: 900s
               command:
                 command: ${CHARLY_BIN} update check-sidecar-pod
                 in_container: false

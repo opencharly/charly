@@ -86,7 +86,18 @@ var (
 	// the materialize dispatch (runPluginKind) can decode the body. Shares declaredDeployMu (the one
 	// lock); empty for a project with no external kind plugins.
 	declaredKind = map[string]bool{}
+	// declaredKindAttempted records each (kind word, boundary dir) pair the connect pass has
+	// already tried in this process, so a word that cannot connect from that dir is not retried at
+	// every later walk boundary. Each retry costs two full project loads (LoadConfig +
+	// ScanAllCandyWithConfigOpts); without this record one unconnectable word cost 106 of 110 loads
+	// of a single `charly config` (opencharly/charly#1340). The key carries the DIR because the
+	// connect scans that dir's own candy map: a word unreachable from one project may still connect
+	// from an imported project that composes its plugin. Shares declaredDeployMu (the one lock).
+	declaredKindAttempted = map[kindConnectAttempt]bool{}
 )
+
+// kindConnectAttempt is one (declared kind word, absolute boundary dir) the connect pass has tried.
+type kindConnectAttempt struct{ word, dir string }
 
 // recognizedStructuralKind reports whether `word` resolves to a CONNECTED provider that decodes a
 // STRUCTURAL entity (F5) — a plugin kind whose ops.OpLoad reply is a spec.Deploy member tree the host
@@ -215,6 +226,36 @@ func finalizeDeclaredKindConnections(need map[string]struct{}) {
 	}
 }
 
+// claimKindConnects returns the declared kind words the connect pass must try from dir: those
+// not yet connected and not already tried from this dir in this process. It records each returned
+// (word, dir) as tried before the connect runs, so a word whose connect returns without registering
+// is attempted once per boundary dir, not once per walk boundary (opencharly/charly#1340).
+func claimKindConnects(dir string, declared []string, connected func(string) bool) map[string]struct{} {
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	// The connected check runs before the lock: it resolves through the provider registry, which
+	// must never be entered while declaredDeployMu is held.
+	unconnected := make([]string, 0, len(declared))
+	for _, w := range declared {
+		if !connected(w) {
+			unconnected = append(unconnected, w)
+		}
+	}
+	need := map[string]struct{}{}
+	declaredDeployMu.Lock()
+	defer declaredDeployMu.Unlock()
+	for _, w := range unconnected {
+		key := kindConnectAttempt{word: w, dir: dir}
+		if declaredKindAttempted[key] {
+			continue
+		}
+		declaredKindAttempted[key] = true
+		need[w] = struct{}{}
+	}
+	return need
+}
+
 // connectDeclaredKindPlugins host-builds + connects the out-of-process plugins serving the
 // project's declared external KIND words (F4), so a `kind: <plugin-word>` entity decodes via
 // runPluginKind during load. Called at the walk's Boundary seam AFTER the prescan and BEFORE the
@@ -232,12 +273,10 @@ func connectDeclaredKindPlugins(dir string) {
 	if inKindConnectPass() {
 		return // nested load inside an outer connect — the outer pass owns the connect
 	}
-	need := map[string]struct{}{}
-	for _, w := range declaredKindWords() {
-		if _, ok := providerRegistry.ResolveKind(w); !ok {
-			need[w] = struct{}{}
-		}
-	}
+	need := claimKindConnects(dir, declaredKindWords(), func(w string) bool {
+		_, ok := providerRegistry.ResolveKind(w)
+		return ok
+	})
 	if len(need) == 0 {
 		return
 	}
