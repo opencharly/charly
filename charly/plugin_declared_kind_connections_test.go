@@ -23,3 +23,32 @@ func TestFinalizeDeclaredKindConnectionsRetainsUnconnectedCause(t *testing.T) {
 		t.Fatalf("unconnected declared kind lost its causal error: %v", got)
 	}
 }
+
+// TestClaimKindConnectsTriesEachWordOncePerDir pins the opencharly/charly#1340 contract: a declared
+// kind word that never connects is handed to the connect pass ONCE per boundary dir, not at every
+// walk boundary (each hand-off costs two full project loads). A different dir is tried again,
+// because the connect scans that dir's own candy map; a connected word is never handed off.
+func TestClaimKindConnectsTriesEachWordOncePerDir(t *testing.T) {
+	resetDeclaredPrescanRegistries()
+	t.Cleanup(resetDeclaredPrescanRegistries)
+	never := func(string) bool { return false }
+	a, b := t.TempDir(), t.TempDir()
+
+	if got := claimKindConnects(a, []string{"unconnectable"}, never); len(got) != 1 {
+		t.Fatalf("first boundary in %s: want the word handed to the connect, got %v", a, got)
+	}
+	for i := 0; i < 3; i++ {
+		if got := claimKindConnects(a, []string{"unconnectable"}, never); len(got) != 0 {
+			t.Fatalf("boundary %d in the same dir re-ran the connect for an attempted word: %v", i+2, got)
+		}
+	}
+	if got := claimKindConnects(a+"/.", []string{"unconnectable"}, never); len(got) != 0 {
+		t.Fatalf("an equivalent spelling of the same dir re-ran the connect: %v", got)
+	}
+	if got := claimKindConnects(b, []string{"unconnectable"}, never); len(got) != 1 {
+		t.Fatalf("another project's dir must still try the word (its candy map may serve it), got %v", got)
+	}
+	if got := claimKindConnects(t.TempDir(), []string{"served"}, func(w string) bool { return w == "served" }); len(got) != 0 {
+		t.Fatalf("a connected word was handed to the connect: %v", got)
+	}
+}

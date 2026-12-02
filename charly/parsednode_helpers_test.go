@@ -47,5 +47,6 @@ func resetDeclaredPrescanRegistries() {
 	declaredDeploySubstrate = map[string]bool{}
 	declaredExternalCommand = map[string]string{}
 	declaredKind = map[string]bool{}
+	declaredKindAttempted = map[kindConnectAttempt]bool{}
 	declaredDeployMu.Unlock()
 }
