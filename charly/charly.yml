@@ -453,7 +453,6 @@ alpine:
                 local_pkg:
                     install_template: |
                         apk add --no-cache --allow-untrusted {{.PkgFile}}
-                    download_template: https://opencharly.github.io/charly-alpine/${ARCH}/charly-${ARCH}.apk
                     probe: command -v apk
                 uninstall_template: |
                     apk del{{range .Packages}} {{pkgName .}}{{end}}

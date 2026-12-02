@@ -83,7 +83,6 @@ github.com/opencharly/plugin-pod
 github.com/opencharly/plugin-port
 github.com/opencharly/plugin-preempt
 github.com/opencharly/plugin-process
-github.com/opencharly/plugin-punktfunk
 github.com/opencharly/plugin-qdrant
 github.com/opencharly/plugin-quickshell
 github.com/opencharly/plugin-record

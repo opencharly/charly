@@ -55,8 +55,8 @@ flowchart LR
 | **Kubernetes** | Kustomize + Helm deploys, kind clusters, k3s inside a VM, the KubeVirt platform | `kubernetes:` `kindcluster:` `kubevirt:` · `kube:` `helm:` |
 | **Test & verify** | More than 60 check verbs for files, ports, HTTP, browsers, Wayland/VNC desktops, clusters and more; agent-graded steps for what a regex can't judge | `check box` `check live` `check run` · `cdp` `wl` `vnc` `kube` |
 | **Agents** | MCP server, daemon-free agent sessions over local/SSH/gRPC, TUI, tmux terminals, pipelines, PR review, a skill marketplace | `mcp serve` `agent` `tui` `pipeline` `review` |
-| **Desktops & devices** | Desktop themes and sessions, streaming hosts, GPU udev rules, eBPF readiness | `theme` `session` · `punktfunk` · `udev` `bpf` |
-| **Packaging** | Signed native packages for six distro families; turn any candy's `packaging:` into deb/rpm/apk/pacman/ipk | `generate-packages` |
+| **Desktops & devices** | Desktop themes and sessions, streaming hosts, GPU udev rules, eBPF readiness | `theme` `session` · `udev` `bpf` |
+| **Packaging** | Signed native packages for four distro families; turn any candy's `packaging:` into deb/rpm/pacman | `generate-packages` |
 
 The reference pages on [opencharly.ai](https://opencharly.ai/reference/providers/) are generated from
 the same sources, so they cannot drift from the code.
@@ -101,17 +101,9 @@ printf '\n[charly]\nServer = https://opencharly.github.io/charly-arch/amd64\nSig
 sudo pacman -Sy charly
 ```
 
-**Alpine**:
-
-```sh
-sudo wget -O /etc/apk/keys/charly.rsa.pub https://opencharly.github.io/charly-alpine/charly.rsa.pub
-echo "https://opencharly.github.io/charly-alpine/amd64" | sudo tee -a /etc/apk/repositories
-sudo apk update && sudo apk add charly
-```
-
 On arm64, replace `amd64` with `arm64` in the repository URLs. Each package comes in three
 variants — `charly` (the everyday set), `charly-full` (adds GPU udev rules and the preemption
-arbiter) and `charly-minimal` (doctor, clean, settings). There is also an OpenWrt feed;
+arbiter) and `charly-minimal` (doctor, clean, settings).
 [all install options →](https://opencharly.ai/dock/install/)
 
 Check the install:
