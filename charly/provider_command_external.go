@@ -515,12 +515,16 @@ func buildWeldedCommandPlugin(ctx context.Context, identity, word, parent, ref s
 	if err != nil {
 		return "", fmt.Errorf("resolve cwd: %w", err)
 	}
-	cfg, err := LoadConfig(dir)
+	proj, err := loadProject(dir)
+	if err != nil {
+		return "", fmt.Errorf("welded plugin %s: %w", ref, err)
+	}
+	cfg, err := proj.config()
 	if err != nil {
 		return "", fmt.Errorf("welded plugin %s: %w", ref, err)
 	}
 	opts := spec.ResolveOpts{ExtraCandyRefs: []spec.ExtraCandyRef{{Ref: ref}}}
-	candyMap, err := ScanAllCandyWithConfigOpts(dir, cfg, opts)
+	candyMap, err := proj.scanCandies(cfg, opts)
 	if err != nil {
 		return "", fmt.Errorf("welded plugin %s: scan candies: %w", ref, err)
 	}
@@ -553,11 +557,15 @@ func projectCommandPluginCandy(word, parent string) (string, spec.CandyReader, e
 	if err != nil {
 		return "", nil, fmt.Errorf("resolve cwd: %w", err)
 	}
-	cfg, err := LoadConfig(dir)
+	proj, err := loadProject(dir)
 	if err != nil {
 		return "", nil, fmt.Errorf("load project: %w", err)
 	}
-	candyMap, err := ScanAllCandyWithConfigOpts(dir, cfg, spec.ResolveOpts{})
+	cfg, err := proj.config()
+	if err != nil {
+		return "", nil, fmt.Errorf("load project: %w", err)
+	}
+	candyMap, err := proj.scanCandies(cfg, spec.ResolveOpts{})
 	if err != nil {
 		return "", nil, fmt.Errorf("scan candies: %w", err)
 	}

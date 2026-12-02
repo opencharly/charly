@@ -14,7 +14,7 @@ import (
 // resolved-project envelope from candy/plugin-build's `build:project` word (ops.OpValidate) and runs
 // every rule over it. Until K-wave 2 cone R1 unit B this file ALSO served a fat
 // `validate-project-checks` HostBuild seam that RE-LOADED the project host-side (LoadConfig +
-// ScanAllCandyWithConfigOpts + LoadUnified + ApplyDiscover) purely so the host could run three
+// projectLoad.scanCandies + LoadUnified + ApplyDiscover) purely so the host could run three
 // validators — the CUE-schema conformance pair and the remote-candy check — over data the plugin
 // already held. That was the boundary law's named RE-DERIVATION pattern: the host re-deriving
 // project data the plugin owns.

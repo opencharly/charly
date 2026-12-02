@@ -8,7 +8,7 @@ package main
 // production consumer moved on: the build-vocab CONFIG projections are loaderkit's
 // Project{Distro,Builder,Init}Config (the ONE home charly core and candy/plugin-build both call,
 // R3), reached via LoadBuildConfigForBox, and the candy scan runs through
-// ScanAllCandyWithConfigOpts. charly/unified.go's own header already recorded these as "the
+// projectLoad.scanCandies. charly/unified.go's own header already recorded these as "the
 // map-shaped accessors the tests read" — a production file holding test-only code, which the
 // residue ledger's radical dead-code rule says to move rather than keep.
 //
