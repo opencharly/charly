@@ -123,7 +123,7 @@ jobs:
         if: env.SKIP != 'true'
         run: |
           cd charly && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -ldflags "-s -w -X main.BuildCalVer=${CALVER}" -o ../bin/charly-linux-amd64 .
-      - name: Build the 12 welded plugins for amd64 + .providers
+      - name: Build the 12 welded plugins for amd64 + .providers + .candy.yml
         if: env.SKIP != 'true'
         run: |
           mkdir -p bin/plugins .plugin-src
@@ -137,13 +137,17 @@ jobs:
             t="."; [ -d "$d/cmd/serve" ] && t="./cmd/serve"
             ( cd "$d" && GOWORK=off GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w" -o "$GITHUB_WORKSPACE/bin/plugins/$p" "$t" )
             ./bin/charly-linux-amd64 __plugin-providers "$d" > "bin/plugins/$p.providers"
+            # The plugin's own candy ships beside it, so the packager can union the OS
+            # packages the plugin declares into the variants that list it (DESIGN
+            # D-CANDY-6, opencharly/sdk#679). It is the candy this binary was built from.
+            cp "$d/charly.yml" "bin/plugins/$p.candy.yml"
           done < scripts/host-command-plugins.txt
           tar -czf charly-plugins-linux-amd64.tar.gz -C bin/plugins .
       - name: Build arm64 charly (cross-compile)
         if: env.SKIP != 'true'
         run: |
           cd charly && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -buildvcs=false -ldflags "-s -w -X main.BuildCalVer=${CALVER}" -o ../bin/charly-linux-arm64 .
-      - name: Build the 12 welded plugins for arm64 (copy amd64 .providers)
+      - name: Build the 12 welded plugins for arm64 (copy amd64 .providers + .candy.yml)
         if: env.SKIP != 'true'
         run: |
           mkdir -p bin/plugins-arm64
@@ -155,6 +159,7 @@ jobs:
             t="."; [ -d "$d/cmd/serve" ] && t="./cmd/serve"
             ( cd "$d" && GOWORK=off GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w" -o "$GITHUB_WORKSPACE/bin/plugins-arm64/$p" "$t" )
             cp "bin/plugins/$p.providers" "bin/plugins-arm64/$p.providers"
+            cp "bin/plugins/$p.candy.yml" "bin/plugins-arm64/$p.candy.yml"
           done < scripts/host-command-plugins.txt
           tar -czf charly-plugins-linux-arm64.tar.gz -C bin/plugins-arm64 .
       - name: Stage the charly candy's charly.yml (the packaging source)
