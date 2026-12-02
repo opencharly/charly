@@ -17,14 +17,20 @@ Replace the `pkg/` packaging workflow (three `pkg/*` git submodules + the contai
    `charly.yml`. The plugin is the command surface only; every nFPM/parsing/variant/
    optdepends function lives in `sdk/packagekit` (shared with the sdk's localpkg
    replacement).
-2. **Per-distro package repos** (Alpine, Arch, Fedora, Ubuntu, Debian, OpenWrt), each a
+2. **Per-distro package repos** (Arch, Fedora, Ubuntu, Debian), each a
    GitHub Pages repo with a workflow that builds the package, assembles + signs the full
    repo metadata, install-tests it, and publishes.
 3. Users get **both** direct package installs **and** repo-based installs
-   (`apk add charly` / `pacman -S charly` / `dnf install charly` / `apt install charly` /
-   `opkg install charly`).
+   (`pacman -S charly` / `dnf install charly` / `apt install charly`).
 
 ## Measured state (what has landed)
+
+- [x] **2026-12-02 — Alpine and OpenWrt retired** by operator decision (opencharly/opencharly#1419):
+      the `charly-alpine` and `charly-openwrt` package repos are retired (archived at the end of
+      that cutover), and the nFPM apk/ipk output formats are removed from `sdk/packagekit` and
+      `generate-packages`. The packaging candy's own apk/ipk/alpine entries leave with its
+      #Packaging variant-shape migration (opencharly/plugin-generate-packages#25). The entries below
+      that mention them are the record of what landed before the retirement.
 
 - [x] **Phase 0a — spec schema**: `packaging?: #Packaging` in the candy schema, the
       `localpkg:` map removed, the `local_pkg` build vocabulary shrunk, the

@@ -12,7 +12,7 @@
 # packaged-version assertion holds.
 #
 # This is the BINARY source the per-distro package repos consume: each distro
-# workflow (opencharly/charly-{alpine,arch,fedora,ubuntu,debian,openwrt})
+# workflow (opencharly/charly-{arch,fedora,ubuntu,debian})
 # downloads `charly-linux-<arch>` + `charly-candy-charly.yml` for the version it is
 # asked to package, takes the welded plugins from the opencharly/charly-lib release
 # (the shared host + each plugin's `.providers`), then runs the

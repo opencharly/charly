@@ -23,7 +23,7 @@ The `charly` CLI is a Go program in the `charly/` directory. It uses the Kong CL
 | Action | Command | Description |
 |--------|---------|-------------|
 | Build | `scripts/bootstrap-charly.sh` | Compile to `bin/charly` (CalVer-stamped), NO install. The charly-dev candy (declared in the repo-root `charly.yml`) copies THIS file directly — there is no second path to keep in sync. Does NOT touch any packaging source (the native packages are built by the `charly generate-packages` plugin from `packaging/charly.yml`'s `packaging:` section) |
-| Package | `charly generate-packages` (nFPM plugin) | Build a distro-native `.pkg.tar.zst`/`.rpm`/`.deb`/`.apk`/`.ipk` release artifact via the `charly generate-packages` plugin (nFPM, `sdk/packagekit`), published to the per-distro package repos. Install it yourself with your OWN package manager (`pacman -U`/`dnf install`/`apt install`/`apk add`) |
+| Package | `charly generate-packages` (nFPM plugin) | Build a distro-native `.pkg.tar.zst`/`.rpm`/`.deb` release artifact via the `charly generate-packages` plugin (nFPM, `sdk/packagekit`), published to the per-distro package repos. Install it yourself with your OWN package manager (`pacman -U`/`dnf install`/`apt install`) |
 | Install (portable) | `scripts/bootstrap-charly.sh --install` | Copy `bin/charly` to `$HOME/.local/bin/charly` (solo bootstrap; NOT a multi-teammate dev-loop step — see below) |
 | Run tests | `cd charly && go test ./...` | Run all tests |
 | Run specific test | `cd charly && go test -run TestName ./...` | Run single test |
