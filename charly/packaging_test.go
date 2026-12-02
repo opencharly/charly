@@ -527,8 +527,8 @@ func candyDirKeys(m map[string]string) []string {
 }
 
 // releaseWorkflow = the release-binary workflow, the ONLY producer of the
-// `charly-linux-<arch>` + `charly-plugins-linux-<arch>.tar.gz` assets the distro
-// package repos consume.
+// `charly-linux-<arch>` assets the distro package repos consume and of the
+// `charly-plugins-linux-<arch>.tar.gz` assets the org pr-validator installs.
 const releaseWorkflow = "../.github/workflows/release-binary.yml"
 
 // TestReleaseWorkflowPublishesEveryArchitecture pins the arch set the release
@@ -583,19 +583,6 @@ func TestReleaseWorkflowPublishesEveryArchitecture(t *testing.T) {
 			if !strings.Contains(src, "            "+asset+"\n") {
 				t.Errorf("release-binary.yml does not upload %q — the %s artifact would be built but never published", asset, a)
 			}
-		}
-		// 7. Each welded plugin's candy ships beside its binary in this arch's
-		// tarball dir, so the packager can union the OS packages the plugin declares
-		// into every variant that lists it (D-CANDY-6, opencharly/sdk#679).
-		// amd64 copies the candy from the checkout the binary is built from; a cross
-		// arch copies amd64's, as it does the .providers. The exact cp line is
-		// asserted per arch, so neither arch's copy can be dropped unnoticed.
-		copyLine := `cp "$d/charly.yml" "bin/plugins/$p.candy.yml"`
-		if suf := pluginDirSuffix(a); suf != "" {
-			copyLine = `cp "bin/plugins/$p.candy.yml" "bin/plugins-` + suf + `/$p.candy.yml"`
-		}
-		if !strings.Contains(src, copyLine) {
-			t.Errorf("release-binary.yml lacks %q — the %s tarball would ship no plugin candies to union", copyLine, a)
 		}
 	}
 
