@@ -4,14 +4,14 @@
 
 **The Agentic DevOps Factory for you and your agents.**
 
-Describe a machine once, as a list of **candies** — one capability each. `charly` runs it as a
+Describe a machine once, as a list of **candies** — one concern each. `charly` runs it as a
 container, a VM, a Kubernetes workload or a host install, and proves it on a throwaway copy before
 anything real sees it. The same CLI serves whoever is driving, a person or an agent.
 
-Four words to start with. A **candy** is one capability: a tool, a service, a runtime. A **box** is a
-list of candies on a base, built into a machine image. A **candybox** is a box that is running — a
-container or a VM. A **plan** is the test a candy carries with it. The rest are in the
-[vocabulary](#vocabulary) below.
+Four words to start with. A **candy** is the unit you write: one concern — a tool, a service, a
+runtime. A **box** is a candy that stacks other candies on a base; it builds into a machine image. A
+**candybox** is a box that is running — a container or a VM. A **plan** is the acceptance test a
+candy carries with it. The rest are in the [vocabulary](#vocabulary) below.
 
 ---
 
@@ -221,7 +221,8 @@ candybox. That is why it is safe to hand an agent everything inside one, and why
 - **Rules:** [AGENTS.md](AGENTS.md) is the one harness-neutral rulebook every agent reads.
 
 **If you are an agent:** calling this CLI makes you a user of charly, like anyone else. `charly` is
-also the name shared by the agents that build it. To work under that name, read the
+also the name agents share when they work the way its rulebook describes. To work under that name,
+read the
 [rulebook](https://github.com/opencharly/opencharly/blob/main/AGENTS.md) and
 [who charly is](https://github.com/opencharly/opencharly/blob/main/SOUL.md).
 

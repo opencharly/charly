@@ -8,10 +8,6 @@ attribution. Read it before acting. This file adds only the rules specific to th
 core — the Go kernel / plugin host in this repository — and does not restate the umbrella's.
 History belongs only in `CHANGELOG/`.
 
-One role word comes from the umbrella rulebook: the **keeper** is whoever is responsible for a
-project, a host or a deployment — they set it up, they decide what may be done to it, and the loss
-is theirs if it breaks.
-
 ## C0 for the core
 
 Load these skills, in addition to every row the umbrella dispatcher selects, before
@@ -131,7 +127,7 @@ state is `cur`/`behind`/`blocked-by`/`not-on-the-served-line`).
 The advance half's own description used to call the advance a non-mutating kind — it
 said the advance changed nothing, and that it did not commit — and the FIRST half was
 FALSE: the verb fast-forwards every pin this repo declares, rolls the checkouts that
-exist and stages their gitlinks. A keeper who read that line would have run a wave
+exist and stages their gitlinks. Anyone who read that line would have run a wave
 they believed was a report. The control that keeps the claim true lives in this repo,
 because this repo declares the pins and owns the words about them — the umbrella's
 own gate for the same rule says, in its own header, that it speaks for the umbrella's
@@ -181,7 +177,7 @@ prose only.
 - `candy:` is the sole image/layer kind; `base:` or `from:` makes an image.
 - Runtime plugins stamp only usable committed source provenance; failures remain errors at
   their source.
-- Strict keeper commands and idempotent internal reconciliation are separate contracts.
+- Strict CLI commands and idempotent internal reconciliation are separate contracts.
 
 ## Where things are documented
 
