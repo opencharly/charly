@@ -535,7 +535,7 @@ kimi:
 # Bed-to-verb coverage map:
 #   check-k3s-vm               (vm)  — kubernetes (all 13 methods) + guest-side
 #                                     file/service/port/process, http via
-#                                     port-forward, the external vm deploy end-to-end
+#                                     the published endpoint, the external vm deploy end-to-end
 #   check-k8s-deploy           (vm)  — the EXTERNALIZED deploy:kubernetes substrate (F1):
 #                                     a k3s VM cluster + a target:kubernetes workload
 #                                     member (check-k8s-deploy-app) applied via the
@@ -568,8 +568,8 @@ check-k3s-vm:
             # The host port is this deployment's `k8s-api` publication (derived, D-PUB-3);
             # k3s_post rewrites the retrieved kubeconfig's :6443 to that published
             # port automatically, so NO hardcoded K3S_KUBECONFIG_SERVER
-            # override is set (a fixed value would force a stale port). K3S_SERVER_HOSTNAME
-            # stays for the tls-san / hostname rewrite.
+            # override is set: a fixed value could name a port the publication does not. K3S_SERVER_HOSTNAME
+            # sets the tls-san / hostname rewrite.
             K3S_SERVER_HOSTNAME: 127.0.0.1
         install_opts:
             with_service: true
@@ -819,7 +819,7 @@ check-helm-vm:
 # =============================================================================
 # check-kubevirt-operator — disposable R10 for the KubeVirt + CDI platform install
 # (candy/layer-kubevirt-operator). A disposable libvirt Arch k3s VM (the shared
-# k3s-vm entity + k3s-server, an auto-allocated host->guest 6443 forward) overlays
+# k3s-vm entity + k3s-server, its `k8s-api` endpoint published on a derived host port) overlays
 # kubevirt-operator over SSH: the candy's IN-VENUE run: steps (context: [deploy])
 # fetch the pinned KubeVirt/CDI manifests with curl and apply them with the GUEST's
 # own kubectl against the GUEST's own kubeconfig (/etc/rancher/k3s/k3s.yaml) — the
@@ -895,16 +895,15 @@ check-kubevirt-vm:
         provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
         disposable: true
         cpu: 2
-        # 8G: the 4G node's ~3.8G allocatable could not fit a 2G guest VMI alongside
-        # k3s + KubeVirt + CDI + the virt-* pods (+284MB VMI overhead) — the guest VMI
-        # was Unschedulable "1 Insufficient memory". Host headroom is ample.
+        # 8G: a 4G node's ~3.8G allocatable cannot fit a 2G guest VMI alongside
+        # k3s + KubeVirt + CDI + the virt-* pods (+284MB VMI overhead); the guest VMI
+        # stays Unschedulable ("1 Insufficient memory"). Host headroom is ample.
         ram: 8G
         lifecycle: dev
         add_candy:
-            # Explicit pin: the bare `k3s-server` resolves its version from the catalog's
-            # `vm-k3s-server:v2026.273.2350` pin (K8s v1.31 — ImageVolume alpha/off), which the
-            # layer-k3s v1.37 consumer wave (layer-k3s#4 -> vm-k3s-server#8) did not advance.
-            # Pin the bed's cluster to the tagged K8s v1.37 so the containerDisk VMI reaches Ready.
+            # Explicit pin: the bed's cluster is vm-k3s-server at a tag carrying K8s v1.37,
+            # whose ImageVolume support the containerDisk VMI needs to reach Ready. The bare
+            # `k3s-server` resolves through the catalog's pin, which carries K8s v1.31.
             - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
             - '@github.com/opencharly/layer-kubevirt-operator:v2026.275.1217' # KubeVirt + CDI, in-venue
             - '@github.com/opencharly/layer-kubevirt:v2026.272.0825' # virtctl (client candy)
@@ -919,7 +918,7 @@ check-kubevirt-vm:
             skip_incompatible: true
             verify: true
         description: >-
-            R10 for the full guest-VM leg: a charly-built VM box (charly vm build --container-disk → /disk.qcow2) retagged to a stable ref (charly vm retag) and booted as a KubeVirt containerDisk on a disposable libvirt Arch k3s VM (the shared k3s-vm entity + k3s-server + layer-kubevirt-operator (KubeVirt + CDI) + layer-kubevirt (virtctl), cpu.mode host-passthrough for nested KVM). The sibling check-kubevirt-vm-guest member (a kubevirt: deploy) delivers the box into the node's containerd (plugin-kubevirt's self-contained PrepareVenue delivery) and applies the VM CR, waiting VMI Ready + AgentConnected. The host-side plan asserts the KubeVirt platform Deployed, the VMI Ready, and the guest agent connected; the guest member's own plan runs in the booted VMI over the managed port-forward. A fresh `charly update` destroy+rebuild+recheck is the R10 gate.
+            R10 for the full guest-VM leg: a charly-built VM box (charly vm build --container-disk → /disk.qcow2) retagged to a stable ref (charly vm retag) and booted as a KubeVirt containerDisk on a disposable libvirt Arch k3s VM (the shared k3s-vm entity + k3s-server + layer-kubevirt-operator (KubeVirt + CDI) + layer-kubevirt (virtctl), cpu.mode host-passthrough for nested KVM). The sibling check-kubevirt-vm-guest member (a kubevirt: deploy) delivers the box into the node's containerd (plugin-kubevirt's self-contained PrepareVenue delivery) and applies the VM CR, waiting VMI Ready + AgentConnected. The host-side plan asserts the KubeVirt platform Deployed, the VMI Ready, and the guest agent connected; the guest member's own plan runs in the booted VMI over its published ssh endpoint. A fresh `charly update` destroy+rebuild+recheck is the R10 gate.
         plan:
             - check: the k3s control plane reports a Ready node before the KubeVirt probes
               id: kvv-wait-nodes
@@ -978,7 +977,7 @@ check-kubevirt-vm:
               context: [runtime]
     # DEPLOY-LEVEL member: the VMI, a kubevirt: deploy of the template. Its own
     # PrepareVenue delivers the built box into the node's containerd and applies the
-    # CR; its plan runs IN the booted guest over the managed port-forward alias.
+    # CR; its plan runs IN the booted guest over the guest's published ssh endpoint.
     check-kubevirt-vm-guest:
         kubevirt:
             from: check-kubevirt-vm-vmi
@@ -1008,10 +1007,10 @@ check-kubevirt-operator:
         ram: 4G
         lifecycle: dev
         description: >-
-            R10 for candy/layer-kubevirt-operator — the KubeVirt + CDI platform install on a disposable libvirt Arch k3s VM (the shared k3s-vm entity + k3s-server, an auto-allocated host->guest 6443 forward). The candy's IN-VENUE run: steps (context: [deploy]) fetch the pinned KubeVirt operator + CR manifests and the CDI operator + CR manifests with curl and apply them with the GUEST's own kubectl against the GUEST's own kubeconfig (/etc/rancher/k3s/k3s.yaml) — the layer-helm-chart precedent, the platform install owned by the venue it lands in. The bed's own plan then asserts the platform HOST-side over the managed port-forward (its own per-deploy-domain profile, cluster: check-kubevirt-operator-ctx): the VirtualMachine + VirtualMachineInstance CRDs are Established, the virt-handler DaemonSet is Ready on the node, and the KubeVirt CR + the CDI CR report Deployed via the `kubevirt: wait-ready` platform arm. Proves the whole platform leg end-to-end from a real cluster, no mocks.
+            R10 for candy/layer-kubevirt-operator — the KubeVirt + CDI platform install on a disposable libvirt Arch k3s VM (the shared k3s-vm entity + k3s-server, its `k8s-api` endpoint published on a derived host port). The candy's IN-VENUE run: steps (context: [deploy]) fetch the pinned KubeVirt operator + CR manifests and the CDI operator + CR manifests with curl and apply them with the GUEST's own kubectl against the GUEST's own kubeconfig (/etc/rancher/k3s/k3s.yaml) — the layer-helm-chart precedent, the platform install owned by the venue it lands in. The bed's own plan then asserts the platform HOST-side over the published `k8s-api` endpoint (its own per-deploy-domain profile, cluster: check-kubevirt-operator-ctx): the VirtualMachine + VirtualMachineInstance CRDs are Established, the virt-handler DaemonSet is Ready on the node, and the KubeVirt CR + the CDI CR report Deployed via the `kubevirt: wait-ready` platform arm. Proves the whole platform leg end-to-end from a real cluster, no mocks.
         add_candy:
-            # Same explicit pin as check-kubevirt-vm: the bare `k3s-server` would resolve the
-            # catalog's stale vm-k3s-server:v2026.273.2350 (K8s v1.31); pin the tagged v1.37.
+            # The same explicit pin as check-kubevirt-vm: K8s v1.37 for the containerDisk VMI
+            # (the bare `k3s-server` resolves the catalog's K8s v1.31).
             - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
             - '@github.com/opencharly/layer-kubevirt-operator:v2026.275.1217' # the standalone repo (kind-prefixed naming)
             - '@github.com/opencharly/layer-kubevirt:v2026.272.0825' # virtctl (the client candy)
@@ -1223,7 +1222,7 @@ check-k8s-deploy:
         ram: 2G
         lifecycle: dev
         description: >-
-            R10 for the EXTERNALIZED deploy:kubernetes substrate (F1) — `target: kubernetes` resolves out-of-process to candy/plugin-kube's deploy:kubernetes provider over the E3b reverse channel, not a compiled-in deploy target. A group bed whose control-plane member is the group root's own vm: body (check-k8s-deploy, a disposable libvirt k3s VM over the shared k3s-vm + k3s-server stack, an auto-allocated host->guest 6443 forward) and merges kubeconfig to context vm-check-k8s-deploy (its own per-deploy domain identity, task #18 — collision-free from check-k3s-vm's own context despite sharing the k3s-vm entity); check-k8s-deploy-workload (a target:kubernetes deploy of check-k8s-deploy-app) is brought up second — its host preresolver generates an egress-validated Kustomize tree and its out-of-process plugin runs `kubectl --context vm-check-k8s-deploy apply -k`. The kube: checks (wait-nodes + raw deployments GET + pods) prove the Deployment object landed on the cluster — the externalized substrate applied the workload end-to-end. The pod is not asserted Ready (the local box image is absent from the VM's containerd; image-into-cluster delivery is orthogonal to the substrate).
+            R10 for the EXTERNALIZED deploy:kubernetes substrate (F1) — `target: kubernetes` resolves out-of-process to candy/plugin-kube's deploy:kubernetes provider over the E3b reverse channel, not a compiled-in deploy target. A group bed whose control-plane member is the group root's own vm: body (check-k8s-deploy, a disposable libvirt k3s VM over the shared k3s-vm + k3s-server stack, its `k8s-api` endpoint published on a derived host port) and merges kubeconfig to context vm-check-k8s-deploy (its own per-deploy domain identity, task #18 — collision-free from check-k3s-vm's own context despite sharing the k3s-vm entity); check-k8s-deploy-workload (a target:kubernetes deploy of check-k8s-deploy-app) is brought up second — its host preresolver generates an egress-validated Kustomize tree and its out-of-process plugin runs `kubectl --context vm-check-k8s-deploy apply -k`. The kube: checks (wait-nodes + raw deployments GET + pods) prove the Deployment object landed on the cluster — the externalized substrate applied the workload end-to-end. The pod is not asserted Ready (the local box image is absent from the VM's containerd; image-into-cluster delivery is orthogonal to the substrate).
     # MEMBER 2 (name-sorts second) — the target:kubernetes workload. check-k8s-deploy-app is built
     # locally by the group bed's member-build arm (box build check-k8s-deploy-app), so the host
     # preresolver's ExtractMetadata reads its OCI labels. `from: check-k8s-deploy-cluster-ctx`
