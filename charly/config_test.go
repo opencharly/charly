@@ -12,12 +12,9 @@ func TestLoadConfig(t *testing.T) {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
 
-	// Check defaults
-	if cfg.Defaults.Registry != "ghcr.io/test" {
-		t.Errorf("Defaults.Registry = %q, want %q", cfg.Defaults.Registry, "ghcr.io/test")
-	}
-	if len(cfg.Defaults.Build) != 1 || cfg.Defaults.Build[0] != "rpm" {
-		t.Errorf("Defaults.Build = %v, want [rpm]", cfg.Defaults.Build)
+	// Check the document's default
+	if cfg.Default == nil || cfg.Default.ImageRegistry != "ghcr.io/test" {
+		t.Errorf("Default = %+v, want image_registry %q", cfg.Default, "ghcr.io/test")
 	}
 
 	// Check images exist

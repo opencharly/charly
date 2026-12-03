@@ -43,8 +43,8 @@ import (
 // #55 coneB-br2: resolveImageRefPlugin's #8 cfg.ResolveBoxRef path (coneK1 #8, BANKED in
 // candy/plugin-build/ensure.go) lifted host-side — byte-identical to the former
 // deploykit.ResolveSpecBox → buildkit.ResolveBox path (namespace descent via SplitNamespaceRef,
-// resolved.Name = leaf, resolved.Registry = img.Registry || nsCfg.Defaults.Registry, then
-// ResolveShellImageRef). projectDir is retained in the signature for the host-internal caller
+// resolved.Name = leaf, resolved.Registry = img.Registry || the namespace document's effective
+// default.image_registry, then ResolveShellImageRef). projectDir is retained in the signature for the host-internal caller
 // but no longer needed for the resolve (cfg.ResolveBoxRef is pure config-nav — no build
 // vocabulary fill).
 func resolveImageRefForEnsure(image string, cfg *spec.Config, projectDir string) (string, error) {
@@ -63,8 +63,10 @@ func resolveImageRefForEnsure(image string, cfg *spec.Config, projectDir string)
 }
 
 // resolveBoxImageRegistryName resolves the (registry, repository) pair the BOX BUILD names for a
-// box ref: the box's own registry, falling back to its NAMESPACE's defaults.registry, and the
-// box's LEAF name — a namespace prefix addresses the box, it is never part of the image repo.
+// box ref: the box's own registry, falling back to its NAMESPACE document's effective
+// `default.image_registry` (D-CANDY-10 — the local document's over the project's, resolved by core's
+// linker, link_defaults.go), and the box's LEAF name — a namespace prefix addresses the box, it is
+// never part of the image repo.
 //
 // This is the ONE naming rule shared by the builder venue (resolveImageRefForEnsure) and the
 // pod-overlay prep (hostBuildOverlay): an overlay BaseImage must name exactly the ref
@@ -79,8 +81,8 @@ func resolveBoxImageRegistryName(image string, cfg *spec.Config) (registry, name
 		return "", "", fmt.Errorf("resolving %q via charly.yml: not found", image)
 	}
 	registry = img.Registry
-	if registry == "" {
-		registry = nsCfg.Defaults.Registry
+	if registry == "" && nsCfg.Default != nil {
+		registry = string(nsCfg.Default.ImageRegistry)
 	}
 	return registry, spec.LeafName(image), nil
 }

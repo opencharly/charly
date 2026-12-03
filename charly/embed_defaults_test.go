@@ -30,8 +30,8 @@ func TestEmbeddedDefaults_SchemaConformance(t *testing.T) {
 // still resolves the default distro/builder vocabulary from the binary embed.
 func TestEmbeddedBuildDefaults_NoBuildYml(t *testing.T) {
 	dir := t.TempDir()
-	writeFixture(t, dir, "charly.yml", `defaults:
-  registry: ghcr.io/example
+	writeFixture(t, dir, "charly.yml", `default:
+  image_registry: ghcr.io/example
 `)
 	uf, _, err := LoadUnified(dir)
 	if err != nil {

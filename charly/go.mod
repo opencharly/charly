@@ -18,7 +18,7 @@ require (
 	github.com/opencharly/plugin-cache/candy/plugin-cache v0.2026271.2314
 	github.com/opencharly/plugin-candy-kind/candy/plugin-candy-kind v0.2026318.2233
 	github.com/opencharly/plugin-candy/candy/plugin-candy v0.2026313.1445
-	github.com/opencharly/plugin-check/candy/plugin-check v0.2026336.2152
+	github.com/opencharly/plugin-check/candy/plugin-check v0.2026337.1454
 	github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026322.1315
 	github.com/opencharly/plugin-cmd/candy/plugin-cmd v0.2026272.2039
 	github.com/opencharly/plugin-command/candy/plugin-command v0.2026277.738
@@ -46,7 +46,7 @@ require (
 	github.com/opencharly/plugin-kernel-param/candy/plugin-kernel-param v0.2026272.237
 	github.com/opencharly/plugin-loader/candy/plugin-loader v0.2026331.902
 	github.com/opencharly/plugin-matching/candy/plugin-matching v0.2026272.230
-	github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026336.2123
+	github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026337.1414
 	github.com/opencharly/plugin-mount/candy/plugin-mount v0.2026272.338
 	github.com/opencharly/plugin-oci/candy/plugin-oci v0.2026280.2122
 	github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026289.14
@@ -68,7 +68,7 @@ require (
 	github.com/opencharly/plugin-unix-group/candy/plugin-unix-group v0.2026272.433
 	github.com/opencharly/plugin-user/candy/plugin-user v0.2026272.424
 	github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026337.525
-	github.com/opencharly/sdk v0.2026337.545
+	github.com/opencharly/sdk v0.2026337.1320
 	golang.org/x/term v0.45.0
 	google.golang.org/grpc v1.83.2
 	gopkg.in/yaml.v3 v3.0.1
@@ -141,7 +141,7 @@ require (
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect
 	github.com/oklog/run v1.1.0 // indirect
 	github.com/opencharly/plugin-task/candy/plugin-task v0.2026332.323
-	github.com/opencharly/spec v0.2026336.2016
+	github.com/opencharly/spec v0.2026337.1301
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/protocolbuffers/txtpbfmt v0.0.0-20260217160748-a481f6a22f94 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
@@ -149,3 +149,17 @@ require (
 	golang.org/x/text v0.42.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260825221802-da73d73af1c5 // indirect
 )
+
+replace github.com/opencharly/plugin-box/candy/plugin-box => /home/atrawog/coder/claude00/opencharly/.worktrees/default-volume-design/plugin-box-ddef/candy/plugin-box
+
+replace github.com/opencharly/plugin-clean/candy/plugin-clean => /home/atrawog/coder/claude00/opencharly/.worktrees/default-volume-design/plugin-clean-ddef/candy/plugin-clean
+
+replace github.com/opencharly/plugin-vm/candy/plugin-vm => /home/atrawog/coder/claude00/opencharly/.worktrees/default-volume-design/plugin-vm-ddef/candy/plugin-vm
+
+replace github.com/opencharly/plugin-build/candy/plugin-build => /home/atrawog/coder/claude00/opencharly/.worktrees/default-volume-design/plugin-build-ddef/candy/plugin-build
+
+replace github.com/opencharly/plugin-substrate/candy/plugin-substrate => /tmp/claude-1000/-home-atrawog-coder-claude00-opencharly/61f48ca6-4200-40e2-9a13-f93d860ed16d/scratchpad/ddef/substrate-combo/candy/plugin-substrate
+
+replace github.com/opencharly/plugin-fleet/candy/plugin-fleet => /home/atrawog/coder/claude00/opencharly/.worktrees/default-volume-design/plugin-fleet-ddef/candy/plugin-fleet
+
+replace github.com/opencharly/plugin-k8sgen/candy/plugin-k8sgen => /home/atrawog/coder/claude00/opencharly/.worktrees/default-volume-design/plugin-k8sgen-cluster/candy/plugin-k8sgen

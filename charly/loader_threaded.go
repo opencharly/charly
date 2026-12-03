@@ -142,6 +142,11 @@ func hostWalkProject(dir string, rootData []byte) (spec.LoadedProject, error) {
 	// whenever the spec and sdk versions stayed put (measured: a parity golden failing only on a
 	// warm cache).
 	lp.EmbeddedDefaultsDigest = embeddedDefaultsDigest()
+	// The document steps of the defaults chain (D-DEF-3): the local document's `default:` over each
+	// project document's, written into the envelope so the cache keys on it (link_defaults.go).
+	if err := linkDocumentDefaults(&lp); err != nil {
+		return lp, err
+	}
 	return lp, nil
 }
 
