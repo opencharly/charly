@@ -16,7 +16,7 @@ touching the matching code:
 | Trigger | Skill(s) to load |
 |---|---|
 | Go source work (adding/modifying `charly` commands) | `/charly-internals:go` |
-| Go code quality / `golangci-lint` / `dupl` / `.golangci.yml` | `/charly-internals:go-quality`, `/charly-internals:strict-policy` |
+| Go code quality / `golangci-lint` / `dupl` / `.golangci.yml` | `/charly-internals:go-quality`, `/charly-internals:engineering-rules` |
 | `spec/schema/*.cue` / `charly task cue-gen` / `cue_types_gen.go` / SDD | `/charly-internals:go`, `/charly-internals:plugin` |
 | Plugin authoring / the plugin SDK / `compiled_plugins:` / host seams | `/charly-internals:plugin` |
 | IR / InstallPlan / EmitTarget / OCITarget | `/charly-internals:install-plan` |

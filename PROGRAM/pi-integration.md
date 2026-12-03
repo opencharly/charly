@@ -359,7 +359,7 @@ In pi sessions, use the `subagent` tool for delegation:
     agent: "reviewer",
     task: "Validate PR #N against C0, C1, C4, C5, C6, C7, C8, C9, C10, C11, C12...",
     context: "fresh",
-    skill: "charly-internals:agents,charly-internals:git-workflow,charly-check:check",
+    skill: "charly-internals:delegation,charly-internals:git-workflow,charly-check:check",
   })
   ```
 

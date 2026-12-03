@@ -100,8 +100,11 @@ the former `charly/host_build_deploy_add.go` (the `deploy-add` HostBuild seam, D
 documented that the `charly deploy add` CLI moved to `command:deploy`
 (candy/plugin-fleet, P13) while the deploy KERNEL it drives "STAYS CORE" on exactly this "cannot cross
 the process boundary" claim — overruled as a boundary-law violation (the deploy-dispatch kernel is
-tracked K-wave residue, not permanent core). Full three-role breakdown: `/charly-internals:agents`
-"Enforcement — 'host-coupled' is never a permanence reason".
+tracked K-wave residue, not permanent core). Three roles hold this line, so the trap never
+survives a landing: **the mover** reports where each piece landed, per file or function —
+never a bare "moved" — and a remainder left in core carries its own E/M/B/D clause; **the
+validator** treats a `// … STAYS CORE` header as a claim and asks for call-chain evidence;
+**the orchestrator** audits every stays-claim against this law with that evidence.
 
 **The defines-vs-calls test — the concrete grep that makes E/M/B/D un-mis-applicable.** To decide whether
 a file is a genuine M-mechanism (kernel) or an R-item (moves), grep for where the mechanism is DEFINED —

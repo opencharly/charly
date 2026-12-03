@@ -23,7 +23,7 @@ Validation at every boundary derives from the SAME schema: ingress — `sharedCu
 
 **Reproducibility gates** — regeneration on a clean tree is a NO-OP; drift is a C1 incident: `TestGenReproducible` (`spec/spec/gen_repro_test.go`), `TestPluginsGenReproducible` (`charly/internal/pluginsgen/main_test.go`), and `TestGeneratedProtocolReproducible` (`spec/internal/wiregen`).
 
-**A high-risk schema shape is spiked first** (RDD — `/charly-internals:strict-policy` "The spike"): prove the def compiles, the generated type round-trips, and the gate accepts/rejects as intended on a throwaway run BEFORE coding against it. The def-level `@go(CharlyName)` breakage documented in the next section was caught exactly that way.
+**A high-risk schema shape is spiked first** (RDD — `/charly-internals:spike`): prove the def compiles, the generated type round-trips, and the gate accepts/rejects as intended on a throwaway run BEFORE coding against it. The def-level `@go(CharlyName)` breakage documented in the next section was caught exactly that way.
 
 **Generation coverage — the wire-type mandate + the spike-verified exceptions.**
 **WIRE TYPES ARE CUE-SOURCED WITHOUT EXCEPTION** (the project rulebook SDD): every
