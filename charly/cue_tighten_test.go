@@ -105,28 +105,28 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 			"target: pod\nimage: x\nbogus_key: 1\n", true},
 		{"deploy modeled fields accepted", "deploy",
 			"target: pod\nimage: x\nrestart: always\npublish: {web: {port: 8080}}\n", false},
-		{"deploy retired port field rejected", "deploy",
+		{"deploy port field rejected", "deploy",
 			"target: pod\nimage: x\nport: [\"8080:8080\"]\n", true},
 		{"deploy bad restart enum rejected", "deploy",
 			"target: pod\nimage: x\nrestart: sometimes\n", true},
 
-		// --- box: closed; the retired port: field is forbidden ---
+		// --- box: closed; a port: field is forbidden ---
 		{"box unknown key rejected", "box",
 			"name: x\nbogus: 1\n", true},
-		{"box retired port field rejected", "box",
+		{"box port field rejected", "box",
 			"name: x\nport: [\"8080:8080\"]\n", true},
 
 		// --- vm ssh: closed; its host port is the deployment's `ssh` publication (D-PUB-1) ---
 		{"vm ssh user accepted", "vm",
 			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  user: arch\n", false},
-		{"vm ssh retired port rejected", "vm",
+		{"vm ssh port rejected", "vm",
 			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  port: 2222\n", true},
-		{"vm ssh retired port_auto rejected", "vm",
+		{"vm ssh port_auto rejected", "vm",
 			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  port_auto: true\n", true},
 		{"vm ssh unknown field rejected", "vm",
 			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  bogus: 1\n", true},
 
-		// --- a candy's ports are the endpoints it provides (D-CAP-8); the port list is retired ---
+		// --- a candy's ports are the endpoints it provides (D-CAP-8); a candy has no port list ---
 		{"candy provided endpoint accepted", "candy",
 			candy(candyHead + candyPlan + "  provide: {endpoint: {web: {port: 8080, protocol: http}}}\n"), false},
 		{"candy endpoint udp transport accepted", "candy",
@@ -135,7 +135,7 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 			candy(candyHead + candyPlan + "  provide: {endpoint: {web: {port: 99999}}}\n"), true},
 		{"candy endpoint port zero rejected", "candy",
 			candy(candyHead + candyPlan + "  provide: {endpoint: {web: {port: 0}}}\n"), true},
-		{"candy retired port list rejected", "candy",
+		{"candy port list rejected", "candy",
 			candy(candyHead + candyPlan + "  port: [8080]\n"), true},
 		{"candy port_relay out-of-range rejected", "candy",
 			candy(candyHead + candyPlan + "  port_relay: [99999]\n"), true},
