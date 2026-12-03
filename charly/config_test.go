@@ -60,7 +60,7 @@ func TestImageNames(t *testing.T) {
 	}
 }
 
-// TestResolveImage / TestResolveImageNotFound / TestResolveImageBuilders / TestCollectBoxPorts /
+// TestResolveImage / TestResolveImageNotFound / TestResolveImageBuilders / TestCollectBoxEndpoints /
 // TestFullTag / TestEnabledField / TestResolveImageDistroBaseChain / TestResolveImageBuildBaseChain
 // moved to candy/plugin-build/box_resolve_test.go (#55 decoupling cone, Batch B) — each asserts
 // buildkit.ResolveBox / ResolveAllBox / deploykit.CollectBoxEndpoints directly, zero charly coupling.
