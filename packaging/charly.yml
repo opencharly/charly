@@ -88,27 +88,20 @@ charly:
                       # The published key FILE (charly.gpg — fingerprint
                       # 978DFF11A951A830F7ADA2D4062B073E9D1BAE2E): fetched via curl +
                       # pacman-key --add by the unified pac install body. Deterministic
-                      # and keyserver-free, matching deb/ubuntu/fedora/alpine — a VM
+                      # and keyserver-free, matching deb/ubuntu/fedora — a VM
                       # guest cannot always reach the keyservers the fingerprint form
                       # depends on.
                       key: "https://opencharly.github.io/charly-arch/charly.gpg"
                       siglevel: Required DatabaseOptional
-            alpine:
-                package:
-                    - charly
-                repo:
-                    - name: charly
-                      url: "https://opencharly.github.io/charly-alpine/amd64/"
-                      key: "https://opencharly.github.io/charly-alpine/charly.rsa.pub"
         # The `packaging:` section is the native-package metadata source for
         # `charly generate-packages` (sdk/packagekit): the per-distro package repos
-        # (charly-alpine/arch/fedora/ubuntu/debian/openwrt) download this candy's
+        # (charly-arch/fedora/ubuntu/debian) download this candy's
         # charly.yml from the release and pass it to the plugin as --candy. The deps
         # were transcribed from the three legacy pkg/* files (arch PKGBUILD, fedora
         # spec, debian control), removed with the nFPM cutover; the section is now the
         # single source — charly/packaging_test.go asserts it parses and every entry
         # is a plain package name. The charly binary is installed from the published
-        # per-distro package repos (charly-{alpine,arch,fedora,ubuntu,debian,openwrt})
+        # per-distro package repos (charly-{arch,fedora,ubuntu,debian})
         # via the distro: repo: + package: entries above — the same repos the
         # generate-packages plugin (sdk/packagekit) builds from this section.
         packaging:
@@ -269,45 +262,6 @@ charly:
                     - procps
                     - rustc
                     - cargo
-                apk:
-                    - podman
-                    - gocryptfs
-                    - fuse3
-                    - fuse-overlayfs
-                    - slirp4netns
-                    - openssh
-                    - util-linux
-                    - skopeo
-                    - qemu-system-x86_64
-                    - qemu-img
-                    - virtiofsd
-                    - libvirt
-                    - libvirt-client
-                    - libarchive-tools
-                    # the containerd engine stack (the nerdctl CLI + CNI +
-                    # rootlesskit + buildkit):
-                    - nerdctl
-                    - cni-plugins
-                    - rootlesskit
-                    - buildkit
-                    - iproute2
-                    - xorriso
-                    - ovmf
-                    - dnsmasq
-                    - swtpm
-                    - gnupg
-                    - pinentry
-                    - openssl
-                    # record: gif — the asciinema candy's agg gif generator needs a
-                    # monospace font to render, and record: start's post-start
-                    # verification needs pgrep (procps-ng). agg itself is NOT in the
-                    # Alpine repos, so the Rust toolchain (rust + cargo) is a hard
-                    # dep to build it from source when the prebuilt download is
-                    # unavailable.
-                    - ttf-dejavu
-                    - procps-ng
-                    - rust
-                    - cargo
             formats:
                 archlinux:
                     optdepends:
@@ -350,19 +304,6 @@ charly:
                         - virtctl
                         - tesseract-ocr
                         - tesseract-ocr-eng
-                apk:
-                    suggests:
-                        - tailscale
-                        - helm
-                        - kind
-                        - virtctl
-                        - tesseract-ocr
-                        - tesseract-ocr-data-eng
-                ipk: {}
-                    # OpenWrt's repos lack the mandatory charly deps (podman/qemu/
-                    # libvirt/…), and ipk has no charly package format, so `depend`
-                    # holds nothing for it — the package installs, but full
-                    # functionality needs the host's tooling.
                 msix: {}
                     # Deferred: charly has no Windows binary (core uses syscall.Exec —
                     # Linux-only), so no .msix can be built. Kept so the plugin's msix
@@ -372,7 +313,7 @@ charly:
             # boot; the operator starts on demand (systemctl start charly-mcp /
             # systemctl --user start charly-mcp). Rendered to
             # /usr/lib/systemd/{system,user}/<name>.service by sdk/packagekit; only
-            # deb/rpm/archlinux formats carry them (apk/ipk have no systemd). On the
+            # deb/rpm/archlinux formats carry them (msix has no systemd). On the
             # HOST the server binds loopback only (P3) — --listen 0.0.0.0:18765 is
             # the explicit opt-in, normal inside a pod/VM deployment.
             systemd:

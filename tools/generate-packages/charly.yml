@@ -3,7 +3,7 @@ generate-packages:
         description: |-
             Superproject declaration of the OUT-OF-TREE `charly generate-packages` command
             plugin — the nFPM packaging engine that builds charly's own native packages
-            (deb/rpm/apk/archlinux/ipk) from the charly candy's `packaging:` section. The
+            (deb/rpm/archlinux) from the charly candy's `packaging:` section. The
             plugin itself lives in opencharly/plugin-generate-packages; this candy is a THIN
             RE-EXPORT SHIM whose only Go content is a `cmd/serve` main that hands the
             external module's provider to `sdk.Main`. Declaring it here is what puts
