@@ -50,9 +50,10 @@ import:
     # (`from: eval-vm`) and BringUpMembers dispatches `deploy add` for it, so the
     # project that hosts the bed must compose plugin-deploy-vm or the member
     # deploy refuses with "the vm deploy substrate is not available in this
-    # project" (charly#1083 / run 2026.308.0842). Imports walk in recursively, so
-    # this composes the substrate for the umbrella too.
-    - vmdeploy: '@github.com/opencharly/plugin-deploy-vm:v2026.296.1557'
+    # project". Imports walk in recursively, so this composes the substrate for
+    # the umbrella too. The release reads a VM's ssh port from its deployment's
+    # recorded `ssh` publication (D-PUB-3).
+    - vmdeploy: '@github.com/opencharly/plugin-deploy-vm:v2026.336.2345'
 # Main owns NO boxes after the 2026-06 box inversion — only the shared candy
 # library + the inline check/vm/local/kubernetes orchestration. Discover candies only.
 discover:
