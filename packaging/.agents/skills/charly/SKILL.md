@@ -37,6 +37,15 @@ repos** (charly-{arch,fedora,ubuntu,debian}) via the `distro:`
 The `packaging:` section is the single metadata source those repos build from
 (`charly generate-packages`, sdk/packagekit).
 
+**The two lists match what is published and built, exactly.** The `distro:` entries
+are the repos that serve a package, and the `packaging.formats` keys are the formats
+sdk/packagekit builds (plus the deferred msix entry). Retiring a package repo or
+dropping a format therefore deletes its entry here in the same cutover. Otherwise
+the candy keeps installing from a dead URL, or keeps metadata for a format nothing
+builds. `charly/packaging_test.go` asserts both sets exactly
+(`TestDistroRepoInstallDeclared`, `TestPackagingFormatsAreTheBuiltOnes`), so a
+leftover entry fails the suite.
+
 The IN-DEVELOPMENT binary (the local working tree, synced by
 `scripts/bootstrap-charly.sh`) installs via the **`charly-dev`** candy — the local-source
 variant used ONLY by charly check beds (`add_candy: [charly-dev]`), so a fresh

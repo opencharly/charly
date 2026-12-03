@@ -14,6 +14,7 @@ package main
 // system-wide /etc/charly/charly.yml project from the package config).
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -92,17 +93,11 @@ func TestPackagingSectionWellFormed(t *testing.T) {
 }
 
 // TestPackagingFormatsAreTheBuiltOnes — the formats: map names exactly the formats
-// generate-packages still builds (archlinux, deb, rpm) plus the deferred msix entry.
-// The nFPM apk/ipk outputs were removed from sdk/packagekit with the Alpine/OpenWrt
-// retirement (opencharly/opencharly#1419), so an apk:/ipk: entry here would be
-// metadata for a format nothing builds.
+// sdk/packagekit builds (archlinux, deb, rpm) plus the deferred msix entry: an entry
+// for any other format is metadata nothing builds.
 func TestPackagingFormatsAreTheBuiltOnes(t *testing.T) {
 	pkg := loadPackaging(t)
-	var got []string
-	for f := range pkg.Formats {
-		got = append(got, f)
-	}
-	sort.Strings(got)
+	got := slices.Sorted(maps.Keys(pkg.Formats))
 	if want := []string{"archlinux", "deb", "msix", "rpm"}; !slices.Equal(got, want) {
 		t.Errorf("packaging.formats = %v, want exactly %v", got, want)
 	}
@@ -406,12 +401,8 @@ func TestDistroRepoInstallDeclared(t *testing.T) {
 	}
 	distros := doc.Charly.Candy.Distro
 	// Exactly the published repos: a distro entry with no published repo behind it
-	// (the retired charly-alpine, opencharly/opencharly#1419) installs from a dead URL.
-	var got []string
-	for d := range distros {
-		got = append(got, d)
-	}
-	sort.Strings(got)
+	// installs from a dead URL.
+	got := slices.Sorted(maps.Keys(distros))
 	if want := []string{"arch", "debian", "fedora", "ubuntu"}; !slices.Equal(got, want) {
 		t.Errorf("distro: entries = %v, want exactly the published repos %v", got, want)
 	}
