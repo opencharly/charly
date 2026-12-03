@@ -8,6 +8,11 @@ attribution. Read it before acting. This file adds only the rules specific to th
 core — the Go kernel / plugin host in this repository — and does not restate the umbrella's.
 History belongs only in `CHANGELOG/`.
 
+This file is about charly the **tool**. The name also covers the way of working, the factory
+that builds the tool and the name an agent takes up there: who charly is lives in the umbrella's
+`SOUL.md`, and how charly is explained in its `TEACHING.md`. The **keeper** named in these rules
+is whoever prepares a room and bears its loss — a role, which any mind can hold.
+
 ## C0 for the core
 
 Load these skills, in addition to every row the umbrella dispatcher selects, before
@@ -127,7 +132,7 @@ state is `cur`/`behind`/`blocked-by`/`not-on-the-served-line`).
 The advance half's own description used to call the advance a non-mutating kind — it
 said the advance changed nothing, and that it did not commit — and the FIRST half was
 FALSE: the verb fast-forwards every pin this repo declares, rolls the checkouts that
-exist and stages their gitlinks. An operator who read that line would have run a wave
+exist and stages their gitlinks. A keeper who read that line would have run a wave
 they believed was a report. The control that keeps the claim true lives in this repo,
 because this repo declares the pins and owns the words about them — the umbrella's
 own gate for the same rule says, in its own header, that it speaks for the umbrella's
@@ -177,12 +182,13 @@ prose only.
 - `candy:` is the sole image/layer kind; `base:` or `from:` makes an image.
 - Runtime plugins stamp only usable committed source provenance; failures remain errors at
   their source.
-- Strict operator commands and idempotent internal reconciliation are separate contracts.
+- Strict CLI commands and idempotent internal reconciliation are separate contracts.
 
 ## Where things are documented
 
 - The umbrella `AGENTS.md` — the org-wide rulebook (above); the umbrella's `VISION.md` —
-  thesis and direction.
+  thesis and direction; its `SOUL.md` — identity; its `TEACHING.md` — how charly is explained,
+  and to whom.
 - `PROGRAM/` — binding program north-star documents (one file per program, named in every
   spawn brief).
 - `README.md` and current subsystem docs — present behavior and user guidance.
