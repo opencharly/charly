@@ -91,14 +91,31 @@ func TestPackagingSectionWellFormed(t *testing.T) {
 	}
 }
 
+// TestPackagingFormatsAreTheBuiltOnes — the formats: map names exactly the formats
+// generate-packages still builds (archlinux, deb, rpm) plus the deferred msix entry.
+// The nFPM apk/ipk outputs were removed from sdk/packagekit with the Alpine/OpenWrt
+// retirement (opencharly/opencharly#1419), so an apk:/ipk: entry here would be
+// metadata for a format nothing builds.
+func TestPackagingFormatsAreTheBuiltOnes(t *testing.T) {
+	pkg := loadPackaging(t)
+	var got []string
+	for f := range pkg.Formats {
+		got = append(got, f)
+	}
+	sort.Strings(got)
+	if want := []string{"archlinux", "deb", "msix", "rpm"}; !slices.Equal(got, want) {
+		t.Errorf("packaging.formats = %v, want exactly %v", got, want)
+	}
+}
+
 // TestPackagingDeclaresTheContainerdEngineStack — the containerd engine stack
 // (the nerdctl CLI, CNI plugins, rootlesskit and buildkit) is a hard dependency
-// on the distros that HAVE a nerdctl package (archlinux + apk; cachyos inherits
-// archlinux), and NOT on rpm/deb/ipk where no such package exists.
+// on the distro that HAS a nerdctl package (archlinux; cachyos inherits it), and
+// NOT on rpm/deb where no such package exists.
 func TestPackagingDeclaresTheContainerdEngineStack(t *testing.T) {
 	pkg := loadPackaging(t)
 	stack := []string{"nerdctl", "cni-plugins", "rootlesskit", "buildkit"}
-	for _, distro := range []string{"archlinux", "apk"} {
+	for _, distro := range []string{"archlinux"} {
 		f, ok := pkg.Formats[distro]
 		if !ok {
 			t.Fatalf("format %q missing", distro)
@@ -109,7 +126,7 @@ func TestPackagingDeclaresTheContainerdEngineStack(t *testing.T) {
 			}
 		}
 	}
-	for _, distro := range []string{"rpm", "deb", "ipk"} {
+	for _, distro := range []string{"rpm", "deb"} {
 		f, ok := pkg.Formats[distro]
 		if !ok {
 			t.Fatalf("format %q missing — the negative assertion must not silently vanish", distro)
@@ -124,7 +141,7 @@ func TestPackagingDeclaresTheContainerdEngineStack(t *testing.T) {
 
 // TestPackagingDeclaresTheKindClusterTool — the kind (Kubernetes-in-Docker) tool
 // is a hard dependency on archlinux (where the `kind` package exists in extra) +
-// its containerd engine prerequisite, and a `suggest` on rpm/deb/apk where
+// its containerd engine prerequisite, and a `suggest` on rpm/deb where
 // no native package exists (kind-integration: the `kindcluster` deploy substrate).
 func TestPackagingDeclaresTheKindClusterTool(t *testing.T) {
 	pkg := loadPackaging(t)
@@ -137,7 +154,7 @@ func TestPackagingDeclaresTheKindClusterTool(t *testing.T) {
 	}
 	// The distros with no native kind package SUGGEST it (not depend — it is
 	// optional tooling; the layer-kind candy downloads the pinned binary there).
-	for _, distro := range []string{"rpm", "deb", "apk"} {
+	for _, distro := range []string{"rpm", "deb"} {
 		f, ok := pkg.Formats[distro]
 		if !ok {
 			t.Fatalf("format %q missing", distro)
@@ -155,15 +172,15 @@ func TestPackagingDeclaresTheKindClusterTool(t *testing.T) {
 // runtime dependency of the `kubevirt:` deploy substrate's HOST-side guest-ssh
 // `virtctl port-forward` (the managed alias `prepare-venue` publishes; RCA
 // plugin-kubevirt#11). Arch ships it AUR-only (`virtctl-bin` → optdepend, like
-// cloudflared-bin), so rpm/deb/apk SUGGEST it — the same convention as `kind`
-// (no native package in the Fedora/Debian repos; Alpine ships `virtctl`).
+// cloudflared-bin), so rpm/deb SUGGEST it — the same convention as `kind`
+// (no native package in the Fedora/Debian repos).
 func TestPackagingDeclaresTheVirtctlClient(t *testing.T) {
 	pkg := loadPackaging(t)
 
 	if _, ok := pkg.Formats["archlinux"].OptDepends["virtctl-bin"]; !ok {
 		t.Errorf("archlinux.optdepends must include %q (AUR-only virtctl client)", "virtctl-bin")
 	}
-	for _, distro := range []string{"rpm", "deb", "apk"} {
+	for _, distro := range []string{"rpm", "deb"} {
 		f, ok := pkg.Formats[distro]
 		if !ok {
 			t.Fatalf("format %q missing", distro)
@@ -364,7 +381,7 @@ func readWeldedPlugins(t *testing.T) map[string]bool {
 
 // TestDistroRepoInstallDeclared — the charly candy's `distro:` section must
 // declare the charly package + a signed repo entry for every distro the
-// release workflow publishes (debian, ubuntu, fedora, arch, alpine). The
+// release workflow publishes (debian, ubuntu, fedora, arch). The
 // distro repo install is the canonical binary source for box compositions
 // (the baked `copy: bin/charly` step was removed with the repo-install
 // cutover); a box composing the candy without these entries would have no
@@ -388,7 +405,17 @@ func TestDistroRepoInstallDeclared(t *testing.T) {
 		t.Fatalf("parse %s: %v", candyCharlyYML, err)
 	}
 	distros := doc.Charly.Candy.Distro
-	for _, d := range []string{"debian", "ubuntu", "fedora", "arch", "alpine"} {
+	// Exactly the published repos: a distro entry with no published repo behind it
+	// (the retired charly-alpine, opencharly/opencharly#1419) installs from a dead URL.
+	var got []string
+	for d := range distros {
+		got = append(got, d)
+	}
+	sort.Strings(got)
+	if want := []string{"arch", "debian", "fedora", "ubuntu"}; !slices.Equal(got, want) {
+		t.Errorf("distro: entries = %v, want exactly the published repos %v", got, want)
+	}
+	for _, d := range []string{"debian", "ubuntu", "fedora", "arch"} {
 		cfg, ok := distros[d]
 		if !ok {
 			t.Errorf("distro %q: no distro: section entry", d)

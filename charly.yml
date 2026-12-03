@@ -10,7 +10,7 @@ import:
     # in the inline check/vm/local/kubernetes orchestration below (e.g. the
     # check-cross-* mechanism beds reference `fedora.web` / `fedora.chrome-headless`).
     # The published-repo install beds that lived here — check-arch-repo /
-    # check-fedora-repo / check-debian-repo / check-ubuntu-repo / check-alpine-repo
+    # check-fedora-repo / check-debian-repo / check-ubuntu-repo
     # and their fixture boxes / minimal cloud-image VM templates — moved to their
     # owning packaging repos: the repo that publishes the package repo owns the bed.
     # Each submodule owns its own base stack: arch + fedora + debian + ubuntu are
@@ -313,7 +313,7 @@ charly-dev:
             bed always tests the code under development, and it is the ONLY place the
             legacy local-binary `copy: bin/charly` install path survives.
             General-use boxes compose `charly` (which installs the binary from the published
-            per-distro package repos — charly-{alpine,arch,fedora,ubuntu,debian}); this
+            per-distro package repos — charly-{arch,fedora,ubuntu,debian}); this
             charly-dev candy is for charly check beds ONLY.
             Consumed by bare name from the charly checkout (check-charly-vm, check-local-vm).
             It is declared in THIS file rather than a candy/ directory so that `copy:
