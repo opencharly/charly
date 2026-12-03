@@ -563,7 +563,7 @@ check-k3s-vm:
         description: >-
             Sole deterministic proof of the external-vm-deploy->kubernetes end-to-end path and the full 13-method kubernetes probe surface against a real k3s control plane, and the R10 for VM publication. A disposable libvirt Arch cloud VM (its `k8s-api` endpoint published on a derived host port, charly installed post-boot via the vm substrate (EnsureCharlyInGuest)) overlays k3s-server over SSH, then runs guest command/process/port/file probes plus the full kubernetes suite (nodes/wait-nodes/pods/wait-ready/addons/ingressclass/storageclass/raw/service) against its own dedicated per-deploy-domain-scoped cluster context (cluster: "check-k3s-vm-ctx" — task #18: each bed sharing the k3s-vm entity gets its OWN kind:kubernetes profile pinned to its OWN collision-free kubeconfig context, since DEPLOY_NAME cannot distinguish sibling VM beds sharing one entity), an agent-check matching probe, and a host-side charly status --json (status-shows-vm).
         add_candy:
-            - '@github.com/opencharly/vm-k3s-server:v2026.337.1500'
+            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
         env:
             # The host port is this deployment's `k8s-api` publication (derived, D-PUB-3);
             # k3s_post rewrites the retrieved kubeconfig's :6443 to that published
@@ -739,7 +739,7 @@ check-helm-vm:
         description: >-
             Sole deterministic proof of the out-of-tree plugin-helm end-to-end path: a disposable libvirt Arch cloud VM overlaying k3s-server + the kubernetes toolchain candy (helm at /usr/bin/helm) + the helm-chart candy installs a real chart via the external:helm-release install step (a deploy-context `run: helm-release:` step in the helm-chart candy's plan, lowered to the F3 external step-kind, Invoked over the E3b reverse channel IN-VENUE against the guest's own k3s kubeconfig) and asserts it deployed via the EXEC-based verb:helm (release-exists/status/revision). The kube: readiness steps run against this bed's OWN per-deploy-domain cluster context (cluster: "check-helm-vm-ctx" — task #18: each bed sharing the k3s-vm entity gets its OWN kind:kubernetes profile pinned to its OWN collision-free kubeconfig context).
         add_candy:
-            - '@github.com/opencharly/vm-k3s-server:v2026.337.1500'
+            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
             - kubernetes
             - '@github.com/opencharly/layer-helm-chart:v2026.314.0706'
         env:
@@ -905,7 +905,7 @@ check-kubevirt-vm:
             # `vm-k3s-server:v2026.273.2350` pin (K8s v1.31 — ImageVolume alpha/off), which the
             # layer-k3s v1.37 consumer wave (layer-k3s#4 -> vm-k3s-server#8) did not advance.
             # Pin the bed's cluster to the tagged K8s v1.37 so the containerDisk VMI reaches Ready.
-            - '@github.com/opencharly/vm-k3s-server:v2026.337.1500'
+            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
             - '@github.com/opencharly/layer-kubevirt-operator:v2026.275.1217' # KubeVirt + CDI, in-venue
             - '@github.com/opencharly/layer-kubevirt:v2026.272.0825' # virtctl (client candy)
             - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313' # merged: loud kube: resolve + k3s-post fail-loud
@@ -1012,7 +1012,7 @@ check-kubevirt-operator:
         add_candy:
             # Same explicit pin as check-kubevirt-vm: the bare `k3s-server` would resolve the
             # catalog's stale vm-k3s-server:v2026.273.2350 (K8s v1.31); pin the tagged v1.37.
-            - '@github.com/opencharly/vm-k3s-server:v2026.337.1500'
+            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
             - '@github.com/opencharly/layer-kubevirt-operator:v2026.275.1217' # the standalone repo (kind-prefixed naming)
             - '@github.com/opencharly/layer-kubevirt:v2026.272.0825' # virtctl (the client candy)
             # The verb providers the bed's plan dispatches: plugin-kube serves `kube:`
@@ -1164,7 +1164,7 @@ check-k8s-deploy:
         # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
         provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
         add_candy:
-            - '@github.com/opencharly/vm-k3s-server:v2026.337.1500'
+            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
         env:
             # Host port = the `k8s-api` publication (derived, D-PUB-3); k3s_post
             # rewrites the kubeconfig to the allocated port from vm_state
