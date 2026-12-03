@@ -245,8 +245,8 @@ github.com/opencharly/plugin-ssh/candy/plugin-ssh v0.2026272.430 h1:kHW3v6aJXaOP
 github.com/opencharly/plugin-ssh/candy/plugin-ssh v0.2026272.430/go.mod h1:mQ18blHUPvd8ibP5WBW/g5w3yJOo3TUBzUk31bOpisU=
 github.com/opencharly/plugin-status/candy/plugin-status v0.2026331.916 h1:vYo3yF+oi/fcvkBN8Q0gmdfEZRKw7T2PcbZVNtMQw+M=
 github.com/opencharly/plugin-status/candy/plugin-status v0.2026331.916/go.mod h1:avYIM2gVnXLImYIw9RL5PuaLAlSOtomrjymfK5CONko=
-github.com/opencharly/plugin-task/candy/plugin-task v0.2026332.323 h1:tlV62tAegsjB9NJYxX+rRGjYYhgWpGroOK5X8hXxung=
-github.com/opencharly/plugin-task/candy/plugin-task v0.2026332.323/go.mod h1:BPbZsO1SrO6TLIseVrVG+jC9R1zrnLWxvd9qgmNZIic=
+github.com/opencharly/plugin-task/candy/plugin-task v0.2026337.650 h1:XXHyD8RVD6VovOdc/9bQFyityMfaxOqU2DcSAFCc6Q8=
+github.com/opencharly/plugin-task/candy/plugin-task v0.2026337.650/go.mod h1:BPbZsO1SrO6TLIseVrVG+jC9R1zrnLWxvd9qgmNZIic=
 github.com/opencharly/plugin-tmux/candy/plugin-tmux v0.2026272.422 h1:Gp6VfQpixzrAZKeL8i7rs7YCLtSqJJSZzoIHo7eDivU=
 github.com/opencharly/plugin-tmux/candy/plugin-tmux v0.2026272.422/go.mod h1:+D1uLIWXqrWv+UCVf8MvtXw3c/QlPXzmyheVJ04elHg=
 github.com/opencharly/plugin-tunnel/candy/plugin-tunnel v0.2026272.423 h1:jjDEUkXV6YXcaxfLWLTWWWZlUrEpmHzRAZNxUJhjqmk=
