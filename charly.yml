@@ -2492,7 +2492,7 @@ check-commands-local:
                     fi
                     echo BOX-RECONCILE-CACHED-OK
                 in_container: false
-            - check: charly box authoring verbs (set/add-candy/rm-candy/write/cat) dispatch NESTED under the box grammar group and mutate a scratch project's charly.yml byte-faithfully, proving the authoring command plugin (candy/plugin-authoring, command:set/add-candy/rm-candy/write/cat, P14b) owns the yaml.Node candy-list edits (kit.MappingChild / kit.SaveYAMLNodeFile) + the dot-path writer (kit.SetByDotPath) + the project-rooted file escape hatch (resolveProjectFile) host-side — add-candy appends, rm-candy removes (curl absent after), set writes defaults.registry, write+cat round-trip a file. fetch/refresh stay covered by the Go tests + the golden-parity spike (they reenter core over HostBuild("cli") and hit the network, unsuitable for this bed)
+            - check: charly box authoring verbs (set/add-candy/rm-candy/write/cat) dispatch NESTED under the box grammar group and mutate a scratch project's charly.yml byte-faithfully, proving the authoring command plugin (candy/plugin-authoring, command:set/add-candy/rm-candy/write/cat, P14b) owns the yaml.Node candy-list edits (kit.MappingChild / kit.SaveYAMLNodeFile) + the dot-path writer (kit.SetByDotPath) + the project-rooted file escape hatch (resolveProjectFile) host-side — add-candy appends, rm-candy removes (curl absent after), set writes default.image_registry, write+cat round-trip a file. fetch/refresh stay covered by the Go tests + the golden-parity spike (they reenter core over HostBuild("cli") and hit the network, unsuitable for this bed)
               id: box-authoring-dispatches
               exit_status: 0
               stdout:
@@ -2500,7 +2500,7 @@ check-commands-local:
               context:
                 - runtime
               command:
-                command: "rm -rf /tmp/charly-p14b-authoringbed && ${CHARLY_BIN} box new project /tmp/charly-p14b-authoringbed && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box new candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box new box my-box --base quay.io/fedora/fedora:43 --candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box add-candy my-box curl && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box rm-candy my-box curl && ! grep -q '\\- curl' /tmp/charly-p14b-authoringbed/box/my-box/charly.yml && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box set defaults.registry p14b-registry && grep -q 'p14b-registry' /tmp/charly-p14b-authoringbed/charly.yml && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box write hello.txt --content hi-p14b && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box cat hello.txt"
+                command: "rm -rf /tmp/charly-p14b-authoringbed && ${CHARLY_BIN} box new project /tmp/charly-p14b-authoringbed && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box new candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box new box my-box --base quay.io/fedora/fedora:43 --candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box add-candy my-box curl && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box rm-candy my-box curl && ! grep -q '\\- curl' /tmp/charly-p14b-authoringbed/box/my-box/charly.yml && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box set default.image_registry p14b-registry && grep -q 'p14b-registry' /tmp/charly-p14b-authoringbed/charly.yml && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box write hello.txt --content hi-p14b && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box cat hello.txt"
                 in_container: false
             - check: charly status exits 0 (table render) AND charly status --json exits 0 emitting a JSON array — proving the externalized status command (candy/plugin-status, command:status, P14a) OWNS the render + the PURE nested overlay and reaches the collectors via InvokeProvider(verb:status-fanout) directly (the "status-substrate" HostBuild seam is DELETED, K-wave 2); FAILS if the externalization broke (unknown-command / seam failure → non-zero exit, or non-array output). P14b EXTENSION — the bed also composes candy/plugin-authoring and exercises the `charly box` AUTHORING verbs (set/add-candy/rm-candy/write/cat, nested under the box grammar group). One step scaffolds a project + box then drives box add-candy/rm-candy (yaml.Node candy-list edits via kit.MappingChild/kit.SaveYAMLNodeFile) + box set (kit.SetByDotPath) + box write/cat (the resolveProjectFile file escape hatch) end-to-end host-side, proving the authoring command plugin OWNS the charly.yml mutation surface with ZERO core reentry (fetch/refresh, which reenter core over HostBuild("cli") + hit the network, stay covered by the Go tests + the golden-parity spike).
               id: status-runs
@@ -3111,7 +3111,7 @@ check-preflight-local:
 # first). The second assertion is the canary, and it cannot pass while the
 # self-lock stands: the only verb that removes a last tag is `charly clean`, which
 # a bed must not run. Measured live on 2026-08-16 — four generations built, gen1
-# left at rank 3 under keep_images: 3, and NOT reclaimed.
+# left at rank 3 under an image retention of 3, and NOT reclaimed.
 #
 # EXCLUDE THE BUILD'S OWN LOCK FROM THE LIVE COUNT AND THIS BED GOES GREEN. Until
 # then it would assert something the product cannot do, so it stays unbuilt rather
@@ -3139,7 +3139,7 @@ check-retention-app:
             check-retention-fixture, whose generation stamp is the only varying content. Built
             repeatedly (four generations plus two `--tag` rebuilds of the third) to construct a
             box group where one image wears three tags and distinct siblings sit behind it — the
-            only shape on which `keep_images`' two ordinals and the pre-fix single tag-row
+            only shape on which the image retention's two ordinals and the pre-fix single tag-row
             ordinal choose differently. Blocked on the post-build prune counting its own
             build-activity lock as live; see the comment above this entry.
         distro:
