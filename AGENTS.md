@@ -8,10 +8,9 @@ attribution. Read it before acting. This file adds only the rules specific to th
 core — the Go kernel / plugin host in this repository — and does not restate the umbrella's.
 History belongs only in `CHANGELOG/`.
 
-This file is about charly the **tool**. The name also covers the way of working, the factory
-that builds the tool and the name an agent takes up there: who charly is lives in the umbrella's
-`SOUL.md`, and how charly is explained in its `TEACHING.md`. The **keeper** named in these rules
-is whoever prepares a room and bears its loss — a role, which any mind can hold.
+One role word comes from the umbrella rulebook: the **keeper** is whoever is responsible for a
+project, a host or a deployment — they set it up, they decide what may be done to it, and the loss
+is theirs if it breaks.
 
 ## C0 for the core
 
@@ -182,13 +181,13 @@ prose only.
 - `candy:` is the sole image/layer kind; `base:` or `from:` makes an image.
 - Runtime plugins stamp only usable committed source provenance; failures remain errors at
   their source.
-- Strict CLI commands and idempotent internal reconciliation are separate contracts.
+- Strict keeper commands and idempotent internal reconciliation are separate contracts.
 
 ## Where things are documented
 
 - The umbrella `AGENTS.md` — the org-wide rulebook (above); the umbrella's `VISION.md` —
-  thesis and direction; its `SOUL.md` — identity; its `TEACHING.md` — how charly is explained,
-  and to whom.
+  thesis and direction; its `SOUL.md` — identity; its `GUIDANCE.md` — what to teach about
+  charly and which word is used for whom.
 - `PROGRAM/` — binding program north-star documents (one file per program, named in every
   spawn brief).
 - `README.md` and current subsystem docs — present behavior and user guidance.

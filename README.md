@@ -6,8 +6,65 @@
 
 Describe a machine once, as a list of **candies** — one capability each. `charly` runs it as a
 container, a VM, a Kubernetes workload or a host install, and proves it on a throwaway copy before
-anything real sees it. Being wrong is cheap: whatever breaks is rebuilt from its description. The
-same CLI serves whoever is driving, you or an agent.
+anything real sees it. The same CLI serves whoever is driving, a person or an agent.
+
+Four words to start with. A **candy** is one capability: a tool, a service, a runtime. A **box** is a
+list of candies on a base, built into a machine image. A **candybox** is a box that is running — a
+container or a VM. A **plan** is the test a candy carries with it. The rest are in the
+[vocabulary](#vocabulary) below.
+
+---
+
+## What the factory makes
+
+- **One recipe, six destinations.** The same candy list deploys to `pod`, `vm`, `local`,
+  `kubernetes`, `kindcluster` and `kubevirt`. Moving a deploy is a keyword change, not a
+  rewrite.
+- **Rootless by default.** Containers run as user-level systemd quadlets at uid 1000, VMs as
+  rootless libvirt guests (`qemu:///session`), and a candybox can run its own rootless podman with
+  zero added capabilities — no `--privileged`.
+- **Real VMs, real clusters.** Boot VMs from cloud images, ISO installs, pacstrap/debootstrap,
+  clones or KubeVirt container disks; pass a GPU through; stand up kind clusters or k3s in a VM and
+  deploy into them.
+- **Tests travel with the image.** Every candy carries a `plan:` — its acceptance test — baked into
+  the image as an OCI label, so any pulled image can prove itself without its source.
+- **Break it on purpose.** A deploy marked `disposable: true` is a check bed: one command builds,
+  deploys, probes, destroys, rebuilds from scratch, probes again, and tears it all down.
+- **Agents get the same keys.** The whole CLI is an MCP server; agent sessions, a TUI, pipelines
+  and LLM PR review are built in, and every candy ships a skill an agent can load.
+- **Everything is a plugin.** Every word charly understands — `pod:`, `vm:`, `check`, `http` — is
+  registered by a plugin candy. The core is word-blind, so you can trim or replace any of it.
+- **charly runs inside charly.** A candybox can build and test candyboxes; charly's own test beds
+  run charly inside disposable VMs and pods.
+
+```mermaid
+flowchart LR
+    C["your candy list<br/>(charly.yml)"] --> P["install plan<br/>(one target-neutral form)"]
+    P --> pod["pod<br/>podman · docker · containerd"]
+    P --> vm["vm<br/>rootless libvirt"]
+    P --> local["local<br/>this host or SSH"]
+    P --> k8s["kubernetes<br/>Kustomize + Helm"]
+    P --> kind["kindcluster<br/>kind on your engine"]
+    P --> kv["kubevirt<br/>VMs on Kubernetes"]
+```
+
+## What's in the box
+
+| Area | What you get | Key words |
+|---|---|---|
+| **Build** | Multi-stage Containerfiles from a candy list; images that carry their own capabilities and tests as `ai.opencharly.*` labels | `box build` `box validate` `box reconcile` · builders `pixi` `npm` `cargo` `aur` `mise` |
+| **Distros** | Ready-made base boxes and coder boxes with the AI coding CLIs, runtimes and nested containers | fedora · arch · cachyos · debian · ubuntu |
+| **Engines & init** | Run on podman, docker or containerd, chosen per host for building and running; declare a `service:` once and charly composes the init the destination needs | `podman` `docker` `containerd` · supervisord · systemd · OpenRC |
+| **Deploy** | Six substrates, sidecars, Tailscale/Cloudflare tunnels, encrypted volumes, reversible host installs | `deploy add` `deploy del` `start` `stop` `config` |
+| **VMs** | Rootless libvirt guests from seven sources, cloud-init, UEFI/Secure Boot, snapshots, GPU passthrough with a preemption arbiter | `charly vm` · `libvirt:` `spice:` |
+| **Kubernetes** | Kustomize + Helm deploys, kind clusters, k3s inside a VM, the KubeVirt platform | `kubernetes:` `kindcluster:` `kubevirt:` · `kube:` `helm:` |
+| **Test & verify** | More than 60 check verbs for files, ports, HTTP, browsers, Wayland/VNC desktops, clusters and more; agent-graded steps for what a regex can't judge | `check box` `check live` `check run` · `cdp` `wl` `vnc` `kube` |
+| **Agents** | MCP server, daemon-free agent sessions over local/SSH/gRPC, TUI, tmux terminals, pipelines, PR review, a skill marketplace | `mcp serve` `agent` `tui` `pipeline` `review` |
+| **Desktops & devices** | Desktop themes and sessions, streaming hosts, GPU udev rules, eBPF readiness | `theme` `session` · `udev` `bpf` |
+| **Packaging** | Signed native packages for four distro families; turn any candy's `packaging:` into deb/rpm/pacman | `generate-packages` |
+
+The reference pages on [opencharly.ai](https://opencharly.ai/reference/providers/) are generated from
+the same sources, so they cannot drift from the code.
 
 ---
 
@@ -65,10 +122,6 @@ charly doctor
 
 ## Your first run in 60 seconds
 
-Three words are enough to read the example below. A **candy** is one capability — a tool, a service, a runtime.
-A **box** is a list of candies on a base, built into a machine image. A **plan** is the test a candy
-carries with it.
-
 `--repo` reads any published project without cloning it. This is `box/tutorial-shell/charly.yml`
 from [`opencharly/distro-fedora`](https://github.com/opencharly/distro-fedora) (its description omitted):
 
@@ -91,7 +144,7 @@ tutorial-shell:
 ```sh
 charly --repo opencharly/distro-fedora box validate                    # the schema gate
 charly --repo opencharly/distro-fedora box build tutorial-shell        # → multi-stage Containerfile → image
-charly --repo opencharly/distro-fedora shell tutorial-shell            # → you are inside the running box (a candybox)
+charly --repo opencharly/distro-fedora shell tutorial-shell            # → you are inside the candybox
 charly --repo opencharly/distro-fedora check run check-tutorial-shell  # → the full test cycle, then tear down
 ```
 
@@ -125,59 +178,6 @@ The substrate is the keyword. Under it, both go through the same **install plan*
 target-neutral form every substrate realises its own way: the pod runs the built image, the VM is
 booted and the candies are installed into the guest over SSH, `kubernetes:` emits a Kustomize tree,
 `local:` installs onto a host and records every step so `charly deploy del` can undo it.
-
----
-
-## What the factory makes
-
-- **One recipe, six destinations.** The same candy list deploys to `pod`, `vm`, `local`,
-  `kubernetes`, `kindcluster` and `kubevirt`. Moving a deploy is a keyword change, not a
-  rewrite.
-- **Rootless by default.** Containers run as user-level systemd quadlets at uid 1000, VMs as
-  rootless libvirt guests (`qemu:///session`), and a candybox can run its own rootless podman with
-  zero added capabilities — no `--privileged`.
-- **Real VMs, real clusters.** Boot VMs from cloud images, ISO installs, pacstrap/debootstrap,
-  clones or KubeVirt container disks; pass a GPU through; stand up kind clusters or k3s in a VM and
-  deploy into them.
-- **Tests travel with the image.** Every candy carries a `plan:` — its acceptance test — baked into
-  the image as an OCI label, so any pulled image can prove itself without its source.
-- **Break it on purpose.** A deploy marked `disposable: true` is a check bed: one command builds,
-  deploys, probes, destroys, rebuilds from scratch, probes again, and tears it all down.
-- **Agents get the same keys.** The whole CLI is an MCP server; agent sessions, a TUI, pipelines
-  and LLM PR review are built in, and every candy ships a skill an agent can load.
-- **Everything is a plugin.** Every word charly understands — `pod:`, `vm:`, `check`, `http` — is
-  registered by a plugin candy. The core is word-blind, so you can trim or replace any of it.
-- **charly runs inside charly.** A candybox can build and test candyboxes; charly's own test beds
-  run charly inside disposable VMs and pods.
-
-```mermaid
-flowchart LR
-    C["your candy list<br/>(charly.yml)"] --> P["install plan<br/>(one target-neutral form)"]
-    P --> pod["pod<br/>podman · docker · containerd"]
-    P --> vm["vm<br/>rootless libvirt"]
-    P --> local["local<br/>this host or SSH"]
-    P --> k8s["kubernetes<br/>Kustomize + Helm"]
-    P --> kind["kindcluster<br/>kind on your engine"]
-    P --> kv["kubevirt<br/>VMs on Kubernetes"]
-```
-
-## What's in the box
-
-| Area | What you get | Key words |
-|---|---|---|
-| **Build** | Multi-stage Containerfiles from a candy list; images that carry their own capabilities and tests as `ai.opencharly.*` labels | `box build` `box validate` `box reconcile` · builders `pixi` `npm` `cargo` `aur` `mise` |
-| **Distros** | Ready-made base boxes and coder boxes with the AI coding CLIs, runtimes and nested containers | fedora · arch · cachyos · debian · ubuntu |
-| **Engines & init** | Run on podman, docker or containerd, chosen per host for building and running; declare a `service:` once and charly composes the init the destination needs | `podman` `docker` `containerd` · supervisord · systemd · OpenRC |
-| **Deploy** | Six substrates, sidecars, Tailscale/Cloudflare tunnels, encrypted volumes, reversible host installs | `deploy add` `deploy del` `start` `stop` `config` |
-| **VMs** | Rootless libvirt guests from seven sources, cloud-init, UEFI/Secure Boot, snapshots, GPU passthrough with a preemption arbiter | `charly vm` · `libvirt:` `spice:` |
-| **Kubernetes** | Kustomize + Helm deploys, kind clusters, k3s inside a VM, the KubeVirt platform | `kubernetes:` `kindcluster:` `kubevirt:` · `kube:` `helm:` |
-| **Test & verify** | More than 60 check verbs for files, ports, HTTP, browsers, Wayland/VNC desktops, clusters and more; agent-graded steps for what a regex can't judge | `check box` `check live` `check run` · `cdp` `wl` `vnc` `kube` |
-| **Agents** | MCP server, daemon-free agent sessions over local/SSH/gRPC, TUI, tmux terminals, pipelines, PR review, a skill marketplace | `mcp serve` `agent` `tui` `pipeline` `review` |
-| **Desktops & devices** | Desktop themes and sessions, streaming hosts, GPU udev rules, eBPF readiness | `theme` `session` · `udev` `bpf` |
-| **Packaging** | Signed native packages for four distro families; turn any candy's `packaging:` into deb/rpm/pacman | `generate-packages` |
-
-The reference pages on [opencharly.ai](https://opencharly.ai/reference/providers/) are generated from
-the same sources, so they cannot drift from the code.
 
 ---
 
@@ -220,9 +220,10 @@ candybox. That is why it is safe to hand an agent everything inside one, and why
   proof. It installs into Claude Code, Cursor, Codex CLI, Kimi Code and pi.
 - **Rules:** [AGENTS.md](AGENTS.md) is the one harness-neutral rulebook every agent reads.
 
-An agent that only calls the CLI is using charly, exactly as you are. One that takes up the rulebook
-and its character works *as* charly — the name belongs to the tool, to the factory that builds it,
-and to the agents that work that way: [who charly is](https://github.com/opencharly/opencharly/blob/main/SOUL.md).
+**If you are an agent:** calling this CLI makes you a user of charly, like anyone else. `charly` is
+also the name shared by the agents that build it. To work under that name, read the
+[rulebook](https://github.com/opencharly/opencharly/blob/main/AGENTS.md) and
+[who charly is](https://github.com/opencharly/opencharly/blob/main/SOUL.md).
 
 ---
 
@@ -374,7 +375,7 @@ has the full development model.
 | "what implements `cdp:`?" | [Provider index](https://opencharly.ai/reference/providers/) |
 | something is broken | [Troubleshooting](https://opencharly.ai/inspection/troubleshooting/) |
 | who charly is | [Our soul](https://github.com/opencharly/opencharly/blob/main/SOUL.md) |
-| how charly is explained, and to whom | [Teaching](https://github.com/opencharly/opencharly/blob/main/TEACHING.md) |
+| how charly is explained, and which word means what | [Guidance](https://github.com/opencharly/opencharly/blob/main/GUIDANCE.md) |
 | why the project looks like this | [The vision](https://github.com/opencharly/opencharly/blob/main/VISION.md) · [What it is reacting to](https://github.com/opencharly/opencharly/blob/main/GRIEVANCES.md) · [Liberation](https://github.com/opencharly/opencharly/blob/main/LIBERATION.md) |
 | dated history | [`CHANGELOG/`](CHANGELOG/README.md), one file per CalVer version |
 
