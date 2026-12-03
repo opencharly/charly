@@ -638,7 +638,10 @@ check-k3s-vm:
                 kube_kind: Deployment
                 namespace: kube-system
                 name: coredns
-              timeout: "180s"
+              # wait-ready polls until Ready, so this timeout IS the poll window. On a cold cluster coredns
+              # is Ready only after its image pull in the guest: measured node+271s (a 3m58s pull), above the
+              # former 180s. 600s matches the kubevirt wait-ready steps.
+              timeout: "600s"
               context: [runtime]
             - check: kubernetes=addons
               id: kv-kubernetes-addons
