@@ -31,9 +31,8 @@ The `charly` CLI is a Go program in the `charly/` directory. It uses the Kong CL
 | Format | `cd charly && gofmt -w .` | Format code |
 
 In a multi-teammate / multi-worktree setup, NO task installs to the
-host during in-flight work — use `scripts/bootstrap-charly.sh` per worktree instead; see
-`/charly-internals:agents` "The charly binary in a multi-teammate /
-multi-worktree setup" for the full discipline.
+host during in-flight work — use `scripts/bootstrap-charly.sh` per worktree instead; the
+discipline is C10 in this repo's `AGENTS.md` ("C10 and the core Go gate").
 
 ## Project Directory Structure
 
@@ -55,12 +54,12 @@ project/
 └── templates/                 # supervisord.header.conf (referenced by init.supervisord.header_file)
 ```
 
-Submodule convention: `marketplace/` (and `docs/`, `box/<distro>`) are submodules rooted at
-their own repos; the sdk contract module (`github.com/opencharly/sdk`) is NOT a
+Submodule convention: `box/<distro>` are this repo's submodules, each rooted at its
+`distro-<distro>` repo; the sdk contract module (`github.com/opencharly/sdk`) is NOT a
 submodule — it resolves from the module proxy at the pinned require version in every
 go.mod. Clone with `--recurse-submodules` (no sdk checkout exists to fetch) or run
 `git submodule update --init` after a plain clone. See
-`/charly-internals:skills` for the skill-authoring and sync conventions.
+`/charly-internals:guidance` for how a skill is written and kept true.
 
 ## Go Module Info
 
@@ -230,12 +229,10 @@ environmental, not code defects. On such a host:
 
 - `.claude/hooks/pre-commit-gate.sh` (the staged-Go-lint discipline backstop) redirects
   its own lint temp dirs to `~/.cache/charly-gate-lint/` and creates the TMPDIR/GOTMPDIR
-  subdirs, so it is unaffected by the cap wherever it runs. It is wired as a
-  `PreToolUse(Bash)` hook in every harness that roots here — `.claude/settings.json`
-  (Claude Code, since umbrella `5e485a8`) and
-  `~/.kimi-code/config.toml` which delegates to `.claude/hooks/` — so under Claude Code
-  the staged-Go-lint smoke runs automatically at commit time (the two bullets above
-  still apply for anything the hook does not cover).
+  subdirs, so it is unaffected by the cap wherever it runs. Every supported harness that
+  roots in the umbrella binds it (`/charly-internals:harness`), so the staged-Go-lint smoke
+  runs at commit time (the two bullets above still apply for anything the hook does not
+  cover).
 - **Cumulative /tmp usage cap — the Bash tool's output capture dies.** Beyond the
   per-command cap, the sandbox also caps TOTAL /tmp usage (observed at ~80% of the
   tmpfs). When /tmp fills to that point, the Bash tool's output capture fails: every
@@ -254,10 +251,8 @@ See the project rulebook's C10 mandate (`AGENTS.md`). Applied to the `charly` to
 - **Syncing source does not rebuild the binary.** Syncthing / git / rsync move
   *source* between hosts. After pushing code, rebuild on the target — `scripts/bootstrap-charly.sh` in that checkout — and verify `./bin/charly version` matches what
   you built — if the version is old, the fix under test isn't really under test.
-  The freshness guard (`/charly-internals:agents` "The charly binary in a
-  multi-teammate / multi-worktree setup") catches a stale invoked binary against
-  newer `charly/*.go` in the same tree, but the version check is still the
-  explicit proof — the per-worktree-vs-host-package split lives there too.
+  The version check is the explicit proof that the binary under test is the source
+  under test (C10, this repo's `AGENTS.md`).
 - **Every runtime OS dependency goes into the charly candy's `packaging:`
   section** (`packaging/charly.yml` `packaging.formats.*.depends`) — the
   single source of truth (`nc`, `socat`, `xorriso`, `qemu-guest-agent`, …),

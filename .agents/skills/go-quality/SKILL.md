@@ -8,8 +8,8 @@ description: |-
 
 The `charly/` CLI is one large `package main` (~570 files, ~169K LOC). This skill is the
 operational HOW for auditing it against the checkable subset of the project rulebook and driving the
-fixes. It owns the *tooling + method*; the rule definitions live in `/charly-internals:strict-policy`
-(C1, C4, C5, C6, C7), the source map in `/charly-internals:go`, and landing in `/charly-internals:cutover-policy`
+fixes. It owns the *tooling + method*; the rule definitions live in `/charly-internals:engineering-rules`
+(C4–C7) and `/charly-internals:root-cause-analyzer` (C1), the source map in `/charly-internals:go`, and landing in `/charly-internals:cutover-policy`
 + `/charly-internals:git-workflow`.
 
 ## Toolchain (all declared in the `dev-tools` candy)
@@ -231,11 +231,10 @@ unparam` a uniform-handler signature) — don't nolint-stack blindly.
 separate from the C11 gate.** The `pre-commit-gate.sh` hook (`.claude/hooks/`) runs the
 CONFIGURED `golangci-lint run` on every module a commit's `*.go` change touches and blocks
 a commit that is not lint-clean (fail-open when golangci-lint is absent). It is wired as a
-`PreToolUse(Bash)` hook in `.claude/settings.json` (Claude Code, since umbrella `5e485a8`,
-2026-08-28) and via `~/.kimi-code/config.toml`, which
-delegates to `.claude/hooks/`. Where it runs, it does NOT replace the bed C11 gate (a green
+`PreToolUse(Bash)` hook in the umbrella's `.claude/settings.json`, and every other supported
+harness binds the same script. Where it runs, it does NOT replace the bed C11 gate (a green
 linter proves compilation, not behaviour); it only guarantees the `golangci-lint` smoke is
-green at commit time. Doctrine: `/charly-internals:agents` "Hooks doctrine".
+green at commit time. Which harness binds which hook: `/charly-internals:harness`.
 
 **The hook's lint temp dirs live on the root fs.** The hook redirects its golangci-lint
 run to a per-user cache (`~/.cache/charly-gate-lint/`) and creates the `TMPDIR`/`GOTMPDIR`
@@ -245,11 +244,30 @@ temp dir. The constraint that motivates it — the per-command write cap, and th
 `$TMPDIR` directory — is stated once in `/charly-internals:go` "Environment constraints —
 sandboxed /tmp + Go temp dirs"; see there for the diagnosis and the fix.
 
+## Skill source maps — auditing them against the code
+
+Many skills name Go code: `Source:` frontmatter, file tables (`| charly/foo.go | … |`) and
+inline type or function names. A refactor that renames a file or a symbol leaves those
+claims false, and nothing fails. Audit them as one sweep:
+
+1. **Extract the claims** — every `charly/*.go` file name and every identifier the skills
+   cite — and check each against the source: does the file exist, is the symbol still
+   defined (`gopls` or `grep -rn`)? Search inside each repo's own checkout: an umbrella
+   `git grep` does not cross a gitlink, so it reports a false zero.
+2. **Drop the false positives** before flagging: URL substrings (`pkg.go.dev`), substring
+   artifacts (`mcp.go` inside `p.go`), files of another project, and a skill that names a
+   file as the thing to avoid.
+3. **Never assert where alias residue lives.** A `charly/*_aliases.go` line is residue the
+   zero-alias work deletes; state the owning plugin or SDK package instead.
+4. **Fix every copy** of a false claim in one claim-keyed sweep (`/charly-internals:evidence`),
+   at each skill's source repo, and land it as documentation (`/charly-internals:guidance`).
+
 ## Cross-References
 
-- `/charly-internals:strict-policy` — C1, C4, C5, C6, C7, RDD, the forbidden-pattern catalogs (the WHAT).
+- `/charly-internals:engineering-rules` — C4–C7 and the forbidden patterns (the WHAT);
+  `/charly-internals:root-cause-analyzer` (C1) and `/charly-internals:spike` (C2, RDD).
 - `/charly-internals:go` — the Go source map (file → responsibility).
-- `/charly-internals:skills` — the companion **skill↔code source-map sync audit** (docs side).
+- `/charly-internals:guidance` — how a skill is written and kept true.
 - `/charly-internals:cutover-policy` + `/charly-internals:git-workflow` — landing the fixes.
 - `/charly-check:check` — the C11 bed gate every code cutover passes.
 
