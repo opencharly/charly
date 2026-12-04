@@ -77,21 +77,21 @@ func mergedChildEnv(extra map[string]string) []string {
 	return base
 }
 
+// callGrace is the cancellation grace D-PROTO-8 declares for a call (`#CallHeader.grace`, default
+// `10s`: the stop timeout podman gives a container). The CliRequest wire carries no grace of its
+// own, so every call of this seam takes the declared default.
+const callGrace = 10 * time.Second
+
 func runCliSubcommand(ctx context.Context, executable string, req spec.CliRequest) spec.CliReply {
-	return runCliSubcommandWithIO(ctx, executable, req, os.Stdout, os.Stderr)
+	return runCliSubcommandWithIO(ctx, executable, req, callGrace, os.Stdout, os.Stderr)
 }
 
-// runCliSubcommandWithIO is runCliSubcommand with the host-side streams injected, so the
-// best-effort stderr policy below is testable without mutating the process's os.Stderr.
-func runCliSubcommandWithIO(ctx context.Context, executable string, req spec.CliRequest, hostStdout, hostStderr io.Writer) spec.CliReply {
+// runCliSubcommandWithIO is runCliSubcommand with the cancellation grace and the host-side
+// streams injected, so the cancellation sequence and the best-effort stderr policy below are
+// testable without a 10-second wait or a mutated os.Stderr.
+func runCliSubcommandWithIO(ctx context.Context, executable string, req spec.CliRequest, grace time.Duration, hostStdout, hostStderr io.Writer) spec.CliReply {
 	cmd := exec.CommandContext(ctx, executable, req.Argv...)
-	// A call with a deadline runs its child in its own process group, so the deadline ends the
-	// child's whole subtree (a `charly check run` and the builds it starts), not only the child.
-	// An interactive call keeps the host's process group, which its terminal job control needs.
-	if _, bounded := ctx.Deadline(); bounded {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	}
+	stopChild(cmd, ctx, grace)
 	// A caller that runs a subcommand on behalf of an IMPORTED project passes that project's root
 	// here, because the child must read THAT project while this process stands in the importer's
 	// (opencharly/charly#819: a `kind: local` bed invoked qualified from the umbrella ran
@@ -161,23 +161,47 @@ func runCliSubcommandWithIO(ctx context.Context, executable string, req spec.Cli
 	}
 	reply.ExitCode, reply.Error = cliExitResult(err, req.BestEffort)
 	if ctxErr := ctx.Err(); ctxErr != nil && err != nil {
-		reply.ExitCode, reply.Error = cliContextResult(ctx, ctxErr, req.Argv)
+		reply.ExitCode, reply.Error = -1, cliContextResult(ctx, ctxErr, req.Argv)
 	}
 	return reply
 }
 
+// stopChild arms the D-PROTO-8 cancellation sequence on cmd: when the call's context ends, the
+// child is asked to stop (SIGTERM), gets the call's grace, and whatever is left is then ended
+// (SIGKILL). WaitDelay is the same grace, so a descendant that escaped the kill — a sudo'd podman
+// runs in a session of its own — and still holds the child's output pipes cannot keep the call
+// open: os/exec closes the pipes once the grace has passed, and the call returns by its deadline
+// plus its grace.
+//
+// A call with a deadline runs its child in its own process group, and the sequence addresses that
+// whole group, so a `charly check run` and the builds it starts are asked to stop together; sudo
+// relays the SIGTERM to the command it runs. An interactive call keeps the host's process group,
+// which its terminal job control needs, so the sequence addresses the child alone.
+func stopChild(cmd *exec.Cmd, ctx context.Context, grace time.Duration) {
+	signal := func(sig syscall.Signal) error { return cmd.Process.Signal(sig) }
+	if _, bounded := ctx.Deadline(); bounded {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		signal = func(sig syscall.Signal) error { return syscall.Kill(-cmd.Process.Pid, sig) }
+	}
+	cmd.Cancel = func() error {
+		time.AfterFunc(grace, func() { _ = signal(syscall.SIGKILL) })
+		return signal(syscall.SIGTERM)
+	}
+	cmd.WaitDelay = grace
+}
+
 // cliContextResult is the D-PROTO-8 answer of a child the call's context ended: `deadline` when
 // its declared deadline passed, `cancelled` otherwise. It names the subcommand and, for a
-// deadline, the deadline it was given, so the caller's failure is never a bare kill signal.
-func cliContextResult(ctx context.Context, ctxErr error, argv []string) (int, string) {
+// deadline, the deadline it carries, so the caller's failure is never a bare kill signal.
+func cliContextResult(ctx context.Context, ctxErr error, argv []string) string {
 	cmd := "charly " + strings.Join(argv, " ")
 	if errors.Is(ctxErr, context.DeadlineExceeded) {
 		if dl, ok := ctx.Deadline(); ok {
-			return -1, fmt.Sprintf("deadline: %s did not finish by its deadline %s", cmd, dl.Format(time.RFC3339))
+			return fmt.Sprintf("deadline: %s did not finish by its deadline %s", cmd, dl.Format(time.RFC3339))
 		}
-		return -1, fmt.Sprintf("deadline: %s did not finish by its deadline", cmd)
+		return fmt.Sprintf("deadline: %s did not finish by its deadline", cmd)
 	}
-	return -1, fmt.Sprintf("cancelled: %s was cancelled", cmd)
+	return fmt.Sprintf("cancelled: %s was cancelled", cmd)
 }
 
 // combinedLineCapture merges a child's stdout and stderr into ONE captured text while keeping
