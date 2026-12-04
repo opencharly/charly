@@ -31,9 +31,10 @@ NoExtract  = usr/share/man/* usr/share/info/*
 // up to the pacstrap call, against the archlinux image's pacman.conf, and asserts that no
 // NoExtract rule is left in the config pacstrap installs the guest with.
 //
-// FAILS without the change: the builder inherited the image's NoExtract rules, pacstrap applied
-// them to the guest rootfs, and a pacstrap-built arch guest booted with no /etc/pacman.conf, so
-// every package install in it failed (`pacman configuration file '/etc/pacman.conf' not found`).
+// The mechanism it guards: pacstrap installs the guest with the builder container's pacman.conf,
+// so any NoExtract rule left there applies to the guest rootfs. The builder deletes those rules
+// before pacstrap, so every package's own files reach the guest — /etc/pacman.conf among them,
+// which the guest's package installs read.
 //
 // Both template branches run: arch (no extra repos) and cachyos (extra repos merged into the
 // config first), so the strip is proven on the config pacstrap really reads in each.
@@ -41,8 +42,8 @@ NoExtract  = usr/share/man/* usr/share/info/*
 // HERMETIC: it parses the committed manifest directly (no loader, no @github resolution) and runs
 // the script with every absolute path it touches re-rooted in a temporary directory.
 func TestPacstrapBuilderStripsContainerNoExtract(t *testing.T) {
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skipf("no sh on PATH: %v", err)
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skipf("no bash on PATH: %v", err)
 	}
 	raw, err := os.ReadFile("charly.yml")
 	if err != nil {
