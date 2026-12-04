@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 
 	"github.com/opencharly/spec/spec"
 )
@@ -29,9 +31,11 @@ const cliBuilderKind = "cli"
 // hostBuildCli runs a `charly <argv>` subcommand host-side and returns the CliReply. A non-zero exit
 // rides CliReply.Error unless BestEffort. The context carries this call's plugin-activity clock
 // (plugin_activity.go): while the child runs, runCliSubcommand heartbeats it, so the enclosing
-// plugin call is seen as progressing for the child's whole (possibly ~13min) duration. The
-// context is NOT used as a deadline (an interactive leg must not be deadlined — the host TTY
-// owns its lifetime, like the operator running the command directly).
+// plugin call is seen as progressing for the child's whole (possibly ~13min) duration. The child
+// runs under the call's context (D-PROTO-8): a deadline the caller declared ends it, and the
+// call answers `deadline`; a cancelled call ends it too, answering `cancelled`. A call that
+// carries no deadline (an interactive leg: the host TTY owns its lifetime) is bounded by nothing
+// here, because none is declared for it.
 func hostBuildCli(ctx context.Context, req spec.CliRequest, _ buildEngineContext) (spec.CliReply, error) {
 	executable, err := os.Executable()
 	if err != nil {
@@ -80,7 +84,14 @@ func runCliSubcommand(ctx context.Context, executable string, req spec.CliReques
 // runCliSubcommandWithIO is runCliSubcommand with the host-side streams injected, so the
 // best-effort stderr policy below is testable without mutating the process's os.Stderr.
 func runCliSubcommandWithIO(ctx context.Context, executable string, req spec.CliRequest, hostStdout, hostStderr io.Writer) spec.CliReply {
-	cmd := exec.Command(executable, req.Argv...)
+	cmd := exec.CommandContext(ctx, executable, req.Argv...)
+	// A call with a deadline runs its child in its own process group, so the deadline ends the
+	// child's whole subtree (a `charly check run` and the builds it starts), not only the child.
+	// An interactive call keeps the host's process group, which its terminal job control needs.
+	if _, bounded := ctx.Deadline(); bounded {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	}
 	// A caller that runs a subcommand on behalf of an IMPORTED project passes that project's root
 	// here, because the child must read THAT project while this process stands in the importer's
 	// (opencharly/charly#819: a `kind: local` bed invoked qualified from the umbrella ran
@@ -149,7 +160,24 @@ func runCliSubcommandWithIO(ctx context.Context, executable string, req spec.Cli
 		reply.Stdout = stdoutOnly.String()
 	}
 	reply.ExitCode, reply.Error = cliExitResult(err, req.BestEffort)
+	if ctxErr := ctx.Err(); ctxErr != nil && err != nil {
+		reply.ExitCode, reply.Error = cliContextResult(ctx, ctxErr, req.Argv)
+	}
 	return reply
+}
+
+// cliContextResult is the D-PROTO-8 answer of a child the call's context ended: `deadline` when
+// its declared deadline passed, `cancelled` otherwise. It names the subcommand and, for a
+// deadline, the deadline it was given, so the caller's failure is never a bare kill signal.
+func cliContextResult(ctx context.Context, ctxErr error, argv []string) (int, string) {
+	cmd := "charly " + strings.Join(argv, " ")
+	if errors.Is(ctxErr, context.DeadlineExceeded) {
+		if dl, ok := ctx.Deadline(); ok {
+			return -1, fmt.Sprintf("deadline: %s did not finish by its deadline %s", cmd, dl.Format(time.RFC3339))
+		}
+		return -1, fmt.Sprintf("deadline: %s did not finish by its deadline", cmd)
+	}
+	return -1, fmt.Sprintf("cancelled: %s was cancelled", cmd)
 }
 
 // combinedLineCapture merges a child's stdout and stderr into ONE captured text while keeping

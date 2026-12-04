@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/opencharly/spec/spec"
 )
@@ -248,5 +249,58 @@ func TestRunCliSubcommandBestEffortSuppressesChildError(t *testing.T) {
 	}
 	if !strings.Contains(errs2.String(), "no such container") {
 		t.Fatalf("non-best-effort child stderr was suppressed: %q", errs2.String())
+	}
+}
+
+// D-PROTO-8: a call with a deadline ends its child at that deadline — the child's whole process
+// group, so a grandchild cannot keep the call open — and answers `deadline`. Before the seam ran
+// the child under the call's context, the child outlived any deadline: a 30 s sleeper held the
+// call for its full 30 s.
+func TestRunCliSubcommandEndsTheChildAtTheCallDeadline(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "grandchild-alive")
+	helper := writeShellHelper(t, fmt.Sprintf("(sleep 3; touch %q) & sleep 30", marker))
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	reply := runCliSubcommand(ctx, helper, spec.CliRequest{Argv: []string{"check", "run", "check-base"}, Capture: true, Combined: true})
+	took := time.Since(start)
+
+	if took > 5*time.Second {
+		t.Fatalf("the call returned after %s; the child outlived its 500ms deadline", took)
+	}
+	if reply.ExitCode != -1 || !strings.HasPrefix(reply.Error, "deadline: charly check run check-base did not finish by its deadline") {
+		t.Fatalf("reply = %#v, want exit -1 and a `deadline` answer naming the subcommand", reply)
+	}
+	// The grandchild was in the child's process group, so the deadline ended it too.
+	time.Sleep(4 * time.Second)
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("a grandchild outlived the call's deadline")
+	}
+}
+
+// A cancelled call ends its child and answers `cancelled`. A call without a deadline keeps the
+// host's process group (its terminal job control needs it), so the cancellation ends the child
+// itself; the helper execs its sleeper so the sleeper IS the child.
+func TestRunCliSubcommandEndsTheChildWhenTheCallIsCancelled(t *testing.T) {
+	helper := writeShellHelper(t, "exec sleep 30")
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(300*time.Millisecond, cancel)
+	start := time.Now()
+	reply := runCliSubcommand(ctx, helper, spec.CliRequest{Argv: []string{"shell", "web"}, Capture: true})
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("the call returned after %s; the child outlived the cancellation", took)
+	}
+	if reply.ExitCode != -1 || reply.Error != "cancelled: charly shell web was cancelled" {
+		t.Fatalf("reply = %#v, want exit -1 and a `cancelled` answer", reply)
+	}
+}
+
+// A call with no deadline is not bounded by the seam: the child runs to its own end.
+func TestRunCliSubcommandWithoutADeadlineRunsToCompletion(t *testing.T) {
+	helper := writeShellHelper(t, "sleep 1; printf done")
+	reply := runCliSubcommand(context.Background(), helper, spec.CliRequest{Capture: true})
+	if reply.ExitCode != 0 || reply.Error != "" || reply.Stdout != "done" {
+		t.Fatalf("reply = %#v, want the child's own result", reply)
 	}
 }
