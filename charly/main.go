@@ -153,7 +153,10 @@ func (c *VersionCmd) Run() error {
 // it on every charly exit path so a `__plugin serve` child is never orphaned.
 // Best-effort + idempotent (Registry.Close); safe to call from a signal handler,
 // a defer, and the explicit post-dispatch site.
-func reapPlugins() { _ = providerRegistry.Close() }
+func reapPlugins() {
+	_ = providerRegistry.Close()
+	removePluginSocketDir()
+}
 
 // seedDevRepoOverrides installs the out-of-process -dev-plugin overrides this build was generated
 // with (devRepoOverrideEntries, written by charly/internal/pluginsgen) into CHARLY_REPO_OVERRIDE.
@@ -170,6 +173,13 @@ func seedDevRepoOverrides() {
 }
 
 func main() {
+	// Signal hygiene, armed FIRST because plugins connect long before dispatch (the
+	// preflight phase runs one): on SIGTERM/SIGINT/SIGHUP the registered temp paths are
+	// removed and every connected out-of-process plugin server is reaped, with its socket
+	// directory.
+	proc.RegisterShutdownHook(reapPlugins)
+	proc.InstallSignalHandler()
+
 	// Load project .env into process environment before any config resolution.
 	// Real env vars take precedence over .env values.
 	if dir, err := os.Getwd(); err == nil {
@@ -281,20 +291,17 @@ func main() {
 	// preflight_phase.go + candy/plugin-doctor/freshness.go for the full rationale.
 	runPreflightPhase(ctx.Command())
 
-	// Cleanup hygiene: install a global signal handler so that registered
-	// temp-file paths are removed on SIGTERM/SIGINT/SIGHUP, and sweep any
-	// /tmp/charly-* leftovers from prior SIGKILL'd charly invocations. See
-	// cleanup.go for the full design.
+	// Sweep the charly temps that earlier SIGKILL'd invocations left behind (spec proc
+	// SweepStaleTemps: unheld, unopened, older than its safety floor).
 	//
-	// Plugin-leak hygiene (AGENTS.md R3): reap every connected out-of-process
-	// plugin server on exit so charly never orphans `__plugin serve` children.
-	// Three layers, because os.Exit skips deferred funcs: a shutdown hook covers
-	// catchable signals (Ctrl-C / `systemctl stop`), the defer covers a normal
-	// return and a panic unwind, and an explicit reap after dispatch (below)
-	// covers the os.Exit error / check-fail paths. SIGKILL / crash — the one
-	// class none of these catch — is the plugin SDK's parent-death watch's job.
-	proc.RegisterShutdownHook(reapPlugins)
-	proc.InstallSignalHandler()
+	// Plugin-leak hygiene (AGENTS.md R3): reap every connected out-of-process plugin server
+	// on exit so charly never orphans `__plugin serve` children. Three layers, because
+	// os.Exit skips deferred funcs: the shutdown hook armed at the top of main covers
+	// catchable signals (Ctrl-C / `systemctl stop`), the defer covers a normal return and a
+	// panic unwind, and an explicit reap before each os.Exit that follows a plugin
+	// connection (after dispatch below, and the preflight refusal) covers those. SIGKILL /
+	// crash — the one class none of these catch — is the plugin SDK's parent-death watch's
+	// job, and the next run's sweep.
 	proc.SweepStaleTemps()
 	defer reapPlugins()
 

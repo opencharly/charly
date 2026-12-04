@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 
+	"github.com/opencharly/spec/proc"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -27,6 +28,8 @@ type reverseFakeExec struct {
 	putRemote    string
 	putMode      uint32
 	putOwnerRoot bool
+	putLocal     string
+	putHeld      bool
 }
 
 func (r *reverseFakeExec) Venue() string { return "fake-venue" }
@@ -51,6 +54,8 @@ func (r *reverseFakeExec) PutFile(_ context.Context, localPath, remotePath strin
 	r.putRemote = remotePath
 	r.putMode = mode
 	r.putOwnerRoot = ownerRoot
+	r.putLocal = localPath
+	r.putHeld = proc.TempIsHeld(localPath)
 	return nil
 }
 
@@ -103,6 +108,7 @@ func TestExecutorReverseServer_DelegatesToExecutor(t *testing.T) {
 // InstallPlan's steps can push files (units, env.d, the charly binary, builder
 // artifacts) onto the venue. Fails if the bytes or the placement args do not survive.
 func TestExecutorReverseServer_PutFile(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
 	lis := bufconn.Listen(1 << 20)
 	fake := &reverseFakeExec{}
 	srv := grpc.NewServer()
@@ -145,5 +151,14 @@ func TestExecutorReverseServer_PutFile(t *testing.T) {
 	}
 	if !fake.putOwnerRoot {
 		t.Fatalf("PutFile owner_root did not survive")
+	}
+	// The executor reads the staged copy BY PATH (scp for SSHExecutor), so it must be held for
+	// the whole transfer — or a concurrent charly's stale-temp sweep can delete it mid-copy —
+	// and removed once the call returns.
+	if !fake.putHeld {
+		t.Fatalf("staged file %q must be held while the executor reads it", fake.putLocal)
+	}
+	if _, err := os.Stat(fake.putLocal); !os.IsNotExist(err) {
+		t.Fatalf("staged file %q must be removed after PutFile, stat err=%v", fake.putLocal, err)
 	}
 }
