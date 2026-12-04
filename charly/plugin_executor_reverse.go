@@ -425,51 +425,94 @@ func (s *executorReverseServer) invokeExternalStep(ctx context.Context, class Pr
 }
 
 // rebootVenueAndWait reboots a charly-owned guest over the executor and waits for it to
-// return. Deterministic, not a sleep-and-pray: it records the kernel boot_id, fires the
-// reboot in the background (so the ssh session closes cleanly), then polls until the
-// executor answers again AND the boot_id has changed — so the still-up pre-reboot sshd
-// can't be mistaken for "back up". Needed by kernel-module candies (e.g. nvidia-open-dkms)
-// whose module only loads on a fresh boot. Relocated from the deleted in-proc VM-target reboot leg
-// (the SAME readiness primitive + boot_id gate), now driven host-side over the reverse channel
-// so the external vm plugin's walk reboots the guest mid-plan. The SSHExecutor dials fresh per
-// call, so the post-reboot reconnect is automatic.
+// return, with the operator's readiness bounds. Needed by kernel-module candies (e.g.
+// nvidia-open-dkms, k3s-kernel) whose kernel or module only loads on a fresh boot.
 func rebootVenueAndWait(ctx context.Context, exec spec.DeployExecutor, candyName string, opts spec.EmitOpts) error {
+	return rebootAndWait(ctx, exec, candyName, opts, loadedReadiness())
+}
+
+// rebootScheduleScript asks the guest's PID1 to reboot in two seconds. systemd owns the
+// transient timer, so the reboot does not depend on the ssh session that requested it, and
+// systemd-run exits non-zero when the request is refused — the caller sees that failure.
+const rebootScheduleScript = "systemd-run --quiet --on-active=2 --timer-property=AccuracySec=100ms systemctl reboot"
+
+// rebootAndWait is rebootVenueAndWait with explicit readiness bounds. It records the kernel
+// boot_id, schedules the reboot, then waits in two phases, each deterministic on the boot_id:
+//
+//  1. went down — within the stop grace the old boot_id stops answering (the guest is going
+//     down or rebooting) or a new one answers; otherwise the reboot did not start, and the
+//     error says so instead of waiting out the whole cap;
+//  2. came back — within the absolute cap the executor answers again with a NEW boot_id.
+//
+// Every failure names the phase and the last thing the guest answered (its boot_id, or the
+// executor's error), so a guest that never rebooted and a guest that rebooted without coming
+// back read differently.
+func rebootAndWait(ctx context.Context, exec spec.DeployExecutor, candyName string, opts spec.EmitOpts, rr poll.ResolvedReadiness) error {
 	if opts.DryRun {
 		fmt.Fprintf(os.Stderr, "[dry-run] reboot guest (candy %s) and wait for it to return\n", candyName)
 		return nil
 	}
 	venue := exec.Venue()
-	oldBoot, _, _, _ := exec.RunCapture(ctx, "cat /proc/sys/kernel/random/boot_id 2>/dev/null")
+	oldBoot, _, _, err := exec.RunCapture(ctx, "cat /proc/sys/kernel/random/boot_id")
 	oldBoot = strings.TrimSpace(oldBoot)
+	if err != nil || oldBoot == "" {
+		return fmt.Errorf("reboot of %s requested by candy %q: reading the boot_id before the reboot: %w", venue, candyName, errOrEmpty(err, "empty boot_id"))
+	}
 
 	fmt.Fprintf(os.Stderr, "reboot: requested by candy %q — rebooting guest %s and waiting for it to return\n", candyName, venue)
-	// Fire the reboot in the background so the ssh session closes cleanly (a foreground
-	// `reboot` would race the connection teardown and yield an ambiguous exit code). The 1s
-	// delay is for clean session close, not a correctness-timing workaround.
-	_ = exec.RunSystem(ctx, "(sleep 1; systemctl reboot || reboot) >/dev/null 2>&1 &\nexit 0", opts)
-
-	// BINARY/EDGE readiness (guest down→boot_id-changed) → cap-only via poll.PollUntil (spec/poll.go)
-	// at the GENEROUS config cap. The marker is frozen "down" for the whole legitimate reboot,
-	// so a no-progress window would be a wrong (too-short) timeout — cap-only is correct here.
-	cfg := loadedReadiness().WaitCapped(fmt.Sprintf("reboot %s", venue), poll.PollRemote, 0)
-	if err := poll.PollUntil(ctx, cfg, func(actx context.Context) (bool, float64, error) {
-		out, _, _, rerr := exec.RunCapture(actx, "cat /proc/sys/kernel/random/boot_id 2>/dev/null")
-		if rerr != nil {
-			return false, 0, nil // guest still down or sshd not yet accepting
-		}
-		newBoot := strings.TrimSpace(out)
-		if newBoot == "" {
-			return false, 0, nil
-		}
-		if oldBoot == "" || newBoot != oldBoot {
-			fmt.Fprintf(os.Stderr, "reboot: guest %s is back up (boot_id=%s)\n", venue, newBoot)
-			return true, 0, nil
-		}
-		return false, 0, nil // sshd back but still the pre-reboot kernel
-	}); err != nil {
-		return fmt.Errorf("guest %s did not return after reboot requested by candy %q: %w", venue, candyName, err)
+	if err := exec.RunSystem(ctx, rebootScheduleScript, opts); err != nil {
+		return fmt.Errorf("reboot did not start on %s (candy %q): scheduling the reboot failed: %w", venue, candyName, err)
 	}
+
+	var last rebootProbe
+	probe := func(actx context.Context) rebootProbe {
+		out, _, _, rerr := exec.RunCapture(actx, "cat /proc/sys/kernel/random/boot_id")
+		return rebootProbe{bootID: strings.TrimSpace(out), err: rerr}
+	}
+
+	down := rr.StopGate(fmt.Sprintf("reboot-down %s", venue))
+	if err := poll.PollUntil(ctx, down, func(actx context.Context) (bool, float64, error) {
+		last = probe(actx)
+		return last.err != nil || last.bootID != oldBoot, 0, nil
+	}); err != nil {
+		return fmt.Errorf("reboot did not start on %s (candy %q): the guest still answers on its old boot_id %s after %s: %w", venue, candyName, oldBoot, down.AbsoluteCap, err)
+	}
+
+	back := rr.WaitCapped(fmt.Sprintf("reboot %s", venue), poll.PollRemote, 0)
+	if err := poll.PollUntil(ctx, back, func(actx context.Context) (bool, float64, error) {
+		last = probe(actx)
+		return last.err == nil && last.bootID != "" && last.bootID != oldBoot, 0, nil
+	}); err != nil {
+		return fmt.Errorf("guest %s did not return after reboot requested by candy %q within %s (last answer: %s): %w", venue, candyName, back.AbsoluteCap, last, err)
+	}
+	fmt.Fprintf(os.Stderr, "reboot: guest %s is back up (boot_id=%s)\n", venue, last.bootID)
 	return nil
+}
+
+// rebootProbe is one boot_id read during a reboot wait: the id the guest answered, or the
+// executor's error when it did not answer.
+type rebootProbe struct {
+	bootID string
+	err    error
+}
+
+func (p rebootProbe) String() string {
+	switch {
+	case p.err != nil:
+		return "no answer: " + p.err.Error()
+	case p.bootID == "":
+		return "an empty boot_id"
+	default:
+		return "boot_id " + p.bootID
+	}
+}
+
+// errOrEmpty is err, or a plain error naming what was empty when err is nil.
+func errOrEmpty(err error, empty string) error {
+	if err != nil {
+		return err
+	}
+	return errors.New(empty)
 }
 
 // errString is err.Error() or "" — the reverse-channel convention (the RPC succeeds; the
