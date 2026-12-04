@@ -41,6 +41,14 @@ curated kernel-adjacent builtins; the strategic direction migrates those externa
 not reach for it for a new plugin. Never write the placement into the description prose (it drifts;
 the docs compute it from `compiled_plugins:`).
 
+**A compiled-in plugin is the version `charly/go.mod` requires.** Its words and schemas are that
+release's, so a schema the plugin's repository has released does not exist in charly until the
+require moves. A stale require fails only where the missing word is used: plugin-egress
+`v0.2026272.55` had no `containerd_config` schema, so every `config:` step validated as it failed at
+generate (`no egress schema registered for kind "containerd_config"`) while the rest of charly
+worked. Move a compiled-in require to the release that carries the word, `go mod tidy`, and prove it
+on the bed that drives that word (`check-containerd-v4-egress-vm` for the egress validator).
+
 ## A plugin's declarations are a PUBLISHED surface
 
 `charly docs generate` (see `/charly-build:docs`) renders one **opencharly.ai** page per plugin
