@@ -46,7 +46,7 @@ func cliModelLeafPaths(t *testing.T) map[string]bool {
 // OTHER already-externalized flat box verb — are ALSO absent from this model today, on `main`,
 // unasserted anywhere. `box.build` simply had a stale assertion nobody revisited across the nine
 // prior externalizations. Ten box verbs now share this same MCP-tool-discoverability gap —
-// registered as its own thematic batch item in CHANGELOG (a generic bare-leaf mechanism for a
+// registered as its own thematic batch item (a generic bare-leaf mechanism for a
 // flat command, not a per-command declared-catalog workaround), not fixed speculatively here.
 func TestCLIModel_CoversCommands(t *testing.T) {
 	paths := cliModelLeafPaths(t)

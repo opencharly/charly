@@ -7,8 +7,8 @@ import (
 )
 
 // TestExternalDeployRecordVenueLedger_* retired here (S3b): recordVenueLedger moved to
-// candy/plugin-fleet/deploy_target.go alongside the deploy-dispatch logic it belonged to (see
-// CHANGELOG/2026.203.0212.md) — see candy/plugin-fleet/deploy_target_test.go for the ported
+// candy/plugin-fleet/deploy_target.go alongside the deploy-dispatch logic it belonged to — see
+// candy/plugin-fleet/deploy_target_test.go for the ported
 // tests (same behavior, same assertions).
 
 // TestResolveDeployNodeByPath proves the dotted-path resolution that lets the deploy-plugin
