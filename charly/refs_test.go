@@ -168,8 +168,8 @@ func TestCollectRemoteRefs(t *testing.T) {
 			},
 		}),
 	}
-	// MARKER (W9 follow-up batch #59, see CHANGELOG for the original "remote-Require accessor"
-	// entry): "my-layer"'s Require fixture below carries the FULL "@repo:vTag" pinned
+	// MARKER (W9 follow-up batch #59, the original "remote-Require accessor"
+	// item): "my-layer"'s Require fixture below carries the FULL "@repo:vTag" pinned
 	// string in a CandyView.Require wire-form field — a real scan+finalize (FinalizeCandyRefs)
 	// never produces this; it always bare-strings Require/IncludedCandy before a CandyReader
 	// is wrapped. (That same bare-stringing is what makes a scan-derived and an envelope-derived

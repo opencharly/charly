@@ -84,7 +84,7 @@ var allowedThirdPartyPrefixes = []string{
 //
 // That is not a loosening: it is the accounting a relocated mechanism's residual call sites must
 // carry — the legitimate intermediate the K-waves recorded as TRACKED until-K<n> DEBT with a NAMED
-// EXIT (CHANGELOG/2026.206.1147.md: "charly/ → sdk/loaderkit import-site inventory: 6 → 42 (+36) …
+// EXIT (charly `v2026.206.1147`: "charly/ → sdk/loaderkit import-site inventory: 6 → 42 (+36) …
 // a legitimate intermediate, not a boundary-law violation"). What keeps it from being a hole is that
 // the widenable thing is a FILE + its exit, never a path prefix: an entry must name a kit, at least
 // one call site and an until-K<n> exit, and it is validated against the tree in both directions.

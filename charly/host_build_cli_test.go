@@ -8,7 +8,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/opencharly/spec/spec"
 )
@@ -232,7 +235,7 @@ func TestRunCliSubcommandBestEffortSuppressesChildError(t *testing.T) {
 
 	var out, errs strings.Builder
 	reply := runCliSubcommandWithIO(context.Background(), helper,
-		spec.CliRequest{Argv: []string{"stop", "tagproof"}, BestEffort: true}, &out, &errs)
+		spec.CliRequest{Argv: []string{"stop", "tagproof"}, BestEffort: true}, callGrace, &out, &errs)
 	if reply.ExitCode != 1 || reply.Error != "" {
 		t.Fatalf("best-effort reply = %#v, want exit 1 and no error", reply)
 	}
@@ -242,11 +245,144 @@ func TestRunCliSubcommandBestEffortSuppressesChildError(t *testing.T) {
 
 	var out2, errs2 strings.Builder
 	reply = runCliSubcommandWithIO(context.Background(), helper,
-		spec.CliRequest{Argv: []string{"stop", "tagproof"}}, &out2, &errs2)
+		spec.CliRequest{Argv: []string{"stop", "tagproof"}}, callGrace, &out2, &errs2)
 	if reply.ExitCode != 1 || !strings.Contains(reply.Error, "exited 1") {
 		t.Fatalf("non-best-effort reply = %#v, want exit 1 and an error", reply)
 	}
 	if !strings.Contains(errs2.String(), "no such container") {
 		t.Fatalf("non-best-effort child stderr was suppressed: %q", errs2.String())
+	}
+}
+
+// D-PROTO-8: a call with a deadline ends its child at that deadline — the child's whole process
+// group, so a grandchild cannot keep the call open — and answers `deadline`. The grandchild
+// ignores SIGTERM and holds none of the call's streams, so the child exits at once and only the
+// SIGKILL at the end of the grace ends the grandchild.
+func TestRunCliSubcommandEndsTheChildAtTheCallDeadline(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "grandchild-alive")
+	helper := writeShellHelper(t, fmt.Sprintf("(trap '' TERM; sleep 3; touch %q) >/dev/null 2>&1 & sleep 30", marker))
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	reply := runCliSubcommandWithIO(ctx, helper, spec.CliRequest{Argv: []string{"check", "run", "check-base"}, Capture: true, Combined: true}, time.Second, os.Stdout, os.Stderr)
+	took := time.Since(start)
+
+	if took > 5*time.Second {
+		t.Fatalf("the call returned after %s; the child outlived its 500ms deadline", took)
+	}
+	if reply.ExitCode != -1 || !strings.HasPrefix(reply.Error, "deadline: charly check run check-base did not finish by its deadline") {
+		t.Fatalf("reply = %#v, want exit -1 and a `deadline` answer naming the subcommand", reply)
+	}
+	// The grandchild is in the child's process group, so the SIGKILL after the grace ends it too.
+	time.Sleep(4 * time.Second)
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("a grandchild outlived the call's deadline and grace")
+	}
+}
+
+// D-PROTO-8, sudo's shape: the child relays SIGTERM to a command it runs in a session of its own
+// (sudo runs its command on a pty, so a signal to the child's process group never reaches that
+// command). The call asks the child to stop before it ends it, so the relayed SIGTERM stops the
+// command, and the call returns well inside its deadline plus its grace. An immediate SIGKILL
+// ends the relay before it relays anything: the command keeps running, holds the call's output
+// pipes, and the call waits for the command's own end.
+func TestRunCliSubcommandAsksAnEscapedCommandToStop(t *testing.T) {
+	stopped := filepath.Join(t.TempDir(), "command-stopped")
+	helper := writeShellHelper(t, fmt.Sprintf(`setsid sh -c 'trap "kill \$s; touch %s; exit 0" TERM; sleep 20 & s=$!; wait' &
+kid=$!
+trap 'kill -TERM $kid; wait $kid; exit 143' TERM
+wait $kid`, stopped))
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	reply := runCliSubcommandWithIO(ctx, helper, spec.CliRequest{Argv: []string{"vm", "build", "x"}, Capture: true, Combined: true}, 2*time.Second, os.Stdout, os.Stderr)
+	took := time.Since(start)
+
+	if took > 2500*time.Millisecond {
+		t.Fatalf("the call returned after %s, past its 500ms deadline plus its 2s grace", took)
+	}
+	if !strings.HasPrefix(reply.Error, "deadline: charly vm build x did not finish by its deadline") {
+		t.Fatalf("reply = %#v, want a `deadline` answer", reply)
+	}
+	if _, err := os.Stat(stopped); err != nil {
+		t.Fatalf("the escaped command was never asked to stop: %v", err)
+	}
+}
+
+// D-PROTO-8: nothing the work leaves behind holds the call past its deadline plus its grace. The
+// escaped command here ignores SIGTERM and holds the call's output pipes; the call still returns
+// once the grace has passed, because the pipes are closed then.
+func TestRunCliSubcommandReturnsByTheDeadlinePlusTheGrace(t *testing.T) {
+	helper := writeShellHelper(t, "setsid sh -c \"trap '' TERM; sleep 8\" & sleep 30")
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	reply := runCliSubcommandWithIO(ctx, helper, spec.CliRequest{Argv: []string{"vm", "build", "x"}, Capture: true, Combined: true}, time.Second, os.Stdout, os.Stderr)
+	took := time.Since(start)
+
+	if took < time.Second || took > 2500*time.Millisecond {
+		t.Fatalf("the call returned after %s, want its 500ms deadline plus its 1s grace", took)
+	}
+	if !strings.HasPrefix(reply.Error, "deadline: charly vm build x did not finish by its deadline") {
+		t.Fatalf("reply = %#v, want a `deadline` answer", reply)
+	}
+}
+
+// D-PROTO-8: a child that stops on the SIGTERM leaves nothing for the SIGKILL, and no SIGKILL is
+// sent once it is reaped: the group's id it would address is free to belong to another process.
+func TestRunCliSubcommandSendsNoKillAfterTheChildStopped(t *testing.T) {
+	var mu sync.Mutex
+	sent := map[syscall.Signal]int{}
+	orig := killProcessGroup
+	killProcessGroup = func(pgid int, sig syscall.Signal) error {
+		mu.Lock()
+		sent[sig]++
+		mu.Unlock()
+		return orig(pgid, sig)
+	}
+	t.Cleanup(func() { killProcessGroup = orig })
+
+	helper := writeShellHelper(t, "exec sleep 30")
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	reply := runCliSubcommandWithIO(ctx, helper, spec.CliRequest{Argv: []string{"vm", "build", "x"}, Capture: true}, time.Second, os.Stdout, os.Stderr)
+	if !strings.HasPrefix(reply.Error, "deadline: charly vm build x did not finish by its deadline") {
+		t.Fatalf("reply = %#v, want a `deadline` answer", reply)
+	}
+	// Past the grace, when a pending SIGKILL would have fired.
+	time.Sleep(1500 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if sent[syscall.SIGTERM] != 1 || sent[syscall.SIGKILL] != 0 {
+		t.Fatalf("signals sent = %v, want one SIGTERM and no SIGKILL after the child stopped", sent)
+	}
+}
+
+// A cancelled call ends its child and answers `cancelled`. A call without a deadline keeps the
+// host's process group (its terminal job control needs it), so the cancellation ends the child
+// itself; the helper execs its sleeper so the sleeper IS the child.
+func TestRunCliSubcommandEndsTheChildWhenTheCallIsCancelled(t *testing.T) {
+	helper := writeShellHelper(t, "exec sleep 30")
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(300*time.Millisecond, cancel)
+	start := time.Now()
+	reply := runCliSubcommand(ctx, helper, spec.CliRequest{Argv: []string{"shell", "web"}, Capture: true})
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("the call returned after %s; the child outlived the cancellation", took)
+	}
+	if reply.ExitCode != -1 || reply.Error != "cancelled: charly shell web was cancelled" {
+		t.Fatalf("reply = %#v, want exit -1 and a `cancelled` answer", reply)
+	}
+}
+
+// A call with no deadline is not bounded by the seam: the child runs to its own end.
+func TestRunCliSubcommandWithoutADeadlineRunsToCompletion(t *testing.T) {
+	helper := writeShellHelper(t, "sleep 1; printf done")
+	reply := runCliSubcommand(context.Background(), helper, spec.CliRequest{Capture: true})
+	if reply.ExitCode != 0 || reply.Error != "" || reply.Stdout != "done" {
+		t.Fatalf("reply = %#v, want the child's own result", reply)
 	}
 }
