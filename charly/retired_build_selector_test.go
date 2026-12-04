@@ -16,8 +16,8 @@ package main
 //
 // The arm is CLAIM-KEYED (the retired name itself), not keyword-shaped: a comment, an
 // example line and a config key are the same finding, because a user reads all three the
-// same way. The name may survive in exactly two kinds of place — HISTORY (`CHANGELOG/`),
-// and the files that NARRATE the retirement. Everywhere else it is a finding.
+// same way. The name may survive only in the files that NARRATE the retirement; history is
+// `git log`, not a tracked file. Everywhere else it is a finding.
 //
 // The sweep reads the repo's TRACKED files, and it derives that set from the INDEX —
 // the same rule `scripts/check-pin-verb-scope.py` applies. The modes that are EXEMPT
@@ -43,7 +43,7 @@ import (
 const retiredBuildEngineName = "CHARLY_BUILD_ENGINE"
 
 // retiredBuildEngineNarration lists the tracked files that may NAME the retired knob, each
-// with the reason it may. A file not in this list, and not under CHANGELOG/, is a finding.
+// with the reason it may. A file not in this list is a finding.
 var retiredBuildEngineNarration = map[string]string{
 	"charly/runtime_config_test.go":         "the test that narrates the retirement",
 	"charly/retired_build_selector_test.go": "this control",
@@ -154,11 +154,11 @@ func trackedRegularFiles(t *testing.T, root string) []string {
 	return files
 }
 
-// TestRetiredBuildSelectorNameSurvivesOnlyInHistoryAndNarration — the retired knob's name
-// may survive only in history and in the files that narrate the retirement. Every other
+// TestRetiredBuildSelectorNameSurvivesOnlyInNarration — the retired knob's name
+// may survive only in the files that narrate the retirement. Every other
 // tracked file is a finding: a surface that still offers (or names) a knob the contract
 // retired teaches a user to set something that does nothing.
-func TestRetiredBuildSelectorNameSurvivesOnlyInHistoryAndNarration(t *testing.T) {
+func TestRetiredBuildSelectorNameSurvivesOnlyInNarration(t *testing.T) {
 	root := repoRootFromModule(t)
 	requireRepoCheckout(t, root)
 
@@ -181,9 +181,6 @@ func TestRetiredBuildSelectorNameSurvivesOnlyInHistoryAndNarration(t *testing.T)
 			continue
 		}
 		slashed := filepath.ToSlash(rel)
-		if slashed == "CHANGELOG" || strings.HasPrefix(slashed, "CHANGELOG/") {
-			continue // history
-		}
 		if reason, ok := retiredBuildEngineNarration[slashed]; ok {
 			t.Logf("%s names the retired knob — allowed: %s", slashed, reason)
 			continue
