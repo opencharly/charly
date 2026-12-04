@@ -454,8 +454,8 @@ def findings(root, overrides=None, non_claim_mentions=None, exempt_files=None, t
 
     # B: no tracked file calls the advance a non-mutating kind.
     for rel in tracked:
-        if rel.startswith("CHANGELOG/") or rel == SELF_REL:
-            continue  # history, not a current claim; and this gate carries the class on purpose
+        if rel == SELF_REL:
+            continue  # this gate carries the class on purpose
         text = text_of(rel)
         if text is None:
             continue
@@ -479,8 +479,6 @@ def findings(root, overrides=None, non_claim_mentions=None, exempt_files=None, t
     for rel in overrides:
         files.add(rel)
     for rel in sorted(files):
-        if rel.startswith("CHANGELOG/"):
-            continue
         if rel in claim_makers or rel in non_claim_mentions or rel in exempt_files:
             continue
         text = text_of(rel)
@@ -558,7 +556,7 @@ def findings(root, overrides=None, non_claim_mentions=None, exempt_files=None, t
 
         # The GRAMMAR, site by site: one, in the rule file's own header.
         for rel in tracked:
-            if rel.startswith("CHANGELOG/") or rel == RULE_REL:
+            if rel == RULE_REL:
                 continue
             text = text_of(rel)
             if text is None:
@@ -617,7 +615,7 @@ def findings(root, overrides=None, non_claim_mentions=None, exempt_files=None, t
             )
         for mode, reason in listed:
             for rel in tracked:
-                if rel.startswith("CHANGELOG/") or rel == RULE_REL:
+                if rel == RULE_REL:
                     continue
                 text = text_of(rel)
                 if text is None:
