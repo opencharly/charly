@@ -191,7 +191,7 @@ pacstrap:
                     # pacstrap still completes, so `charly vm build` succeeds and only a bed's
                     # errors-fatal log gate catches it — which is how it stayed invisible.
                     #
-                    # [options] is exempt and always appended: it is present in every
+                    # [options] is exempt and always kept: it is present in every
                     # pacman.conf, its directives merge rather than conflict, and it is where
                     # the microarch `Architecture =` line for cachyos-family repos lives.
                     # Dropping it as a duplicate would silently break those.
@@ -199,7 +199,20 @@ pacstrap:
                       BEGIN { while ((getline l < conf) > 0) if (l ~ /^\[/ && l != "[options]") have[l]=1 }
                       /^\[/ { keep = ($0 == "[options]") || !have[$0] }
                       keep
-                    ' /etc/pacman.conf.extra >> /etc/pacman.conf
+                    ' /etc/pacman.conf.extra > /etc/pacman.conf.add
+                    # The distro's repositories go ABOVE the builder's own (the first section
+                    # after [options]), the order the booted guest's runtime_pacman_conf uses.
+                    # pacman resolves a dependency by name from the FIRST repository that
+                    # carries the name, so a builder repo listed first shadows the distro's
+                    # rebuild of the same package: Arch extra's pahole 1:1.32-1 hides
+                    # cachyos's 1:1.32-2, and linux-cachyos-headers (pahole>=1:1.32-2)
+                    # cannot be installed.
+                    awk -v add=/etc/pacman.conf.add '
+                      !done && /^\[/ && $0 != "[options]" { while ((getline l < add) > 0) print l; done = 1 }
+                      { print }
+                      END { if (!done) while ((getline l < add) > 0) print l }
+                    ' /etc/pacman.conf > /etc/pacman.conf.new
+                    mv /etc/pacman.conf.new /etc/pacman.conf
                     {{- end}}
                     pacstrap -K -G /target {{range .Packages}}{{.}} {{end}}
                     {{- if .RuntimePacmanConf}}
