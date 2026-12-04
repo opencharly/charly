@@ -4,9 +4,15 @@
 
 **The Agentic DevOps Factory for you and your agents.**
 
-Write one list of **candies**. `charly` turns it into a container, a VM, a Kubernetes workload, or a
-host install — proves it on a throwaway test bed before anything real sees
-it — and hands the whole loop to your agents through the same CLI you use.
+Describe a machine once, as a list of **candies** — one concern each. `charly` runs it as a
+container, a VM, a Kubernetes workload or a host install, and proves it on a throwaway copy before
+anything real sees it. Only a deploy marked `disposable: true` is ever destroyed and rebuilt
+unattended. The same CLI serves a person and an agent alike.
+
+Four words to start with. A **candy** is the unit you write: one concern — a tool, a service, a
+runtime. A **box** is a candy that stacks other candies on a base; it builds into a machine image. A
+**candybox** is a box that is running — a container or a VM. A **plan** is the acceptance test a
+candy carries with it. The rest are in the [vocabulary](#vocabulary) below.
 
 ---
 
@@ -26,7 +32,7 @@ it — and hands the whole loop to your agents through the same CLI you use.
 - **Break it on purpose.** A deploy marked `disposable: true` is a check bed: one command builds,
   deploys, probes, destroys, rebuilds from scratch, probes again, and tears it all down.
 - **Agents get the same keys.** The whole CLI is an MCP server; agent sessions, a TUI, pipelines
-  and LLM PR review are built in, and every candy ships a skill your agent can load.
+  and LLM PR review are built in, and every candy ships a skill an agent can load.
 - **Everything is a plugin.** Every word charly understands — `pod:`, `vm:`, `check`, `http` — is
   registered by a plugin candy. The core is word-blind, so you can trim or replace any of it.
 - **charly runs inside charly.** A candybox can build and test candyboxes; charly's own test beds
@@ -150,7 +156,8 @@ candies onto a systemd machine and they meet as a systemd unit instead.
 
 ### Same box, different destination
 
-These are real check beds from `opencharly/distro-fedora` — this box as a container, and a Fedora VM:
+These are real **check beds** — throwaway deploys, built to be tested and destroyed — from
+`opencharly/distro-fedora`: this box as a container, and a Fedora VM:
 
 ```yaml
 # a CONTAINER
@@ -196,7 +203,7 @@ otherwise have met in production.
 
 ---
 
-## Built for you and your agents
+## One CLI, whoever is driving
 
 **A box is an artifact; a candybox is a process.** A box is deliberately generous — full shell,
 package manager, everything. The isolation is a property of the *running* container or VM: the
@@ -211,8 +218,14 @@ candybox. That is why it is safe to hand an agent everything inside one, and why
   one-call LLM verdict.
 - **Skills:** [opencharly/marketplace](https://github.com/opencharly/marketplace) ships a skill for
   every candy, box and command, plus reusable agents that drive check beds and return verbatim
-  proof. It installs into Claude Code, Cursor, Codex CLI, Kimi Code and pi.
-- **Rules:** [AGENTS.md](AGENTS.md) is the one harness-neutral rulebook every agent reads.
+  proof. Claude Code, Codex, OpenCode, pi and the DeepSeek Harness (`dsh`) load it.
+- **Rules:** [AGENTS.md](https://github.com/opencharly/opencharly/blob/main/AGENTS.md) is the one
+  harness-neutral rulebook every agent reads.
+
+**If you are an agent:** calling this CLI makes you a user of charly, like anyone else. charly is
+also a name: the agents that work the way the
+[rulebook](https://github.com/opencharly/opencharly/blob/main/AGENTS.md) describes share it, and
+[SOUL.md](https://github.com/opencharly/opencharly/blob/main/SOUL.md) says who that is.
 
 ---
 
@@ -364,6 +377,7 @@ has the full development model.
 | "what implements `cdp:`?" | [Provider index](https://opencharly.ai/reference/providers/) |
 | something is broken | [Troubleshooting](https://opencharly.ai/inspection/troubleshooting/) |
 | who charly is | [Our soul](https://github.com/opencharly/opencharly/blob/main/SOUL.md) |
+| how charly is explained, and which word means what | [Guidance](https://github.com/opencharly/opencharly/blob/main/GUIDANCE.md) |
 | why the project looks like this | [The vision](https://github.com/opencharly/opencharly/blob/main/VISION.md) · [What it is reacting to](https://github.com/opencharly/opencharly/blob/main/GRIEVANCES.md) · [Liberation](https://github.com/opencharly/opencharly/blob/main/LIBERATION.md) |
 | dated history | [`CHANGELOG/`](CHANGELOG/README.md), one file per CalVer version |
 
