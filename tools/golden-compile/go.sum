@@ -88,10 +88,10 @@ github.com/opencharly/plugin-egress/candy/plugin-egress v0.2026237.1419 h1:n3aw1
 github.com/opencharly/plugin-egress/candy/plugin-egress v0.2026237.1419/go.mod h1:5Uz4H7GYjW9WS8yPJGlr+dRv/jrR985d+PbaxJeAJZ8=
 github.com/opencharly/plugin-init/candy/plugin-init v0.2026237.1424 h1:Bldh1DoESB1OhP9itppLcViak/z/INZRIFv+Nm28KNg=
 github.com/opencharly/plugin-init/candy/plugin-init v0.2026237.1424/go.mod h1:tzB4pMZllnxK6Jpyeq5jxg4EQe1p544rQkhNdmPn788=
-github.com/opencharly/sdk v0.2026338.2109 h1:FLrRh3gROaDx33tfBgo70C4t3DwguFTrTO9YuD+oZFE=
-github.com/opencharly/sdk v0.2026338.2109/go.mod h1:q0PS45RIcFTxBdPHixue/ZQ7ee7G0+zDUjQeBbrO588=
-github.com/opencharly/spec v0.2026337.1301 h1:JlxDxCwl6//B3nh6PwkCqI7L7BKqGV+TiXnxFeLD5vY=
-github.com/opencharly/spec v0.2026337.1301/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
+github.com/opencharly/sdk v0.2026338.2153 h1:0qsYgDT3M8xAjhpndREuDhsmT5ZPOWKwZETe2PSa1r4=
+github.com/opencharly/sdk v0.2026338.2153/go.mod h1:3kuxYrmAypZydWTmzmd85+4vWodB+FU338dZ2BTlDFc=
+github.com/opencharly/spec v0.2026337.1446 h1:Fl+MkgY0fN6hEciIZbT0tPUizwFaCTVU4kb6PJgy0y4=
+github.com/opencharly/spec v0.2026337.1446/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=
 github.com/opencontainers/go-digest v1.0.0/go.mod h1:0JzlMkj0TRzQZfJkVvzbP0HBR3IKzErnv2BNG4W4MAM=
 github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJwooC2xJA040=

@@ -10,7 +10,7 @@ package main
 // + projectLoad.scanCandies) — and the registry pull ref it produced — MOVED PLUGIN-SIDE: the calling
 // plugin (candy/plugin-build's ensureRemoteRef) loads the cached repo's cfg via the K1 loader reverse
 // legs + reads the box's registry/name itself (loaderkit.LoadUnified +
-// cfg.BoxConfig(name).Registry || the effective default.image_registry + kit.ResolveShellImageRef), which lets
+// the effective default.image_registry + kit.ResolveShellImageRef), which lets
 // charly core shed its deploykit import. The reply carries no candy-map/Resolved/Config field:
 // that output had no reader, so scanning for it would be wasted work. plugin-box's dispatchBuild
 // uses only BoxName+CacheDir (it

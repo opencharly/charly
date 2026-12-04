@@ -3,8 +3,8 @@ module github.com/opencharly/charly/tools/golden-compile
 go 1.26.8
 
 require (
-	github.com/opencharly/sdk v0.2026338.2109
-	github.com/opencharly/spec v0.2026337.1301
+	github.com/opencharly/sdk v0.2026338.2153
+	github.com/opencharly/spec v0.2026337.1446
 	google.golang.org/grpc v1.83.2
 	gopkg.in/yaml.v3 v3.0.1
 )
