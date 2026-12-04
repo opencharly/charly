@@ -11,6 +11,7 @@ import (
 
 	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/poll"
+	"github.com/opencharly/spec/proc"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -110,12 +111,18 @@ func (s *executorReverseServer) PutFile(ctx context.Context, req *pb.PutFileRequ
 	if verr != nil {
 		return &pb.PutFileReply{Error: verr.Error()}, nil
 	}
-	tmp, err := os.CreateTemp("", "charly-putfile-*")
+	// Held for the whole transfer: the executor reads it BY PATH (scp for SSHExecutor), so the
+	// stale-temp sweep of a concurrent charly must not reap it while the copy runs.
+	tmp, release, err := proc.CreateTempHeld("", "charly-putfile-*")
 	if err != nil {
 		return &pb.PutFileReply{Error: err.Error()}, nil
 	}
 	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath) //nolint:errcheck
+	defer func() {
+		_ = os.Remove(tmpPath)
+		proc.UnregisterTempCleanup(tmpPath)
+		release()
+	}()
 	if _, err := tmp.Write(req.GetContent()); err != nil {
 		_ = tmp.Close()
 		return &pb.PutFileReply{Error: err.Error()}, nil
