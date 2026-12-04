@@ -56,6 +56,7 @@ func runPreflightPhaseWith(verbPath string, providers []Provider) {
 		var reply preflightGuardReply
 		if json.Unmarshal(res.JSON, &reply) == nil && reply.Refuse {
 			fmt.Fprint(os.Stderr, reply.Message)
+			reapPlugins() // os.Exit skips main's deferred reap
 			os.Exit(1)
 		}
 	}
