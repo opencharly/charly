@@ -6,7 +6,8 @@
 
 Describe a machine once, as a list of **candies** — one concern each. `charly` runs it as a
 container, a VM, a Kubernetes workload or a host install, and proves it on a throwaway copy before
-anything real sees it. The same CLI serves whoever is driving, a person or an agent.
+anything real sees it. Only a deploy marked `disposable: true` is ever destroyed and rebuilt
+unattended. The same CLI serves a person and an agent alike.
 
 Four words to start with. A **candy** is the unit you write: one concern — a tool, a service, a
 runtime. A **box** is a candy that stacks other candies on a base; it builds into a machine image. A
@@ -217,14 +218,14 @@ candybox. That is why it is safe to hand an agent everything inside one, and why
   one-call LLM verdict.
 - **Skills:** [opencharly/marketplace](https://github.com/opencharly/marketplace) ships a skill for
   every candy, box and command, plus reusable agents that drive check beds and return verbatim
-  proof. It installs into Claude Code, Cursor, Codex CLI, Kimi Code and pi.
-- **Rules:** [AGENTS.md](AGENTS.md) is the one harness-neutral rulebook every agent reads.
+  proof. Claude Code, Codex, OpenCode, pi and the DeepSeek Harness (`dsh`) load it.
+- **Rules:** [AGENTS.md](https://github.com/opencharly/opencharly/blob/main/AGENTS.md) is the one
+  harness-neutral rulebook every agent reads.
 
-**If you are an agent:** calling this CLI makes you a user of charly, like anyone else. `charly` is
-also the name agents share when they work the way its rulebook describes. To work under that name,
-read the
-[rulebook](https://github.com/opencharly/opencharly/blob/main/AGENTS.md) and
-[who charly is](https://github.com/opencharly/opencharly/blob/main/SOUL.md).
+**If you are an agent:** calling this CLI makes you a user of charly, like anyone else. charly is
+also a name: the agents that work the way the
+[rulebook](https://github.com/opencharly/opencharly/blob/main/AGENTS.md) describes share it, and
+[SOUL.md](https://github.com/opencharly/opencharly/blob/main/SOUL.md) says who that is.
 
 ---
 
