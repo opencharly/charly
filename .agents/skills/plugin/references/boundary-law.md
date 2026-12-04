@@ -179,7 +179,7 @@ replacing the former dedicated `grpcSubstrateLifecycle` proxy), the
 `ExecutorService` reverse legs, the opaque `Substrate`/`DeployVenue.Substrate` payloads). Where a concrete
 kind's TYPED shape is still consumed in core — a `spec.<Kind>` field-read, a `kindValueDef`-style per-kind
 map, a substrate-word `switch` — that is a known **incomplete seam** being closed one cutover at a time
-under this law; the active inventory + sequence live in the cutover plan + each repo's `CHANGELOG/`, never
+under this law; the active inventory + sequence live in the cutover plan + each repo's `git log`, never
 as a snapshot here.
 
 **Whole subsystems obey the same law.** A generic subsystem is kernel ONLY as one of the three in-core
@@ -234,6 +234,6 @@ candies (plugin-project, plugin-build, plugin-fleet, plugin-check, plugin-box, p
 the deploy-substrate plugins, the command plugins).
 
 The active migration-wave sequencing and each wave's tracked residue exit live in the cutover plan and
-each repo's `CHANGELOG/`, never as a snapshot here — a wave-by-wave ledger drifts the moment a wave lands.
+each repo's `git log`, never as a snapshot here — a wave-by-wave ledger drifts the moment a wave lands.
 P16 lands last, with all three gates green. GPU host-detection legs are the operator-dropped exception
 (revisitable on hardware), not a K-wave item.
