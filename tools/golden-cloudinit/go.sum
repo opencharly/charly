@@ -55,10 +55,10 @@ github.com/mitchellh/go-wordwrap v1.0.1 h1:TLuKupo69TCn6TQSyGxwI1EblZZEsQ0vMlAFQ
 github.com/mitchellh/go-wordwrap v1.0.1/go.mod h1:R62XHJLzvMFRBbcrT7m7WgmE1eOyTSsCt+hzestvNj0=
 github.com/oklog/run v1.1.0 h1:GEenZ1cK0+q0+wsJew9qUg/DyD8k3JzYsZAi5gYi2mA=
 github.com/oklog/run v1.1.0/go.mod h1:sVPdnTZT1zYwAJeCMu2Th4T21pA3FPOQRfWjQlk7DVU=
-github.com/opencharly/sdk v0.2026336.2105 h1:SSOZQUSYfkhK4v7Wp4d+F7mU7khvt1ac/vreb+yFFtM=
-github.com/opencharly/sdk v0.2026336.2105/go.mod h1:LkLKHcXBcGqu3e0Es4GKdcDmpuI0NOU5aDjJvUJefGo=
-github.com/opencharly/spec v0.2026336.2016 h1:wtrOPV9+0oAjx3GtLK/bg88FnT/0NsvvDOcooyniF8c=
-github.com/opencharly/spec v0.2026336.2016/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
+github.com/opencharly/sdk v0.2026338.1350 h1:32oTlTzpiNseq0WPO8KRzzpfWp72JrJJr+90WzFCj9g=
+github.com/opencharly/sdk v0.2026338.1350/go.mod h1:q0PS45RIcFTxBdPHixue/ZQ7ee7G0+zDUjQeBbrO588=
+github.com/opencharly/spec v0.2026337.1301 h1:JlxDxCwl6//B3nh6PwkCqI7L7BKqGV+TiXnxFeLD5vY=
+github.com/opencharly/spec v0.2026337.1301/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=
 github.com/opencontainers/go-digest v1.0.0/go.mod h1:0JzlMkj0TRzQZfJkVvzbP0HBR3IKzErnv2BNG4W4MAM=
 github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJwooC2xJA040=

@@ -6,69 +6,69 @@ require (
 	cuelang.org/go v0.16.1
 	github.com/alecthomas/kong v1.15.0
 	github.com/hashicorp/go-plugin v1.8.0
-	github.com/opencharly/plugin-addr/candy/plugin-addr v0.2026271.2242
-	github.com/opencharly/plugin-agent-pi/candy/plugin-agent-pi v0.2026274.808
-	github.com/opencharly/plugin-agent/candy/plugin-agent v0.2026271.2242
-	github.com/opencharly/plugin-agentteams/candy/plugin-agentteams v0.2026271.2238
-	github.com/opencharly/plugin-alias/candy/plugin-alias v0.2026271.2241
-	github.com/opencharly/plugin-authoring/candy/plugin-authoring v0.2026271.2244
-	github.com/opencharly/plugin-box/candy/plugin-box v0.2026336.2148
-	github.com/opencharly/plugin-build/candy/plugin-build v0.2026337.1133
-	github.com/opencharly/plugin-builder/candy/plugin-builder v0.2026326.951
-	github.com/opencharly/plugin-cache/candy/plugin-cache v0.2026271.2314
-	github.com/opencharly/plugin-candy-kind/candy/plugin-candy-kind v0.2026318.2233
-	github.com/opencharly/plugin-candy/candy/plugin-candy v0.2026313.1445
-	github.com/opencharly/plugin-check/candy/plugin-check v0.2026337.1454
-	github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026322.1315
-	github.com/opencharly/plugin-cmd/candy/plugin-cmd v0.2026272.2039
-	github.com/opencharly/plugin-command/candy/plugin-command v0.2026277.738
-	github.com/opencharly/plugin-distro/candy/plugin-distro v0.2026276.1457
-	github.com/opencharly/plugin-dns/candy/plugin-dns v0.2026272.30
-	github.com/opencharly/plugin-doctor/candy/plugin-doctor v0.2026272.33
-	github.com/opencharly/plugin-dsh/candy/plugin-dsh v0.2026272.111
-	github.com/opencharly/plugin-egress/candy/plugin-egress v0.2026272.55
-	github.com/opencharly/plugin-enc/candy/plugin-enc v0.2026272.54
-	github.com/opencharly/plugin-example-bootstrap/candy/plugin-example-bootstrap v0.2026272.55
-	github.com/opencharly/plugin-example-command/candy/plugin-example-command v0.2026272.57
-	github.com/opencharly/plugin-example-external/candy/plugin-example-external v0.2026272.57
-	github.com/opencharly/plugin-example/candy/plugin-example v0.2026272.57
-	github.com/opencharly/plugin-examplerunverb/candy/plugin-examplerunverb v0.2026272.139
-	github.com/opencharly/plugin-feature/candy/plugin-feature v0.2026272.145
-	github.com/opencharly/plugin-file/candy/plugin-file v0.2026272.142
-	github.com/opencharly/plugin-fleet/candy/plugin-fleet v0.2026337.1209
-	github.com/opencharly/plugin-gpu/candy/plugin-gpu v0.2026272.959
-	github.com/opencharly/plugin-harness-kind/candy/plugin-harness-kind v0.2026325.1012
-	github.com/opencharly/plugin-http/candy/plugin-http v0.2026272.235
-	github.com/opencharly/plugin-init/candy/plugin-init v0.2026296.1
-	github.com/opencharly/plugin-installstep/candy/plugin-installstep v0.2026326.802
-	github.com/opencharly/plugin-interface/candy/plugin-interface v0.2026272.230
-	github.com/opencharly/plugin-k8sgen/candy/plugin-k8sgen v0.2026318.330
-	github.com/opencharly/plugin-kernel-param/candy/plugin-kernel-param v0.2026272.237
-	github.com/opencharly/plugin-loader/candy/plugin-loader v0.2026331.902
-	github.com/opencharly/plugin-matching/candy/plugin-matching v0.2026272.230
-	github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026337.1414
-	github.com/opencharly/plugin-mount/candy/plugin-mount v0.2026272.338
-	github.com/opencharly/plugin-oci/candy/plugin-oci v0.2026280.2122
-	github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026289.14
-	github.com/opencharly/plugin-package/candy/plugin-package v0.2026272.339
-	github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026336.2314
-	github.com/opencharly/plugin-port/candy/plugin-port v0.2026272.414
-	github.com/opencharly/plugin-preempt/candy/plugin-preempt v0.2026274.646
-	github.com/opencharly/plugin-process/candy/plugin-process v0.2026272.440
-	github.com/opencharly/plugin-refs/candy/plugin-refs v0.2026272.432
-	github.com/opencharly/plugin-resource/candy/plugin-resource v0.2026272.445
-	github.com/opencharly/plugin-service/candy/plugin-service v0.2026272.417
-	github.com/opencharly/plugin-settings/candy/plugin-settings v0.2026287.2353
-	github.com/opencharly/plugin-sidecar/candy/plugin-sidecar v0.2026272.438
-	github.com/opencharly/plugin-ssh/candy/plugin-ssh v0.2026272.430
-	github.com/opencharly/plugin-status/candy/plugin-status v0.2026331.916
-	github.com/opencharly/plugin-substrate/candy/plugin-substrate v0.2026336.2303
-	github.com/opencharly/plugin-tmux/candy/plugin-tmux v0.2026272.422
-	github.com/opencharly/plugin-tunnel/candy/plugin-tunnel v0.2026272.423
-	github.com/opencharly/plugin-unix-group/candy/plugin-unix-group v0.2026272.433
-	github.com/opencharly/plugin-user/candy/plugin-user v0.2026272.424
-	github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026337.525
-	github.com/opencharly/sdk v0.2026337.1320
+	github.com/opencharly/plugin-addr/candy/plugin-addr v0.2026338.1001
+	github.com/opencharly/plugin-agent-pi/candy/plugin-agent-pi v0.2026338.935
+	github.com/opencharly/plugin-agent/candy/plugin-agent v0.2026338.838
+	github.com/opencharly/plugin-agentteams/candy/plugin-agentteams v0.2026338.925
+	github.com/opencharly/plugin-alias/candy/plugin-alias v0.2026338.935
+	github.com/opencharly/plugin-authoring/candy/plugin-authoring v0.2026338.933
+	github.com/opencharly/plugin-box/candy/plugin-box v0.2026338.1414
+	github.com/opencharly/plugin-build/candy/plugin-build v0.2026338.1320
+	github.com/opencharly/plugin-builder/candy/plugin-builder v0.2026338.928
+	github.com/opencharly/plugin-cache/candy/plugin-cache v0.2026338.949
+	github.com/opencharly/plugin-candy-kind/candy/plugin-candy-kind v0.2026338.917
+	github.com/opencharly/plugin-candy/candy/plugin-candy v0.2026338.932
+	github.com/opencharly/plugin-check/candy/plugin-check v0.2026338.1118
+	github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026338.350
+	github.com/opencharly/plugin-cmd/candy/plugin-cmd v0.2026338.941
+	github.com/opencharly/plugin-command/candy/plugin-command v0.2026338.349
+	github.com/opencharly/plugin-distro/candy/plugin-distro v0.2026338.910
+	github.com/opencharly/plugin-dns/candy/plugin-dns v0.2026338.932
+	github.com/opencharly/plugin-doctor/candy/plugin-doctor v0.2026338.859
+	github.com/opencharly/plugin-dsh/candy/plugin-dsh v0.2026338.1125
+	github.com/opencharly/plugin-egress/candy/plugin-egress v0.2026338.914
+	github.com/opencharly/plugin-enc/candy/plugin-enc v0.2026338.922
+	github.com/opencharly/plugin-example-bootstrap/candy/plugin-example-bootstrap v0.2026338.834
+	github.com/opencharly/plugin-example-command/candy/plugin-example-command v0.2026338.825
+	github.com/opencharly/plugin-example-external/candy/plugin-example-external v0.2026338.843
+	github.com/opencharly/plugin-example/candy/plugin-example v0.2026338.921
+	github.com/opencharly/plugin-examplerunverb/candy/plugin-examplerunverb v0.2026338.1002
+	github.com/opencharly/plugin-feature/candy/plugin-feature v0.2026338.746
+	github.com/opencharly/plugin-file/candy/plugin-file v0.2026338.957
+	github.com/opencharly/plugin-fleet/candy/plugin-fleet v0.2026338.1129
+	github.com/opencharly/plugin-gpu/candy/plugin-gpu v0.2026338.1003
+	github.com/opencharly/plugin-harness-kind/candy/plugin-harness-kind v0.2026338.747
+	github.com/opencharly/plugin-http/candy/plugin-http v0.2026338.954
+	github.com/opencharly/plugin-init/candy/plugin-init v0.2026338.951
+	github.com/opencharly/plugin-installstep/candy/plugin-installstep v0.2026338.907
+	github.com/opencharly/plugin-interface/candy/plugin-interface v0.2026338.958
+	github.com/opencharly/plugin-k8sgen/candy/plugin-k8sgen v0.2026338.1345
+	github.com/opencharly/plugin-kernel-param/candy/plugin-kernel-param v0.2026338.952
+	github.com/opencharly/plugin-loader/candy/plugin-loader v0.2026338.858
+	github.com/opencharly/plugin-matching/candy/plugin-matching v0.2026338.948
+	github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026338.751
+	github.com/opencharly/plugin-mount/candy/plugin-mount v0.2026338.953
+	github.com/opencharly/plugin-oci/candy/plugin-oci v0.2026338.1308
+	github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026338.951
+	github.com/opencharly/plugin-package/candy/plugin-package v0.2026338.907
+	github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026338.749
+	github.com/opencharly/plugin-port/candy/plugin-port v0.2026338.939
+	github.com/opencharly/plugin-preempt/candy/plugin-preempt v0.2026338.930
+	github.com/opencharly/plugin-process/candy/plugin-process v0.2026338.1128
+	github.com/opencharly/plugin-refs/candy/plugin-refs v0.2026338.957
+	github.com/opencharly/plugin-resource/candy/plugin-resource v0.2026338.915
+	github.com/opencharly/plugin-service/candy/plugin-service v0.2026338.918
+	github.com/opencharly/plugin-settings/candy/plugin-settings v0.2026338.1004
+	github.com/opencharly/plugin-sidecar/candy/plugin-sidecar v0.2026338.958
+	github.com/opencharly/plugin-ssh/candy/plugin-ssh v0.2026338.1011
+	github.com/opencharly/plugin-status/candy/plugin-status v0.2026338.912
+	github.com/opencharly/plugin-substrate/candy/plugin-substrate v0.2026338.1345
+	github.com/opencharly/plugin-tmux/candy/plugin-tmux v0.2026338.826
+	github.com/opencharly/plugin-tunnel/candy/plugin-tunnel v0.2026338.943
+	github.com/opencharly/plugin-unix-group/candy/plugin-unix-group v0.2026338.909
+	github.com/opencharly/plugin-user/candy/plugin-user v0.2026338.954
+	github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026338.1330
+	github.com/opencharly/sdk v0.2026338.1350
 	golang.org/x/term v0.45.0
 	google.golang.org/grpc v1.83.2
 	gopkg.in/yaml.v3 v3.0.1
@@ -140,7 +140,7 @@ require (
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect
 	github.com/oklog/run v1.1.0 // indirect
-	github.com/opencharly/plugin-task/candy/plugin-task v0.2026337.650
+	github.com/opencharly/plugin-task/candy/plugin-task v0.2026338.1120
 	github.com/opencharly/spec v0.2026337.1301
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/protocolbuffers/txtpbfmt v0.0.0-20260217160748-a481f6a22f94 // indirect
@@ -149,17 +149,3 @@ require (
 	golang.org/x/text v0.42.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260825221802-da73d73af1c5 // indirect
 )
-
-replace github.com/opencharly/plugin-box/candy/plugin-box => /home/atrawog/coder/claude00/opencharly/.worktrees/default-volume-design/plugin-box-ddef/candy/plugin-box
-
-replace github.com/opencharly/plugin-clean/candy/plugin-clean => /home/atrawog/coder/claude00/opencharly/.worktrees/default-volume-design/plugin-clean-ddef/candy/plugin-clean
-
-replace github.com/opencharly/plugin-vm/candy/plugin-vm => /home/atrawog/coder/claude00/opencharly/.worktrees/default-volume-design/plugin-vm-ddef/candy/plugin-vm
-
-replace github.com/opencharly/plugin-build/candy/plugin-build => /home/atrawog/coder/claude00/opencharly/.worktrees/default-volume-design/plugin-build-ddef/candy/plugin-build
-
-replace github.com/opencharly/plugin-substrate/candy/plugin-substrate => /tmp/claude-1000/-home-atrawog-coder-claude00-opencharly/61f48ca6-4200-40e2-9a13-f93d860ed16d/scratchpad/ddef/substrate-combo/candy/plugin-substrate
-
-replace github.com/opencharly/plugin-fleet/candy/plugin-fleet => /home/atrawog/coder/claude00/opencharly/.worktrees/default-volume-design/plugin-fleet-ddef/candy/plugin-fleet
-
-replace github.com/opencharly/plugin-k8sgen/candy/plugin-k8sgen => /home/atrawog/coder/claude00/opencharly/.worktrees/default-volume-design/plugin-k8sgen-cluster/candy/plugin-k8sgen
