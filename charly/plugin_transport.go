@@ -6,11 +6,13 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sync"
 	"time"
 
 	"github.com/hashicorp/go-hclog"
 	plugin "github.com/hashicorp/go-plugin"
 
+	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/transport"
 )
 
@@ -80,6 +82,11 @@ func (t *LocalTransport) Connect(ctx context.Context) (*PluginUnit, io.Closer, e
 	if exe, err := os.Executable(); err == nil {
 		cmd.Env = append(cmd.Env, "CHARLY_BIN="+exe)
 	}
+	sockDir, err := pluginSocketDir()
+	if err != nil {
+		return nil, nil, fmt.Errorf("plugin socket directory: %w", err)
+	}
+	cmd.Env = append(cmd.Env, plugin.EnvUnixSocketDir+"="+sockDir)
 	client := plugin.NewClient(localPluginClientConfig(cmd))
 	unit, err := connectAndDescribe(ctx, client, t.readyTimeout(), func() { killPluginClient(client, cmd) }, cmd)
 	if err != nil {
@@ -209,3 +216,44 @@ type clientCloser struct {
 }
 
 func (cc *clientCloser) Close() error { killPluginClient(cc.c, cc.cmd); return nil }
+
+// pluginSockets is the ONE directory every out-of-process plugin this charly spawns creates its
+// unix sockets in (go-plugin's PLUGIN_UNIX_SOCKET_DIR). Without it each plugin server creates
+// `$TMPDIR/plugin<N>`, and a plugin that is killed, or exits through the SDK's parent-death
+// watch, never closes its listener, so its socket stays in `$TMPDIR` for good. Inside this
+// directory those sockets go when reapPlugins removes it, on every exit path including a
+// catchable signal (it is a shutdown hook); after a SIGKILL of charly the
+// directory is no longer held, so the next charly's stale-temp sweep reaps it.
+var pluginSockets struct {
+	mu      sync.Mutex
+	dir     string
+	release func()
+}
+
+// pluginSocketDir returns the process's plugin socket directory, creating it (held) on first use.
+func pluginSocketDir() (string, error) {
+	pluginSockets.mu.Lock()
+	defer pluginSockets.mu.Unlock()
+	if pluginSockets.dir != "" {
+		return pluginSockets.dir, nil
+	}
+	dir, release, err := proc.MkdirTempHeld("", "charly-plugin-sock-")
+	if err != nil {
+		return "", err
+	}
+	pluginSockets.dir, pluginSockets.release = dir, release
+	return dir, nil
+}
+
+// removePluginSocketDir removes the socket directory once every plugin is reaped. Idempotent; a
+// later spawn creates a fresh directory.
+func removePluginSocketDir() {
+	pluginSockets.mu.Lock()
+	defer pluginSockets.mu.Unlock()
+	if pluginSockets.dir == "" {
+		return
+	}
+	_ = os.RemoveAll(pluginSockets.dir)
+	pluginSockets.release()
+	pluginSockets.dir, pluginSockets.release = "", nil
+}

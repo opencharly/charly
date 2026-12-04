@@ -6,7 +6,8 @@ C0 Skills first and its Skill Dispatcher, Candyboxing, RDD, ADE, SDD, C1–C12,
 Disposable-Only Autonomy, Hard Cutover, the Acceptance checklist, landing, and AI
 attribution. Read it before acting. This file adds only the rules specific to the charly
 core — the Go kernel / plugin host in this repository — and does not restate the umbrella's.
-History belongs only in `CHANGELOG/`.
+History is the default branch's `git log`: one squash commit per pull request, carrying its
+title and body, at its CalVer tag.
 
 ## C0 for the core
 
@@ -87,10 +88,8 @@ control that keeps them honest is `charly task pin-current`, run by
 
 - **What it asks.** Whether every `box/*` gitlink is at the **tip of the branch** its
   own `.gitmodules` entry declares — the branch each path's intent names — and it
-  FAILS on a pin that is behind. There is no neglect bound and no age: the old 168 h
-  bound and its cadence measurement are deleted, so a pin behind its branch fails
-  whether it has been behind for a minute or a month. The strict failure replaces the
-  argued one.
+  FAILS on a pin that is behind. There is no neglect bound and no age: a pin behind its
+  branch fails whether it has been behind for a minute or a month.
 - **It consults no tag.** Currency is a branch question: the served tip of the
   declared branch, never a release tag. A tag marks a merge; it says nothing about the
   branch tip a consumer's gitlink should record.
@@ -115,20 +114,17 @@ control that keeps them honest is `charly task pin-current`, run by
   `MODE=currency` and NO `STALE_AFTER`, then shows a behind pin FAILING with the remedy
   named and the same pin at the served tip passing. The MECHANISM — `MODE=ff`
   fast-forwards, `currency` fails on a behind pin — is proved by the `git-submodules`
-  verb's own tests in `opencharly/plugin-task`, which owns the verb. The old six-arm
-  bound proof and its scratch-fixture script are deleted with the bound they proved.
-  The cross-repo cutover is tracked as opencharly/opencharly#1347.
+  verb's own tests in `opencharly/plugin-task`, which owns the verb.
 
 *Detail:* the umbrella `AGENTS.md` Part II #3 (pins are gitlinks; producer-first; a pin's
 state is `cur`/`behind`/`blocked-by`/`not-on-the-served-line`).
 
 ## The pin-advance claim control
 
-The advance half's own description used to call the advance a non-mutating kind — it
-said the advance changed nothing, and that it did not commit — and the FIRST half was
-FALSE: the verb fast-forwards every pin this repo declares, rolls the checkouts that
-exist and stages their gitlinks. An operator who read that line would have run a wave
-they believed was a report. The control that keeps the claim true lives in this repo,
+The advance is not a report. The verb fast-forwards every pin this repo declares, rolls
+the checkouts that exist and stages their gitlinks; the one thing it does not do is
+commit. A description that calls the advance a non-mutating kind sends its reader into
+a wave they believe is a report. The control that keeps the claim true lives in this repo,
 because this repo declares the pins and owns the words about them — the umbrella's
 own gate for the same rule says, in its own header, that it speaks for the umbrella's
 prose only.
@@ -177,12 +173,13 @@ prose only.
 - `candy:` is the sole image/layer kind; `base:` or `from:` makes an image.
 - Runtime plugins stamp only usable committed source provenance; failures remain errors at
   their source.
-- Strict operator commands and idempotent internal reconciliation are separate contracts.
+- Strict CLI commands and idempotent internal reconciliation are separate contracts.
 
 ## Where things are documented
 
 - The umbrella `AGENTS.md` — the org-wide rulebook (above); the umbrella's `VISION.md` —
-  thesis and direction.
+  thesis and direction; its `SOUL.md` — identity; its `GUIDANCE.md` — what to teach about
+  charly and which word is used for whom.
 - `PROGRAM/` — binding program north-star documents (one file per program, named in every
   spawn brief).
 - `README.md` and current subsystem docs — present behavior and user guidance.
@@ -190,4 +187,4 @@ prose only.
 - [opencharly.ai](https://opencharly.ai) — generated from these sources by
   `charly docs generate` at the charly commit the docs repo pins; never hand-edit a
   generated page.
-- `CHANGELOG/` — history only.
+- `git log` — history: each squash commit carries its pull request's body, at its CalVer tag.

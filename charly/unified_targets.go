@@ -5,8 +5,8 @@ package main
 // UnifiedDeployTarget/LifecycleTarget — the kind-agnostic interface contracts, now living in
 // spec/spec/deploy_target_unified.go — via pluginDeployTarget (S3b — the thin, DATA-ONLY proxy
 // left behind once the deploy dispatch orchestration moved to candy/plugin-fleet over the ONE
-// generic ops.OpDeployDispatch envelope, see candy/plugin-fleet/deploy_target.go and
-// CHANGELOG/2026.203.0212.md for the full migration narrative), and the ResolveTarget dispatcher.
+// generic ops.OpDeployDispatch envelope, see candy/plugin-fleet/deploy_target.go), and the ResolveTarget
+// dispatcher.
 // ALL SIX substrates
 // (local/vm/pod/kubernetes/kindcluster/kubevirt) are EXTERNAL — each resolves to pluginDeployTarget, which holds ONLY
 // plain data (name/word/hasLifecycle/hasPreresolve/node) and a live venue executor, never a
@@ -21,8 +21,7 @@ package main
 //     (arbiter_bracket.go).
 //   - The pod Start/Stop/Attach/Logs plan-hook read (pod_lifecycle_dispatch.go) — pure ctx-opts
 //     marshals with zero core-only dependency of their own; reused unchanged, just called from
-//     here instead of from the former core-resident substrate lifecycle proxy (deleted, S3b —
-//     see CHANGELOG/2026.203.0212.md).
+//     here instead of from the former core-resident substrate lifecycle proxy (deleted, S3b).
 //
 // There is no per-kind dispatch switch in the cmd files — the kind lives behind the adapter
 // method.
@@ -146,8 +145,7 @@ func (t *pluginDeployTarget) dispatch(ctx context.Context, req spec.DeployTarget
 // follow-up): a NESTED external deploy with no lifecycle hook of its own (a
 // `local:`/`kubernetes:` child under a vm/pod, tree position) must apply INSIDE the parent's
 // venue, never the operator host — mirrors the pre-move former core-resident deploy target's
-// apply's `else if opts.ParentExec != nil { t.exec = opts.ParentExec }` swap exactly (see
-// CHANGELOG/2026.203.0212.md for the file this moved from; a lifecycle substrate, vm/pod,
+// apply's `else if opts.ParentExec != nil { t.exec = opts.ParentExec }` swap exactly (a lifecycle substrate, vm/pod,
 // composes its OWN nested venue INSIDE PrepareVenue instead, so this override is the non-lifecycle
 // branch only — a no-op when t.hasLifecycle or opts.ParentExec is nil).
 //
