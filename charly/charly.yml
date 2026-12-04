@@ -1224,18 +1224,11 @@ fedora:
                 # A rootfs written inside a container carries no SELinux labels: when a
                 # policy is installed, the first boot relabels it.
                 if [ -d {{.Mnt}}/etc/selinux/targeted ]; then touch {{.Mnt}}/.autorelabel; fi
-                for unit in sshd qemu-guest-agent cloud-init-local cloud-init-main cloud-init-network cloud-config cloud-final systemd-networkd systemd-resolved; do
+                for unit in sshd qemu-guest-agent systemd-networkd systemd-resolved; do
                   if [ -e "{{.Mnt}}/usr/lib/systemd/system/$unit.service" ]; then
                     chroot {{.Mnt}} systemctl enable "$unit"
                   fi
                 done
-                # cloud-init only when the VM installs it: it then owns the host keys (Fedora's
-                # sshd-keygen steps aside for it), so it is pinned to the NoCloud seed.
-                if [ -d {{.Mnt}}/etc/cloud ]; then
-                  mkdir -p {{.Mnt}}/etc/systemd/system/multi-user.target.wants {{.Mnt}}/etc/cloud/cloud.cfg.d
-                  ln -sf /usr/lib/systemd/system/cloud-init.target {{.Mnt}}/etc/systemd/system/multi-user.target.wants/cloud-init.target
-                  printf 'datasource_list: [ NoCloud ]\n' > {{.Mnt}}/etc/cloud/cloud.cfg.d/99-charly-nocloud.cfg
-                fi
                 mkdir -p {{.Mnt}}/etc/systemd/network
                 printf '[Match]\nName=en* eth*\n[Network]\nDHCP=yes\n' > {{.Mnt}}/etc/systemd/network/20-wired.network
                 ln -sf ../run/systemd/resolve/stub-resolv.conf {{.Mnt}}/etc/resolv.conf
