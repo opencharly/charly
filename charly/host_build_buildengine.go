@@ -23,7 +23,7 @@ import (
 // host_build_loader_floor.go's loader-* legs one level up the stack. The family was seven legs
 // before K-wave 2 cone R1; the five that died (prep, scan-local, scan-remote, collect-remote-refs,
 // ensure-repo, namespaced) were each core CALLING a mechanism on the plugin's behalf rather than
-// defining one — R-items by the defines-vs-calls test. Per-leg rationale: CHANGELOG/.
+// defining one — R-items by the defines-vs-calls test.
 
 // hostBuildConnectPlugins connects the project's build-time (out-of-tree) plugin candies into the host
 // registry so the plugin's subsequent InvokeProvider/render dispatch reaches them (registry M). A

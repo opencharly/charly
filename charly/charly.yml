@@ -290,7 +290,7 @@ debootstrap:
                     # without this the chroot resets the shared /dev/kvm to 0660
                     # with the wrong group — virtqemud then caches "no kvm" and
                     # `charly vm create` fails with a misleading EFI-firmware error.
-                    # The chroot never uses KVM. See CHANGELOG (2026-05 RCA).
+                    # The chroot never uses KVM.
                     for d in kvm vhost-net vhost-vsock; do
                       if [ -e "/target/dev/$d" ]; then
                         : > "/tmp/charly-devshadow-$d"
