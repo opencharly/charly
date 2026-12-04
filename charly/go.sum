@@ -183,8 +183,8 @@ github.com/opencharly/plugin-doctor/candy/plugin-doctor v0.2026272.33 h1:7Bxy8km
 github.com/opencharly/plugin-doctor/candy/plugin-doctor v0.2026272.33/go.mod h1:ytaJHXiGHodYvGXzrp6VQctzBDzmB2tEm+WDdqu4G6c=
 github.com/opencharly/plugin-dsh/candy/plugin-dsh v0.2026272.111 h1:6RIQLm7ViTLKj7Rv41SOcfHW/aPXQonK6X96KJodw/o=
 github.com/opencharly/plugin-dsh/candy/plugin-dsh v0.2026272.111/go.mod h1:vC+irc6oKKpbHn9JahxUZihJ9aQP29G4LJwq7ZK1sI4=
-github.com/opencharly/plugin-egress/candy/plugin-egress v0.2026272.55 h1:tpd83o4/1t6KEEvNTHeROOGh/qvJMdEUKmRK/rX6UPc=
-github.com/opencharly/plugin-egress/candy/plugin-egress v0.2026272.55/go.mod h1:5Uz4H7GYjW9WS8yPJGlr+dRv/jrR985d+PbaxJeAJZ8=
+github.com/opencharly/plugin-egress/candy/plugin-egress v0.2026296.1538 h1:Gpp5wgAjJZ8rO5rrfNO38iDFclQzrRw6s4sdQRtmmPQ=
+github.com/opencharly/plugin-egress/candy/plugin-egress v0.2026296.1538/go.mod h1:5Uz4H7GYjW9WS8yPJGlr+dRv/jrR985d+PbaxJeAJZ8=
 github.com/opencharly/plugin-enc/candy/plugin-enc v0.2026272.54 h1:bE1VrbzcX5dRLoAXqqlRYQ7ms7iSIqrpjMJKm7jQuYk=
 github.com/opencharly/plugin-enc/candy/plugin-enc v0.2026272.54/go.mod h1:QZK2Yalt9ETv99boud+a2bvitVMIuPnRj9Dhp2BqSRA=
 github.com/opencharly/plugin-example-bootstrap/candy/plugin-example-bootstrap v0.2026272.55 h1:v4rw3d+Fs0YS6ziIHSpchzj3yp4BespMW3a8TlrWTBg=
