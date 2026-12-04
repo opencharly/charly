@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -254,10 +256,11 @@ func TestRunCliSubcommandBestEffortSuppressesChildError(t *testing.T) {
 
 // D-PROTO-8: a call with a deadline ends its child at that deadline — the child's whole process
 // group, so a grandchild cannot keep the call open — and answers `deadline`. The grandchild
-// ignores SIGTERM, so only the SIGKILL that follows the grace ends it.
+// ignores SIGTERM and holds none of the call's streams, so the child exits at once and only the
+// SIGKILL at the end of the grace ends the grandchild.
 func TestRunCliSubcommandEndsTheChildAtTheCallDeadline(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "grandchild-alive")
-	helper := writeShellHelper(t, fmt.Sprintf("(trap '' TERM; sleep 3; touch %q) & sleep 30", marker))
+	helper := writeShellHelper(t, fmt.Sprintf("(trap '' TERM; sleep 3; touch %q) >/dev/null 2>&1 & sleep 30", marker))
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 
@@ -325,6 +328,36 @@ func TestRunCliSubcommandReturnsByTheDeadlinePlusTheGrace(t *testing.T) {
 	}
 	if !strings.HasPrefix(reply.Error, "deadline: charly vm build x did not finish by its deadline") {
 		t.Fatalf("reply = %#v, want a `deadline` answer", reply)
+	}
+}
+
+// D-PROTO-8: a child that stops on the SIGTERM leaves nothing for the SIGKILL, and no SIGKILL is
+// sent once it is reaped: the group's id it would address is free to belong to another process.
+func TestRunCliSubcommandSendsNoKillAfterTheChildStopped(t *testing.T) {
+	var mu sync.Mutex
+	sent := map[syscall.Signal]int{}
+	orig := killProcessGroup
+	killProcessGroup = func(pgid int, sig syscall.Signal) error {
+		mu.Lock()
+		sent[sig]++
+		mu.Unlock()
+		return orig(pgid, sig)
+	}
+	t.Cleanup(func() { killProcessGroup = orig })
+
+	helper := writeShellHelper(t, "exec sleep 30")
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	reply := runCliSubcommandWithIO(ctx, helper, spec.CliRequest{Argv: []string{"vm", "build", "x"}, Capture: true}, time.Second, os.Stdout, os.Stderr)
+	if !strings.HasPrefix(reply.Error, "deadline: charly vm build x did not finish by its deadline") {
+		t.Fatalf("reply = %#v, want a `deadline` answer", reply)
+	}
+	// Past the grace, when a pending SIGKILL would have fired.
+	time.Sleep(1500 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if sent[syscall.SIGTERM] != 1 || sent[syscall.SIGKILL] != 0 {
+		t.Fatalf("signals sent = %v, want one SIGTERM and no SIGKILL after the child stopped", sent)
 	}
 }
 
