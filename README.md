@@ -379,7 +379,7 @@ has the full development model.
 | who charly is | [Our soul](https://github.com/opencharly/opencharly/blob/main/SOUL.md) |
 | how charly is explained, and which word means what | [Guidance](https://github.com/opencharly/opencharly/blob/main/GUIDANCE.md) |
 | why the project looks like this | [The vision](https://github.com/opencharly/opencharly/blob/main/VISION.md) · [What it is reacting to](https://github.com/opencharly/opencharly/blob/main/GRIEVANCES.md) · [Liberation](https://github.com/opencharly/opencharly/blob/main/LIBERATION.md) |
-| dated history | [`CHANGELOG/`](CHANGELOG/README.md), one file per CalVer version |
+| dated history | `git log`: one squash commit per merged pull request, carrying its body, at its CalVer tag |
 
 ## License
 

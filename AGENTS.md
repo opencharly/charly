@@ -6,7 +6,8 @@ C0 Skills first and its Skill Dispatcher, Candyboxing, RDD, ADE, SDD, C1–C12,
 Disposable-Only Autonomy, Hard Cutover, the Acceptance checklist, landing, and AI
 attribution. Read it before acting. This file adds only the rules specific to the charly
 core — the Go kernel / plugin host in this repository — and does not restate the umbrella's.
-History belongs only in `CHANGELOG/`.
+History is the default branch's `git log`: one squash commit per pull request, carrying its
+title and body, at its CalVer tag.
 
 ## C0 for the core
 
@@ -186,4 +187,4 @@ prose only.
 - [opencharly.ai](https://opencharly.ai) — generated from these sources by
   `charly docs generate` at the charly commit the docs repo pins; never hand-edit a
   generated page.
-- `CHANGELOG/` — history only.
+- `git log` — history: each squash commit carries its pull request's body, at its CalVer tag.

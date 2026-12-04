@@ -686,8 +686,8 @@ func refsInCandyList(t *testing.T, manifest string, keys ...string) map[string]s
 // `charly-dev:` candy (charly.yml: the local-source binary install the check beds
 // build against) pins, at the SAME tags.
 //
-// The pairing is deliberate and was established by hand in CHANGELOG
-// 2026.327.0947 ("the packaging manifest stops drifting from the binary's
+// The pairing is deliberate and was established by hand at charly
+// `v2026.327.0947` ("the packaging manifest stops drifting from the binary's
 // plugin set"), but nothing enforced it: the packaging tests assert plugin NAMES
 // against scripts/host-command-plugins.txt, never the tags, so a manifest bump
 // that edits one file and not the other passes every gate. Measured: an external
