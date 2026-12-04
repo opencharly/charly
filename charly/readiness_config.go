@@ -18,9 +18,9 @@ func init() {
 // readiness_config.go — charly core's readiness ENTRY. The resolver AND the CHARLY_READINESS_*
 // field table live ONCE in poll (ResolveReadiness + the PluginEnv emitter), shared with the
 // out-of-process plugins. The bounds come from the CHARLY_READINESS_* environment over the named
-// fallbacks: no document carries readiness bounds (the document `defaults:` block is retired by
-// DESIGN D-DEF-1/D-DEF-2, and its readiness home is opencharly/spec#504), so the resolver is handed
-// no configuration block.
+// fallbacks: no document carries readiness bounds (DESIGN D-DEF-1/D-DEF-2 admit no document
+// `defaults:` block, and a readiness home is opencharly/spec#504), so the resolver is handed no
+// configuration block.
 
 var (
 	readinessOnce   sync.Once

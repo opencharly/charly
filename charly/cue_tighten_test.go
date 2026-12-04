@@ -204,7 +204,7 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 		{"box a retired version field rejected (closedness)", "box",
 			"name: x\nbase: y\nversion: 2026.150.0000\n", true},
 		// The build concurrency is the local document's section.build (D-STORE-15), never a box field.
-		{"box a retired jobs field rejected (closedness)", "box",
+		{"box a jobs field rejected (closedness)", "box",
 			"name: x\nbase: y\njobs: 4\n", true},
 		// --- cutover #9: box check_level enum (replaces validateBuildAndDistro check_level) ---
 		{"box bad check_level rejected", "box",
