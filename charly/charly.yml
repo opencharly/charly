@@ -214,6 +214,13 @@ pacstrap:
                     ' /etc/pacman.conf > /etc/pacman.conf.new
                     mv /etc/pacman.conf.new /etc/pacman.conf
                     {{- end}}
+                    # pacstrap installs the guest with THIS container's pacman.conf, so its
+                    # NoExtract rules apply to the guest rootfs too. The archlinux base image
+                    # slims itself with NoExtract = etc/pacman.conf etc/pacman.d/mirrorlist
+                    # (plus docs, man pages and locales): kept, the guest boots with no
+                    # /etc/pacman.conf and every package install in it fails. A container's
+                    # slimming is not the guest's, so the rules go before pacstrap runs.
+                    sed -i '/^[[:space:]]*NoExtract[[:space:]]*=/d' /etc/pacman.conf
                     pacstrap -K -G /target {{range .Packages}}{{.}} {{end}}
                     {{- if .RuntimePacmanConf}}
                     # pacstrap configures only THIS container's pacman.conf for the
