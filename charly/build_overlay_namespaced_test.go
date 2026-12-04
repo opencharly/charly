@@ -21,15 +21,15 @@ import (
 // composition fails here rather than only downstream in a disposable bed.
 
 // namespaceBoxFixture writes a project whose only box lives in an imported namespace, carrying
-// the namespace's OWN defaults.registry — the shape the umbrella's import of the charly repo has.
+// the namespace's OWN default.image_registry — the shape the umbrella's import of the charly repo has.
 func namespaceBoxFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	writeFixture(t, root, "charly.yml", `import:
   - ns: ./ns.yml
 `)
-	writeFixture(t, root, "ns.yml", `defaults:
-  registry: ghcr.io/example
+	writeFixture(t, root, "ns.yml", `default:
+  image_registry: ghcr.io/example
 mybox:
   candy:
     base: quay.io/fedora/fedora:43
@@ -56,5 +56,25 @@ func TestHostBuildOverlay_NamespacedBoxNamesTheBuiltImage(t *testing.T) {
 	want := "ghcr.io/example/mybox:" + tag
 	if reply.BaseImage != want {
 		t.Fatalf("reply.BaseImage = %q, want %q — the overlay must name the image the box build produced, not the box address", reply.BaseImage, want)
+	}
+}
+
+// TestHostBuildOverlay_LocalDocumentRedirectsTheRegistry pins D-CANDY-10 at the overlay: the
+// local document's `default.image_registry` overrides the namespace document's, so the overlay
+// names the image the box build publishes on this machine.
+func TestHostBuildOverlay_LocalDocumentRedirectsTheRegistry(t *testing.T) {
+	root := namespaceBoxFixture(t)
+	writeLocalDocument(t, "default:\n  image_registry: registry.local:5000\n")
+	const tag = "check-bed-2026.337.1600"
+	reply, err := hostBuildOverlay(context.Background(), spec.OverlayBuildRequest{
+		Dir:     root,
+		Image:   "ns.mybox",
+		Version: tag,
+	}, buildEngineContext{})
+	if err != nil {
+		t.Fatalf("hostBuildOverlay: %v", err)
+	}
+	if want := "registry.local:5000/mybox:" + tag; reply.BaseImage != want {
+		t.Fatalf("reply.BaseImage = %q, want %q — the local document's image_registry must win", reply.BaseImage, want)
 	}
 }

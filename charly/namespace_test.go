@@ -12,8 +12,8 @@ func TestImportList_Unmarshal(t *testing.T) {
   - build.yml
   - sub: ./sub.yml
 `)
-	writeFixture(t, root, "build.yml", `defaults:
-  build: [rpm]
+	writeFixture(t, root, "build.yml", `default:
+  image_registry: flat.example
 `)
 	writeFixture(t, root, "sub.yml", `widget:
   candy:
@@ -25,8 +25,8 @@ func TestImportList_Unmarshal(t *testing.T) {
 		t.Fatalf("LoadUnified: %v", err)
 	}
 	// Flat import merged build.yml into root.
-	if len(uf.Defaults.Build) != 1 || uf.Defaults.Build[0] != "rpm" {
-		t.Errorf("flat import not merged: Defaults.Build = %v", uf.Defaults.Build)
+	if uf.Default == nil || uf.Default.ImageRegistry != "flat.example" {
+		t.Errorf("flat import not merged: Default = %+v", uf.Default)
 	}
 	// Namespaced import mounted under "sub", NOT flat-merged into root.
 	if _, leaked := uf.Box["widget"]; leaked {

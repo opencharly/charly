@@ -1,16 +1,11 @@
 package main
 
 import (
-	"context"
 	"os"
-	"path/filepath"
 	"testing"
-
-	"github.com/opencharly/spec/spec"
 )
 
-// git_layer_behaviors_test.go — B12 coverage for the three NEW behaviors this cutover
-// introduces. Each test fails if its behavior is removed or returns the wrong value;
+// git_layer_behaviors_test.go — coverage for the git-layer behaviors. Each test fails if its behavior is removed or returns the wrong value;
 // the kernel-manifest row and the reverse-channel whitelist entry are registration
 // gates, not proofs that these paths compute anything correct.
 
@@ -50,79 +45,6 @@ func TestBuiltinOnlyInvocation(t *testing.T) {
 			}
 		})
 	}
-}
-
-// ---------------------------------------------------------------------------
-// hostBuildRetentionDefaults — reads defaults.keep_images / keep_check_runs
-// WITHOUT walking the project. Wrong values here silently over- or under-prune.
-// ---------------------------------------------------------------------------
-
-func writeRetentionProject(t *testing.T, body string) string {
-	t.Helper()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, spec.UnifiedFileName), []byte(body), 0o600); err != nil {
-		t.Fatalf("write charly.yml: %v", err)
-	}
-	return dir
-}
-
-func TestHostBuildRetentionDefaults_ReadsBothFields(t *testing.T) {
-	dir := writeRetentionProject(t, `
-defaults:
-    keep_images: 7
-    keep_check_runs: 3
-`)
-	got, err := hostBuildRetentionDefaults(context.Background(), spec.RetentionRequest{Dir: dir}, buildEngineContext{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got.KeepImages != 7 {
-		t.Errorf("KeepImages = %d, want 7", got.KeepImages)
-	}
-	if got.KeepCheckRuns != 3 {
-		t.Errorf("KeepCheckRuns = %d, want 3", got.KeepCheckRuns)
-	}
-}
-
-// An explicit 0 must be preserved as 0, and a MISSING field must also be 0 --
-// the pointer fields exist so the seam can tell them apart internally, but both
-// legitimately mean "retention disabled" to the caller.
-func TestHostBuildRetentionDefaults_PartialAndZero(t *testing.T) {
-	dir := writeRetentionProject(t, `
-defaults:
-    keep_images: 0
-`)
-	got, err := hostBuildRetentionDefaults(context.Background(), spec.RetentionRequest{Dir: dir}, buildEngineContext{})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got.KeepImages != 0 || got.KeepCheckRuns != 0 {
-		t.Errorf("got %+v, want both 0", got)
-	}
-}
-
-// Absent and unparseable projects degrade to 0/0 with a NIL error -- the
-// documented best-effort contract inherited from the deleted seam.
-func TestHostBuildRetentionDefaults_DegradesQuietly(t *testing.T) {
-	t.Run("absent charly.yml", func(t *testing.T) {
-		got, err := hostBuildRetentionDefaults(context.Background(), spec.RetentionRequest{Dir: t.TempDir()}, buildEngineContext{})
-		if err != nil {
-			t.Fatalf("absent project must not error, got %v", err)
-		}
-		if got.KeepImages != 0 || got.KeepCheckRuns != 0 {
-			t.Errorf("got %+v, want zero reply", got)
-		}
-	})
-	t.Run("unparseable charly.yml", func(t *testing.T) {
-		dir := writeRetentionProject(t, "defaults: [this is not a mapping\n")
-		got, err := hostBuildRetentionDefaults(context.Background(), spec.RetentionRequest{Dir: dir}, buildEngineContext{})
-		if err != nil {
-			t.Fatalf("unparseable project must not error, got %v", err)
-		}
-		if got.KeepImages != 0 || got.KeepCheckRuns != 0 {
-			t.Errorf("got %+v, want zero reply", got)
-		}
-	})
 }
 
 // ---------------------------------------------------------------------------

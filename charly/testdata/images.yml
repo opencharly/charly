@@ -1,12 +1,5 @@
-defaults:
-    base: quay.io/fedora/fedora:43
-    platform:
-        - linux/amd64
-        - linux/arm64
-    tag: auto
-    registry: ghcr.io/test
-    build:
-        - rpm
+default:
+    image_registry: ghcr.io/test
 base:
     candy:
         base: quay.io/fedora/fedora:43

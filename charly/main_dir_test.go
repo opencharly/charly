@@ -121,16 +121,16 @@ func writeMinProject(t *testing.T, dir string) {
 	// Compact node-form: every entity flattens to a top-level
 	// `<name>: {<kind>: <FULL BODY>}` node with its collections (here `distro:`)
 	// INLINE in the kind value. LoadConfig reads charly.yml exclusively.
-	charlyYAML := `defaults:
-  registry: ghcr.io/test
-  tag: latest
-  platform:
-    - linux/amd64
-  build: [rpm]
+	charlyYAML := `default:
+  image_registry: ghcr.io/test
 
 testimage:
   candy:
     base: "quay.io/fedora/fedora:43"
+    tag: latest
+    platform:
+      - linux/amd64
+    build: [rpm]
     distro: ["fedora:43", fedora]
 `
 	if err := os.WriteFile(filepath.Join(dir, "charly.yml"), []byte(charlyYAML), 0644); err != nil {

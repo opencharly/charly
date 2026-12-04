@@ -39,9 +39,8 @@ func TestLoadUnified_BasicRoot(t *testing.T) {
 	root := t.TempDir()
 	// Compact node-form: an image entity is `<name>: {candy: <FULL BODY>}` with
 	// every collection (distro/candy) INLINE in the kind value.
-	writeFixture(t, root, "charly.yml", `defaults:
-  registry: quay.io/example
-  build: [rpm]
+	writeFixture(t, root, "charly.yml", `default:
+  image_registry: quay.io/example
 fedora:
   candy:
     base: quay.io/fedora/fedora:43
@@ -55,8 +54,8 @@ fedora:
 	if !present {
 		t.Fatal("present = false, want true")
 	}
-	if uf.Defaults.Registry != "quay.io/example" {
-		t.Errorf("Defaults.Registry = %q, want quay.io/example", uf.Defaults.Registry)
+	if uf.Default == nil || uf.Default.ImageRegistry != "quay.io/example" {
+		t.Errorf("Default = %+v, want image_registry quay.io/example", uf.Default)
 	}
 	fedora, ok := uf.BoxConfig("fedora")
 	if !ok {
@@ -72,8 +71,8 @@ func TestLoadUnified_IncludesMerge(t *testing.T) {
 	writeFixture(t, root, "charly.yml", `import:
   - build.yml
   - images.yml
-defaults:
-  registry: override.example.com
+default:
+  image_registry: override.example.com
 `)
 	writeFixture(t, root, "build.yml", `fedora:
   distro:
@@ -81,9 +80,9 @@ defaults:
       install_cmd: "dnf install"
       package: [dnf5]
 `)
-	writeFixture(t, root, "images.yml", `defaults:
-  registry: included.example.com
-  build: [rpm]
+	writeFixture(t, root, "images.yml", `default:
+  image_registry: included.example.com
+  update_gate: included
 fedora:
   candy:
     base: quay.io/fedora/fedora:43
@@ -92,13 +91,13 @@ fedora:
 	if err != nil {
 		t.Fatalf("LoadUnified: %v", err)
 	}
-	// Root-wins: charly.yml's registry must override includes.
-	if uf.Defaults.Registry != "override.example.com" {
-		t.Errorf("Registry = %q, want override.example.com (root wins)", uf.Defaults.Registry)
+	// Root-wins: the document `default:` is ONE value of the project, so the root's wins whole and
+	// an included document's `default:` contributes nothing beside it.
+	if uf.Default == nil || uf.Default.ImageRegistry != "override.example.com" {
+		t.Errorf("Default = %+v, want image_registry override.example.com (root wins)", uf.Default)
 	}
-	// Includes contribute fields not set in root.
-	if len(uf.Defaults.Build) != 1 || uf.Defaults.Build[0] != "rpm" {
-		t.Errorf("Defaults.Build = %v, want [rpm]", uf.Defaults.Build)
+	if uf.Default != nil && uf.Default.UpdateGate != "" {
+		t.Errorf("Default.UpdateGate = %q, want empty: the included document's default is not merged per field", uf.Default.UpdateGate)
 	}
 	if Distros(uf)["fedora"] == nil {
 		t.Error("Distros.fedora missing")
@@ -361,7 +360,7 @@ func TestLoadUnified_DeploymentsSection(t *testing.T) {
 
 func TestLoadUnified_ProjectConfig(t *testing.T) {
 	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", `defaults: { registry: r.example.com }
+	writeFixture(t, root, "charly.yml", `default: { image_registry: r.example.com }
 foo:
   candy:
     base: alpine
@@ -371,8 +370,8 @@ foo:
 		t.Fatalf("LoadUnified: %v", err)
 	}
 	cfg := uf.ProjectConfig()
-	if cfg.Defaults.Registry != "r.example.com" {
-		t.Errorf("Defaults.Registry = %q", cfg.Defaults.Registry)
+	if cfg.Default == nil || cfg.Default.ImageRegistry != "r.example.com" {
+		t.Errorf("Default = %+v", cfg.Default)
 	}
 	if foo, _ := cfg.BoxConfig("foo"); foo.Base != "alpine" {
 		t.Errorf("Box.foo.Base = %q", foo.Base)
