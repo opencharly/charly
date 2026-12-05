@@ -34,12 +34,10 @@ control's own mutation cannot make a surface vanish instead of failing, and a
 surface that moves is a finding rather than a silent pass. A gate that cannot see
 the surface it is checking is worse than no gate.
 
-WHY IT LIVES HERE, in this repo and not in the umbrella: the umbrella's own gate
-for the same rule (opencharly/opencharly's scripts/check-pin-verb-scope.mjs)
-states, in its own header, that it speaks for the UMBRELLA's prose only — "a
-submodule is a repo of its own, with its own rulebook and its own gates". This
-repo declares its own box/* pins and its own `ff` task, so it owns the claim
-about them; the umbrella records only the gitlink. The umbrella's #501 leg fixed
+WHY IT LIVES HERE, in this repo and not in the umbrella: a submodule is a repo of
+its own, with its own rulebook and its own gates. This repo declares its own box/*
+pins and its own `ff` task, so it owns the claim about them; the umbrella records
+only the gitlink. The umbrella's #501 leg fixed
 the same claim in the umbrella's tree and filed this repo's twin as
 opencharly/charly#1079.
 
@@ -104,9 +102,8 @@ SCOPE_RE = re.compile(
     re.I,
 )
 
-# The RETIRED claim: the advance is a non-mutating kind. The shape is the
-# umbrella's own class (opencharly/opencharly's scripts/check-retired-claims.mjs),
-# scoped to this repo's tree: a non-mutating word and the advance word within
+# The RETIRED claim: the advance is a non-mutating kind, scoped to this repo's
+# tree: a non-mutating word and the advance word within
 # 80 characters of each other, in either order. The advance's current name is
 # `fast-forward`; `bump` and `advance` stay in the alternation because a retired
 # claim may still word it that way.
