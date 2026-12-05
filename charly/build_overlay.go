@@ -45,7 +45,7 @@ import (
 // dg.Boxes[env.Image].DistroDef in candy/plugin-installstep's emitSystemPackages, K5-A/C1.2), NOT
 // this host struct; nothing on the step-emit path reads a base distro, so no host resolve of it
 // exists (dispatchOCIStep never touches DistroCfg). nil is the correct — and the safe — value:
-// the alternative is to fall back to the operator host's own distro, which is the cross-distro
+// the alternative is to fall back to the user's host's own distro, which is the cross-distro
 // bug itself. The deploy compile uses the plugin's own twin
 // candy/plugin-fleet/dispatch.go detectHostContext.
 //
@@ -133,7 +133,7 @@ func isQualifiedRef(ref string) bool {
 //   - the resolver refused and `base` is a bare box name: the ONLY usable ref was the one the
 //     resolver would have returned, so the refusal is the answer. Propagating it is what
 //     stops an untaggable bare name reaching the deploy-name alias tag and surfacing to the
-//     operator as `command exited 125` instead of a named resolution failure (charly#867).
+//     user as `command exited 125` instead of a named resolution failure (charly#867).
 func overlayBaseRefFromResolution(base, resolved string, rerr error) (string, error) {
 	if rerr == nil && resolved != "" {
 		return resolved, nil

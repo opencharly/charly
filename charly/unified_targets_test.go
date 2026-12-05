@@ -12,7 +12,7 @@ import (
 // (R10 bed-found, S3b follow-up): every PLAIN vm-class deploy's NESTED non-lifecycle child (a
 // `local:`/`kubernetes:` deploy under a vm/pod, tree position — e.g.
 // check-group's check-group-member, check-builder-vm's
-// check-builder-member) silently ran its plan/step walk on the OPERATOR'S HOST instead of the
+// check-builder-member) silently ran its plan/step walk on the USER'S HOST instead of the
 // parent venue, because pluginDeployTarget.Add never restored the pre-S3b former core-resident
 // deploy target's apply's `t.exec = opts.ParentExec` swap. This test asserts BOTH halves of
 // the fix directly, without needing a live plugin round-trip: t.exec is mutated to the LIVE
@@ -38,7 +38,7 @@ func TestPluginDeployTarget_ApplyParentExecOverride(t *testing.T) {
 			t.Fatalf("applyParentExecOverride returned empty venue_json for a non-nil ParentExec — " +
 				"candy/plugin-fleet's resolveRootExecutor has nothing to re-materialize from and " +
 				"silently falls back to specexec.RootExecutorForDeployNode(req.Node), which for a " +
-				"nested child (no host: field of its own) resolves the OPERATOR'S HOST — exactly " +
+				"nested child (no host: field of its own) resolves the USER'S HOST — exactly " +
 				"the regression this fix closes")
 		}
 		var got spec.VenueDescriptor
@@ -103,7 +103,7 @@ func TestPluginDeployTarget_ApplyParentExecOverride(t *testing.T) {
 // forked as a FRESH process by the check bed's cleanup step (candy/plugin-check/bed_run.go), so the
 // in-process venue carry between add and del never applied: the del dispatch carried no venue_json,
 // candy/plugin-fleet's resolveRootExecutor fell through to RootExecutorForDeployNode(node) — the
-// OPERATOR'S HOST for a member with no `host:` field — and the member's reversible ops (a
+// USER'S HOST for a member with no `host:` field — and the member's reversible ops (a
 // `package:` list's `pacman -R`) replayed against the workstation while its `add` had landed
 // correctly in the guest. This asserts BOTH halves directly (t.exec mutated AND the wire-safe
 // descriptor written), so a refactor restoring only one fails here instead of only in a live bed.
@@ -124,7 +124,7 @@ func TestPluginDeployTarget_ApplyDelParentExec(t *testing.T) {
 			t.Fatalf("applyDelParentExec wrote no venue_json — pluginDeployTarget.dispatch threads " +
 				"t.venueJSON as the del request's VenueJSON, and candy/plugin-fleet's resolveRootExecutor " +
 				"has nothing to re-materialize from without it: it silently falls back to " +
-				"specexec.RootExecutorForDeployNode(req.Node) = THE OPERATOR'S HOST, exactly the " +
+				"specexec.RootExecutorForDeployNode(req.Node) = THE USER'S HOST, exactly the " +
 				"destructive regression this fix closes (charly#765)")
 		}
 		var got spec.VenueDescriptor

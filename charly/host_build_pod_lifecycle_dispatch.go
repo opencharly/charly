@@ -55,7 +55,7 @@ import (
 // process placement (that per-BUILD choice is never an authoring assumption). This handler is
 // HostBuild-seam code, which by construction ALWAYS executes in the charly host process
 // regardless of the CALLING plugin's placement — so isTerminal()/tty detection computed HERE sees
-// the operator's REAL terminal unconditionally. The actual interactive/streaming subprocess spawn
+// the user's REAL terminal unconditionally. The actual interactive/streaming subprocess spawn
 // (`podman exec -it`/`podman logs -f`, wired to real os.Stdin/os.Stdout) is itself architecturally
 // pinned to the host process too: candy/plugin-deploy-pod's podAttach/podLogs (lifecycle.go) call
 // the *specexec.Executor RPC-client stub of exec.RunInteractive/RunStream, which always lands on
@@ -261,7 +261,7 @@ func hostBuildPodLifecycle(_ context.Context, req spec.PodLifecycleRequest, _ bu
 	case "cmd":
 		// The container command's non-zero exit rides the REPLY's ExitCode field, NOT the HostBuild
 		// error return (which stringifies the typed *exitcode.ExitCodeError, losing the code) — the
-		// reply is reconstructed from it so the operator sees the command's own code, exactly as the
+		// reply is reconstructed from it so the user sees the command's own code, exactly as the
 		// former __cmd/CliReply.ExitCode path did. A genuine (non-exit-code) failure still propagates
 		// as the error.
 		p, perr := decodeLifecyclePayload[spec.PodCmdPayload](req.Op, req.Payload)

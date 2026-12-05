@@ -6,7 +6,7 @@
 # The GUEST's charly resolves THIS project via CHARLY_PROJECT_DIR (set in the
 # guest's /etc/environment by eval-host-vm) and runs the inner bed below against
 # its OWN `host: local` venue — so EVERY install/teardown side effect lands in the
-# disposable guest, never on the operator's workstation.
+# disposable guest, never on the user's workstation.
 #
 # WHY the inner bed has a ROOT + a deploy-level MEMBER:
 # RDD (proven live) — the bed runner classifies a top-level `local:` deploy as

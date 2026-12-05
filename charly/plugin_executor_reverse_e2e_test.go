@@ -158,7 +158,7 @@ func TestExternalDeployPlugin_ReverseChannelEndToEnd(t *testing.T) {
 	}
 
 	// 3. A real lifecycle target: a unique deploy name (so the /tmp scratch dir is private to
-	//    this run) and a TEMP ledger (never the operator's). K-wave W3a A9 deleted
+	//    this run) and a TEMP ledger (never the user's). K-wave W3a A9 deleted
 	//    pluginDeployTarget's ledgerRoot field + its dispatch()-time req.LedgerRoot threading (it
 	//    had zero production callers — test-only scaffolding). candy/plugin-fleet's
 	//    ledgerPathsFor falls back to kit.DefaultLedgerPaths() — os.UserHomeDir()-anchored — for

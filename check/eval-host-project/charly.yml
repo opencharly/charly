@@ -10,7 +10,7 @@
 # THIS project via CHARLY_PROJECT_DIR (set in the guest's /etc/environment) and runs the
 # check-local bed below against its OWN `host: local` venue — the guest ShellExecutor +
 # HostDeployTarget path — so the kind:local layer-application coverage is preserved OFF
-# the operator's workstation (all /etc + /tmp markers land in the disposable guest).
+# the user's workstation (all /etc + /tmp markers land in the disposable guest).
 #
 # PRUNED: only deploy:local + examplestep build in-guest (2 out-of-tree Go plugins whose
 # go.mods resolve the sdk + spec contract modules from the module proxy at the pinned
@@ -36,7 +36,7 @@ check-local:
         description: >-
             Guest-run proof of the kind:local layer-application path via ShellExecutor +
             HostDeployTarget, executed INSIDE the disposable eval-host-vm guest (driven from
-            the operator host by `charly --host`). Applies check-local-layer to the guest's
+            the user's host by `charly --host`). Applies check-local-layer to the guest's
             own `host: local`, dropping /etc/check-local-marker in the GUEST, then runs host-side
             command/file probes plus charly status --json asserting kind:local + source:ledger.
             ALSO the witness for the STEP DEPLOY-EXECUTE leg of external plugin execution:

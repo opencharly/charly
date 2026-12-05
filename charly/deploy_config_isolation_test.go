@@ -7,7 +7,7 @@ import (
 )
 
 // A check bed isolates its per-host deploy config via CHARLY_DEPLOY_CONFIG so concurrent
-// beds never share (and corrupt) the operator's ~/.config/charly/charly.yml.
+// beds never share (and corrupt) the user's ~/.config/charly/charly.yml.
 func TestDeployConfigPath_EnvOverride(t *testing.T) {
 	want := filepath.Join(t.TempDir(), "charly.yml")
 	t.Setenv(spec.DeployConfigEnv, want)

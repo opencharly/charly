@@ -307,7 +307,7 @@ charly:
                     depends: []
             # systemd — non-autostarting systemd units shipped in the package
             # (system + user scope). Installed but NEVER enabled: nothing starts at
-            # boot; the operator starts on demand (systemctl start charly-mcp /
+            # boot; the user starts on demand (systemctl start charly-mcp /
             # systemctl --user start charly-mcp). Rendered to
             # /usr/lib/systemd/{system,user}/<name>.service by sdk/packagekit; only
             # deb/rpm/archlinux formats carry them (msix has no systemd). On the
@@ -333,7 +333,7 @@ charly:
         plan:
             # The package intentionally does NOT ship /etc/charly/charly.yml.
             # spec#183 DELETED #PackagingConfig (the retired packaging.config section)
-            # under the operator directive to fully drop the system project from the
+            # under the keeper directive to fully drop the system project from the
             # package config: /etc/charly/charly.yml stays a READ location only
             # (loaderkit.DefaultSystemConfigPath), with no package artifact. The
             # charly-mcp systemd units keep WorkingDirectory=/etc/charly, which is
