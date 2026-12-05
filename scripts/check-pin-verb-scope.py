@@ -10,10 +10,8 @@ WHAT IT ASKS, over this repo's own tracked tree:
      claim — every … pin(s) … declares.
   B. NO RETIRED CLAIM — no tracked file calls the pin ADVANCE a non-mutating
      kind (a preview, a dry run, a read-only report). The claim is FALSE: the
-     advance rolls the checkouts that exist and stages their gitlinks
-     (opencharly/charly#1079). The wording that was here described the advance
-     task as "preview only; does not commit" — half true: it does not commit,
-     and it is not a preview.
+     advance rolls the checkouts that exist and stages their gitlinks; it does
+     not commit, and it is not a preview.
   C. COVERAGE — every tracked file that NAMES the pin-advance verb is classified
      here: a claim-maker file (its surfaces are listed below), a non-claim
      mention (with the reason it is not a claim-maker), or an exempt control. A
@@ -37,9 +35,7 @@ the surface it is checking is worse than no gate.
 WHY IT LIVES HERE, in this repo and not in the umbrella: a submodule is a repo of
 its own, with its own rulebook and its own gates. This repo declares its own box/*
 pins and its own `ff` task, so it owns the claim about them; the umbrella records
-only the gitlink. The umbrella's #501 leg fixed
-the same claim in the umbrella's tree and filed this repo's twin as
-opencharly/charly#1079.
+only the gitlink.
 
 usage: python3 -I scripts/check-pin-verb-scope.py [--root <dir>] [--self-test]
 exit 0 clean · 1 finding
