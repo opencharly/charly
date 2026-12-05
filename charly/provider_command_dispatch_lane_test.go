@@ -115,7 +115,7 @@ func TestDispatchCommand_OutOfProcessCommandReachesTheInvokeLane(t *testing.T) {
 // TestDispatchCommand_InteractiveCommandKeepsTheExecLane is the other half: a command that DECLARED
 // it needs a real terminal must NOT be routed through the Invoke lane. Routing `charly mcp serve
 // --stdio` (or `logs -f`) through a broker-backed Invoke would hand the plugin a pipe instead of
-// the operator's terminal — a regression the declaration exists to prevent. The exec lane is not
+// the user's terminal — a regression the declaration exists to prevent. The exec lane is not
 // observable in-process (it syscall.Exec's a binary), so this asserts the DECISION: the provider is
 // left un-invoked.
 func TestDispatchCommand_InteractiveCommandKeepsTheExecLane(t *testing.T) {
@@ -139,6 +139,6 @@ func TestDispatchCommand_InteractiveCommandKeepsTheExecLane(t *testing.T) {
 	_ = dispatchCommand(d, "")
 
 	if got := rec.invoked.Load(); got != 0 {
-		t.Fatalf("a command DECLARING `interactive` was Invoked %d time(s) — it must keep the process-replacing exec lane so its child inherits the operator's terminal (ProvidedCapability.interactive: `shell`, `logs -f`, `mcp serve --stdio`).", got)
+		t.Fatalf("a command DECLARING `interactive` was Invoked %d time(s) — it must keep the process-replacing exec lane so its child inherits the user's terminal (ProvidedCapability.interactive: `shell`, `logs -f`, `mcp serve --stdio`).", got)
 	}
 }

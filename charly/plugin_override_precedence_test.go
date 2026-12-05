@@ -58,7 +58,7 @@ func swapProjectLoader(t *testing.T, l spec.ProjectLoader) {
 // bare owner/repo LHS is what the seam's OWN normalization prefixes github.com to, so a candy
 // source written that way must name github.com/owner/repo — deriving "" there left the override
 // silently unasked and unapplied (the B14(c) divergence caught on #592). `candy/plugin-local`
-// (a two-segment RELATIVE dir) normalizes the same way, which is consistent: an operator writing
+// (a two-segment RELATIVE dir) normalizes the same way, which is consistent: a user writing
 // that exact LHS into CHARLY_REPO_OVERRIDE gets the same `github.com/candy/plugin-local` key, so
 // the two sides agree instead of diverging.
 func TestPluginRepoPath_NamesTheRepoOfAPluginSource(t *testing.T) {

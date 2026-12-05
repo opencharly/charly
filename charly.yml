@@ -188,7 +188,7 @@ k3s-vm:
 # eval-vm — the disposable EVAL VM that every host-mutating `local:` check bed
 # nests into. A `local:` node placed UNDER this vm node deploys INTO the guest via
 # kit.NestedExecutor (tree position; the child carries no `host:` field), so the bed's
-# candies write inside the guest and never touch the operator's workstation.
+# candies write inside the guest and never touch the user's workstation.
 # See /charly-core:deploy "Deploy-into nesting"; the shipped precedent is box/arch's
 # check-arch-vm -> arch-host. This entity is the shared read-only DISK BASE: each bed that
 # references it (check-builder-vm / check-group-vm) gets
@@ -221,7 +221,7 @@ eval-vm:
 # eval-vm (the light nesting VM), this guest runs check-local as ITS OWN top-level
 # `host: local` bed via the guest's ShellExecutor + HostDeployTarget (driven from
 # the host by `charly --host`), so the kind:local layer-application ShellExecutor
-# coverage is PRESERVED off the operator's workstation (a nested-as-member move
+# coverage is PRESERVED off the user's workstation (a nested-as-member move
 # would drop it to NestedExecutor). Needs: go+git (build the 2 out-of-tree plugins
 # check-local composes — deploy:local + examplestep — in-guest), the welded charly
 # (add_candy:[charly-dev] on the bed), the pruned check-local project delivered (the sdk + spec
@@ -524,7 +524,7 @@ kimi:
         credential:
             - {src: ~/.kimi-code/credentials/kimi-code.json, dst: ~/.kimi-code/credentials/kimi-code.json, optional: true}
 # =============================================================================
-# kind: check — disposable, zero-operator-side-effect R10 test beds.
+# kind: check — disposable, zero-host-side-effect R10 test beds.
 # =============================================================================
 # Each entry is a disposable deployment (a DeployNode), folded into the
 # Deploy map at load time so every deploy verb resolves it by name. Run the
@@ -554,9 +554,9 @@ kimi:
 #                                     member (check-k8s-deploy-app) applied via the
 #                                     out-of-process plugin's kubectl apply -k
 #
-# Zero-operator-side-effect: pod beds → rootless podman; check-k3s-vm → libvirt
+# Zero-host-side-effect: pod beds → rootless podman; check-k3s-vm → libvirt
 # qcow2. No test writes to ~/.local/bin,
-# ~/.config/charly, /etc, /usr, or any operator-side directory.
+# ~/.config/charly, /etc, /usr, or any user-side directory.
 # =============================================================================
 # check-k3s-vm — disposable libvirt VM running k3s-server. Kubeconfig is
 # pulled back for host-side kubernetes: probes (all 13 methods) via the forwarded
@@ -1485,7 +1485,7 @@ check-pod-overlay:
 # check-local-vm — GUEST-AS-HOST (the host-invocable OUTER vm bed; the INNER guest bed it
 # runs stays named `check-local`, a top-level host:local deploy in the pruned guest project).
 # Formerly a top-level `host: local` bed that dropped /etc/check-local-marker + /tmp markers
-# on the OPERATOR's workstation. It is now a
+# on the USER's workstation. It is now a
 # disposable `vm:` bed: it boots eval-host-vm, welds charly-dev into the guest
 # (add_candy:[charly-dev]), scps the PRUNED check-local closure into the guest
 # (the sdk + spec contract modules resolve from the module proxy)
@@ -1510,7 +1510,7 @@ check-local-vm:
         ram: 2G
         lifecycle: dev
         description: >-
-            Guest-as-host proof of the kind:local layer-application path via ShellExecutor + HostDeployTarget, run INSIDE the disposable eval-host-vm guest (off the operator's workstation). Boots eval-host-vm, welds charly-dev (add_candy:[charly-dev] → copy: bin/charly), scps the pruned check-local project (check/eval-host-project/charly.yml alone — its candy closure is pinned by @github ref and resolved by the guest, as the sdk + spec contract modules already were) into the guest, then runs `charly --host charly-check-local-vm check run check-local`: the guest charly resolves the delivered project via CHARLY_PROJECT_DIR and applies check-local-layer to its OWN host: local (guest ShellExecutor + HostDeployTarget), dropping /etc/check-local-marker + the examplestep /tmp markers in the GUEST. ALSO the witness for the STEP DEPLOY-EXECUTE leg of external plugin execution (ExternalPluginStep → InvokeWithExecutor(OpExecute) over the E3b reverse channel): the guest builds the out-of-tree examplestep + deploy:local plugins in-guest (their go.mods resolve the sdk contract module from the module proxy at the pinned require version). exit 0 from the nested run proves the kind:local path end-to-end; every side-effect is confined to the disposable guest.
+            Guest-as-host proof of the kind:local layer-application path via ShellExecutor + HostDeployTarget, run INSIDE the disposable eval-host-vm guest (off the user's workstation). Boots eval-host-vm, welds charly-dev (add_candy:[charly-dev] → copy: bin/charly), scps the pruned check-local project (check/eval-host-project/charly.yml alone — its candy closure is pinned by @github ref and resolved by the guest, as the sdk + spec contract modules already were) into the guest, then runs `charly --host charly-check-local-vm check run check-local`: the guest charly resolves the delivered project via CHARLY_PROJECT_DIR and applies check-local-layer to its OWN host: local (guest ShellExecutor + HostDeployTarget), dropping /etc/check-local-marker + the examplestep /tmp markers in the GUEST. ALSO the witness for the STEP DEPLOY-EXECUTE leg of external plugin execution (ExternalPluginStep → InvokeWithExecutor(OpExecute) over the E3b reverse channel): the guest builds the out-of-tree examplestep + deploy:local plugins in-guest (their go.mods resolve the sdk contract module from the module proxy at the pinned require version). exit 0 from the nested run proves the kind:local path end-to-end; every side-effect is confined to the disposable guest.
         add_candy:
             # Welded charly-dev (copy: bin/charly — the local-source install, charly check
             # beds only) so the guest has `charly` on PATH + the 48 compiled_plugins — the
@@ -1531,7 +1531,7 @@ check-local-vm:
                     set -euo pipefail
                     ssh charly-check-local-vm 'mkdir -p /home/arch/eval-project'
                     scp -q ./check/eval-host-project/charly.yml charly-check-local-vm:/home/arch/eval-project/charly.yml
-            - check: run check-local host:local INSIDE the guest via `charly --host` — the guest charly resolves the delivered project via CHARLY_PROJECT_DIR and applies check-local-layer to its OWN host:local (guest ShellExecutor + HostDeployTarget), building the 2 out-of-tree plugins in-guest; exit 0 proves the kind:local path end-to-end off the operator's workstation
+            - check: run check-local host:local INSIDE the guest via `charly --host` — the guest charly resolves the delivered project via CHARLY_PROJECT_DIR and applies check-local-layer to its OWN host:local (guest ShellExecutor + HostDeployTarget), building the 2 out-of-tree plugins in-guest; exit 0 proves the kind:local path end-to-end off the user's workstation
               id: guest-as-host-check-local
               context:
                 - runtime
@@ -1545,7 +1545,7 @@ check-local-vm:
                 command: ${CHARLY_BIN} --host charly-check-local-vm check run check-local
 # =============================================================================
 # check-builder-vm — dedicated builder-DEPLOY-leg bed (added with the C1.3 Builder
-# build-emit externalization), MOVED off the operator's workstation into the disposable
+# build-emit externalization), MOVED off the user's workstation into the disposable
 # eval VM. Before this bed no disposable deploy applied a built-in pixi/npm/cargo/aur
 # detection-builder candy to a local:/vm: venue, so runVenueBuilderStep (the host-engine
 # builder deploy leg → runVenueHomeArtifactBuilder) was only TRANSITIVELY exercised. The
@@ -1555,7 +1555,7 @@ check-local-vm:
 # still compiles the npm global prefix in the fedora.fedora-builder image HOST-SIDE (the
 # host-engine leg over RunHostStep) and ships ~/.npm-global onto the GUEST venue; the marker
 # check asserts is-number under ~/.npm-global in the GUEST — so the ~/.npm-global write never
-# touches the operator's home. Precedent for the vm-bed-with-nested-local-member shape:
+# touches the user's home. Precedent for the vm-bed-with-nested-local-member shape:
 # box/arch check-arch-vm → arch-host. Shares the eval-vm DISK BASE with check-group,
 # but each gets its OWN domain (charly-check-builder-vm here) +
 # per-domain disk overlay + host ssh port, so these long vm beds run CONCURRENTLY (collision-free by
@@ -1573,7 +1573,7 @@ check-builder-vm:
         ram: 2G
         lifecycle: dev
         description: >-
-            Sole proof of the builder DEPLOY leg (runVenueBuilderStep → runVenueHomeArtifactBuilder) applying a built-in npm detection-builder candy to a venue, run INSIDE the disposable eval VM (off the operator's workstation). Nests check-builder-local-app (composing check-builder-npm, a package.json declaring the tiny zero-dep is-number) under the vm node via kit.NestedExecutor: at deploy charly compiles the npm global prefix in the fedora.fedora-builder image HOST-SIDE (the host-engine builder leg over RunHostStep) and ships ~/.npm-global onto the GUEST venue; the nested member's marker check asserts ~/.npm-global/lib/node_modules/is-number in the GUEST home, never the operator's. The builder image is pinned via the member's install_opts.builder_image (a kind:local template has no base-distro builder wiring). The C1.3 pod-overlay BUILD-emit is proven separately by the real-chain unit tests + the live check-addcandy-pod pod-overlay dispatch.
+            Sole proof of the builder DEPLOY leg (runVenueBuilderStep → runVenueHomeArtifactBuilder) applying a built-in npm detection-builder candy to a venue, run INSIDE the disposable eval VM (off the user's workstation). Nests check-builder-local-app (composing check-builder-npm, a package.json declaring the tiny zero-dep is-number) under the vm node via kit.NestedExecutor: at deploy charly compiles the npm global prefix in the fedora.fedora-builder image HOST-SIDE (the host-engine builder leg over RunHostStep) and ships ~/.npm-global onto the GUEST venue; the nested member's marker check asserts ~/.npm-global/lib/node_modules/is-number in the GUEST home, never the user's. The builder image is pinned via the member's install_opts.builder_image (a kind:local template has no base-distro builder wiring). The C1.3 pod-overlay BUILD-emit is proven separately by the real-chain unit tests + the live check-addcandy-pod pod-overlay dispatch.
         check-builder-member:
             local:
                 # NESTED under the vm node (tree position) → deploys INTO the eval VM guest via
@@ -1610,7 +1610,7 @@ check-group-app:
             (drops /etc/check-group-marker) so the group member has a deterministic,
             collision-free deploy effect. The member is nested under check-group-vm, so this
             applies INSIDE the disposable eval VM over kit.NestedExecutor and the marker lands
-            in the guest, never on the operator's host.
+            in the guest, never on the user's host.
         candy:
             - '@github.com/opencharly/layer-check-group-layer:v2026.271.2239'
 check-group:
@@ -1622,7 +1622,7 @@ check-group:
         ram: 2G
         lifecycle: dev
         description: >-
-            R10 witness for the POST-MIGRATE member-tree bed shape with an IN-SUBSTRATE nested member (the group-kind removal's unroll-group-deploy target spelling, Cutover C task 1): the former targetless `group:` node was unrolled by `charly migrate` — the first member (check-group-vm) became this vm: primary carrying the group scalars, and the bed's structure is otherwise unchanged. The nested check-group-member (a kind:local deploy of check-group-app) stays INSIDE the vm node — tree position, no `host:` field — so it lands INSIDE the disposable eval VM via kit.NestedExecutor and the marker is written on the GUEST filesystem, never the operator's workstation. The marker check is authored on the MEMBER'S OWN node plan: a composed candy's `plan:` is NEVER surfaced to a deploy-scope check runner for a non-image deploy, so a check authored only in check-group-layer silently never ran (this bed printed "No plan steps to run." and asserted NOTHING before that fix). NOTE: a nested child runs on NestedExecutor over the guest venue, NOT ShellExecutor; the host-side ShellExecutor + HostDeployTarget arm is witnessed by check-local running INSIDE the guest-as-host VM (the check-local-vm bed) — the guest's charly applies check-local to the GUEST'S OWN host:local via the guest ShellExecutor + HostDeployTarget, still ShellExecutor, just off the operator's workstation (see /charly-core:deploy "Deploy-into nesting").
+            R10 witness for the POST-MIGRATE member-tree bed shape with an IN-SUBSTRATE nested member (the group-kind removal's unroll-group-deploy target spelling, Cutover C task 1): the former targetless `group:` node was unrolled by `charly migrate` — the first member (check-group-vm) became this vm: primary carrying the group scalars, and the bed's structure is otherwise unchanged. The nested check-group-member (a kind:local deploy of check-group-app) stays INSIDE the vm node — tree position, no `host:` field — so it lands INSIDE the disposable eval VM via kit.NestedExecutor and the marker is written on the GUEST filesystem, never the user's workstation. The marker check is authored on the MEMBER'S OWN node plan: a composed candy's `plan:` is NEVER surfaced to a deploy-scope check runner for a non-image deploy, so a check authored only in check-group-layer silently never ran (this bed printed "No plan steps to run." and asserted NOTHING before that fix). NOTE: a nested child runs on NestedExecutor over the guest venue, NOT ShellExecutor; the host-side ShellExecutor + HostDeployTarget arm is witnessed by check-local running INSIDE the guest-as-host VM (the check-local-vm bed) — the guest's charly applies check-local to the GUEST'S OWN host:local via the guest ShellExecutor + HostDeployTarget, still ShellExecutor, just off the user's workstation (see /charly-core:deploy "Deploy-into nesting").
         # NESTED under the vm node (tree position) => the local: deploy lands INSIDE
         # the guest via kit.NestedExecutor. No `host:` field: the venue comes from the
         # parent. Precedent: box/arch check-arch-vm -> arch-host.
@@ -2252,7 +2252,7 @@ check-local-app:
     local:
         description: |-
             Fast check bed for kind:local layer-application smoke
-            Minimal kind:local template applying check-local-layer to the operator's host.
+            Minimal kind:local template applying check-local-layer to the user's host.
         candy:
             - '@github.com/opencharly/layer-check-local-layer:v2026.271.2242'
         plan:
@@ -2337,7 +2337,7 @@ check-agent-local:
 # refuted the chicken-and-egg claim (the CalVer is already
 # computed by the bootstrap build via scripts/calver.sh, so externalizing IS feasible), but it sheds ZERO deps and would
 # make R9's canonical identity command depend on the plugin subsystem across 3 package repos — worst-value,
-# highest-blast-radius; operator-decided to keep it a core command. Not exercised here (covered by
+# highest-blast-radius; keeper-decided to keep it a core command. Not exercised here (covered by
 # candy/charly's own version check).
 # =================================================================
 check-commands-app:
@@ -2487,7 +2487,7 @@ check-commands-local:
                 command: |
                   set -eu
                   # The ref cache lives under os.UserCacheDir() and is PROCESS-SHARED: any other
-                  # charly process on this host (another session's bed, an operator's build) can
+                  # charly process on this host (another session's bed, a user's build) can
                   # perturb it between these two invocations, which is a gate keyed on shared
                   # mutable state — a false-red generator (charly#650). Isolating the cache makes
                   # the second run cache-served BY CONSTRUCTION, which is what this step has
@@ -2860,7 +2860,7 @@ check-migrate-local:
 # them: an out-of-tree plugin is HOST-BUILT on first use, so the host needs a Go
 # TOOLCHAIN plus HOME (and thus GOMODCACHE/GOPATH) in the step's environment — the
 # plugin module resolves its sdk dependency from the module proxy. This bed is
-# host-rooted (host: local), so the step runs on the operator's host with the
+# host-rooted (host: local), so the step runs on the user's host with the
 # runner's environment; do NOT run its arm step under `env -i` (that fails at
 # `go: module cache not found`, which is the precondition, not the defect).
 # ISOLATION (D-STORE-8): step 1 sets its own private CHARLY_CACHE_DIR for every
@@ -3435,7 +3435,7 @@ r10-driver:
     local:
         description: |-
             Minimal kind:local TEMPLATE for the r10 stage assertor member — a HOST-side
-            driver (placeholder candy: the operator host already ships an ssh client)
+            driver (placeholder candy: the user's host already ships an ssh client)
             whose plan step dials the WRITER VM's resolved identity (managed alias /
             ${HOST:} seam) to observe the cross-venue marker in stage order.
         candy: []
@@ -4154,7 +4154,7 @@ check-kindcluster:
             - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.276.1350'
         description: >-
             Sole R10 witness of the externalized deploy:kindcluster substrate: a disposable local
-            Kubernetes-in-Docker cluster provisioned by kind on the operator's container engine
+            Kubernetes-in-Docker cluster provisioned by kind on the user's container engine
             (podman), then probed with the `kube:` check verb against the context kind writes
             (kind-check-kindcluster). Proves the preresolve (render + egress-validate the kind
             Cluster config), the create (kind create cluster), and the kubeconfig path end to end;
@@ -4530,8 +4530,8 @@ check-kindcluster-lock:
 # from the embedded pac `uninstall_template`) IS executed. Because the whole inner
 # bed runs on the GUEST (the guest's own charly process forks every child), BOTH
 # the pinned install and the rendered removal happen INSIDE the disposable guest,
-# never on the operator's host. The outer bed's every side effect is the guest it
-# destroys (`vm destroy`) — it never runs `deploy del` on the operator.
+# never on the user's host. The outer bed's every side effect is the guest it
+# destroys (`vm destroy`) — it never runs `deploy del` on the user's host.
 #
 # The outer bed welds NO charly-dev: the VM deploy substrate's PrepareVenue
 # (EnsureCharlyInGuest) and `charly --host` (ReexecOverSSH →
@@ -4575,7 +4575,7 @@ check-pkg-uninstall:
                     set -euo pipefail
                     ssh charly-check-pkg-uninstall 'mkdir -p /home/arch/eval-project'
                     scp -q ./check/eval-host-project-pkg-uninstall/charly.yml charly-check-pkg-uninstall:/home/arch/eval-project/charly.yml
-            - check: run the inner local bed INSIDE the guest via `charly --host` — the guest charly resolves the delivered project via CHARLY_PROJECT_DIR, applies the pinned-charly fixture member to its OWN host:local, asserts RENDER + INSTALL, then replays the rendered uninstall at cleanup-members; exit 0 proves the production render+execute end-to-end off the operator's workstation
+            - check: run the inner local bed INSIDE the guest via `charly --host` — the guest charly resolves the delivered project via CHARLY_PROJECT_DIR, applies the pinned-charly fixture member to its OWN host:local, asserts RENDER + INSTALL, then replays the rendered uninstall at cleanup-members; exit 0 proves the production render+execute end-to-end off the user's workstation
               id: guest-as-host-check-pkg-uninstall
               context:
                 - runtime
@@ -4623,7 +4623,7 @@ check-pkg-uninstall:
 # Phase 5 — the kind-host PROFILE + its disposable-VM bed.
 #
 # kind is HOST TOOLING (it provisions local Kubernetes clusters as node containers
-# on the operator's own engine), so the capability is delivered as a reusable
+# on the user's own engine), so the capability is delivered as a reusable
 # `kind: local` template — `kind-host` composes layer-kind (the kind binary + the
 # per-engine `kind-engine-prepare` preconditions) with the kubectl/helm client
 # stack. It is the profile the /charly-kubernetes:kind skill documents.
@@ -4632,7 +4632,7 @@ check-pkg-uninstall:
 # the shipped precedent is box/arch's check-arch-vm -> arch-host): a `local:` node
 # placed UNDER a `vm:` node deploys INTO the guest via kit.NestedExecutor (tree
 # position, no `host:` field), so the profile's packages land inside the disposable
-# guest and never on the operator's workstation. An earlier revision of this bed
+# guest and never on the user's workstation. An earlier revision of this bed
 # wrongly claimed a nested `local:` routed the candy's SystemPackagesStep through
 # the host-engine leg — it does NOT: SystemPackagesStep runs on the VENUE (the
 # guest), and the nested local member's own plan asserts the toolchain there. The
@@ -4647,7 +4647,7 @@ kind-host:
             client stack, so a host gains the kindcluster capability as a product
             feature instead of a precondition. Apply it with a `local:` deploy that
             references `from: kind-host`; the R10 witness is check-kind-host-vm (a
-            disposable VM guest, never the operator's workstation).
+            disposable VM guest, never the user's workstation).
         candy:
             - '@github.com/opencharly/layer-kind:v2026.274.0645'
         install_opts:
@@ -4662,7 +4662,7 @@ check-kind-host-vm:
         lifecycle: dev
         description: >-
             R10 witness for the Phase 5 kind-host profile, run INSIDE the disposable
-            eval-vm guest (off the operator's workstation). A `local:` node nested
+            eval-vm guest (off the user's workstation). A `local:` node nested
             under this vm node applies the profile (`from: kind-host`) INTO the guest
             via kit.NestedExecutor — the eval-vm canonical pattern, a local node under
             a vm node deploys into the guest, never the host — so the profile's
@@ -4681,7 +4681,7 @@ check-kind-host-vm:
                       id: kind-host-tooling-in-guest
                       description: >-
                         The Phase 5 profile actually applied to a host: the composed
-                        layer-kind toolchain landed in the GUEST, not on the operator's
+                        layer-kind toolchain landed in the GUEST, not on the user's
                         workstation.
                       stdout:
                         - contains: KIND-HOST-PROFILE-OK
@@ -4865,7 +4865,7 @@ check-wave-pins:
 # =============================================================================
 # charly-skill-shelf — the concept candy owning the charly CLI's own skills.
 #
-# WHY IT EXISTS (opencharly/sdk#434, operator ruling): a `skill:` node's `owner:` must
+# WHY IT EXISTS (opencharly/sdk#434, keeper ruling): a `skill:` node's `owner:` must
 # name a CANDY. This repo's candies are the toolchain (`charly`, `charly-dev`), so a
 # skill about the CLI's own surface has no natural candy owner; this shelf is that
 # owner, the same shape opencharly/sdk and opencharly/spec use (`*-skill-shelf`).

@@ -51,7 +51,7 @@ func testRunReverseOpPluginScript(t *testing.T, ops []spec.ReverseOp) {
 
 // TestExternalPluginStep_Derivations proves the IR derivations of the new step kind
 // (no plugin process needed): Kind/Venue are fixed; Scope follows the resolved user
-// (the OpStep rule); Gate is None (operator-authorized); Reverse() is static-nil
+// (the OpStep rule); Gate is None (keeper-authorized); Reverse() is static-nil
 // because the teardown ops are recorded DYNAMICALLY from the ops.OpExecute reply.
 func TestExternalPluginStep_Derivations(t *testing.T) {
 	t.Cleanup(snapshotProviderState())

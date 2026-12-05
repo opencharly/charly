@@ -25,7 +25,7 @@ Replace the `pkg/` packaging workflow (three `pkg/*` git submodules + the contai
 
 ## Measured state (what has landed)
 
-- [x] **2026-12-02 — Alpine and OpenWrt retired** by operator decision (opencharly/opencharly#1419):
+- [x] **2026-12-02 — Alpine and OpenWrt retired** by keeper decision (opencharly/opencharly#1419):
       the `charly-alpine` and `charly-openwrt` package repos are retired (archived at the end of
       that cutover), and the nFPM apk/ipk output formats are removed from `sdk/packagekit` and
       `generate-packages`. The packaging candy's own apk/ipk/alpine entries leave in

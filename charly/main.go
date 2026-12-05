@@ -101,7 +101,7 @@ type CLI struct {
 	// sidesteps the submodule mismatch), so externalizing IS feasible. It is excluded because it sheds
 	// ZERO deps, removes ~5 core lines, and would make R9's canonical identity command depend on the
 	// plugin-resolution subsystem across 3 package repos — worst-value, highest-blast-radius of any
-	// externalization. Operator-decided to keep core. (vm was the last such machinery command; P10
+	// externalization. Keeper-decided to keep core. (vm was the last such machinery command; P10
 	// externalized it onto the COMPILED-IN command:vm plugin — candy/plugin-vm — which reaches the
 	// config loader + deploy ledger + egress over generic seams and the libvirt/gpu/arbiter engines
 	// over verb dispatch, so it OWNS its `charly vm …` CLI with no hidden core command.)
@@ -128,7 +128,7 @@ type CLI struct {
 	// dispatched as a top-level dynamic command. Only the machinery commands box / __plugin / migrate / version
 	// (plus the hidden __* internals above) stay hardcoded on the CLI struct. (version stays core as a
 	// deliberate value/risk EXCEPTION — NOT unfixable: RDD 2026-07-01 proved externalizing is feasible
-	// but zero-value + highest-blast-radius, weakening R9's canonical identity command; operator-decided
+	// but zero-value + highest-blast-radius, weakening R9's canonical identity command; keeper-decided
 	// to keep core. See the NOTE above the __* internals.)
 	Version VersionCmd `cmd:"" help:"Print computed CalVer tag"`
 }
@@ -160,7 +160,7 @@ func reapPlugins() {
 
 // seedDevRepoOverrides installs the out-of-process -dev-plugin overrides this build was generated
 // with (devRepoOverrideEntries, written by charly/internal/pluginsgen) into CHARLY_REPO_OVERRIDE.
-// A no-op on any build without one, and on any run where the operator already set the variable —
+// A no-op on any build without one, and on any run where the user already set the variable —
 // the override names LOCAL checkouts of unmerged work, so a build artefact must never silently
 // displace a value a person set deliberately.
 func seedDevRepoOverrides() {
@@ -192,7 +192,7 @@ func main() {
 	// rides go.work.dev, which the BUILD reads; an out-of-process plugin is built by the HOST at run
 	// time, and the seam that serves it parses CHARLY_REPO_OVERRIDE — the one channel both sides
 	// share (opencharly/charly#835). Seeded AFTER the .env load and only when unset, so an
-	// operator's own value always wins.
+	// user's own value always wins.
 	seedDevRepoOverrides()
 
 	var cli CLI

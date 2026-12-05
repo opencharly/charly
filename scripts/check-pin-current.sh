@@ -59,7 +59,7 @@ if [ ! -x "$CH" ]; then
   exit 1
 fi
 
-# The fixture must not read the operator's git identity, and the commits it makes
+# The fixture must not read the user's git identity, and the commits it makes
 # must not be signed or filtered by a global config.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 G() { git -c user.name=t -c user.email=t@t "$@"; }

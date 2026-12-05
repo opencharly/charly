@@ -27,7 +27,7 @@ var gitClientInstance *refs.GitClient
 func gitClient() *refs.GitClient {
 	gitClientOnce.Do(func() {
 		// The singleton honors the PERSISTED bypass (refs.GitClient.SetBypass — the
-		// `charly cache bypass` operator surface, owned by the plugin-cache command
+		// `charly cache bypass` user surface, owned by the plugin-cache command
 		// candy): NewGitClient reads the cache: git: bypass flag at construction.
 		gitClientInstance = refs.NewGitClient("")
 	})

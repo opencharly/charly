@@ -28,11 +28,11 @@ import (
 // locally override (e.g. the charly-side DeployConfigPath var, which the deleted
 // host_build_pod_config_seams_test.go overrode without ALSO setting the env var, and
 // still leaked). A test that never thinks about isolation at all previously fell
-// through to the operator's REAL ~/.config/charly/charly.yml — confirmed on this
+// through to the user's REAL ~/.config/charly/charly.yml — confirmed on this
 // host: fixture keys from multiple tests (check-addcandy-pod, plus historical
 // residue from before the vm-state / deploy-save test families gained their own
 // isolation: check-other-vm, vm:e00..vm:e11, vm:one, vm:two) were found
-// contaminating the real file alongside the operator's actual deploys.
+// contaminating the real file alongside the user's actual deploys.
 //
 // The override is XDG_CONFIG_HOME, NOT kit.DeployConfigEnv — deliberately. Most
 // existing tests already isolate via `t.Setenv("XDG_CONFIG_HOME", dir)` (which
