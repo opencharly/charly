@@ -69,6 +69,11 @@ total — which linter leads tells you what kind of debt you are looking at. Nei
 nor a distribution is pasted here: both would be stale before they were read, and a stale
 SHAPE misleads more quietly than a stale total.
 
+**A gate that lists only `go build`/`go test` reads no analyzer.** `unusedparams`, `nilness` and
+the other gopls diagnostics are invisible until someone runs `gopls check`; run it over every
+package — `gopls check $(go list -f '{{.Dir}}/*.go' ./...)` — and name it in the repo's own gate
+so the next diagnostic is caught by the gate, not by a review round.
+
 **Measurement gotcha — measure with the configured run, never `--enable-only`.** The
 authoritative count is `golangci-lint run ./...` (the configured set), which DEDUPLICATES
 across linters: a function flagged `unused` is NOT also reported by `unparam` for its params,
