@@ -113,9 +113,8 @@ func requireRepoCheckout(t *testing.T, root string) {
 
 // trackedRegularFiles returns the repository's tracked REGULAR files, as paths relative
 // to the repo root — derived from the INDEX, never hand-kept. The modes that are exempt
-// from it are the ONE committed rule (`scripts/tracked-files.txt`), shared with the
-// pin-advance claim control, so the exemptions have ONE home and no reader can
-// drift on WHICH modes are exempt (R2).
+// from it are the ONE committed rule (`scripts/tracked-files.txt`), so the exemptions
+// have ONE home and no reader can drift on WHICH modes are exempt.
 //
 // Deriving the set from the index also means the sweep's scope is the COMMITTED
 // surface: an untracked scratch file in a developer's working tree is not this repo's
