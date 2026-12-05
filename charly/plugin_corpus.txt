@@ -1,3 +1,6 @@
+# The org's plugin corpus: one repository path per line, sorted. The generator reads this list
+# as a set (corpusRepoList sorts it), so the order carries no meaning — keeping it sorted makes
+# every addition's placement deterministic and is enforced by TestPluginCorpusIsSorted.
 github.com/opencharly/plugin-addr
 github.com/opencharly/plugin-agent
 github.com/opencharly/plugin-agent-pi
@@ -46,12 +49,13 @@ github.com/opencharly/plugin-example-dispatch
 github.com/opencharly/plugin-example-external
 github.com/opencharly/plugin-example-kind
 github.com/opencharly/plugin-example-lifecycle
-github.com/opencharly/plugin-examplerunverb
 github.com/opencharly/plugin-example-step
 github.com/opencharly/plugin-example-stepkind
 github.com/opencharly/plugin-example-structkind
+github.com/opencharly/plugin-examplerunverb
 github.com/opencharly/plugin-feature
 github.com/opencharly/plugin-file
+github.com/opencharly/plugin-firecracker
 github.com/opencharly/plugin-fleet
 github.com/opencharly/plugin-generate-packages
 github.com/opencharly/plugin-gpu
@@ -106,4 +110,3 @@ github.com/opencharly/plugin-user
 github.com/opencharly/plugin-vm
 github.com/opencharly/plugin-vnc
 github.com/opencharly/plugin-wl
-github.com/opencharly/plugin-firecracker
