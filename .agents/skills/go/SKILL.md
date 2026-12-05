@@ -122,14 +122,15 @@ bugs ("disk quota exceeded", "parallel golangci-lint is running") — they are
 environmental, not code defects. On such a host:
 
 - **Point `TMPDIR` and `GOTMPDIR` at one SHORT directory ON DISK**, e.g.
-  `mkdir -p /var/tmp/g<2 chars>` and `TMPDIR=GOTMPDIR=/var/tmp/g<2 chars>`, one per lane.
+  `mkdir -p /var/tmp/g<2 chars>` and
+  `export TMPDIR=/var/tmp/g<2 chars> GOTMPDIR=/var/tmp/g<2 chars>`, one per lane.
   On disk, because the system temp dir is commonly a RAM-backed tmpfs: Go's build work
   (`GOTMPDIR`), podman's image copies and npm's compile cache (`TMPDIR`) are gigabytes
   of memory there. Short, because both carry UNIX sockets and `sun_path` caps a socket
   path at 107 bytes: go-plugin serves each plugin at `$TMPDIR/plugin<random digits>`,
-  and `go test` roots `t.TempDir()` under `$GOTMPDIR`, where socket tests bind. The
-  digit count varies, so a path near the budget fails intermittently — the same
-  directory passes, then fails, unchanged. One directory per lane, because
+  and `t.TempDir()` roots under `$GOTMPDIR` when it is set (`$TMPDIR` otherwise), where
+  socket tests bind. The digit count varies, so a path near the budget fails
+  intermittently — the same directory passes, then fails, unchanged. One directory per lane, because
   golangci-lint's lock lives at `$TMPDIR/golangci-lint.lock` and parallel lanes on one
   `TMPDIR` collide on it.
 - golangci-lint v2 reports a missing `TMPDIR` directory (the lock open fails with
