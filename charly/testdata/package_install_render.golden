@@ -1,0 +1,84 @@
+=== alpine/apk/container (packages)
+RUN <cacheMounts> \
+    apk add --no-cache \
+      jq \
+      tailscale
+
+=== alpine/apk/container (packages and a repo)
+RUN <cacheMounts> \
+    key="https://example.invalid/key.gpg" && curl -fsSL "$key" -o "/etc/apk/keys/$(basename "$key")" && \
+    echo "https://example.invalid/repo" >> /etc/apk/repositories && \
+    apk add --no-cache \
+      charly
+
+=== alpine/apk/host (packages)
+set -eu
+apk add --no-cache jq tailscale
+
+=== alpine/apk/host (packages and a repo)
+set -eu
+mkdir -p /etc/apk/keys
+curl -fsSL "https://example.invalid/key.gpg" -o "/etc/apk/keys/$(basename "https://example.invalid/key.gpg")"
+echo "https://example.invalid/repo" >> /etc/apk/repositories
+apk add --no-cache charly
+
+=== arch/pac/install (packages)
+pacman-key --init && \
+(pacman-key --populate 2>/dev/null || true) && \
+pacman -Syu --noconfirm --needed jq tailscale
+
+=== arch/pac/install (packages and a repo)
+pacman-key --init && \
+printf '[charly]\nServer = https://example.invalid/arch/\nSigLevel = Optional TrustAll\n' >> /etc/pacman.conf && \
+curl -fsSL "https://example.invalid/key.gpg" -o /tmp/charly.gpg && pacman-key --add /tmp/charly.gpg && pacman-key --lsign-key $(gpg --homedir /etc/pacman.d/gnupg --batch --show-keys --with-colons /tmp/charly.gpg 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}') && rm -f /tmp/charly.gpg && \
+(pacman-key --populate 2>/dev/null || true) && \
+pacman -Syu --noconfirm --needed charly
+
+=== debian/deb/container (packages)
+RUN <cacheMounts> \
+    apt-get update && apt-get install -y --no-install-recommends \
+      jq \
+      tailscale
+
+=== debian/deb/container (packages and a repo)
+RUN <cacheMounts> \
+    curl -fsSL "https://example.invalid/key.gpg" | gpg --batch --yes --dearmor -o /etc/apt/keyrings/charly.gpg && \
+    echo "deb [signed-by=/etc/apt/keyrings/charly.gpg] https://example.invalid/repo stable main" > /etc/apt/sources.list.d/charly.list && \
+    apt-get update && apt-get install -y --no-install-recommends \
+      charly
+
+=== debian/deb/host (packages)
+
+DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y jq tailscale
+
+=== debian/deb/host (packages and a repo)
+
+mkdir -p /etc/apt/keyrings && curl -fsSL "https://example.invalid/key.gpg" | gpg --batch --yes --dearmor -o /etc/apt/keyrings/charly.gpg && \
+echo "deb [signed-by=/etc/apt/keyrings/charly.gpg] https://example.invalid/repo stable main" > /etc/apt/sources.list.d/charly.list && \
+DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y charly
+
+=== fedora/rpm/container (packages)
+RUN <cacheMounts> \
+    dnf install -y \
+      jq \
+      tailscale
+
+=== fedora/rpm/container (packages and a repo)
+RUN <cacheMounts> \
+    dnf install -y dnf5-plugins && \
+    printf '%s\n' '[charly]' 'name=charly' 'baseurl=https://example.invalid/repo' 'enabled=0' 'gpgcheck=1' 'gpgkey=https://example.invalid/RPM-GPG-KEY' > /etc/yum.repos.d/charly.repo && \
+    rpm --import https://example.invalid/RPM-GPG-KEY || true && \
+    dnf install -y --enable-repo="charly" \
+      charly
+
+=== fedora/rpm/host (packages)
+
+dnf install -y jq tailscale
+
+=== fedora/rpm/host (packages and a repo)
+
+dnf install -y dnf5-plugins && \
+printf '%s\n' '[charly]' 'name=charly' 'baseurl=https://example.invalid/repo' 'enabled=0' 'gpgcheck=1' 'gpgkey=https://example.invalid/RPM-GPG-KEY' > /etc/yum.repos.d/charly.repo && \
+rpm --import https://example.invalid/RPM-GPG-KEY || true && \
+dnf install -y --enable-repo="charly" charly
+
