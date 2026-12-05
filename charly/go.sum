@@ -179,8 +179,8 @@ github.com/opencharly/plugin-distro/candy/plugin-distro v0.2026276.1457 h1:mSaW4
 github.com/opencharly/plugin-distro/candy/plugin-distro v0.2026276.1457/go.mod h1:Qjsz/vym+T7bPc/nGMaDvj1PNPG3we2zjPHWmbU2hBo=
 github.com/opencharly/plugin-dns/candy/plugin-dns v0.2026272.30 h1:DjV+xnlhlmfP9k/4doryMRgAF5sG/jD+Ywt+MtI4m10=
 github.com/opencharly/plugin-dns/candy/plugin-dns v0.2026272.30/go.mod h1:v0cn/k1CRWVxIG4rDc+ba4dSumDyapHQTN2Cdz6CppY=
-github.com/opencharly/plugin-doctor/candy/plugin-doctor v0.2026272.33 h1:7Bxy8kmiO/H5OZTit3PV9mHwo1n1nbMCKM/LM5obaUg=
-github.com/opencharly/plugin-doctor/candy/plugin-doctor v0.2026272.33/go.mod h1:ytaJHXiGHodYvGXzrp6VQctzBDzmB2tEm+WDdqu4G6c=
+github.com/opencharly/plugin-doctor/candy/plugin-doctor v0.2026339.1039 h1:Y2AxpCaSrPax4dmNnlKHpYm1U3wmph8NLmnxxOkAbLI=
+github.com/opencharly/plugin-doctor/candy/plugin-doctor v0.2026339.1039/go.mod h1:ytaJHXiGHodYvGXzrp6VQctzBDzmB2tEm+WDdqu4G6c=
 github.com/opencharly/plugin-dsh/candy/plugin-dsh v0.2026272.111 h1:6RIQLm7ViTLKj7Rv41SOcfHW/aPXQonK6X96KJodw/o=
 github.com/opencharly/plugin-dsh/candy/plugin-dsh v0.2026272.111/go.mod h1:vC+irc6oKKpbHn9JahxUZihJ9aQP29G4LJwq7ZK1sI4=
 github.com/opencharly/plugin-egress/candy/plugin-egress v0.2026296.1538 h1:Gpp5wgAjJZ8rO5rrfNO38iDFclQzrRw6s4sdQRtmmPQ=
