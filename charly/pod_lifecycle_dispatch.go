@@ -31,7 +31,7 @@ func (ctxBox[T]) from(ctx context.Context) T {
 type podStartOpts struct {
 	Env          []string
 	EnvFile      string
-	Port         []string
+	Publish      map[string]spec.Publication // the --publish CLI layer (D-PUB-1)
 	VolumeFlag   []string
 	Bind         []string
 	NoAutoDetect bool
@@ -172,7 +172,7 @@ var _ = func() bool {
 		func(ctx context.Context, _, _ string) (json.RawMessage, error) {
 			o := podStartOptsFromCtx(ctx)
 			return marshalJSON(spec.PodStartOpts{
-				Env: o.Env, EnvFile: o.EnvFile, Port: o.Port, VolumeFlag: o.VolumeFlag,
+				Env: o.Env, EnvFile: o.EnvFile, Publish: o.Publish, VolumeFlag: o.VolumeFlag,
 				Bind: o.Bind, NoAutoDetect: o.NoAutoDetect,
 			})
 		},

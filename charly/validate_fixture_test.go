@@ -734,34 +734,34 @@ func TestValidate_PortRelayValid(t *testing.T) {
     description: |-
       svc.
     package: [curl]
-    port: [9222]
+    provide: {endpoint: {cdp: {port: 9222, protocol: http}}}
     port_relay: [9222]
     plan: [{check: x, command: "true", context: [build]}]`,
 	})
 	mustValidateOK(t, dir)
 }
 
-// TestValidate_PortRelayNotInPorts ← TestValidatePortRelayNotInPorts.
-func TestValidate_PortRelayNotInPorts(t *testing.T) {
+// TestValidate_PortRelayNotAnEndpoint ← TestValidatePortRelayNotInPorts.
+func TestValidate_PortRelayNotAnEndpoint(t *testing.T) {
 	mustValidateErr(t, fx(t, `mycandy:
   candy:
     description: |-
       c.
     package: [curl]
-    port: [8080]
+    provide: {endpoint: {web: {port: 8080, protocol: http}}}
     port_relay: [9222]
-    plan: [{check: x, command: "true", context: [build]}]`), "not declared in the candy's ports")
+    plan: [{check: x, command: "true", context: [build]}]`), "is not the port of an endpoint the candy provides")
 }
 
-// TestValidate_PortRelayNoPorts ← TestValidatePortRelayNoPorts.
-func TestValidate_PortRelayNoPorts(t *testing.T) {
+// TestValidate_PortRelayNoEndpoints ← TestValidatePortRelayNoPorts.
+func TestValidate_PortRelayNoEndpoints(t *testing.T) {
 	mustValidateErr(t, fx(t, `mycandy:
   candy:
     description: |-
       c.
     package: [curl]
     port_relay: [9222]
-    plan: [{check: x, command: "true", context: [build]}]`), "no ports declared")
+    plan: [{check: x, command: "true", context: [build]}]`), "candy provides no endpoint")
 }
 
 // TestValidate_PortRelayDuplicate ← TestValidatePortRelayDuplicate.

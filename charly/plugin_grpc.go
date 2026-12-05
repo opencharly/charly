@@ -413,7 +413,7 @@ func (g *grpcProvider) OpenChannel(open *pb.ChannelFrame, upstream transport.Pro
 func (g *grpcProvider) InvokeWithExecutor(ctx context.Context, op *Operation, exec spec.DeployExecutor, build buildEngineContext, rebootable bool, cc *checkContextReverseServer) (*Result, error) {
 	var reverse *executorReverseServer
 	if exec != nil {
-		reverse = &executorReverseServer{exec: exec, build: build, rebootable: rebootable, live: overlayBuildInputsFrom(ctx), activity: pluginActivityFrom(ctx)}
+		reverse = &executorReverseServer{exec: exec, build: build, rebootable: rebootable, live: overlayBuildInputsFrom(ctx), activity: pluginActivityFrom(ctx), deployment: deploymentScopeFrom(ctx)}
 	}
 	return g.invokeWithReverse(ctx, op, reverse, cc)
 }

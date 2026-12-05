@@ -82,6 +82,18 @@ func (c *inprocExecutorClient) HostBuild(ctx context.Context, in *pb.HostBuildRe
 	return c.srv.HostBuild(ctx, in)
 }
 
+func (c *inprocExecutorClient) Get(ctx context.Context, in *pb.StoreGetRequest, _ ...grpc.CallOption) (*pb.StoreGetReply, error) {
+	return c.srv.Get(ctx, in)
+}
+
+func (c *inprocExecutorClient) Put(ctx context.Context, in *pb.StorePutRequest, _ ...grpc.CallOption) (*pb.StorePutReply, error) {
+	return c.srv.Put(ctx, in)
+}
+
+func (c *inprocExecutorClient) StateCommit(ctx context.Context, in *pb.StateCommitRequest, _ ...grpc.CallOption) (*pb.Empty, error) {
+	return c.srv.StateCommit(ctx, in)
+}
+
 func (c *inprocExecutorClient) DescribeProvider(ctx context.Context, in *pb.DescribeProviderRequest, _ ...grpc.CallOption) (*pb.DescribeProviderReply, error) {
 	return c.srv.DescribeProvider(ctx, in)
 }

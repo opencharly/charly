@@ -89,7 +89,11 @@ func TestNoSinglePluginAPISurface(t *testing.T) {
 		// HostBuild (host-side build). Class-generic (class/word are the REQUEST's plain DATA
 		// fields, never named in the RPC method itself — the same shape InvokeProvider already
 		// proves compliant).
-		"DescribeProvider")
+		"DescribeProvider",
+		// The host store methods of DESIGN §4.6 — `get`, `put`, `state_commit` — on the same reverse
+		// channel (opencharly/spec#483). Class-generic by construction: the store row and the key are
+		// the REQUEST's plain data, and the permission is derived from the dispatch (D-PROTO-12).
+		"Get", "Put", "StateCommit")
 	assertMethodSet(t, "CheckContextService", pb.CheckContextService_ServiceDesc,
 		"HTTPDo", "AddBackground", "ResolveEndpoint", "ResolveGraphicsEndpoint",
 		"ResolveImageLabel")

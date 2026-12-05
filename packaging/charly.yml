@@ -111,10 +111,10 @@ charly:
             homepage: https://github.com/opencharly/charly
             license: MIT
             section: admin
-            variants:
-                default:
+            variant:
+                charly:
                     description: The ten everyday welded command plugins.
-                    plugins:
+                    plugin:
                         - plugin-secrets
                         - plugin-feature
                         - plugin-vm
@@ -127,7 +127,7 @@ charly:
                         - plugin-pipeline
                 full:
                     description: All twelve welded command plugins.
-                    plugins:
+                    plugin:
                         - plugin-secrets
                         - plugin-udev
                         - plugin-preempt
@@ -142,58 +142,128 @@ charly:
                         - plugin-pipeline
                 minimal:
                     description: The doctor/clean/settings core.
-                    plugins:
+                    plugin:
                         - plugin-doctor
                         - plugin-clean
                         - plugin-settings
+            depend:
+                pac:
+                    - glibc
+                    - podman
+                    - gocryptfs
+                    - fuse3
+                    - openssh
+                    - util-linux
+                    - skopeo
+                    - qemu-full
+                    - qemu-img
+                    - virtiofsd
+                    - libvirt
+                    - libarchive
+                    - iproute2
+                    - tmux
+                    - fuse-overlayfs
+                    - slirp4netns
+                    # the containerd engine stack (the nerdctl CLI + CNI +
+                    # rootlesskit + buildkit). fuse-overlayfs +
+                    # slirp4netns above are shared with the podman path.
+                    - nerdctl
+                    - cni-plugins
+                    - rootlesskit
+                    - buildkit
+                    # the kind (Kubernetes-in-Docker) local-cluster tool (Arch
+                    # extra) + the containerd runtime its rootless nerdctl provider
+                    # needs (kind-integration: the `kindcluster` deploy substrate).
+                    - kind
+                    - containerd
+                    - libisoburn
+                    - cdrtools
+                    - edk2-ovmf
+                    - dnsmasq
+                    - swtpm
+                    - gnupg
+                    - pinentry
+                    - openssl
+                    # record: gif — the asciinema candy's agg gif generator needs a
+                    # monospace font to render, and record: start's post-start
+                    # verification needs pgrep (procps-ng). agg itself is NOT in the
+                    # Arch repos (AUR-only: asciinema-agg), so the Rust toolchain is a
+                    # hard dep to build it from source when the prebuilt download is
+                    # unavailable.
+                    - ttf-dejavu
+                    - procps-ng
+                    - rust
+                rpm:
+                    - glibc
+                    - podman
+                    - gocryptfs
+                    - fuse3
+                    - fuse-overlayfs
+                    - slirp4netns
+                    - openssh-clients
+                    - openssh-server
+                    - util-linux
+                    - skopeo
+                    - qemu-system-x86
+                    - qemu-img
+                    - virtiofsd
+                    - libvirt
+                    - libvirt-client
+                    - bsdtar
+                    - iproute
+                    - xorriso
+                    - genisoimage
+                    - edk2-ovmf
+                    - dnsmasq
+                    - swtpm
+                    - gnupg2
+                    - pinentry
+                    - openssl
+                    # record: gif — the asciinema candy's agg gif generator needs a
+                    # monospace font to render, and record: start's post-start
+                    # verification needs pgrep (procps-ng). agg itself is NOT in the
+                    # Fedora repos, so the Rust toolchain is a hard dep to build it
+                    # from source when the prebuilt download is unavailable.
+                    - dejavu-sans-mono-fonts
+                    - procps-ng
+                    - rust
+                deb:
+                    - podman
+                    - gocryptfs
+                    - fuse3
+                    - fuse-overlayfs
+                    - slirp4netns
+                    - openssh-client
+                    - openssh-server
+                    - util-linux
+                    - skopeo
+                    - qemu-system-x86
+                    - qemu-utils
+                    - virtiofsd
+                    - libvirt-daemon-system
+                    - libvirt-clients
+                    - libarchive-tools
+                    - iproute2
+                    - xorriso
+                    - genisoimage
+                    - ovmf
+                    - dnsmasq-base
+                    - swtpm
+                    - gnupg
+                    - pinentry-curses
+                    - openssl
+                    # record: gif — the asciinema candy's agg gif generator needs a
+                    # monospace font to render, and record: start's post-start
+                    # verification needs pgrep (procps). agg itself is NOT in the
+                    # Debian repos, so the Rust toolchain (rustc + cargo) is a hard
+                    # dep to build it from source when the prebuilt download is
+                    # unavailable.
+                    - fonts-dejavu-core
+                    - procps
+                    - rustc
+                    - cargo
             formats:
                 archlinux:
-                    depends:
-                        - glibc
-                        - podman
-                        - gocryptfs
-                        - fuse3
-                        - openssh
-                        - util-linux
-                        - skopeo
-                        - qemu-full
-                        - qemu-img
-                        - virtiofsd
-                        - libvirt
-                        - libarchive
-                        - iproute2
-                        - tmux
-                        - fuse-overlayfs
-                        - slirp4netns
-                        # the containerd engine stack (the nerdctl CLI + CNI +
-                        # rootlesskit + buildkit). fuse-overlayfs +
-                        # slirp4netns above are shared with the podman path.
-                        - nerdctl
-                        - cni-plugins
-                        - rootlesskit
-                        - buildkit
-                        # the kind (Kubernetes-in-Docker) local-cluster tool (Arch
-                        # extra) + the containerd runtime its rootless nerdctl provider
-                        # needs (kind-integration: the `kindcluster` deploy substrate).
-                        - kind
-                        - containerd
-                        - libisoburn
-                        - cdrtools
-                        - edk2-ovmf
-                        - dnsmasq
-                        - swtpm
-                        - gnupg
-                        - pinentry
-                        - openssl
-                        # record: gif — the asciinema candy's agg gif generator needs a
-                        # monospace font to render, and record: start's post-start
-                        # verification needs pgrep (procps-ng). agg itself is NOT in the
-                        # Arch repos (AUR-only: asciinema-agg), so the Rust toolchain is a
-                        # hard dep to build it from source when the prebuilt download is
-                        # unavailable.
-                        - ttf-dejavu
-                        - procps-ng
-                        - rust
                     optdepends:
                         tailscale: deploy-time tunnels (the tailscale-up candy installs it when a deploy opts in)
                         docker: alternative container engine — only needed for engine.run=docker (podman is the default)
@@ -201,6 +271,7 @@ charly:
                         gvisor-tap-vsock: podman-machine networking — provides /usr/lib/podman/gvproxy (AUR)
                         nvidia-utils: nvidia-smi GPU detection + nvidia-ctk CDI generation (GPU targets only)
                         kubectl: Kubernetes deploys + charly eval k8s probes + the `kindcluster` deploy substrate's workload apply (`kubectl apply -k`)
+                        helm: a Kubernetes deploy whose overlay carries helmCharts — plugin-kube renders it with `kubectl kustomize --enable-helm`, which runs the host's helm
                         kind: local Kubernetes-in-Docker clusters — the `kindcluster` deploy substrate (docker/podman/containerd engines)
                         virtctl-bin: the KubeVirt client — the `kubevirt:` deploy substrate manages the guest-ssh `virtctl port-forward` host-side (AUR; the upstream kubevirt/kubevirt release binary is the fallback)
                         libsecret: secret-tool CLI + pinentry-qt Secret Service passphrase auto-retrieval; the bundled plugin-secrets credential store uses the pure-Go go-keyring D-Bus client
@@ -209,40 +280,6 @@ charly:
                         tesseract: OCR engine for the `artifact_contains_text:` check assertion (reads text out of a screenshot); needs a language pack too
                         tesseract-data-eng: English OCR data for `artifact_contains_text:` — tesseract without a language pack cannot read anything
                 rpm:
-                    depends:
-                        - glibc
-                        - podman
-                        - gocryptfs
-                        - fuse3
-                        - fuse-overlayfs
-                        - slirp4netns
-                        - openssh-clients
-                        - openssh-server
-                        - util-linux
-                        - skopeo
-                        - qemu-system-x86
-                        - qemu-img
-                        - virtiofsd
-                        - libvirt
-                        - libvirt-client
-                        - bsdtar
-                        - iproute
-                        - xorriso
-                        - genisoimage
-                        - edk2-ovmf
-                        - dnsmasq
-                        - swtpm
-                        - gnupg2
-                        - pinentry
-                        - openssl
-                        # record: gif — the asciinema candy's agg gif generator needs a
-                        # monospace font to render, and record: start's post-start
-                        # verification needs pgrep (procps-ng). agg itself is NOT in the
-                        # Fedora repos, so the Rust toolchain is a hard dep to build it
-                        # from source when the prebuilt download is unavailable.
-                        - dejavu-sans-mono-fonts
-                        - procps-ng
-                        - rust
                     suggests:
                         - tailscale
                         - docker
@@ -250,61 +287,27 @@ charly:
                         - gvisor-tap-vsock
                         - xorg-x11-drv-nvidia-cuda
                         - kubernetes-client
+                        - helm
                         - kind
                         - virtctl
                         - tesseract
                         - tesseract-langpack-eng
                 deb:
-                    depends:
-                        - podman
-                        - gocryptfs
-                        - fuse3
-                        - fuse-overlayfs
-                        - slirp4netns
-                        - openssh-client
-                        - openssh-server
-                        - util-linux
-                        - skopeo
-                        - qemu-system-x86
-                        - qemu-utils
-                        - virtiofsd
-                        - libvirt-daemon-system
-                        - libvirt-clients
-                        - libarchive-tools
-                        - iproute2
-                        - xorriso
-                        - genisoimage
-                        - ovmf
-                        - dnsmasq-base
-                        - swtpm
-                        - gnupg
-                        - pinentry-curses
-                        - openssl
-                        # record: gif — the asciinema candy's agg gif generator needs a
-                        # monospace font to render, and record: start's post-start
-                        # verification needs pgrep (procps). agg itself is NOT in the
-                        # Debian repos, so the Rust toolchain (rustc + cargo) is a hard
-                        # dep to build it from source when the prebuilt download is
-                        # unavailable.
-                        - fonts-dejavu-core
-                        - procps
-                        - rustc
-                        - cargo
                     suggests:
                         - docker.io
                         - cloudflared
                         - gvisor-tap-vsock
                         - nvidia-driver
                         - kubectl
+                        # helm: Debian ships no helm package, so a deb host installs it from upstream
                         - kind
                         - virtctl
                         - tesseract-ocr
                         - tesseract-ocr-eng
-                msix:
+                msix: {}
                     # Deferred: charly has no Windows binary (core uses syscall.Exec —
                     # Linux-only), so no .msix can be built. Kept so the plugin's msix
                     # format path has a metadata entry to parse.
-                    depends: []
             # systemd — non-autostarting systemd units shipped in the package
             # (system + user scope). Installed but NEVER enabled: nothing starts at
             # boot; the operator starts on demand (systemctl start charly-mcp /

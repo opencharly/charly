@@ -25,10 +25,8 @@ network:
   mode: bridge
   bridge: br0
   model: virtio-net-pci
-  port_forwards:
-  - "2222:22"
 ssh:
-  port: 2244
+  user: arch
   key_source: generate
 cloud_init:
   hostname: testvm
@@ -109,14 +107,11 @@ func TestApplyCueDefaults_PreservesNetwork(t *testing.T) {
 	if n.Mode != "bridge" || n.Bridge != "br0" || n.Model != "virtio-net-pci" {
 		t.Errorf("network scalars not preserved: %+v", n)
 	}
-	if len(n.PortForwards) != 1 || n.PortForwards[0] != "2222:22" {
-		t.Errorf("network port_forwards not preserved: %+v", n.PortForwards)
-	}
 }
 
 func TestApplyCueDefaults_PreservesSSHAndCloudInit(t *testing.T) {
 	spec := defaultedFidelitySpec(t)
-	if s := spec.SSH; s == nil || s.Port != 2244 || s.KeySource != "generate" {
+	if s := spec.SSH; s == nil || s.User != "arch" || s.KeySource != "generate" {
 		t.Errorf("ssh subtree not preserved: %+v", spec.SSH)
 	}
 	ci := spec.CloudInit
