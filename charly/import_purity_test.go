@@ -71,8 +71,9 @@ var allowedThirdPartyPrefixes = []string{
 //     ban below, and it matches the kind-prefixed standalone plugin repos.
 //
 // github.com/opencharly/sdk (root OR any subpackage — kit/buildkit/deploykit/
-// loaderkit/vmshared) is NEVER allowed here: the sdk mechanism kits + the sdk
-// root plugin-authoring package are for PLUGINS to import, never the host.
+// loaderkit/vmshared) is allowed ONLY for `sdk/storekit` (below, D-CORE-1): every
+// other sdk mechanism kit + the sdk root plugin-authoring package are for PLUGINS
+// to import, never the host.
 //
 // ⚑ THIS GATE'S VERDICT SPACE IS DELIBERATELY CHANGED by the relocation below, and the change is
 // described here as what it is rather than as "no change to what this gate permits". Before: ANY
@@ -93,6 +94,14 @@ var allowedOpencharlyPrefixes = []string{
 	"github.com/opencharly/charly",
 	"github.com/opencharly/plugin-",
 }
+
+// allowedSDKStorePrefix is the ONE sdk mechanism core builds on: the store. D-CORE-1 defines core
+// as including "the store instance (built on the sdk store)", and D-SDK-1 counts the store and
+// its roots among the sdk's shared mechanisms — so `sdk/storekit` is the boundary, not a debt
+// row: its own import set is stdlib plus `spec/lock`, nothing else. Every other sdk kit stays
+// forbidden, and the residual inventory below covers relocated call sites that must name an
+// exit. (charly#905: the gate was broader than DESIGN.md here.)
+const allowedSDKStorePrefix = "github.com/opencharly/sdk/storekit"
 
 // residualSDKImportSites is the INVENTORY of core's residual sdk-kit imports after a relocation:
 // one entry per file, naming the call sites it carries and the exit that dissolves them. It is
@@ -142,8 +151,9 @@ const forbiddenSDKPrefix = "github.com/opencharly/sdk"
 
 // TestImportPurity_HostImportsOnlySpecAndVettedThirdParty walks every .go file
 // in charly/ (prod AND test, package main plus internal/pluginsgen) and
-// asserts its imports are all stdlib, the reviewed third-party allowlist, or
-// github.com/opencharly/{spec,charly} — never github.com/opencharly/sdk.
+// asserts its imports are all stdlib, the reviewed third-party allowlist,
+// github.com/opencharly/{spec,charly}, or sdk/storekit (D-CORE-1) — never any
+// other github.com/opencharly/sdk package.
 func TestImportPurity_HostImportsOnlySpecAndVettedThirdParty(t *testing.T) {
 	var sdkViolations []string
 	var otherViolations []string
@@ -174,6 +184,11 @@ func TestImportPurity_HostImportsOnlySpecAndVettedThirdParty(t *testing.T) {
 			line := fset.Position(imp.Pos()).Line
 
 			if isStdlibImport(importPath) {
+				continue
+			}
+			// The ONE sdk mechanism core builds on is the store (D-CORE-1, D-SDK-1); every other
+			// sdk import is forbidden unless a residual inventory row declares it with a named exit.
+			if importPath == allowedSDKStorePrefix || strings.HasPrefix(importPath, allowedSDKStorePrefix+"/") {
 				continue
 			}
 			// NOTE: no allowlist is consulted here, by design. A relocated mechanism's residual
@@ -242,6 +257,31 @@ func TestImportPurity_HostImportsOnlySpecAndVettedThirdParty(t *testing.T) {
 	if len(otherViolations) > 0 {
 		t.Errorf("IMPORT-PURITY gate: %d import(s) outside the reviewed allowlist:\n%s",
 			len(otherViolations), strings.Join(otherViolations, "\n"))
+	}
+}
+
+// TestImportPurity_StoreIsTheOneSDKMechanismCoreMayImport holds the D-CORE-1 boundary the gate now
+// states: sdk/storekit (and its subpackages) is core's — the store instance is built on it — and
+// no other sdk package is. `sdk/storekitfoo` is a different module path, not a subpackage, so the
+// exception must not match it.
+func TestImportPurity_StoreIsTheOneSDKMechanismCoreMayImport(t *testing.T) {
+	allowed := []string{allowedSDKStorePrefix}
+	if !hasAllowedPrefix("github.com/opencharly/sdk/storekit", allowed) {
+		t.Fatal("sdk/storekit is not permitted — D-CORE-1's store instance cannot be built in core")
+	}
+	if !hasAllowedPrefix("github.com/opencharly/sdk/storekit/sub", allowed) {
+		t.Fatal("a sdk/storekit subpackage is not permitted")
+	}
+	for _, forbidden := range []string{
+		"github.com/opencharly/sdk",
+		"github.com/opencharly/sdk/kit",
+		"github.com/opencharly/sdk/deploykit",
+		"github.com/opencharly/sdk/buildcache",
+		"github.com/opencharly/sdk/storekitfoo",
+	} {
+		if hasAllowedPrefix(forbidden, allowed) {
+			t.Fatalf("%q is permitted by the store exception — the boundary is a subpackage prefix, not a word", forbidden)
+		}
 	}
 }
 
