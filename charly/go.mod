@@ -21,7 +21,7 @@ require (
 	github.com/opencharly/plugin-check/candy/plugin-check v0.2026338.1118
 	github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026338.350
 	github.com/opencharly/plugin-cmd/candy/plugin-cmd v0.2026338.941
-	github.com/opencharly/plugin-command/candy/plugin-command v0.2026338.349
+	github.com/opencharly/plugin-command/candy/plugin-command v0.2026339.110
 	github.com/opencharly/plugin-distro/candy/plugin-distro v0.2026338.910
 	github.com/opencharly/plugin-dns/candy/plugin-dns v0.2026338.932
 	github.com/opencharly/plugin-doctor/candy/plugin-doctor v0.2026338.859
@@ -36,7 +36,7 @@ require (
 	github.com/opencharly/plugin-feature/candy/plugin-feature v0.2026338.746
 	github.com/opencharly/plugin-file/candy/plugin-file v0.2026338.957
 	github.com/opencharly/plugin-fleet/candy/plugin-fleet v0.2026338.1129
-	github.com/opencharly/plugin-gpu/candy/plugin-gpu v0.2026338.1003
+	github.com/opencharly/plugin-gpu/candy/plugin-gpu v0.2026339.38
 	github.com/opencharly/plugin-harness-kind/candy/plugin-harness-kind v0.2026338.747
 	github.com/opencharly/plugin-http/candy/plugin-http v0.2026338.954
 	github.com/opencharly/plugin-init/candy/plugin-init v0.2026338.951
@@ -62,13 +62,13 @@ require (
 	github.com/opencharly/plugin-sidecar/candy/plugin-sidecar v0.2026338.958
 	github.com/opencharly/plugin-ssh/candy/plugin-ssh v0.2026338.1011
 	github.com/opencharly/plugin-status/candy/plugin-status v0.2026338.912
-	github.com/opencharly/plugin-substrate/candy/plugin-substrate v0.2026338.1345
-	github.com/opencharly/plugin-tmux/candy/plugin-tmux v0.2026338.826
+	github.com/opencharly/plugin-substrate/candy/plugin-substrate v0.2026339.50
+	github.com/opencharly/plugin-tmux/candy/plugin-tmux v0.2026338.1845
 	github.com/opencharly/plugin-tunnel/candy/plugin-tunnel v0.2026338.943
 	github.com/opencharly/plugin-unix-group/candy/plugin-unix-group v0.2026338.909
 	github.com/opencharly/plugin-user/candy/plugin-user v0.2026338.954
 	github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026338.1330
-	github.com/opencharly/sdk v0.2026338.2153
+	github.com/opencharly/sdk v0.2026339.132
 	golang.org/x/term v0.45.0
 	google.golang.org/grpc v1.83.2
 	gopkg.in/yaml.v3 v3.0.1
@@ -141,7 +141,7 @@ require (
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect
 	github.com/oklog/run v1.1.0 // indirect
 	github.com/opencharly/plugin-task/candy/plugin-task v0.2026338.1120
-	github.com/opencharly/spec v0.2026337.1446
+	github.com/opencharly/spec v0.2026338.2324
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/protocolbuffers/txtpbfmt v0.0.0-20260217160748-a481f6a22f94 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect

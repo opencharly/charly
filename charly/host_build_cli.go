@@ -9,13 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
-	"unsafe"
 
+	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -79,13 +77,11 @@ func mergedChildEnv(extra map[string]string) []string {
 	return base
 }
 
-// callGrace is the cancellation grace D-PROTO-8 declares for a call (`#CallHeader.grace`, default
-// `10s`: the stop timeout podman gives a container). The CliRequest wire carries no grace of its
+// runCliSubcommand runs a host CLI subcommand under the D-PROTO-8 stop sequence with the declared
+// call grace (proc.CallGrace, `#CallHeader.grace`): the CliRequest wire carries no grace of its
 // own, so every call of this seam takes the declared default.
-const callGrace = 10 * time.Second
-
 func runCliSubcommand(ctx context.Context, executable string, req spec.CliRequest) spec.CliReply {
-	return runCliSubcommandWithIO(ctx, executable, req, callGrace, os.Stdout, os.Stderr)
+	return runCliSubcommandWithIO(ctx, executable, req, proc.CallGrace, os.Stdout, os.Stderr)
 }
 
 // runCliSubcommandWithIO is runCliSubcommand with the cancellation grace and the host-side
@@ -93,7 +89,6 @@ func runCliSubcommand(ctx context.Context, executable string, req spec.CliReques
 // testable without a 10-second wait or a mutated os.Stderr.
 func runCliSubcommandWithIO(ctx context.Context, executable string, req spec.CliRequest, grace time.Duration, hostStdout, hostStderr io.Writer) spec.CliReply {
 	cmd := exec.CommandContext(ctx, executable, req.Argv...)
-	stop := stopChild(cmd, ctx, grace)
 	// A caller that runs a subcommand on behalf of an IMPORTED project passes that project's root
 	// here, because the child must read THAT project while this process stands in the importer's
 	// (opencharly/charly#819: a `kind: local` bed invoked qualified from the umbrella ran
@@ -150,7 +145,12 @@ func runCliSubcommandWithIO(ctx context.Context, executable string, req spec.Cli
 		cmd.Stdout, cmd.Stderr = hostStdout, stderr
 	}
 
-	err := stop.run()
+	// The child runs under spec's D-PROTO-8 stop sequence (proc.Bind): in a process group of its
+	// own, so a `charly check run` and the builds it starts are asked to stop together. Bind reads
+	// the child's stdin, so it runs once the streams are set: a child whose stdin is the host's
+	// foreground terminal is handed the terminal and gives it back when it ends.
+	stop := proc.Bind(cmd, grace)
+	err := stop.Run()
 
 	var reply spec.CliReply
 	switch {
@@ -166,148 +166,6 @@ func runCliSubcommandWithIO(ctx context.Context, executable string, req spec.Cli
 		reply.ExitCode, reply.Error = -1, cliContextResult(ctx, ctxErr, req.Argv)
 	}
 	return reply
-}
-
-// killProcessGroup signals a process group; a test substitutes it to observe the signals the
-// cancellation sequence sends.
-var killProcessGroup = func(pgid int, sig syscall.Signal) error { return syscall.Kill(-pgid, sig) }
-
-// childStop is the D-PROTO-8 cancellation sequence for one child: when the call's context ends,
-// the child is asked to stop (SIGTERM), gets the call's grace, and whatever is left is then ended
-// (SIGKILL). WaitDelay is the same grace, so a descendant that escaped the kill — a sudo'd podman
-// runs in a session of its own — and still holds the child's output pipes cannot keep the call
-// open: os/exec closes the pipes once the grace has passed, and the call returns by its deadline
-// plus its grace.
-//
-// A call with a deadline runs its child in its own process group, and the sequence addresses that
-// whole group, so a `charly check run` and the builds it starts are asked to stop together; sudo
-// relays the SIGTERM to the command it runs. The group's id is the child's pid. The child is not
-// reaped until the sequence is over: an exited, unreaped child keeps its pid, so no signal of the
-// sequence can reach a process that later receives that id. When the child exits and members of
-// its group are left, the sequence waits out the grace and sends them SIGKILL; when none is left,
-// it ends without one.
-//
-// An interactive call keeps the host's process group, which its terminal job control needs, so
-// the sequence addresses the child alone.
-type childStop struct {
-	cmd    *exec.Cmd
-	group  bool
-	killed chan struct{} // closed once the SIGKILL is sent
-
-	mu    sync.Mutex
-	timer *time.Timer // the grace, armed by the cancellation
-	ended bool        // no signal is sent once set
-}
-
-// stopChild arms the cancellation sequence on cmd; run starts and waits for cmd under it.
-func stopChild(cmd *exec.Cmd, ctx context.Context, grace time.Duration) *childStop {
-	s := &childStop{cmd: cmd, killed: make(chan struct{})}
-	if _, bounded := ctx.Deadline(); bounded {
-		s.group = true
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	}
-	cmd.Cancel = func() error {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.ended {
-			return nil
-		}
-		s.timer = time.AfterFunc(grace, s.kill)
-		return s.signal(syscall.SIGTERM)
-	}
-	cmd.WaitDelay = grace
-	return s
-}
-
-// run starts the child and waits for it to exit without reaping it, so its pid — the group's
-// id — stays its own. A cancelled child whose group still has members waits out the grace for
-// the SIGKILL; otherwise the pending grace is dropped. The sequence then ends, and cmd.Wait
-// reaps the child and collects its output.
-func (s *childStop) run() error {
-	if err := s.cmd.Start(); err != nil {
-		return err
-	}
-	if err := waitExitedUnreaped(s.cmd.Process.Pid); err != nil {
-		return errors.Join(fmt.Errorf("wait for charly child %d: %w", s.cmd.Process.Pid, err), s.cmd.Wait())
-	}
-	s.mu.Lock()
-	if s.timer != nil && !s.ended && s.group && groupHasOtherMembers(s.cmd.Process.Pid) {
-		s.mu.Unlock()
-		<-s.killed
-		s.mu.Lock()
-	} else if s.timer != nil {
-		s.timer.Stop()
-	}
-	s.ended = true
-	s.mu.Unlock()
-	return s.cmd.Wait()
-}
-
-// waitExitedUnreaped blocks until process pid exits and leaves it unreaped (waitid with WNOWAIT),
-// so its pid stays allocated until cmd.Wait reaps it.
-func waitExitedUnreaped(pid int) error {
-	const pPID = 1     // idtype P_PID
-	var info [128]byte // siginfo_t
-	for {
-		_, _, errno := syscall.Syscall6(syscall.SYS_WAITID, pPID, uintptr(pid), uintptr(unsafe.Pointer(&info[0])), syscall.WEXITED|syscall.WNOWAIT, 0, 0)
-		if errno == 0 {
-			return nil
-		}
-		if errno != syscall.EINTR {
-			return errno
-		}
-	}
-}
-
-// kill is the end of the grace: it sends SIGKILL to whatever is left and ends the sequence.
-func (s *childStop) kill() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ended {
-		return
-	}
-	if err := s.signal(syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-		fmt.Fprintf(os.Stderr, "charly: end the process group of charly child %d: %v\n", s.cmd.Process.Pid, err)
-	}
-	s.ended = true
-	close(s.killed)
-}
-
-// signal sends sig to the child's group, or to the child alone for an interactive call. Callers
-// hold s.mu, and the child is not yet reaped.
-func (s *childStop) signal(sig syscall.Signal) error {
-	if s.group {
-		return killProcessGroup(s.cmd.Process.Pid, sig)
-	}
-	return s.cmd.Process.Signal(sig)
-}
-
-// groupHasOtherMembers reports whether a process other than the group's leader still belongs to
-// process group pgid. The leader is exited and unreaped, so pgid still names this group. A process
-// table that cannot be listed counts as members left, so the sequence keeps its SIGKILL.
-func groupHasOtherMembers(pgid int) bool {
-	stats, err := filepath.Glob("/proc/[0-9]*/stat")
-	if err != nil {
-		return true
-	}
-	leader := strconv.Itoa(pgid)
-	for _, path := range stats {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue // the process ended while the table was read
-		}
-		// stat is "pid (comm) state ppid pgrp …"; comm may hold spaces and parentheses.
-		end := bytes.LastIndexByte(data, ')')
-		pid, _, found := strings.Cut(string(data), " ")
-		if end < 0 || !found {
-			continue
-		}
-		fields := strings.Fields(string(data[end+1:]))
-		if len(fields) >= 3 && fields[2] == leader && pid != leader {
-			return true
-		}
-	}
-	return false
 }
 
 // cliContextResult is the D-PROTO-8 answer of a child the call's context ended: `deadline` when
