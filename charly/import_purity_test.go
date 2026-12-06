@@ -187,14 +187,13 @@ func scanImportPurity(root string) (sdkViolations, otherViolations []string, err
 				continue
 			}
 			// The ONE sdk mechanism core builds on is the store (D-CORE-1, D-SDK-1); every other
-			// sdk import is forbidden unless a residual inventory row declares it with a named exit.
+			// sdk import is reported by this walk. A relocated mechanism's residual call sites are
+			// not allowlisted HERE: they are TRACKED in residualSDKImportSites above and classified
+			// by the dedicated test below, which is what keeps loosening from being mistaken for a
+			// reviewed boundary.
 			if hasAllowedPrefix(importPath, []string{allowedSDKStorePrefix}) {
 				continue
 			}
-			// NOTE: no allowlist is consulted here, by design. A relocated mechanism's residual
-			// call sites are TRACKED in residualSDKImportSites above and reported by the dedicated
-			// test below — the gate reports them and never permits them, so loosening it can never
-			// be mistaken for a reviewed boundary.
 			if importPath == forbiddenSDKPrefix || strings.HasPrefix(importPath, forbiddenSDKPrefix+"/") {
 				sdkViolations = append(sdkViolations, fmt.Sprintf(
 					"%s:%d: forbidden import %q — the sdk mechanism kits (and the sdk root plugin-authoring package) are for PLUGINS, never the host; charly/ core imports spec/* + proto only",
