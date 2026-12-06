@@ -1068,6 +1068,28 @@ check-kubevirt-operator:
 # (the minimal charly image the deploy:kubernetes substrate deploys), analogous to the
 # kind:local check-*-app templates — not a production box, so it does not breach the
 # "main owns no boxes" inversion (which concerns the shipped image catalog).
+# check-pod-publish-endpoint — a metadata-only candy LAYER that advertises the `page` endpoint
+# (D-PUB-1) at container port 18080. A box inherits its endpoints from its candy chain
+# (schema/box.cue: "A box declares NO port: — its endpoints are inherited from the candy chain"),
+# so check-k8s-deploy-app composes this layer and the check-pod-publish deploy publishes `page` by
+# name. It installs nothing; its `provide.endpoint` IS its content.
+check-pod-publish-endpoint:
+    candy:
+        description: >-
+            Metadata-only layer for the check-pod-publish bed: it advertises the `page` endpoint
+            at container port 18080 (D-PUB-1) so a pod composing it inherits the endpoint and can
+            publish it by name. It installs and runs nothing.
+        provide: {endpoint: {page: {port: 18080, transport: tcp}}}
+        # A candy layer needs install content; compose the os layer the box already carries (the
+        # resolved candy map is keyed by name, so the duplicate reference is one node).
+        candy:
+            - '@github.com/opencharly/pod-os-layer:v2026.272.0226'
+        plan:
+            - check: the base image's os-release is present — this layer installs nothing of its own; its content is the `page` endpoint declaration above
+              id: pod-publish-endpoint-layer
+              file:
+                file: /etc/os-release
+                exists: true
 check-k8s-deploy-app:
     candy:
         base: quay.io/fedora/fedora:43
@@ -1096,6 +1118,7 @@ check-k8s-deploy-app:
         candy:
             - '@github.com/opencharly/pod-check-keepalive:v2026.274.0621'
             - '@github.com/opencharly/pod-os-layer:v2026.272.0226'
+            - check-pod-publish-endpoint
 # =============================================================================
 # check-k8s-deploy — disposable proof of the EXTERNALIZED deploy:kubernetes SUBSTRATE
 # (F1, candy/plugin-kube serving deploy:kubernetes beside verb:kube). A GROUP bed (the
@@ -3203,6 +3226,40 @@ check-boxload-pod:
               command:
                 command: podman --remote --url unix:///run/user/1000/podman/podman.sock image exists localhost/charly-boxload-probe:latest
                 in_container: true
+# check-pod-publication — disposable R10 for the POD publication surface (D-PUB-1, D-PUB-4): the
+# box provides the `page` endpoint (via check-pod-publish-endpoint, composed into
+# check-k8s-deploy-app) and the deploy publishes it, and `charly status check-pod-publication
+# --json` must carry the RESOLVED publication record `page → 127.0.0.1:41235` (host side from the
+# recorded publication, D-PUB-3) rather than the host-less endpoint fallback (`host_port: 0`, no
+# `host_ip`). Nothing listens on the container port; the assertion is the realized publication,
+# the surface D-PUB-4 names, and it fails if the deploy's `publish:` is not applied to the pod.
+check-pod-publication:
+    pod:
+        image: check-k8s-deploy-app
+        disposable: true
+        lifecycle: dev
+        publish: {page: {port: 41235}}
+        description: >-
+            R10 for the pod publication surface (D-PUB-1/D-PUB-4): a `pod:` deploy that publishes
+            an endpoint its box provides must have that publication REALIZED. The bed reads
+            `charly status check-pod-publication --json` and asserts the resolved port row —
+            `host_ip: 127.0.0.1`, `host_port: 41235`, `container_port: 18080` — which only the
+            recorded publication produces (the host-less endpoint fallback omits `host_ip` and
+            carries `host_port: 0`, D-PUB-3). It fails if the deployment's `publish:` is not
+            applied.
+        plan:
+            - check: the pod's `page` publication is realized at 127.0.0.1:41235 (D-PUB-4) — status carries the recorded publication's port row, not the host-less endpoint fallback
+              id: pod-publish-realized
+              timeout: 300s
+              context:
+                - runtime
+              command:
+                command: ${CHARLY_BIN} status check-pod-publication --json
+                in_container: false
+              stdout:
+                - contains: '"host_ip": "127.0.0.1"'
+                - contains: '"host_port": 41235'
+                - contains: '"container_port": 18080'
 # =============================================================================
 # CC R10 fixture beds (Cutover C task 8 — the member-tree rebuild's R10 witness:
 # `parallel:` whole-member concurrency, the forced-failure drain, and `stage:`
