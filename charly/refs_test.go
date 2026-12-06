@@ -415,23 +415,18 @@ func TestCollectRemoteRefsOptsIncludeDisabled(t *testing.T) {
 	}
 }
 
-func TestCollectRemoteRefsDefaultsBuilderTransitiveCandies(t *testing.T) {
-	// An image whose builder comes from defaults.builder (a NAMESPACED builder,
-	// with NO per-image builder: block) must still have that builder's transitive
-	// candies fetched — collectBox follows the EFFECTIVE builder edge
-	// (effectiveBuilderForBox → resolveEffectiveBuilder), not the empty raw
-	// img.Builder. Regression guard for the bazzite/aurora
-	// "unknown layer .../rpmfusion" under-collection: the builder's candy lives in
-	// a DISTINCT repo, so it appears in downloads ONLY if the defaults-supplied
-	// builder edge was actually followed (it was absent before the fix, because
-	// the raw per-image img.Builder these images carry is empty).
+func TestCollectRemoteRefsBuilderTransitiveCandies(t *testing.T) {
+	// An image whose builder map names a NAMESPACED builder must still have that builder's
+	// transitive candies fetched — collectBox follows the EFFECTIVE builder edge
+	// (effectiveBuilderForBox → resolveEffectiveBuilder). Regression guard for the bazzite/aurora
+	// "unknown layer .../rpmfusion" under-collection: the builder's candy lives in a DISTINCT repo,
+	// so it appears in downloads ONLY if the builder edge was actually followed.
 	cfg := &spec.Config{
-		Defaults: spec.BoxConfig{Builder: spec.BuilderMap{"pixi": "charly.fedora-builder"}},
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"bazzite": {
-				Base:  "ghcr.io/ublue-os/bazzite:stable", // external base
-				Candy: []string{"@github.com/opencharly/charly/layers/foo:v1.0.0"},
-				// NO per-image Builder: — supplied by defaults.builder above.
+				Base:    "ghcr.io/ublue-os/bazzite:stable", // external base
+				Candy:   []string{"@github.com/opencharly/charly/layers/foo:v1.0.0"},
+				Builder: spec.BuilderMap{"pixi": "charly.fedora-builder"},
 			},
 		}),
 		Namespaces: map[string]*spec.Config{
@@ -460,12 +455,11 @@ func TestCollectRemoteRefsDefaultsBuilderTransitiveCandies(t *testing.T) {
 	if found["github.com/opencharly/charly"] != "v1.0.0" {
 		t.Errorf("image's own layer not collected: charly = %q", found["github.com/opencharly/charly"])
 	}
-	// The fix: charly.fedora-builder (from defaults.builder) is built as an
-	// intermediate, so its transitive candy's repo MUST be collected. Absent
-	// before the fix (raw img.Builder was empty) → "unknown layer" at generate.
+	// charly.fedora-builder is built as an intermediate, so its transitive candy's repo MUST be
+	// collected, or generate fails with "unknown layer".
 	if found["github.com/buildorg/build-layers"] != "v1.0.0" {
-		t.Errorf("defaults.builder's transitive layer not collected: build-layers = %q, want %q "+
-			"(builder edge followed via raw img.Builder instead of the effective builder?)",
+		t.Errorf("the builder's transitive layer not collected: build-layers = %q, want %q "+
+			"(builder edge not followed?)",
 			found["github.com/buildorg/build-layers"], "v1.0.0")
 	}
 }

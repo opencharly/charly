@@ -12,8 +12,8 @@ import (
 // StartTimeout left at zero, go-plugin substitutes its own unconfigurable 60s (client.go:398), and
 // a healthy child that starves past it under parallel load is SIGKILLed mid-handshake — the "plugin
 // did not connect" failures the 32-bed roster produced during its OOM storm. The bound must be the
-// project's resolved readiness per_attempt, so raising defaults.readiness.per_attempt for a heavy
-// roster moves it too.
+// resolved readiness per_attempt, so raising CHARLY_READINESS_PER_ATTEMPT for a heavy roster moves
+// it too.
 func TestLocalPluginClientConfig_StartTimeoutIsReadinessBound(t *testing.T) {
 	cfg := localPluginClientConfig(exec.Command("/bin/true"))
 	if cfg.StartTimeout == 0 {

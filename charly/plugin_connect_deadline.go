@@ -11,7 +11,7 @@
 //
 // The other legs are already bounded, which is why the bound belongs HERE and not around the whole
 // connect: go-plugin bounds the spawn→handshake leg with StartTimeout (client.go:
-// `timeout := time.After(c.config.StartTimeout)`, set from the project's resolved readiness
+// `timeout := time.After(c.config.StartTimeout)`, set from the resolved readiness
 // per_attempt — plugin_transport.go's localPluginClientConfig), and the build BEFORE the connect is
 // legitimately slow (a cold `go build` of a candy plus its module graph takes minutes), so it must
 // not be bounded by a readiness deadline at all. Reproduced before the fix, and kept as a
@@ -19,18 +19,12 @@
 // Describe never returns was still parked after 60s, while the identical connect under this bound
 // returned in ~the bound with "plugin describe: rpc error: code = DeadlineExceeded".
 //
-// WHY A FIXED CONSTANT AND NOT the resolved readiness per_attempt: resolving readiness from inside
-// the connect path is a DEADLOCK, measured while building this fix. loadedReadiness() runs
-// LoadUnified, which materialises the project through the plugin-loader candy, which calls
-// loadBuiltinPluginUnits → builtinGateOnce.Do — and the builtin gate is ITSELF a caller of the
-// connect seam, so a seam that resolved readiness would re-enter that non-reentrant sync.Once from
-// inside its own callback and park forever (SIGQUIT dump: goroutine 1 in
-// loadBuiltinPluginUnits → sync.Once.doSlow → loadBuiltinPluginUnits.func1 → loadedReadiness →
-// sync.Once.doSlow → loadBuiltinPluginUnits). The bound therefore stays a plain constant, and it
-// costs nothing: the per_attempt knob keeps governing the SPAWN leg (go-plugin's StartTimeout)
-// while this constant governs only the post-handshake READ, which is a sub-second operation for a
-// healthy plugin (its schema is a CUE string already in the child's memory) — the two never
-// interact, so raising per_attempt for a heavy roster still moves what it always moved.
+// WHY A FIXED CONSTANT AND NOT the resolved readiness per_attempt: the two govern different legs.
+// The per_attempt knob governs the SPAWN leg (go-plugin's StartTimeout), while this constant
+// governs only the post-handshake READ, which is a sub-second operation for a healthy plugin (its
+// schema is a CUE string already in the child's memory) — so raising per_attempt for a heavy
+// roster still moves what it always moved, and the read keeps one bound that only a plugin that
+// is genuinely not answering can reach.
 package main
 
 import (
@@ -50,7 +44,7 @@ const (
 	// that leg had NO deadline while every other leg did (see the file header): without it a
 	// plugin that accepts the handshake and then never answers parks the host forever. Two
 	// minutes is ~three orders of magnitude above the healthy cost and is the same order as the
-	// project's default readiness per_attempt, so a healthy plugin cannot fail here — the bound
+	// default readiness per_attempt, so a healthy plugin cannot fail here — the bound
 	// only ever fires on a plugin that is genuinely not answering.
 	pluginReadyTimeout = 2 * time.Minute
 

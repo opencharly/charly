@@ -286,7 +286,7 @@ func (s *executorReverseServer) invokeProvider(ctx context.Context, req *pb.Invo
 			// OUT-OF-PROCESS target: thread the venue executor + build onto a nested reverse
 			// channel (the nested-broker round-trip — the one-level RunHostStep ExternalPlugin
 			// arm, generalized to any class/op).
-			res, err = inv.InvokeWithExecutor(withPluginActivity(ctx, activity), op, exec, s.build, s.rebootable, nil)
+			res, err = inv.InvokeWithExecutor(withDeploymentScope(withPluginActivity(ctx, activity), s.deployment.forProvider(class, word)), op, exec, s.build, s.rebootable, nil)
 		} else {
 			// IN-PROC target (compiled-in / builtin, non-verb): thread the in-proc reverse channel
 			// carrying the SAME resolved venue executor + build the out-of-proc branch threads
@@ -297,7 +297,7 @@ func (s *executorReverseServer) invokeProvider(ctx context.Context, req *pb.Invo
 			// in-proc target recovers this via specexec.ExecutorForInvoke(ctx) and FAIL-FASTS when absent
 			// (RDD-enumerated: no in-proc target relies on the executor being absent), so completing
 			// the seam only enables currently-broken callbacks; a pure-data target ignores it.
-			inprocSrv := &executorReverseServer{exec: exec, build: s.build, rebootable: s.rebootable, activity: activity}
+			inprocSrv := &executorReverseServer{exec: exec, build: s.build, rebootable: s.rebootable, activity: activity, deployment: s.deployment.forProvider(class, word)}
 			// Thread the call's progress clock onto the peer's ctx too: its OWN reverse
 			// legs (through inprocSrv) touch it, and — placement-invariantly — a peer that
 			// reports forward progress can reach it via pluginActivityFrom.

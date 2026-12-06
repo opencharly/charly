@@ -4,15 +4,15 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
-	"syscall"
 	"testing"
 	"time"
 
+	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -235,7 +235,7 @@ func TestRunCliSubcommandBestEffortSuppressesChildError(t *testing.T) {
 
 	var out, errs strings.Builder
 	reply := runCliSubcommandWithIO(context.Background(), helper,
-		spec.CliRequest{Argv: []string{"stop", "tagproof"}, BestEffort: true}, callGrace, &out, &errs)
+		spec.CliRequest{Argv: []string{"stop", "tagproof"}, BestEffort: true}, proc.CallGrace, &out, &errs)
 	if reply.ExitCode != 1 || reply.Error != "" {
 		t.Fatalf("best-effort reply = %#v, want exit 1 and no error", reply)
 	}
@@ -245,7 +245,7 @@ func TestRunCliSubcommandBestEffortSuppressesChildError(t *testing.T) {
 
 	var out2, errs2 strings.Builder
 	reply = runCliSubcommandWithIO(context.Background(), helper,
-		spec.CliRequest{Argv: []string{"stop", "tagproof"}}, callGrace, &out2, &errs2)
+		spec.CliRequest{Argv: []string{"stop", "tagproof"}}, proc.CallGrace, &out2, &errs2)
 	if reply.ExitCode != 1 || !strings.Contains(reply.Error, "exited 1") {
 		t.Fatalf("non-best-effort reply = %#v, want exit 1 and an error", reply)
 	}
@@ -331,39 +331,8 @@ func TestRunCliSubcommandReturnsByTheDeadlinePlusTheGrace(t *testing.T) {
 	}
 }
 
-// D-PROTO-8: a child that stops on the SIGTERM leaves nothing for the SIGKILL, and no SIGKILL is
-// sent once it is reaped: the group's id it would address is free to belong to another process.
-func TestRunCliSubcommandSendsNoKillAfterTheChildStopped(t *testing.T) {
-	var mu sync.Mutex
-	sent := map[syscall.Signal]int{}
-	orig := killProcessGroup
-	killProcessGroup = func(pgid int, sig syscall.Signal) error {
-		mu.Lock()
-		sent[sig]++
-		mu.Unlock()
-		return orig(pgid, sig)
-	}
-	t.Cleanup(func() { killProcessGroup = orig })
-
-	helper := writeShellHelper(t, "exec sleep 30")
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-	defer cancel()
-	reply := runCliSubcommandWithIO(ctx, helper, spec.CliRequest{Argv: []string{"vm", "build", "x"}, Capture: true}, time.Second, os.Stdout, os.Stderr)
-	if !strings.HasPrefix(reply.Error, "deadline: charly vm build x did not finish by its deadline") {
-		t.Fatalf("reply = %#v, want a `deadline` answer", reply)
-	}
-	// Past the grace, when a pending SIGKILL would have fired.
-	time.Sleep(1500 * time.Millisecond)
-	mu.Lock()
-	defer mu.Unlock()
-	if sent[syscall.SIGTERM] != 1 || sent[syscall.SIGKILL] != 0 {
-		t.Fatalf("signals sent = %v, want one SIGTERM and no SIGKILL after the child stopped", sent)
-	}
-}
-
-// A cancelled call ends its child and answers `cancelled`. A call without a deadline keeps the
-// host's process group (its terminal job control needs it), so the cancellation ends the child
-// itself; the helper execs its sleeper so the sleeper IS the child.
+// A cancelled call ends its child and answers `cancelled`. The helper execs its sleeper so the
+// sleeper IS the child.
 func TestRunCliSubcommandEndsTheChildWhenTheCallIsCancelled(t *testing.T) {
 	helper := writeShellHelper(t, "exec sleep 30")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -384,5 +353,31 @@ func TestRunCliSubcommandWithoutADeadlineRunsToCompletion(t *testing.T) {
 	reply := runCliSubcommand(context.Background(), helper, spec.CliRequest{Capture: true})
 	if reply.ExitCode != 0 || reply.Error != "" || reply.Stdout != "done" {
 		t.Fatalf("reply = %#v, want the child's own result", reply)
+	}
+}
+
+// A call whose stdin is the host's foreground terminal hands its child the terminal: a child that
+// reads the terminal from a background process group would be stopped by SIGTTIN. The helper runs
+// under script(1), which gives it a controlling terminal, and the child reads one line from it.
+func TestRunCliSubcommandHandsTheForegroundTerminalToTheChild(t *testing.T) {
+	if os.Getenv("CHARLY_CLI_FOREGROUND_HELPER") == "1" {
+		child := writeShellHelper(t, `read x; echo "got=$x"`)
+		reply := runCliSubcommandWithIO(context.Background(), child, spec.CliRequest{Argv: []string{"shell", "web"}}, time.Second, os.Stdout, os.Stderr)
+		fmt.Printf("exit=%d error=%q\n", reply.ExitCode, reply.Error)
+		return
+	}
+	if _, err := exec.LookPath("script"); err != nil {
+		t.Skipf("script(1) unavailable: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	helper := exec.CommandContext(ctx, "script", "-qec",
+		os.Args[0]+" -test.run '^TestRunCliSubcommandHandsTheForegroundTerminalToTheChild$' -test.v", "/dev/null")
+	helper.Env = append(os.Environ(), "CHARLY_CLI_FOREGROUND_HELPER=1")
+	helper.Stdin = strings.NewReader("hello\n")
+	out, err := helper.CombinedOutput()
+	got := strings.ReplaceAll(string(out), "\r", "")
+	if err != nil || !strings.Contains(got, "got=hello") || !strings.Contains(got, `exit=0 error=""`) {
+		t.Fatalf("helper under a terminal: err=%v (ctx %v)\n%s", err, ctx.Err(), got)
 	}
 }

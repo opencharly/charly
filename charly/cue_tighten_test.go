@@ -104,35 +104,39 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 		{"deploy unknown key rejected", "deploy",
 			"target: pod\nimage: x\nbogus_key: 1\n", true},
 		{"deploy modeled fields accepted", "deploy",
-			"target: pod\nimage: x\nrestart: always\nport: [\"8080:8080\"]\n", false},
+			"target: pod\nimage: x\nrestart: always\npublish: {web: {port: 8080}}\n", false},
+		{"deploy port field rejected", "deploy",
+			"target: pod\nimage: x\nport: [\"8080:8080\"]\n", true},
 		{"deploy bad restart enum rejected", "deploy",
 			"target: pod\nimage: x\nrestart: sometimes\n", true},
 
-		// --- box: closed; the retired port: field is forbidden ---
+		// --- box: closed; a port: field is forbidden ---
 		{"box unknown key rejected", "box",
 			"name: x\nbogus: 1\n", true},
-		{"box retired port field rejected", "box",
+		{"box port field rejected", "box",
 			"name: x\nport: [\"8080:8080\"]\n", true},
 
-		// --- vm ssh: port⊕port_auto mutex + closed (the matchN→disjunction fix) ---
-		{"vm ssh port only accepted", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  port: 2222\n", false},
-		{"vm ssh port_auto only accepted", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  port_auto: true\n", false},
-		{"vm ssh port + port_auto rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  port: 2222\n  port_auto: true\n", true},
+		// --- vm ssh: closed; its host port is the deployment's `ssh` publication (D-PUB-1) ---
+		{"vm ssh user accepted", "vm",
+			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  user: arch\n", false},
+		{"vm ssh port rejected", "vm",
+			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  port: 2222\n", true},
+		{"vm ssh port_auto rejected", "vm",
+			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  port_auto: true\n", true},
 		{"vm ssh unknown field rejected", "vm",
 			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  bogus: 1\n", true},
 
-		// --- cutover #9: candy port range (replaces deleted validatePort) ---
-		{"candy port int accepted", "candy",
-			candy(candyHead + candyPlan + "  port: [8080]\n"), false},
-		{"candy port proto:port accepted", "candy",
-			candy(candyHead + candyPlan + "  port: [\"tcp:5900\"]\n"), false},
-		{"candy port out-of-range rejected", "candy",
-			candy(candyHead + candyPlan + "  port: [99999]\n"), true},
-		{"candy port zero rejected", "candy",
-			candy(candyHead + candyPlan + "  port: [0]\n"), true},
+		// --- a candy's ports are the endpoints it provides (D-CAP-8); a candy has no port list ---
+		{"candy provided endpoint accepted", "candy",
+			candy(candyHead + candyPlan + "  provide: {endpoint: {web: {port: 8080, protocol: http}}}\n"), false},
+		{"candy endpoint udp transport accepted", "candy",
+			candy(candyHead + candyPlan + "  provide: {endpoint: {rtp: {port: 47998, transport: udp}}}\n"), false},
+		{"candy endpoint port out-of-range rejected", "candy",
+			candy(candyHead + candyPlan + "  provide: {endpoint: {web: {port: 99999}}}\n"), true},
+		{"candy endpoint port zero rejected", "candy",
+			candy(candyHead + candyPlan + "  provide: {endpoint: {web: {port: 0}}}\n"), true},
+		{"candy port list rejected", "candy",
+			candy(candyHead + candyPlan + "  port: [8080]\n"), true},
 		{"candy port_relay out-of-range rejected", "candy",
 			candy(candyHead + candyPlan + "  port_relay: [99999]\n"), true},
 		{"candy port_relay valid accepted", "candy",
@@ -199,11 +203,9 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 			candy(candyHead + candyPlan + "  extract:\n  - source: img:tag\n    path: /a\n    dest: rel\n"), true},
 		{"box a retired version field rejected (closedness)", "box",
 			"name: x\nbase: y\nversion: 2026.150.0000\n", true},
-		// --- cutover #9: box jobs>=1 / stage_parallelism_cap>=1 (replaces validateBuildTunables range) ---
-		{"box jobs zero rejected", "box",
-			"name: x\nbase: y\njobs: 0\n", true},
-		{"box jobs valid accepted", "box",
-			"name: x\nbase: y\njobs: 4\n", false},
+		// The build concurrency is the local document's section.build (D-STORE-15), never a box field.
+		{"box a jobs field rejected (closedness)", "box",
+			"name: x\nbase: y\njobs: 4\n", true},
 		// --- cutover #9: box check_level enum (replaces validateBuildAndDistro check_level) ---
 		{"box bad check_level rejected", "box",
 			"name: x\nbase: y\ncheck_level: verbose\n", true},
