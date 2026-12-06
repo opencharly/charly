@@ -153,9 +153,8 @@ func registerPluginUnitSchema(name string, s PluginSchema) error {
 	// not a new declaration and is idempotent. A plugin re-declaring a def the BASE already
 	// declares is deliberately NOT gated here: a plugin schema must be self-contained (it
 	// may reference no base def), so a host-side WIRE twin is a structural necessity of that
-	// contract, and spec/schema/tunnel.cue documents the live instance (#TunnelConfig /
-	// #TunnelPort, deliberately twinned in candy/plugin-tunnel/schema/tunnel.cue). A
-	// value-based "is the merge a no-op?" allowance would be UNSOUND there — MEASURED:
+	// contract. A value-based "is the merge a no-op?" allowance would be UNSOUND there —
+	// MEASURED:
 	// unifying plugin-matching's own disjunctive defs with themselves is already not
 	// Equals-equal and yields a strictly LOOSER value.
 	if !replay {
