@@ -7,7 +7,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// gpu_shim.go — the in-core SHIM for the operator-dropped GPU-host-DETECTION exception (same
+// gpu_shim.go — the in-core SHIM for the keeper-dropped GPU-host-DETECTION exception (same
 // family as gpu_allocate.go's EXCEPTION-GPU row: no hardware to verify a relocation against).
 // The sysfs/exec detection LOGIC lives in the COMPILED-IN candy/plugin-gpu (verb:gpu); DetectVFIO
 // resolves that provider and Invokes it. The detect-host-devices/ensure-cdi shims +

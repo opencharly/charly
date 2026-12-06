@@ -135,7 +135,7 @@ func scanDirFlag(args []string) string {
 // no-baked-manifest counterpart of discoverBakedPluginWords. A package install serves these
 // words from baked binaries, so they are part of the CLI contract; a dev/worktree build has
 // no baked plugins at all, which used to make every one of them an unknown verb even though
-// the binary itself is what the operator just built. Dispatch stays deferred and lazy:
+// the binary itself is what the user just built. Dispatch stays deferred and lazy:
 // resolveCommandPluginBinary's welded leg host-builds the plugin from the pinned ref on first
 // use, so this only puts the word in the grammar.
 //

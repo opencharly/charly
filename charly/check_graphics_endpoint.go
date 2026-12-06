@@ -83,7 +83,7 @@ func (h *hostVerbResolver) resolveVerbGraphics(kind string) (graphicsEndpoint, e
 	}
 	if rr.Error != "" {
 		// "VM <name> has no <KIND> graphics device declared in vm.yml" → N/A skip (the
-		// display-less GPU operator vs the display-having check bed); else a real error.
+		// user's display-less GPU VM vs the display-having check bed); else a real error.
 		if strings.Contains(rr.Error, noVmDisplayDeviceErr) {
 			return graphicsEndpoint{Skip: true, SkipMessage: fmt.Sprintf("deployment has no %s graphics device", strings.ToUpper(kind))}, nil
 		}

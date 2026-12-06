@@ -225,7 +225,7 @@ See "Authoring an external COMMAND plugin" below.
     external-capable class at build too (alongside verb/kind/deploy/step). The `command` class has no build-time
     leg — a command dispatches at CLI invocation, not at build — and is external-capable THERE via `Invoke(OpRun)`
     (the Placement paragraph above), so EVERY class (kind/verb/deploy/step/builder/command) is external-capable.
-  This is operator-authorized build-time execution of host-built plugin code: a project's composed external
+  This is keeper-authorized build-time execution of host-built plugin code: a project's composed external
   plugins run as host code during its image builds. Detail → `/charly-build:generate` + `/charly-internals:generate-source`.
 
 ## The retired in-charly-module builtin path

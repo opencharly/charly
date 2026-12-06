@@ -144,7 +144,7 @@ func (t *pluginDeployTarget) dispatch(ctx context.Context, req spec.DeployTarget
 // applyParentExecOverride implements the FIX ROUND regression fix (R10 bed-found, S3b
 // follow-up): a NESTED external deploy with no lifecycle hook of its own (a
 // `local:`/`kubernetes:` child under a vm/pod, tree position) must apply INSIDE the parent's
-// venue, never the operator host — mirrors the pre-move former core-resident deploy target's
+// venue, never the user's host — mirrors the pre-move former core-resident deploy target's
 // apply's `else if opts.ParentExec != nil { t.exec = opts.ParentExec }` swap exactly (a lifecycle substrate, vm/pod,
 // composes its OWN nested venue INSIDE PrepareVenue instead, so this override is the non-lifecycle
 // branch only — a no-op when t.hasLifecycle or opts.ParentExec is nil).
@@ -160,8 +160,8 @@ func (t *pluginDeployTarget) dispatch(ctx context.Context, req spec.DeployTarget
 // the dispatch request's VenueJSON, so resolveRootExecutor (candy/plugin-fleet/deploy_target.go)
 // re-materializes the IDENTICAL guest venue instead of falling back to
 // specexec.RootExecutorForDeployNode(req.Node), which — for a nested child carrying no `host:`
-// field of its own — silently defaults to the operator's host ShellExecutor (the bug: every
-// plain-vm nested child's plan/step walk ran on the OPERATOR'S HOST instead of the guest venue).
+// field of its own — silently defaults to the user's host ShellExecutor (the bug: every
+// plain-vm nested child's plan/step walk ran on the USER'S HOST instead of the guest venue).
 //
 // Extracted as its own method (rather than inlined at the one call site) so the ordering
 // invariant — t.exec is ALWAYS mutated together with the returned venue_json, never one without
@@ -178,7 +178,7 @@ func (t *pluginDeployTarget) applyParentExecOverride(opts spec.EmitOpts) json.Ra
 // in-substrate member reaches this target through host_build_deploy_node_del_dispatch.go, which
 // re-derives the SAME ancestor executor chain the add half used and hands it here. Without it the
 // del dispatch carried no VenueJSON, so the plugin re-materialized the venue from
-// specexec.RootExecutorForDeployNode(node) — the OPERATOR'S HOST for a member with no `host:` field
+// specexec.RootExecutorForDeployNode(node) — the USER'S HOST for a member with no `host:` field
 // — and replayed the member's reversible ops (`pacman -R` for a `package:` list) on the workstation
 // while its `add` had landed correctly in the guest (opencharly/charly#765).
 //
@@ -521,7 +521,7 @@ var ErrNotSupportedOnExternal = fmt.Errorf("lifecycle operation not supported on
 // ---------------------------------------------------------------------------
 
 // ResolveTarget returns the UnifiedDeployTarget for `name`, dispatching on the node's canonical
-// target. The node MUST be the dispatch-merged DeployNode (project+operator field-merged deploy
+// target. The node MUST be the dispatch-merged DeployNode (project+user field-merged deploy
 // tree) — the adapter consumes node fields (Nested/Env/ephemeral/disposable) directly
 // and NEVER re-reads them from disk.
 //
@@ -574,7 +574,7 @@ func ResolveTarget(node *spec.DeployNode, name string) (spec.UnifiedDeployTarget
 // out-of-process and connected on demand via ensureDeployProviderConnected — a plugin that failed
 // to load, or a target no connectable candy serves, leaves the registry entry absent). The former
 // is a user error; the latter is a load/connect gap. Conflating them (the former "unknown target" text for both)
-// misdirected the operator during the check-k3s-vm RCA.
+// misdirected the user during the check-k3s-vm RCA.
 //
 // "Known" is the UNION of the CUE resource-kind vocabulary (the canonical pod/vm/… words) and the
 // generated deploy-provider index (a plugin-declared word, e.g. exampledeploy) — both are real

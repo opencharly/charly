@@ -26,7 +26,7 @@ func hostBuildDeployNodeDelDispatch(_ context.Context, req spec.DeployNodeDelDis
 // (applyParentExecOverride), which is what makes an in-substrate nested member deploy INTO its
 // parent's venue. `Del` had no equivalent: the del dispatch carried no VenueJSON at all, so the
 // plugin's resolveRootExecutor (candy/plugin-fleet/deploy_target.go) fell through to
-// specexec.RootExecutorForDeployNode(req.Node) — the OPERATOR'S HOST for a member whose `host:`
+// specexec.RootExecutorForDeployNode(req.Node) — the USER'S HOST for a member whose `host:`
 // field is empty — and replayed the member's reversible ops (a `package:` list's `pacman -R`)
 // against the workstation while its `add` had landed correctly in the guest. charly#765, the third
 // variant of the #627/#680 mechanism; the check bed's cleanup step forks a FRESH
