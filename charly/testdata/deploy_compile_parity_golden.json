@@ -114,7 +114,6 @@
               "yamllint",
               "yq",
               "zoxide",
-              "android-tools",
               "apptainer",
               "apptainer-suid",
               "arch-install-scripts",
@@ -163,7 +162,6 @@
           "yamllint",
           "yq",
           "zoxide",
-          "android-tools",
           "apptainer",
           "apptainer-suid",
           "arch-install-scripts",
@@ -221,7 +219,6 @@
             "yamllint",
             "yq",
             "zoxide",
-            "android-tools",
             "apptainer",
             "apptainer-suid",
             "arch-install-scripts",
@@ -408,21 +405,6 @@
           "kind": "",
           "privileged": false
         }
-      },
-      {
-        "kind": "Op",
-        "scope": 1,
-        "candy_name": "pre-commit",
-        "candy_dir": "${REPO_ROOT}/.parity/candy/pre-commit",
-        "op": {
-          "plugin": "command",
-          "plugin_input": {
-            "command": "cargo install taplo-cli --locked"
-          },
-          "run_as": "${USER}"
-        },
-        "ctx_path": "${REPO_ROOT}/.parity/candy/pre-commit",
-        "resolved_user": "1000"
       }
     ]
   }
