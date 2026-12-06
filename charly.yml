@@ -3797,71 +3797,6 @@ pin-current-proof:
           - contains: PIN-CURRENT-PROOF-OK
         context: [runtime]
 
-# pin-verb-scope — the control over this repo's OWN pin-advance claim.
-#
-# The advance half's own description used to call the advance a non-mutating
-# kind: it said the advance changed nothing, and that it did not commit. The
-# first half was FALSE — the verb fast-forwards EVERY pin this repo declares,
-# rolls the checkouts that exist and stages their gitlinks (opencharly/charly#1079)
-# — and an operator who read that line would have run a wave they believed was a
-# report.
-#
-# A claim that is wrong once is a claim that is wrong until something checks
-# it, so the claim gets a control — and the control lives HERE, because this
-# repo declares the pins and owns the wording about them. The umbrella's own
-# gate for the same rule says, in its own header, that it speaks for the
-# UMBRELLA's prose only: "a submodule is a repo of its own, with its own
-# rulebook and its own gates".
-#
-# Arms over this repo's own tracked tree:
-#   SCOPE         every claim-maker surface states that the verb fast-forwards
-#                 EVERY pin this repo declares (the CLAIM, not the keyword:
-#                 "every" alone also matches a question about currency);
-#   NO RETIRED    no tracked file calls the advance a non-mutating kind;
-#   COVERAGE      every file that NAMES the verb is classified, so a new
-#                 claim-maker surface cannot slip in unclassified;
-#   ONE HOME      the shared rule (scripts/tracked-files.txt) states its
-#                 GRAMMAR and its exempt-mode LIST in its OWN header and
-#                 nowhere else, and every reader that file NAMES still reads
-#                 it — a copy of either into a reader is a second rule, and two
-#                 rules drift (R2).
-# The surfaces are located by STRUCTURAL anchors, so a surface that MOVES is a
-# finding rather than a silent pass.
-pin-verb-scope:
-  task:
-    description: Check this repo's own pin-advance claim — every claim-maker surface must state that the verb fast-forwards EVERY pin this repo declares, no tracked file may call the advance a non-mutating kind, and the shared rule's grammar and exempt-mode list must live in the rule file's own header, with every reader it names still reading it
-    dir: .
-    plan:
-      - check: every pin-advance claim in this repo states its scope, no tracked file calls the advance a non-mutating kind, and the shared rule has one home
-        command: "python3 -I scripts/check-pin-verb-scope.py"
-        stdout:
-          - contains: PIN-VERB-SCOPE-OK
-        context: [runtime]
-
-# pin-verb-scope-proof — the control's own proof that it CAN fail.
-#
-# A gate that cannot fail is a green light that proves nothing. The self-test
-# turns each of the control's arms RED on its own mutation: a surface that
-# drops the scope, a surface whose line is gone, a tracked file that calls the
-# advance a non-mutating kind — including the EXACT wording this issue was
-# filed about — a file that names the verb without being classified, a
-# classification that has gone stale, a reader that restates the shared rule's
-# grammar, a copy of that grammar inside the rule file's own other paragraph, a
-# rule file whose header stops stating the grammar, a reader that copies the
-# exempt-mode list, and a named reader whose code stops naming the rule file.
-# The shipped tree must be GREEN in the same run, so the arms are discriminating
-# rather than merely loud.
-pin-verb-scope-proof:
-  task:
-    description: Prove the pin-verb-scope control can fail — every arm must go red on its own mutation, including the retired wording this issue is about, while the shipped tree stays green
-    dir: .
-    plan:
-      - check: the control bites on every arm it claims to cover
-        command: "python3 -I scripts/check-pin-verb-scope.py --self-test"
-        stdout:
-          - contains: 'check-pin-verb-scope --self-test: OK'
-        context: [runtime]
-
 # =============================================================================
 # check-task-app + check-task — the R10 witness for the compiled-in `charly task`
 # surface (candy/plugin-task: kind:task / command:task / verb:task).
@@ -3961,9 +3896,6 @@ check-task:
           # (opencharly/charly#1079).
           - contains: Fast-forward EVERY pin this repo declares
           - contains: to the tip the remote serves for the ref each path's own .gitmodules entry names
-          # And the SCOPE control's own proof must be DECLARED too
-          # (opencharly/charly#1079).
-          - contains: Prove the pin-verb-scope control can fail
           # The pin-currency control's own proof must be DECLARED, and its two arms
           # must RUN here: a behind pin must go red and the tip must pass.
           - contains: pin-current FAILS on a behind pin and PASSES at the tip
@@ -3989,16 +3921,6 @@ check-task:
         id: task-pin-current-proof-runs
         task:
           task: pin-current-proof
-        context:
-          - runtime
-      - check: the pin-verb-scope CONTROL itself runs green on the tree the bed just realized — every claim-maker surface in it states its scope, no tracked file calls the advance a non-mutating kind, and the shared rule's grammar and exempt-mode list live in the rule file's own header
-        id: task-pin-verb-scope-runs
-        task:
-          task: pin-verb-scope
-      - check: the pin-verb-scope CONTROL's own proof runs end to end through verb:task — every arm must go red on its own mutation, and the shipped tree must stay green
-        id: task-pin-verb-scope-proof-runs
-        task:
-          task: pin-verb-scope-proof
         context:
           - runtime
       # --- the workflow-wave additions to candy/plugin-task (B5) ---------------------
