@@ -394,15 +394,22 @@ func loadRealCandy(repoRoot, name string) (spec.CandyReader, error) {
 	dropScalarHeader(&doc)
 	normalizePackageShorthand(&doc)
 	desugarCommandSugar(&doc)
-	var root map[string]struct {
-		Candy spec.CandyYAML `yaml:"candy"`
-	}
+	// Decode the document's top-level KEYS first, then only the one entity this tool needs.
+	// A fixture may carry non-entity top-level keys (a standalone repo's `import:` list), and a
+	// blanket decode of every key into the entity struct fails on the first sequence value.
+	var root map[string]yaml.Node
 	if err := doc.Decode(&root); err != nil {
 		return nil, fmt.Errorf("decode %s: %w", yamlPath, err)
 	}
-	entry, ok := root[name]
+	node, ok := root[name]
 	if !ok {
 		return nil, fmt.Errorf("%s: no top-level %q entry", yamlPath, name)
+	}
+	var entry struct {
+		Candy spec.CandyYAML `yaml:"candy"`
+	}
+	if err := node.Decode(&entry); err != nil {
+		return nil, fmt.Errorf("decode %s: entry %q: %w", yamlPath, name, err)
 	}
 	ly := entry.Candy
 	m, v, _ := loaderkit.ScanInlineCandy(name, dir, &ly)
