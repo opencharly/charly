@@ -125,53 +125,6 @@ control that keeps them honest is `charly task pin-current`, run by
 *Detail:* the umbrella `AGENTS.md` Part II #3 (pins are gitlinks; producer-first; a pin's
 state is `cur`/`behind`/`blocked-by`/`not-on-the-served-line`).
 
-## The pin-advance claim control
-
-The advance is not a report. The verb fast-forwards every pin this repo declares, rolls
-the checkouts that exist and stages their gitlinks; the one thing it does not do is
-commit. A description that calls the advance a non-mutating kind sends its reader into
-a wave they believe is a report. The control that keeps the claim true lives in this repo,
-because this repo declares the pins and owns the words about them — the umbrella's
-own gate for the same rule says, in its own header, that it speaks for the umbrella's
-prose only.
-
-- **What it asks.** `scripts/check-pin-verb-scope.py` reads this repo's own tracked
-  tree over these arms: **SCOPE** (every claim-maker surface states that the verb
-  fast-forwards EVERY pin this repo declares — the CLAIM, not the keyword, because
-  "every" alone also matches a question about currency), **NO RETIRED CLAIM** (no
-  tracked file calls the advance a non-mutating kind), **COVERAGE** (every file that
-  names the verb is classified, so a new claim-maker surface cannot slip in
-  unclassified) and **ONE HOME** (the shared rule's GRAMMAR and its exempt-mode LIST
-  live in the rule file's OWN header, and every reader that file names still reads
-  it). The surfaces are located by structural anchors, so a surface that moves is a
-  finding, not a silent pass.
-- **It is run two ways.** `charly task pin-verb-scope` runs the control and
-  `charly task pin-verb-scope-proof` runs its own proof; both are steps of the
-  `check-task` C11 bed, and `.github/workflows/pin-verb-scope.yml` runs the control
-  in CI.
-- **The tracked tree is the INDEX, and its exemptions are ONE rule.** The tree is
-  `git ls-files -s -z`: the index decides WHICH files are in scope, and each tracked
-  path's content is read from disk, so the working tree decides WHAT they say. The
-  index modes that are exempt from it live in ONE committed file,
-  `scripts/tracked-files.txt`, which this control and the retired-knob surface
-  control (`charly/retired_build_selector_test.go`) read — so the exemptions have ONE
-  home and no reader can drift on WHICH modes are exempt. Each reader parses
-  that file in its own language, so a copy of the LIST in a reader would be a second
-  list, and two lists drift (C4). That file's own header specifies its grammar, and
-  the ONE HOME arm holds that: the grammar and the LIST live in that header and
-  nowhere else, and every reader the file names still reads it — read the grammar
-  there, never copy it here. Edit that file, never a reader's copy.
-- **The control proves it can fail.** `python3 -I scripts/check-pin-verb-scope.py
-  --self-test` turns each of the arms RED on its own mutation — a surface that drops
-  the scope, a surface whose line is gone, a file that calls the advance a
-  non-mutating kind (including the exact wording this defect carried), a file that
-  names the verb without being classified, a classification that has gone stale, a
-  reader that restates the shared rule's grammar, a copy of that grammar inside the
-  rule file's own other paragraph, a rule file whose header stops stating the
-  grammar, a reader that copies the exempt-mode list, and a named reader whose code
-  stops naming the rule file — while the shipped tree stays GREEN in the same run. A
-  gate that cannot fail is not a gate.
-
 ## Core key rules
 
 - One `charly.yml` generic kind-container uses lowercase hyphenated names and shape-based
