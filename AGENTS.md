@@ -67,6 +67,12 @@ types are generated with `charly task cue-gen` (`cue exp gengotypes` →
 is a no-op; any generation exception requires RCA and a live schema spike. *Detail:*
 `/charly-internals:go`.
 
+`charly/plugins_refs_generated.go` is generated as well, from the corpus at each plugin
+repo's default-branch HEAD. That corpus is a source this checkout does not pin, so
+`scripts/check-generated-clean.sh` RESTORES the file when a build regenerates it
+differently — a stale committed index therefore changes only by a commit that carries the
+generator's own output, never by a build.
+
 ## C10 and the core Go gate
 
 - Build the CalVer-stamped, worktree-local binary with `scripts/bootstrap-charly.sh`, invoke
