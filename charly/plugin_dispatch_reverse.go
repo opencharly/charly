@@ -184,7 +184,7 @@ func (s *executorReverseServer) invokeProvider(ctx context.Context, req *pb.Invo
 	switch class {
 	case ClassVerb:
 		if op.Op == ops.OpRun {
-			// K1-unblock W3 Unit B (operator ruling "path (a)"): a CheckVerbProvider target (a
+			// K1-unblock W3 Unit B (keeper ruling "path (a)"): a CheckVerbProvider target (a
 			// compiled-in/builtin check verb) dispatched for its CHECK PROBE (ops.OpRun, the runtime
 			// check selector — candy/plugin-check/verb_resolver.go) runs via RunVerb with a live
 			// host CheckContext, never the generic Invoke — builtinVerbBase.Invoke is a deliberate

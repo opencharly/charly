@@ -274,7 +274,7 @@ func TestPackagingFullVariantIsComplete(t *testing.T) {
 // from the shipped system project (/etc/charly). sdk/packagekit renders them to
 // /usr/lib/systemd/{system,user}/<name>.service; the per-distro install tests
 // assert the units exist and are disabled (the non-autostarting contract — the
-// operator starts on demand with systemctl start / systemctl --user start).
+// user starts on demand with systemctl start / systemctl --user start).
 func TestPackagingSystemdDeclarations(t *testing.T) {
 	pkg := loadPackaging(t)
 	if len(pkg.Systemd) != 2 {

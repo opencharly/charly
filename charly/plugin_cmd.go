@@ -7,7 +7,7 @@ import (
 )
 
 // PluginInternalCmd is the hidden `__plugin` command group — the plugin
-// server/relay plumbing the registry spawns. Operators never type it; the normal
+// server/relay plumbing the registry spawns. Users never type it; the normal
 // verbs (charly check, charly deploy add, …) drive it invisibly.
 type PluginInternalCmd struct {
 	Serve PluginServeCmd `cmd:"" help:"serve the in-process providers over go-plugin gRPC (internal)"`

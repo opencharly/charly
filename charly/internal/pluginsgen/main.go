@@ -465,7 +465,7 @@ func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, g
 	// out of scope — and the seam that serves it (spec.ProjectLoader.RepoOverrideDir, whose one
 	// implementation lives in plugin-loader's own repo) cannot import anything generated here. The
 	// env var that seam already parses is the only channel both sides share, so a dev build emits
-	// its out-of-process overrides as entries for it; main seeds them, and an operator's own
+	// its out-of-process overrides as entries for it; main seeds them, and a user's own
 	// CHARLY_REPO_OVERRIDE always wins.
 	compiledSet := make(map[string]bool, len(names))
 	for _, n := range names {

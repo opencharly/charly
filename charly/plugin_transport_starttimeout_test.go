@@ -30,7 +30,7 @@ func TestLocalPluginClientConfig_StartTimeoutIsReadinessBound(t *testing.T) {
 
 // TestLocalPluginClientConfig_StartTimeoutHonorsOperatorOverride proves the bound is genuinely
 // configuration-driven rather than a constant that merely happens to match the fallback: an
-// operator raising CHARLY_READINESS_PER_ATTEMPT for a heavy roster must move this bound with it.
+// user raising CHARLY_READINESS_PER_ATTEMPT for a heavy roster must move this bound with it.
 func TestLocalPluginClientConfig_StartTimeoutHonorsOperatorOverride(t *testing.T) {
 	// loadedReadiness caches through a sync.Once, so resolve the override the same way it does
 	// rather than fighting the cache — this asserts the field the config feeds, not the cache.

@@ -710,7 +710,7 @@ arch:
                 # Per-VM SSH keys are delivered at boot via SMBIOS type 11
                 # → systemd-tmpfiles → /home/<user>/.ssh/authorized_keys.
                 # That keeps the rootfs image identity-free (any key holder
-                # of the same image cannot SSH; only the operator with the
+                # of the same image cannot SSH; only the user with the
                 # corresponding private key for THIS VM can).
                 if [ -n "{{.SSHUser}}" ] && [ "{{.SSHUser}}" != "root" ]; then
                   arch-chroot {{.Mnt}} useradd -m -G wheel -s /bin/bash {{.SSHUser}} 2>&1 | grep -v 'already exists' || true
@@ -997,7 +997,7 @@ debian:
                 # Per-VM SSH keys are delivered at boot via SMBIOS type 11
                 # → systemd-tmpfiles → /home/<user>/.ssh/authorized_keys.
                 # Identity-free image: any holder of a different key
-                # cannot SSH; only the operator with the corresponding
+                # cannot SSH; only the user with the corresponding
                 # private key for THIS VM can.
                 if [ -n "{{.SSHUser}}" ] && [ "{{.SSHUser}}" != "root" ]; then
                   chroot {{.Mnt}} useradd -m -G sudo -s /bin/bash {{.SSHUser}} 2>&1 | grep -v 'already exists' || true

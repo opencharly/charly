@@ -105,7 +105,7 @@ func localPluginClientConfig(cmd *exec.Cmd) *plugin.ClientConfig {
 		AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC},
 		AutoMTLS:         true,
 		Logger:           pluginClientLogger(os.Stderr),
-		// A plugin's own stdout/stderr go to charly's, i.e. to the operator's terminal.
+		// A plugin's own stdout/stderr go to charly's, i.e. to the user's terminal.
 		//
 		// go-plugin defaults BOTH to io.Discard (client.go NewClient), so every line a plugin
 		// printed in serve mode vanished. That was survivable while a COMMAND always became the
@@ -130,7 +130,7 @@ func localPluginClientConfig(cmd *exec.Cmd) *plugin.ClientConfig {
 		// per_attempt is the readiness field whose documented meaning is "how long may ONE
 		// attempt at an operation take" (per_attempt_heavy is for a whole multi-probe pass, not a
 		// single spawn), so this reuses the one configured answer rather than adding a second
-		// source of truth: an operator running a heavier roster raises
+		// source of truth: a user running a heavier roster raises
 		// CHARLY_READINESS_PER_ATTEMPT and every wait in the system, this one included, moves
 		// together.
 		StartTimeout: loadedReadiness().PerAttempt,

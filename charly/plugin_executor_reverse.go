@@ -163,7 +163,7 @@ func (s *executorReverseServer) runCapture(ctx context.Context, req *pb.RunReque
 }
 
 // RunInteractive is the F12 LIVE-TTY leg: this server runs IN the charly host process, so
-// s.exec.RunInteractive inherits the host's os.Stdin/os.Stdout/os.Stderr = the OPERATOR's
+// s.exec.RunInteractive inherits the host's os.Stdin/os.Stdout/os.Stderr = the USER's
 // terminal. Stdio never crosses the wire — only the script came in and the exit code goes back.
 // The pod plugin's OpAttach drives it for `charly shell`/`charly cmd`. Not deadlined (the TTY owns
 // its lifetime).
@@ -179,8 +179,8 @@ func (s *executorReverseServer) RunInteractive(ctx context.Context, req *pb.RunR
 }
 
 // RunStream is the F12 LIVE-OUTPUT leg (charly logs --follow): streams stdout/stderr to the
-// operator's terminal (host-held); only script→exit crosses the wire. A `logs --follow`
-// runs for as long as the operator watches (bounded only by the TTY, like RunInteractive),
+// user's terminal (host-held); only script→exit crosses the wire. A `logs --follow`
+// runs for as long as the user watches (bounded only by the TTY, like RunInteractive),
 // so it is heartbeated for its whole duration — otherwise the idle guard would kill a
 // perfectly-progressing quiet stream.
 func (s *executorReverseServer) RunStream(ctx context.Context, req *pb.RunRequest) (*pb.LiveReply, error) {
@@ -357,7 +357,7 @@ func (s *executorReverseServer) runHostStep(ctx context.Context, req *pb.HostSte
 		// reboot, and polls until sshd answers AND the boot_id changed (deterministic, not a
 		// sleep — the SSHExecutor dials fresh each poll, so the post-reboot reconnect is
 		// automatic). On a NON-rebootable venue (target:local host:local/remote) it skips +
-		// notes — a plugin walk NEVER reboots the operator/remote host (the prior in-proc
+		// notes — a plugin walk NEVER reboots the user's/remote host (the prior in-proc
 		// LocalDeployTarget behaviour). RebootStep.Reverse() is empty either way.
 		if !s.rebootable {
 			fmt.Fprintf(os.Stderr, "charly: reboot requested by candy %q skipped on host venue (a plugin walk never reboots a non-VM venue)\n", st.CandyName)
@@ -429,7 +429,7 @@ func (s *executorReverseServer) invokeExternalStep(ctx context.Context, class Pr
 }
 
 // rebootVenueAndWait reboots a charly-owned guest over the executor and waits for it to
-// return, with the operator's readiness bounds. Needed by kernel-module candies (e.g.
+// return, with the user's readiness bounds. Needed by kernel-module candies (e.g.
 // nvidia-open-dkms, k3s-kernel) whose kernel or module only loads on a fresh boot.
 func rebootVenueAndWait(ctx context.Context, exec spec.DeployExecutor, candyName string, opts spec.EmitOpts) error {
 	return rebootAndWait(ctx, exec, candyName, opts, loadedReadiness())

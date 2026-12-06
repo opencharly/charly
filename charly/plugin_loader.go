@@ -914,7 +914,7 @@ func repoOverrideRootFor(repoPath string) (string, bool, error) {
 // baked binary > host build), shared by the two call shapes that reach it: the loader
 // (resolvePluginBinary, whose baked candidate is the leaf-name search) and the external COMMAND
 // dispatch (resolveCommandPluginBinary, whose baked candidate is the .providers manifest hit).
-// The operator pointed repoPath at a working tree, so the served bytes MUST come from it — a
+// The user pointed repoPath at a working tree, so the served bytes MUST come from it — a
 // prebuilt binary silently serving an overridden repo is how a run executes code nobody is
 // editing (#587's discarded-bed-run class, RCA'd in resolvePluginBinary's doc). bypassed names the
 // baked binary this arm outranks ("" when the caller found none), so the bypass is logged LOUDLY
@@ -941,7 +941,7 @@ func overridePluginBinary(ctx context.Context, name, srcDir, repoPath, overrideR
 // host — the baked path is the enabler for running an external plugin INSIDE a deployed
 // container.
 //
-// A LOCAL OVERRIDE outranks the baked search: the operator pointed this plugin's REPO at a
+// A LOCAL OVERRIDE outranks the baked search: the user pointed this plugin's REPO at a
 // working tree, so the bytes served MUST come from that tree — a prebuilt binary silently
 // serving an overridden repo is how a run executes code nobody is editing (the discarded-bed-run
 // class #587 RCA'd, whose first arm was withdrawn for re-parsing the env in core). "Does an
@@ -1118,7 +1118,7 @@ func pluginProvidesReferencedWord(providers []string, refs map[string]struct{}) 
 // deploy). Errors are returned (not swallowed) so a bed asserting a plugin verb fails
 // loudly if its REFERENCED plugin won't load.
 // resolveMergedDeployTree returns the top-level Deploy (deploy-node) map — the merged project
-// charly.yml + per-host operator overlay, ready for dotted-path traversal — the host-side
+// charly.yml + per-host user overlay, ready for dotted-path traversal — the host-side
 // merged-tree read the two remaining check host seams need (deployNodePluginContext below +
 // check_venue_resolve.go's checkVenueExecFromReply). It is not a host-resident sdk/deploykit
 // projection+merge (the incomplete seam a floor-M read must not carry): it drives the
@@ -1133,10 +1133,10 @@ func pluginProvidesReferencedWord(providers []string, refs map[string]struct{}) 
 // deploy-plugins-connect seam), so a PRE-CONNECT caller (deployNodePluginContext feeding
 // loadDeployPlugins BEFORE any out-of-process plugin connects) never recurses.
 //
-// This file imports NO loaderkit (#55 coneA Q2(1) shed): the per-host operator-overlay merge
+// This file imports NO loaderkit (#55 coneA Q2(1) shed): the per-host user-overlay merge
 // (loaderkit.LoadHostDeployConfigViaExecutor + MergeDeployConfigs) that spec.ProjectLoader.LoadUnified
 // does NOT expose (LoadUnified returns the PROJECT-only tree, loadmodel.go Deploy has no overlay
-// field, so repointing to LoadUnified would DROP operator overrides — verified not byte-equivalent)
+// field, so repointing to LoadUnified would DROP user overrides — verified not byte-equivalent)
 // is now reached through the ResolveMergedDeployTree seam method, not a direct loaderkit call.
 // NOT the boundary-law "host-boundary-object" trap: the merge IS a loader mechanism the plugin
 // drives; the shed landed once the seam exposed it.

@@ -460,7 +460,7 @@ func pluginActivityFrom(ctx context.Context) *pluginActivity {
 // wedged plugin must still fail rather than wedge the host forever — an hour-scale
 // bound preserves the #474 guarantee while a 10m bound broke the normal case. The
 // plugin→plugin path keeps the precise IDLE guard (pluginInvokeNoProgress), because it
-// does have a progress signal. Operators on unusual venues still override with
+// does have a progress signal. Users on unusual venues still override with
 // CHARLY_PLUGIN_LEAF_CAP, and the expiry now NAMES the bound and the knob.
 const pluginLeafCapDefault = 2 * time.Hour
 
@@ -513,7 +513,7 @@ const opRebuildDispatch = "rebuild"
 // deploy plugin, and a cold build can go a long time between host-visible legs while
 // buildkitd does the work in ITS detached daemon (the plugin's own child is buildctl,
 // which shows no CPU). On the 90s probe window that dispatch was cancelled mid-build
-// and reached the operator as a bare `signal: killed` (opencharly/charly#1322);
+// and reached the user as a bare `signal: killed` (opencharly/charly#1322);
 // `CHARLY_PLUGIN_NO_PROGRESS=15m` made the same rebuild complete. Scoped to the OP,
 // not the whole deploy class: config/start/stop are fast and keep the probe window.
 func pluginInvokeNoProgressFor(class ProviderClass, op string) time.Duration {
@@ -1012,7 +1012,7 @@ func pluginInvokeErr(ctx context.Context, what string, err error) error {
 // no progress signal to prove it, so the total bound is what stopped it".
 var errPluginLeafCap = errors.New("plugin leaf cap exceeded (a host→plugin leaf call has no host-visible progress to guard on, so the total-duration bound is the only guard; raise it with CHARLY_PLUGIN_LEAF_CAP)")
 
-// leafCapErr makes a leaf-cap expiry IDENTIFY ITSELF. Without this the operator sees
+// leafCapErr makes a leaf-cap expiry IDENTIFY ITSELF. Without this the user sees
 // only `context canceled` / `signal: killed` from inside the plugin's children — where
 // the real cause (a time bound nobody mentioned) is invisible, which is exactly how a
 // cold image build got misread as a crash.
@@ -1033,7 +1033,7 @@ func leafCapErr(ctx context.Context, capped bool, what string, err error) error 
 // Measured: `charly box build strata` (3 GB retrieval + 6.7 GB install) died every time at
 // the 10-minute leaf cap with `context canceled` in buildkitd, and later at the no-progress
 // window while package installation ran inside the daemon. Both bounds are per-VENUE
-// operational limits, not product constants, so they are operator-settable:
+// operational limits, not product constants, so they are user-settable:
 //
 //	CHARLY_PLUGIN_LEAF_CAP     total-duration bound for one host→plugin call (default 2h)
 //	CHARLY_PLUGIN_NO_PROGRESS  no-host-visible-progress window (default: readiness config)
