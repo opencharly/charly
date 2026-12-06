@@ -72,7 +72,7 @@ func hostBuildConnectPlugins(_ context.Context, req spec.ResolvedProjectRequest,
 // D-category static fact baked into the charly binary's embedded charly.yml) — the ONE piece of
 // writeContextIgnore's former host dependency a plugin genuinely cannot read itself (a SEPARATE Go
 // module/binary has no access to charly/charly.yml's //go:embed). Everything else writeContextIgnore
-// needs (cfg.Defaults.ContextIgnore, the write targets) is already plugin-side.
+// needs (the local document's section.build.context_ignore, the write targets) is already plugin-side.
 func hostBuildContextIgnoreBaseline(_ context.Context, _ struct{}, _ buildEngineContext) ([]string, error) {
 	return baselineContextIgnore, nil
 }

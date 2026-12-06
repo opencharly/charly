@@ -50,9 +50,10 @@ import:
     # (`from: eval-vm`) and BringUpMembers dispatches `deploy add` for it, so the
     # project that hosts the bed must compose plugin-deploy-vm or the member
     # deploy refuses with "the vm deploy substrate is not available in this
-    # project" (charly#1083 / run 2026.308.0842). Imports walk in recursively, so
-    # this composes the substrate for the umbrella too.
-    - vmdeploy: '@github.com/opencharly/plugin-deploy-vm:v2026.296.1557'
+    # project". Imports walk in recursively, so this composes the substrate for
+    # the umbrella too. The release reads a VM's ssh port from its deployment's
+    # recorded `ssh` publication (D-PUB-3).
+    - vmdeploy: '@github.com/opencharly/plugin-deploy-vm:v2026.336.2345'
 # Main owns NO boxes after the 2026-06 box inversion — only the shared candy
 # library + the inline check/vm/local/kubernetes orchestration. Discover candies only.
 discover:
@@ -65,45 +66,8 @@ discover:
     # (ScanAllCandy -> findCommandPluginCandy) is the only resolution path it serves.
     - path: tools
       recursive: true
-defaults:
-    platform:
-        - linux/amd64
-    tag: auto
-    registry: ghcr.io/opencharly
-    build:
-        - rpm
-    merge:
-        auto: false
-        max_mb: 128
-    # No defaults.builder: main owns no boxes after the box inversion, so there is
-    # nothing to build multi-stage formats for. Each submodule box declares its own
-    # builder map (arch.arch-builder / fedora.fedora-builder / cachyos via arch).
-    # Build-speed tunables (project-wide). Precedence: CLI flag / env wins,
-    # then these defaults, then a built-in fallback. See /charly-build:build.
-    jobs: 4 # outer: concurrent IMAGE builds per DAG level (--jobs / CHARLY_BUILD_JOBS)
-    stage_parallelism: 0 # inner: stages of ONE build; 0 = auto = min(NCPU, stage_parallelism_cap)
-    stage_parallelism_cap: 4 # ceiling for the auto calc. The builder is BuildKit: the resolved
-    # value is the DAEMON's [worker.oci] max-parallelism
-    # (candy/plugin-build/buildkit.go) — set at daemon START and host-global per uid, so it
-    # applies only when it matches the value the running daemon was started with. 4 is the
-    # sdk's conservative fallback (sdk/buildkit/build_helpers.go) and the value the org's
-    # builds run at today; the podman-era cap of 8 does not carry over to BuildKit.
-    # Heavy directories never COPYed by any Containerfile — merged into the
-    # generated .containerignore/.dockerignore on top of the built-in baseline
-    # (.git, bin, charly, *.md, editor/python/node cache-bust globs).
-    context_ignore:
-        - box
-        - .check
-        - output
-        - dist
-        - pkg
-        - tests
-        - .regression-snapshot
-    cache: image # default build cache mode (image local read / registry read+write)
-    # Reusable-artifact retention (auto-pruned at creation; also via `charly clean`).
-    # 0 disables. See /charly-core:clean.
-    keep_images: 3 # per box: newest 3 distinct images, and at most 3 tags of each
-    keep_check_runs: 3 # newest run dirs to keep per bed/score after `charly check run`
+default:
+    image_registry: ghcr.io/opencharly
 vm:
     vm:
         source:
@@ -122,7 +86,6 @@ vm:
             mode: user
         ssh:
             user: fedora
-            port_auto: true
             key_source: generate
         cloud_init:
             package:
@@ -153,21 +116,12 @@ k3s-vm:
         firmware: bios
         network:
             mode: user
-            # `port_forwards` (plural) is the canonical key — VmNetwork.PortForwards
-            # (yaml:"port_forwards"). The host side is the `auto` sentinel: the host
-            # port is auto-allocated at vm-create (persisted in vm_state, the sibling
-            # of ssh.port_auto), so the two beds sharing this entity (check-k3s-vm +
-            # check-k8s-deploy) never collide on a hardcoded host port — the
-            # concurrent host-port collision this feature removed. k3s_post rewrites the
-            # retrieved kubeconfig's :6443 to the allocated host port from vm_state automatically.
-            port_forwards:
-                - "auto:6443"
+            # The k3s API (guest :6443) is NOT declared here: a template names no host port. Each
+            # deployment of this template provides it as the `k8s-api` endpoint and publishes it
+            # (DESIGN D-PUB-1, D-CAP-3), so the beds sharing this entity each get their own
+            # derived host port; k3s_post rewrites the retrieved kubeconfig's :6443 to it.
         ssh:
-            # port_auto auto-allocates the host SSH port at create (was a fixed
-            # 2225 chosen to dodge collisions — port_auto does that automatically).
-            # This bed is also the R10 for the ssh.port_auto feature: the entire
-            # k3s deploy connects over SSH on the auto-allocated port.
-            port_auto: true
+            # The host ssh port is the deployment's `ssh` publication, derived per deployment.
             key_source: generate
         cloud_init:
             timezone: UTC
@@ -211,7 +165,6 @@ eval-vm:
         machine: q35
         firmware: bios
         ssh:
-            port_auto: true
             key_source: generate
         cloud_init:
             timezone: UTC
@@ -249,7 +202,6 @@ eval-host-vm:
         machine: q35
         firmware: bios
         ssh:
-            port_auto: true
             key_source: generate
         cloud_init:
             timezone: UTC
@@ -283,7 +235,6 @@ charly-vm:
         machine: q35
         firmware: bios
         ssh:
-            port_auto: true
             key_source: generate
         cloud_init:
             timezone: UTC
@@ -548,7 +499,7 @@ kimi:
 # Bed-to-verb coverage map:
 #   check-k3s-vm               (vm)  — kubernetes (all 13 methods) + guest-side
 #                                     file/service/port/process, http via
-#                                     port-forward, the external vm deploy end-to-end
+#                                     the published endpoint, the external vm deploy end-to-end
 #   check-k8s-deploy           (vm)  — the EXTERNALIZED deploy:kubernetes substrate (F1):
 #                                     a k3s VM cluster + a target:kubernetes workload
 #                                     member (check-k8s-deploy-app) applied via the
@@ -566,21 +517,23 @@ kimi:
 check-k3s-vm:
     vm:
         from: k3s-vm
+        # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
+        provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
         disposable: true
         # Cap every check-bed VM: 2 vCPU / 2G RAM is sufficient for all beds.
         cpu: 2
         ram: 2G
         lifecycle: dev
         description: >-
-            Sole deterministic proof of the external-vm-deploy->kubernetes end-to-end path and the full 13-method kubernetes probe surface against a real k3s control plane, and the R10 for ssh.port_auto. A disposable libvirt Arch cloud VM (an auto-allocated host->guest 6443 forward, charly installed post-boot via the vm substrate (EnsureCharlyInGuest)) overlays k3s-server over SSH, then runs guest command/process/port/file probes plus the full kubernetes suite (nodes/wait-nodes/pods/wait-ready/addons/ingressclass/storageclass/raw/service) against its own dedicated per-deploy-domain-scoped cluster context (cluster: "check-k3s-vm-ctx" — task #18: each bed sharing the k3s-vm entity gets its OWN kind:kubernetes profile pinned to its OWN collision-free kubeconfig context, since DEPLOY_NAME cannot distinguish sibling VM beds sharing one entity), an agent-check matching probe, and a host-side charly status --json (status-shows-vm).
+            Sole deterministic proof of the external-vm-deploy->kubernetes end-to-end path and the full 13-method kubernetes probe surface against a real k3s control plane, and the R10 for VM publication. A disposable libvirt Arch cloud VM (its `k8s-api` endpoint published on a derived host port, charly installed post-boot via the vm substrate (EnsureCharlyInGuest)) overlays k3s-server over SSH, then runs guest command/process/port/file probes plus the full kubernetes suite (nodes/wait-nodes/pods/wait-ready/addons/ingressclass/storageclass/raw/service) against its own dedicated per-deploy-domain-scoped cluster context (cluster: "check-k3s-vm-ctx" — task #18: each bed sharing the k3s-vm entity gets its OWN kind:kubernetes profile pinned to its OWN collision-free kubeconfig context, since DEPLOY_NAME cannot distinguish sibling VM beds sharing one entity), an agent-check matching probe, and a host-side charly status --json (status-shows-vm).
         add_candy:
-            - k3s-server
+            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
         env:
-            # The host port is auto-allocated (network.port_forwards: ["auto:6443"]);
-            # k3s_post rewrites the retrieved kubeconfig's :6443 to the allocated host
-            # port from vm_state automatically, so NO hardcoded K3S_KUBECONFIG_SERVER
-            # override is set (a fixed value would force a stale port). K3S_SERVER_HOSTNAME
-            # stays for the tls-san / hostname rewrite.
+            # The host port is this deployment's `k8s-api` publication (derived, D-PUB-3);
+            # k3s_post rewrites the retrieved kubeconfig's :6443 to that published
+            # port automatically, so NO hardcoded K3S_KUBECONFIG_SERVER
+            # override is set: a fixed value could name a port the publication does not. K3S_SERVER_HOSTNAME
+            # sets the tls-san / hostname rewrite.
             K3S_SERVER_HOSTNAME: 127.0.0.1
         install_opts:
             with_service: true
@@ -649,7 +602,10 @@ check-k3s-vm:
                 kube_kind: Deployment
                 namespace: kube-system
                 name: coredns
-              timeout: "180s"
+              # wait-ready polls until Ready, so this timeout IS the poll window. On a cold cluster coredns
+              # is Ready only after its image pull in the guest, so the window is 600s — as for the
+              # kubevirt wait-ready steps.
+              timeout: "600s"
               context: [runtime]
             - check: kubernetes=addons
               id: kv-kubernetes-addons
@@ -737,6 +693,8 @@ check-k3s-vm:
 check-helm-vm:
     vm:
         from: k3s-vm
+        # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
+        provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
         disposable: true
         # Cap every check-bed VM: 2 vCPU / 2G RAM is sufficient for all beds.
         cpu: 2
@@ -745,13 +703,13 @@ check-helm-vm:
         description: >-
             Sole deterministic proof of the out-of-tree plugin-helm end-to-end path: a disposable libvirt Arch cloud VM overlaying k3s-server + the kubernetes toolchain candy (helm at /usr/bin/helm) + the helm-chart candy installs a real chart via the external:helm-release install step (a deploy-context `run: helm-release:` step in the helm-chart candy's plan, lowered to the F3 external step-kind, Invoked over the E3b reverse channel IN-VENUE against the guest's own k3s kubeconfig) and asserts it deployed via the EXEC-based verb:helm (release-exists/status/revision). The kube: readiness steps run against this bed's OWN per-deploy-domain cluster context (cluster: "check-helm-vm-ctx" — task #18: each bed sharing the k3s-vm entity gets its OWN kind:kubernetes profile pinned to its OWN collision-free kubeconfig context).
         add_candy:
-            - k3s-server
+            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
             - kubernetes
-            - helm-chart
+            - '@github.com/opencharly/layer-helm-chart:v2026.314.0706'
         env:
-            # The host port is auto-allocated (network.port_forwards: ["auto:6443"]);
-            # k3s_post rewrites the retrieved kubeconfig's :6443 to the allocated host
-            # port from vm_state automatically, so NO hardcoded K3S_KUBECONFIG_SERVER
+            # The host port is this deployment's `k8s-api` publication (derived, D-PUB-3);
+            # k3s_post rewrites the retrieved kubeconfig's :6443 to that published
+            # port automatically, so NO hardcoded K3S_KUBECONFIG_SERVER
             # override is set. K3S_SERVER_HOSTNAME stays for the tls-san / hostname
             # rewrite.
             K3S_SERVER_HOSTNAME: 127.0.0.1
@@ -825,7 +783,7 @@ check-helm-vm:
 # =============================================================================
 # check-kubevirt-operator — disposable R10 for the KubeVirt + CDI platform install
 # (candy/layer-kubevirt-operator). A disposable libvirt Arch k3s VM (the shared
-# k3s-vm entity + k3s-server, an auto-allocated host->guest 6443 forward) overlays
+# k3s-vm entity + k3s-server, its `k8s-api` endpoint published on a derived host port) overlays
 # kubevirt-operator over SSH: the candy's IN-VENUE run: steps (context: [deploy])
 # fetch the pinned KubeVirt/CDI manifests with curl and apply them with the GUEST's
 # own kubectl against the GUEST's own kubeconfig (/etc/rancher/k3s/k3s.yaml) — the
@@ -857,7 +815,6 @@ check-kubevirt-vm-box:
         firmware: bios
         ssh:
             user: arch
-            port_auto: true
             key_source: generate
         cloud_init:
             timezone: UTC
@@ -887,8 +844,7 @@ check-kubevirt-vm-vmi:
             charly_install:
                 strategy: auto
         description: >-
-            A charly-built VM box (the /disk.qcow2 in-image disk) booted
-            as a KubeVirt containerDisk on the check-kubevirt-vm k3s node.
+            A charly-built VM box (the /disk.qcow2 in-image disk) booted as a KubeVirt containerDisk on the check-kubevirt-vm k3s node.
 # The bed's OWN per-deploy-domain kind:kubernetes profile (task #18). The bed's
 # root is the shared k3s-vm entity, so its context is domain-scoped.
 check-kubevirt-vm-ctx:
@@ -898,22 +854,23 @@ check-kubevirt-vm-ctx:
 check-kubevirt-vm:
     vm:
         from: k3s-vm
+        # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
+        provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
         disposable: true
         cpu: 2
-        # 8G: the 4G node's ~3.8G allocatable could not fit a 2G guest VMI alongside
-        # k3s + KubeVirt + CDI + the virt-* pods (+284MB VMI overhead) — the guest VMI
-        # was Unschedulable "1 Insufficient memory". Host headroom is ample.
+        # 8G: a 4G node's ~3.8G allocatable cannot fit a 2G guest VMI alongside
+        # k3s + KubeVirt + CDI + the virt-* pods (+284MB VMI overhead); the guest VMI
+        # stays Unschedulable ("1 Insufficient memory"). Host headroom is ample.
         ram: 8G
         lifecycle: dev
         add_candy:
-            # Explicit pin: the bare `k3s-server` resolves its version from the catalog's
-            # `vm-k3s-server:v2026.273.2350` pin (K8s v1.31 — ImageVolume alpha/off), which the
-            # layer-k3s v1.37 consumer wave (layer-k3s#4 -> vm-k3s-server#8) did not advance.
-            # Pin the bed's cluster to the tagged K8s v1.37 so the containerDisk VMI reaches Ready.
-            - '@github.com/opencharly/vm-k3s-server:v2026.278.2001'
+            # Explicit pin: the bed's cluster is vm-k3s-server at a tag carrying K8s v1.37,
+            # whose ImageVolume support the containerDisk VMI needs to reach Ready. The bare
+            # `k3s-server` resolves through the catalog's pin, which carries K8s v1.31.
+            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
             - '@github.com/opencharly/layer-kubevirt-operator:v2026.275.1217' # KubeVirt + CDI, in-venue
             - '@github.com/opencharly/layer-kubevirt:v2026.272.0825' # virtctl (client candy)
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.276.1350' # merged: loud kube: resolve + k3s-post fail-loud
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313' # merged: loud kube: resolve + k3s-post fail-loud
             - '@github.com/opencharly/plugin-vm/candy/plugin-vm:v2026.276.1533' # merged: stable :latest box handle the containerDisk ref resolves
             - '@github.com/opencharly/plugin-kubevirt/candy/plugin-kubevirt:v2026.278.1620' # merged: containerDisk delivery + loud resolve + fixed sdk
         env:
@@ -924,7 +881,7 @@ check-kubevirt-vm:
             skip_incompatible: true
             verify: true
         description: >-
-            R10 for the full guest-VM leg: a charly-built VM box (charly vm build --container-disk → /disk.qcow2) retagged to a stable ref (charly vm retag) and booted as a KubeVirt containerDisk on a disposable libvirt Arch k3s VM (the shared k3s-vm entity + k3s-server + layer-kubevirt-operator (KubeVirt + CDI) + layer-kubevirt (virtctl), cpu.mode host-passthrough for nested KVM). The sibling check-kubevirt-vm-guest member (a kubevirt: deploy) delivers the box into the node's containerd (plugin-kubevirt's self-contained PrepareVenue delivery) and applies the VM CR, waiting VMI Ready + AgentConnected. The host-side plan asserts the KubeVirt platform Deployed, the VMI Ready, and the guest agent connected; the guest member's own plan runs in the booted VMI over the managed port-forward. A fresh `charly update` destroy+rebuild+recheck is the R10 gate.
+            R10 for the full guest-VM leg: a charly-built VM box (charly vm build --container-disk → /disk.qcow2) retagged to a stable ref (charly vm retag) and booted as a KubeVirt containerDisk on a disposable libvirt Arch k3s VM (the shared k3s-vm entity + k3s-server + layer-kubevirt-operator (KubeVirt + CDI) + layer-kubevirt (virtctl), cpu.mode host-passthrough for nested KVM). The sibling check-kubevirt-vm-guest member (a kubevirt: deploy) delivers the box into the node's containerd (plugin-kubevirt's self-contained PrepareVenue delivery) and applies the VM CR, waiting VMI Ready + AgentConnected. The host-side plan asserts the KubeVirt platform Deployed, the VMI Ready, and the guest agent connected; the guest member's own plan runs in the booted VMI over its published ssh endpoint. A fresh `charly update` destroy+rebuild+recheck is the R10 gate.
         plan:
             - check: the k3s control plane reports a Ready node before the KubeVirt probes
               id: kvv-wait-nodes
@@ -983,7 +940,7 @@ check-kubevirt-vm:
               context: [runtime]
     # DEPLOY-LEVEL member: the VMI, a kubevirt: deploy of the template. Its own
     # PrepareVenue delivers the built box into the node's containerd and applies the
-    # CR; its plan runs IN the booted guest over the managed port-forward alias.
+    # CR; its plan runs IN the booted guest over the guest's published ssh endpoint.
     check-kubevirt-vm-guest:
         kubevirt:
             from: check-kubevirt-vm-vmi
@@ -1006,23 +963,25 @@ check-kubevirt-vm:
 check-kubevirt-operator:
     vm:
         from: k3s-vm
+        # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
+        provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
         disposable: true
         cpu: 2
         ram: 4G
         lifecycle: dev
         description: >-
-            R10 for candy/layer-kubevirt-operator — the KubeVirt + CDI platform install on a disposable libvirt Arch k3s VM (the shared k3s-vm entity + k3s-server, an auto-allocated host->guest 6443 forward). The candy's IN-VENUE run: steps (context: [deploy]) fetch the pinned KubeVirt operator + CR manifests and the CDI operator + CR manifests with curl and apply them with the GUEST's own kubectl against the GUEST's own kubeconfig (/etc/rancher/k3s/k3s.yaml) — the layer-helm-chart precedent, the platform install owned by the venue it lands in. The bed's own plan then asserts the platform HOST-side over the managed port-forward (its own per-deploy-domain profile, cluster: check-kubevirt-operator-ctx): the VirtualMachine + VirtualMachineInstance CRDs are Established, the virt-handler DaemonSet is Ready on the node, and the KubeVirt CR + the CDI CR report Deployed via the `kubevirt: wait-ready` platform arm. Proves the whole platform leg end-to-end from a real cluster, no mocks.
+            R10 for candy/layer-kubevirt-operator — the KubeVirt + CDI platform install on a disposable libvirt Arch k3s VM (the shared k3s-vm entity + k3s-server, its `k8s-api` endpoint published on a derived host port). The candy's IN-VENUE run: steps (context: [deploy]) fetch the pinned KubeVirt operator + CR manifests and the CDI operator + CR manifests with curl and apply them with the GUEST's own kubectl against the GUEST's own kubeconfig (/etc/rancher/k3s/k3s.yaml) — the layer-helm-chart precedent, the platform install owned by the venue it lands in. The bed's own plan then asserts the platform HOST-side over the published `k8s-api` endpoint (its own per-deploy-domain profile, cluster: check-kubevirt-operator-ctx): the VirtualMachine + VirtualMachineInstance CRDs are Established, the virt-handler DaemonSet is Ready on the node, and the KubeVirt CR + the CDI CR report Deployed via the `kubevirt: wait-ready` platform arm. Proves the whole platform leg end-to-end from a real cluster, no mocks.
         add_candy:
-            # Same explicit pin as check-kubevirt-vm: the bare `k3s-server` would resolve the
-            # catalog's stale vm-k3s-server:v2026.273.2350 (K8s v1.31); pin the tagged v1.37.
-            - '@github.com/opencharly/vm-k3s-server:v2026.278.2001'
+            # The same explicit pin as check-kubevirt-vm: K8s v1.37 for the containerDisk VMI
+            # (the bare `k3s-server` resolves the catalog's K8s v1.31).
+            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
             - '@github.com/opencharly/layer-kubevirt-operator:v2026.275.1217' # the standalone repo (kind-prefixed naming)
             - '@github.com/opencharly/layer-kubevirt:v2026.272.0825' # virtctl (the client candy)
             # The verb providers the bed's plan dispatches: plugin-kube serves `kube:`
             # (the kindcluster bed add_candy's it for the same reason); plugin-kubevirt
             # serves `kubevirt:`. Neither is compiled into charly, so the bed must
             # reference them or the verb resolves "no provider registered".
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.276.1350'
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313'
             - '@github.com/opencharly/plugin-kubevirt/candy/plugin-kubevirt:v2026.278.1620' # containerDisk delivery + loud resolve + fixed sdk (the pin the whole-project reconcile asserts)
         env:
             K3S_SERVER_HOSTNAME: 127.0.0.1
@@ -1109,9 +1068,38 @@ check-kubevirt-operator:
 # (the minimal charly image the deploy:kubernetes substrate deploys), analogous to the
 # kind:local check-*-app templates — not a production box, so it does not breach the
 # "main owns no boxes" inversion (which concerns the shipped image catalog).
+# check-pod-publish-endpoint — a metadata-only candy LAYER that advertises the `page` endpoint
+# (D-PUB-1) at container port 18080. A box inherits its endpoints from its candy chain
+# (schema/box.cue: "A box declares NO port: — its endpoints are inherited from the candy chain"),
+# so check-k8s-deploy-app composes this layer and the check-pod-publish deploy publishes `page` by
+# name. It installs nothing; its `provide.endpoint` IS its content.
+check-pod-publish-endpoint:
+    candy:
+        description: >-
+            Metadata-only layer for the check-pod-publish bed: it advertises the `page` endpoint
+            at container port 18080 (D-PUB-1) so a pod composing it inherits the endpoint and can
+            publish it by name. It installs and runs nothing.
+        provide: {endpoint: {page: {port: 18080, transport: tcp}}}
+        # A candy layer needs install content; compose the os layer the box already carries (the
+        # resolved candy map is keyed by name, so the duplicate reference is one node).
+        candy:
+            - '@github.com/opencharly/pod-os-layer:v2026.272.0226'
+        plan:
+            - check: the base image's os-release is present — this layer installs nothing of its own; its content is the `page` endpoint declaration above
+              id: pod-publish-endpoint-layer
+              file:
+                file: /etc/os-release
+                exists: true
 check-k8s-deploy-app:
     candy:
         base: quay.io/fedora/fedora:43
+        platform:
+            - linux/amd64
+        build:
+            - rpm
+        merge:
+            auto: false
+            max_mb: 128
         description: |-
             Minimal Fedora base box — the check-k8s-deploy bed's target:kubernetes workload
             AND the check-sidecar-pod bed's pod workload. A small charly image whose
@@ -1130,6 +1118,7 @@ check-k8s-deploy-app:
         candy:
             - '@github.com/opencharly/pod-check-keepalive:v2026.274.0621'
             - '@github.com/opencharly/pod-os-layer:v2026.272.0226'
+            - check-pod-publish-endpoint
 # =============================================================================
 # check-k8s-deploy — disposable proof of the EXTERNALIZED deploy:kubernetes SUBSTRATE
 # (F1, candy/plugin-kube serving deploy:kubernetes beside verb:kube). A GROUP bed (the
@@ -1164,10 +1153,12 @@ check-k8s-deploy:
     # and group check-live runs them only after BOTH members are up).
     vm:
         from: k3s-vm
+        # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
+        provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
         add_candy:
-            - k3s-server
+            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
         env:
-            # Host port auto-allocated (port_forwards: ["auto:6443"]); k3s_post
+            # Host port = the `k8s-api` publication (derived, D-PUB-3); k3s_post
             # rewrites the kubeconfig to the allocated port from vm_state
             # automatically — no hardcoded K3S_KUBECONFIG_SERVER (cf. check-k3s-vm).
             K3S_SERVER_HOSTNAME: 127.0.0.1
@@ -1224,7 +1215,7 @@ check-k8s-deploy:
         ram: 2G
         lifecycle: dev
         description: >-
-            R10 for the EXTERNALIZED deploy:kubernetes substrate (F1) — `target: kubernetes` resolves out-of-process to candy/plugin-kube's deploy:kubernetes provider over the E3b reverse channel, not a compiled-in deploy target. A group bed whose control-plane member is the group root's own vm: body (check-k8s-deploy, a disposable libvirt k3s VM over the shared k3s-vm + k3s-server stack, an auto-allocated host->guest 6443 forward) and merges kubeconfig to context vm-check-k8s-deploy (its own per-deploy domain identity, task #18 — collision-free from check-k3s-vm's own context despite sharing the k3s-vm entity); check-k8s-deploy-workload (a target:kubernetes deploy of check-k8s-deploy-app) is brought up second — its host preresolver generates an egress-validated Kustomize tree and its out-of-process plugin runs `kubectl --context vm-check-k8s-deploy apply -k`. The kube: checks (wait-nodes + raw deployments GET + pods) prove the Deployment object landed on the cluster — the externalized substrate applied the workload end-to-end. The pod is not asserted Ready (the local box image is absent from the VM's containerd; image-into-cluster delivery is orthogonal to the substrate).
+            R10 for the EXTERNALIZED deploy:kubernetes substrate (F1) — `target: kubernetes` resolves out-of-process to candy/plugin-kube's deploy:kubernetes provider over the E3b reverse channel, not a compiled-in deploy target. A group bed whose control-plane member is the group root's own vm: body (check-k8s-deploy, a disposable libvirt k3s VM over the shared k3s-vm + k3s-server stack, its `k8s-api` endpoint published on a derived host port) and merges kubeconfig to context vm-check-k8s-deploy (its own per-deploy domain identity, task #18 — collision-free from check-k3s-vm's own context despite sharing the k3s-vm entity); check-k8s-deploy-workload (a target:kubernetes deploy of check-k8s-deploy-app) is brought up second — its host preresolver generates an egress-validated Kustomize tree and its out-of-process plugin runs `kubectl --context vm-check-k8s-deploy apply -k`. The kube: checks (wait-nodes + raw deployments GET + pods) prove the Deployment object landed on the cluster — the externalized substrate applied the workload end-to-end. The pod is not asserted Ready (the local box image is absent from the VM's containerd; image-into-cluster delivery is orthogonal to the substrate).
     # MEMBER 2 (name-sorts second) — the target:kubernetes workload. check-k8s-deploy-app is built
     # locally by the group bed's member-build arm (box build check-k8s-deploy-app), so the host
     # preresolver's ExtractMetadata reads its OCI labels. `from: check-k8s-deploy-cluster-ctx`
@@ -1736,7 +1727,7 @@ charly-cli:
             note: false
             env: {}
             mcp_endpoint: "http://localhost:18765/mcp"
-default:
+verb-benchmark:
     pod:
         agent_provisioned: true
         plan:
@@ -2466,7 +2457,7 @@ check-commands-local:
               context:
                 - runtime
               command:
-                command: "rm -rf /tmp/charly-p15-boxbed && ${CHARLY_BIN} box new project /tmp/charly-p15-boxbed && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed box new candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed candy add-rpm my-candy curl && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed box new box my-box --base quay.io/fedora/fedora:43 --candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed box validate && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed box generate my-box && test -f /tmp/charly-p15-boxbed/.build/my-box/Containerfile"
+                command: "rm -rf /tmp/charly-p15-boxbed && ${CHARLY_BIN} box new project /tmp/charly-p15-boxbed && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed box new candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed candy add-rpm my-candy curl && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed box new box my-box --base quay.io/fedora/fedora:43 --build rpm --candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed box validate && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed box generate my-box && test -f /tmp/charly-p15-boxbed/.build/my-box/Containerfile"
                 in_container: false
             - check: charly box reconcile --remote --dry-run exercises the cached, disk-persisted gitClient().LatestTag path (candy/plugin-box#22, charly#736) on THIS project — the retired raw per-process git ls-remote reintroduced the 90-94 concurrent fanout the cache exists to avoid, and the churn-STABLE way to catch that regression is to require the SECOND --remote run to be served from the persisted cache (no cold "fetching git metadata" burst) and to agree with the first. The step still PRINTS a pin-drift report (the "would rewrite N pin(s)" shape) when upstream has moved; that is upstream's property, refreshed by `charly task ff`, and asserting its ABSENCE made this gate go red the moment any upstream repo published a tag (opencharly/charly#650's class — a gate keyed on a moving external state is a false-red generator). The two invocations run under an ISOLATED cache directory (XDG_CACHE_HOME), because the shared ref cache is mutable by any other charly process on the host — that was this step's last false-red generator, and with an isolated cache the second run is cache-served by construction rather than by luck
               id: box-reconcile-remote-cached
@@ -2526,7 +2517,7 @@ check-commands-local:
                   fi
                   echo BOX-RECONCILE-CACHED-OK
                 in_container: false
-            - check: charly box authoring verbs (set/add-candy/rm-candy/write/cat) dispatch NESTED under the box grammar group and mutate a scratch project's charly.yml byte-faithfully, proving the authoring command plugin (candy/plugin-authoring, command:set/add-candy/rm-candy/write/cat, P14b) owns the yaml.Node candy-list edits (kit.MappingChild / kit.SaveYAMLNodeFile) + the dot-path writer (kit.SetByDotPath) + the project-rooted file escape hatch (resolveProjectFile) host-side — add-candy appends, rm-candy removes (curl absent after), set writes defaults.registry, write+cat round-trip a file. fetch/refresh stay covered by the Go tests + the golden-parity spike (they reenter core over HostBuild("cli") and hit the network, unsuitable for this bed)
+            - check: charly box authoring verbs (set/add-candy/rm-candy/write/cat) dispatch NESTED under the box grammar group and mutate a scratch project's charly.yml byte-faithfully, proving the authoring command plugin (candy/plugin-authoring, command:set/add-candy/rm-candy/write/cat, P14b) owns the yaml.Node candy-list edits (kit.MappingChild / kit.SaveYAMLNodeFile) + the dot-path writer (kit.SetByDotPath) + the project-rooted file escape hatch (resolveProjectFile) host-side — add-candy appends, rm-candy removes (curl absent after), set writes default.image_registry, write+cat round-trip a file. fetch/refresh stay covered by the Go tests + the golden-parity spike (they reenter core over HostBuild("cli") and hit the network, unsuitable for this bed)
               id: box-authoring-dispatches
               exit_status: 0
               stdout:
@@ -2534,7 +2525,7 @@ check-commands-local:
               context:
                 - runtime
               command:
-                command: "rm -rf /tmp/charly-p14b-authoringbed && ${CHARLY_BIN} box new project /tmp/charly-p14b-authoringbed && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box new candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box new box my-box --base quay.io/fedora/fedora:43 --candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box add-candy my-box curl && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box rm-candy my-box curl && ! grep -q '\\- curl' /tmp/charly-p14b-authoringbed/box/my-box/charly.yml && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box set defaults.registry p14b-registry && grep -q 'p14b-registry' /tmp/charly-p14b-authoringbed/charly.yml && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box write hello.txt --content hi-p14b && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box cat hello.txt"
+                command: "rm -rf /tmp/charly-p14b-authoringbed && ${CHARLY_BIN} box new project /tmp/charly-p14b-authoringbed && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box new candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box new box my-box --base quay.io/fedora/fedora:43 --build rpm --candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box add-candy my-box curl && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box rm-candy my-box curl && ! grep -q '\\- curl' /tmp/charly-p14b-authoringbed/box/my-box/charly.yml && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box set default.image_registry p14b-registry && grep -q 'p14b-registry' /tmp/charly-p14b-authoringbed/charly.yml && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box write hello.txt --content hi-p14b && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box cat hello.txt"
                 in_container: false
             - check: charly status exits 0 (table render) AND charly status --json exits 0 emitting a JSON array — proving the externalized status command (candy/plugin-status, command:status, P14a) OWNS the render + the PURE nested overlay and reaches the collectors via InvokeProvider(verb:status-fanout) directly (the "status-substrate" HostBuild seam is DELETED, K-wave 2); FAILS if the externalization broke (unknown-command / seam failure → non-zero exit, or non-array output). P14b EXTENSION — the bed also composes candy/plugin-authoring and exercises the `charly box` AUTHORING verbs (set/add-candy/rm-candy/write/cat, nested under the box grammar group). One step scaffolds a project + box then drives box add-candy/rm-candy (yaml.Node candy-list edits via kit.MappingChild/kit.SaveYAMLNodeFile) + box set (kit.SetByDotPath) + box write/cat (the resolveProjectFile file escape hatch) end-to-end host-side, proving the authoring command plugin OWNS the charly.yml mutation surface with ZERO core reentry (fetch/refresh, which reenter core over HostBuild("cli") + hit the network, stay covered by the Go tests + the golden-parity spike).
               id: status-runs
@@ -2601,18 +2592,7 @@ check-idle-guard-starved:
         disposable: true
         lifecycle: dev
         description: >-
-            R10 for charly#926 / #924 — the idle guard's ATTEMPTED-TOUCH confirmation, proven on a
-            disposable venue in BOTH directions. A disposable kind:local deploy on host: local whose one
-            check step runs the shipped TestIdleGuardStarvedProducerArm on the venue, against the
-            worktree-built binary, with the seam that makes the starved-producer interleaving reachable
-            (CHARLY_PLUGIN_TOUCH_GATE defers a touch's SEND while the producer keeps ATTEMPTING; ZERO in
-            production). The arm drives the real touch/observe/idleBoundedContext code against the #913
-            shape — peer pid=0, a parked peer with no attributable tree, whose only progress source is the
-            real heartbeat producer — and asserts the call SURVIVES every trial, because a grown attempt
-            count at expiry is a live producer. The negative control is this same step re-run against a
-            tree with only the attempt-source hunk reverted from observe(), which must FAIL ten trials of
-            ten. The bed wraps the full R10 contract: it is realized, checked, rebuilt fresh with `charly
-            update`, checked again, and removed.
+            R10 for charly#926 / #924 — the idle guard's ATTEMPTED-TOUCH confirmation, proven on a disposable venue in BOTH directions. A disposable kind:local deploy on host: local whose one check step runs the shipped TestIdleGuardStarvedProducerArm on the venue, against the worktree-built binary, with the seam that makes the starved-producer interleaving reachable (CHARLY_PLUGIN_TOUCH_GATE defers a touch's SEND while the producer keeps ATTEMPTING; ZERO in production). The arm drives the real touch/observe/idleBoundedContext code against the #913 shape — peer pid=0, a parked peer with no attributable tree, whose only progress source is the real heartbeat producer — and asserts the call SURVIVES every trial, because a grown attempt count at expiry is a live producer. The negative control is this same step re-run against a tree with only the attempt-source hunk reverted from observe(), which must FAIL ten trials of ten. The bed wraps the full R10 contract: it is realized, checked, rebuilt fresh with `charly update`, checked again, and removed.
         plan:
             - check: command=the guard SURVIVES a producer that ATTEMPTED progress while nothing was delivered and its watched tree was flat — 10 of 10 trials — so a starved producer is not read as a wedged plugin (the #913 defect, and the assertion the mutated tree fails)
               id: starved-producer-survives
@@ -2671,15 +2651,7 @@ check-loader-flat-import-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Sole R10 witness for the FLAT-import plugin prescan path (charly/plugin_prescan.go's
-            import leg). Validates the committed fixture charly/testdata/flat-import-project: a
-            root charly.yml whose `import:` has a FLAT bare-filename entry (`- flat.yml`); the
-            flat-imported sibling carries BOTH the only pin for the out-of-tree plugin-example-kind
-            plugin AND an `examplekind:` entity it provides. `charly box validate -C <fixture>`
-            proves the flat entry decoded (the prescan ran) AND the flat file's own ref was read
-            (so the plugin kind word registered) — a pre-fix binary fails at parse with "no kind
-            discriminator", and a decode-fix-only binary (flat read removed) ALSO fails, so both
-            halves of the fix are witnessed by this ONE bed.
+            Sole R10 witness for the FLAT-import plugin prescan path (charly/plugin_prescan.go's import leg). Validates the committed fixture charly/testdata/flat-import-project: a root charly.yml whose `import:` has a FLAT bare-filename entry (`- flat.yml`); the flat-imported sibling carries BOTH the only pin for the out-of-tree plugin-example-kind plugin AND an `examplekind:` entity it provides. `charly box validate -C <fixture>` proves the flat entry decoded (the prescan ran) AND the flat file's own ref was read (so the plugin kind word registered) — a pre-fix binary fails at parse with "no kind discriminator", and a decode-fix-only binary (flat read removed) ALSO fails, so both halves of the fix are witnessed by this ONE bed.
         plan:
             - check: a flat import plus a plugin-provided kind validates (both the decode fix and the flat-file read are exercised)
               id: loader-flat-import-validates
@@ -2737,19 +2709,7 @@ check-migrate-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Sole R10 witness for the `command:migrate` DELIVERY (the plugin-migrate pin in
-            charly/go.mod). Step 1 is the negative control: the committed fixture's RETIRED
-            pipeline spelling is refused by this binary's loader, naming `stages: field not
-            allowed` AND `concurrency: field not allowed` — so the fixture is genuinely
-            pre-cutover and a pass later cannot be vacuous. Step 2 copies the fixture to a temp
-            dir, runs `charly migrate`, and asserts the emitted shape (retired keys gone; an
-            intent label `- run: assess` with the verb key as its SIBLING and NO bare
-            `- agent:` sugar; the pooled fan-out lane arm `lanes:` / `batch_size:` / `item_var:`;
-            the fan-out collection arg `prs:` with NO invalid `args.type:`; and the retired
-            per-lane `$pr` REBOUND to the lane item as `$pr.stdout`) and then that the emitted
-            document LOADS (`box validate: OK`, rc=0). A pre-#22 plugin-migrate pin emits bare
-            verb sugar, `args.pr.type: string` and leaves `$pr` unbound, and the same step fails
-            with `plan[0] has no intent keyword`; a current pin passes.
+            Sole R10 witness for the `command:migrate` DELIVERY (the plugin-migrate pin in charly/go.mod). Step 1 is the negative control: the committed fixture's RETIRED pipeline spelling is refused by this binary's loader, naming `stages: field not allowed` AND `concurrency: field not allowed` — so the fixture is genuinely pre-cutover and a pass later cannot be vacuous. Step 2 copies the fixture to a temp dir, runs `charly migrate`, and asserts the emitted shape (retired keys gone; an intent label `- run: assess` with the verb key as its SIBLING and NO bare `- agent:` sugar; the pooled fan-out lane arm `lanes:` / `batch_size:` / `item_var:`; the fan-out collection arg `prs:` with NO invalid `args.type:`; and the retired per-lane `$pr` REBOUND to the lane item as `$pr.stdout`) and then that the emitted document LOADS (`box validate: OK`, rc=0). A pre-#22 plugin-migrate pin emits bare verb sugar, `args.pr.type: string` and leaves `$pr` unbound, and the same step fails with `plan[0] has no intent keyword`; a current pin passes.
         plan:
             - check: the committed fixture's RETIRED pipeline spelling is refused, naming both retired keys (the negative control)
               id: retired-grammar-is-refused
@@ -2888,26 +2848,7 @@ check-plugin-buildcache-local:
         disposable: true
         lifecycle: dev
         description: >-
-            R10 witness for PHASE 1 of the one-store cache wave (charly#896): the plugin
-            build cache is the ONE OCI-Image-Layout store, keyed by D-STORE-4's inputs
-            (module source, go.sum, toolchain, platform) rather than by the absolute
-            source PATH, so the `.stamp` content-stamp sidecar dies by construction and
-            the per-binary lock leaves the cache tree for the runtime root. Three arms
-            against the committed fixture charly/testdata/plugin-buildcache-project,
-            whose out-of-tree `examplekind` candy triggers the loader's host-build arm:
-            a COLD build records exactly one `go build`, a REPEATED build of unchanged
-            source records NONE (observed through a PATH shim — the absence of work,
-            never a success exit), and an edited source records exactly one; a FOURTH
-            arm sets CHARLY_REPO_OVERRIDE for the plugin's repo so the loader's other
-            changed call site, overridePluginBinary, actually executes, and asserts its
-            LOCAL-OVERRIDE provenance plus a build in its own store. The cold arm is the
-            PERMANENT POSITIVE CONTROL: it demonstrates in the same run that the path
-            under test DOES build, so a cache that does nothing cannot pass.
-            The store's payload blob is asserted to exist once and to be the SAME INODE
-            as the view that served the build, and the store tree is asserted to carry
-            no lock and no `.stamp` (the two things this cutover deletes). The subject
-            is out-of-tree and non-welded, and the arms drive `${CHARLY_BIN}`, so the
-            binary under review is what is measured.
+            R10 witness for PHASE 1 of the one-store cache wave (charly#896): the plugin build cache is the ONE OCI-Image-Layout store, keyed by D-STORE-4's inputs (module source, go.sum, toolchain, platform) rather than by the absolute source PATH, so the `.stamp` content-stamp sidecar dies by construction and the per-binary lock leaves the cache tree for the runtime root. Three arms against the committed fixture charly/testdata/plugin-buildcache-project, whose out-of-tree `examplekind` candy triggers the loader's host-build arm: a COLD build records exactly one `go build`, a REPEATED build of unchanged source records NONE (observed through a PATH shim — the absence of work, never a success exit), and an edited source records exactly one; a FOURTH arm sets CHARLY_REPO_OVERRIDE for the plugin's repo so the loader's other changed call site, overridePluginBinary, actually executes, and asserts its LOCAL-OVERRIDE provenance plus a build in its own store. The cold arm is the PERMANENT POSITIVE CONTROL: it demonstrates in the same run that the path under test DOES build, so a cache that does nothing cannot pass. The store's payload blob is asserted to exist once and to be the SAME INODE as the view that served the build, and the store tree is asserted to carry no lock and no `.stamp` (the two things this cutover deletes). The subject is out-of-tree and non-welded, and the arms drive `${CHARLY_BIN}`, so the binary under review is what is measured.
         plan:
             - check: the LOADER's two changed build call sites serve the store's hardlink view — the host-build arm records exactly ONE `go build` cold, NONE on a repeated build of unchanged source, and exactly one more after an edit, while the CHARLY_REPO_OVERRIDE arm logs its LOCAL OVERRIDE provenance and builds into its own store (all measured through a PATH shim that records every go build the cache spawns, plus the store's blob and view counts)
               id: buildcache-arms
@@ -3195,7 +3136,7 @@ check-preflight-local:
 # first). The second assertion is the canary, and it cannot pass while the
 # self-lock stands: the only verb that removes a last tag is `charly clean`, which
 # a bed must not run. Measured live on 2026-08-16 — four generations built, gen1
-# left at rank 3 under keep_images: 3, and NOT reclaimed.
+# left at rank 3 under an image retention of 3, and NOT reclaimed.
 #
 # EXCLUDE THE BUILD'S OWN LOCK FROM THE LIVE COUNT AND THIS BED GOES GREEN. Until
 # then it would assert something the product cannot do, so it stays unbuilt rather
@@ -3211,12 +3152,19 @@ check-retention-app:
     candy:
         enabled: false
         base: quay.io/fedora/fedora:43
+        platform:
+            - linux/amd64
+        build:
+            - rpm
+        merge:
+            auto: false
+            max_mb: 128
         description: |-
             Fixture box for the retention discriminator bed: a minimal Fedora base composing
             check-retention-fixture, whose generation stamp is the only varying content. Built
             repeatedly (four generations plus two `--tag` rebuilds of the third) to construct a
             box group where one image wears three tags and distinct siblings sit behind it — the
-            only shape on which `keep_images`' two ordinals and the pre-fix single tag-row
+            only shape on which the image retention's two ordinals and the pre-fix single tag-row
             ordinal choose differently. Blocked on the post-build prune counting its own
             build-activity lock as live; see the comment above this entry.
         distro:
@@ -3234,6 +3182,13 @@ check-retention-app:
 check-boxload-app:
     candy:
         base: quay.io/fedora/fedora:43
+        platform:
+            - linux/amd64
+        build:
+            - rpm
+        merge:
+            auto: false
+            max_mb: 128
         description: |-
             Fixture box for the `charly box load` bed: a minimal Fedora base composing
             container-nesting (nested rootless podman, zero added capabilities) plus
@@ -3271,6 +3226,40 @@ check-boxload-pod:
               command:
                 command: podman --remote --url unix:///run/user/1000/podman/podman.sock image exists localhost/charly-boxload-probe:latest
                 in_container: true
+# check-pod-publication — disposable R10 for the POD publication surface (D-PUB-1, D-PUB-4): the
+# box provides the `page` endpoint (via check-pod-publish-endpoint, composed into
+# check-k8s-deploy-app) and the deploy publishes it, and `charly status check-pod-publication
+# --json` must carry the RESOLVED publication record `page → 127.0.0.1:41235` (host side from the
+# recorded publication, D-PUB-3) rather than the host-less endpoint fallback (`host_port: 0`, no
+# `host_ip`). Nothing listens on the container port; the assertion is the realized publication,
+# the surface D-PUB-4 names, and it fails if the deploy's `publish:` is not applied to the pod.
+check-pod-publication:
+    pod:
+        image: check-k8s-deploy-app
+        disposable: true
+        lifecycle: dev
+        publish: {page: {port: 41235}}
+        description: >-
+            R10 for the pod publication surface (D-PUB-1/D-PUB-4): a `pod:` deploy that publishes
+            an endpoint its box provides must have that publication REALIZED. The bed reads
+            `charly status check-pod-publication --json` and asserts the resolved port row —
+            `host_ip: 127.0.0.1`, `host_port: 41235`, `container_port: 18080` — which only the
+            recorded publication produces (the host-less endpoint fallback omits `host_ip` and
+            carries `host_port: 0`, D-PUB-3). It fails if the deployment's `publish:` is not
+            applied.
+        plan:
+            - check: the pod's `page` publication is realized at 127.0.0.1:41235 (D-PUB-4) — status carries the recorded publication's port row, not the host-less endpoint fallback
+              id: pod-publish-realized
+              timeout: 300s
+              context:
+                - runtime
+              command:
+                command: ${CHARLY_BIN} status check-pod-publication --json
+                in_container: false
+              stdout:
+                - contains: '"host_ip": "127.0.0.1"'
+                - contains: '"host_port": 41235'
+                - contains: '"container_port": 18080'
 # =============================================================================
 # CC R10 fixture beds (Cutover C task 8 — the member-tree rebuild's R10 witness:
 # `parallel:` whole-member concurrency, the forced-failure drain, and `stage:`
@@ -3305,7 +3294,6 @@ r10-vm:
             mode: user
         ssh:
             user: fedora
-            port_auto: true
             key_source: generate
         cloud_init:
             package:
@@ -3350,11 +3338,7 @@ check-r10-two-vm:
         ram: 2G
         lifecycle: dev
         description: >-
-            CC R10 CASE 1: two-VM-MEMBER bed — the bed root is the PRIMARY VM (member A),
-            and r10-vm-member (member B) is a deploy-level sibling. parallel: true sits on
-            the PRIMARY's kind node (one flag — no per-member duplication), so both members'
-            plans run concurrently as independent Runners (sdk/kit planrun_staged). Both
-            members are recorded: each member's steps land in the venue-keyed summary.
+            CC R10 CASE 1: two-VM-MEMBER bed — the bed root is the PRIMARY VM (member A), and r10-vm-member (member B) is a deploy-level sibling. parallel: true sits on the PRIMARY's kind node (one flag — no per-member duplication), so both members' plans run concurrently as independent Runners (sdk/kit planrun_staged). Both members are recorded: each member's steps land in the venue-keyed summary.
         plan:
             - check: the primary VM member's marker file is present
               id: r10-primary-marker
@@ -3392,11 +3376,7 @@ check-r10-two-vm-fail:
         ram: 2G
         lifecycle: dev
         description: >-
-            CC R10 CASE 2: the FORCED-FAILURE DRAIN twin of check-r10-two-vm. Member A
-            (the primary) completes its plan step; member B (r10-vm-member-fail) has a step
-            FORCED to fail (command=false). The bed must: complete the other member's steps,
-            tear down ALL members on the terminal path, exit 2, and produce a summary that is
-            byte-stable across two consecutive runs (only calver + durations differ).
+            CC R10 CASE 2: the FORCED-FAILURE DRAIN twin of check-r10-two-vm. Member A (the primary) completes its plan step; member B (r10-vm-member-fail) has a step FORCED to fail (command=false). The bed must: complete the other member's steps, tear down ALL members on the terminal path, exit 2, and produce a summary that is byte-stable across two consecutive runs (only calver + durations differ).
         plan:
             - check: the primary VM member's marker file is present (completes despite member B failing)
               id: r10-fail-primary-marker
@@ -3449,15 +3429,7 @@ check-r10-stage:
         ram: 2G
         lifecycle: dev
         description: >-
-            CC R10 CASE 3 (positive): the stage: CROSS-VENUE ORDERING case. Member A
-            (the primary, stage: write) writes a marker ON ITS OWN VENUE; member B
-            (r10-stage-assertor, stage: assert) asserts it FROM THE HOST by dialling the
-            WRITER's resolved identity (the managed charly-check-r10-stage ssh alias — the
-            same identity ${HOST:check-r10-stage:22} resolves to via resolveCheckEndpoint's
-            ssh -L forward). Stage groups execute in first-seen order: stage "write" drains
-            before stage "assert" starts, so the assert only ever runs AFTER the write.
-            parallel:true does not interact with stages (stages dominate) — the proof that
-            the CC stage walk orders cross-venue steps.
+            CC R10 CASE 3 (positive): the stage: CROSS-VENUE ORDERING case. Member A (the primary, stage: write) writes a marker ON ITS OWN VENUE; member B (r10-stage-assertor, stage: assert) asserts it FROM THE HOST by dialling the WRITER's resolved identity (the managed charly-check-r10-stage ssh alias — the same identity ${HOST:check-r10-stage:22} resolves to via resolveCheckEndpoint's ssh -L forward). Stage groups execute in first-seen order: stage "write" drains before stage "assert" starts, so the assert only ever runs AFTER the write. parallel:true does not interact with stages (stages dominate) — the proof that the CC stage walk orders cross-venue steps.
         plan:
             - check: member A writes the cross-venue marker onto its own guest (stage write)
               id: r10-stage-a-writes
@@ -3505,13 +3477,7 @@ check-r10-stage-race:
         ram: 2G
         lifecycle: dev
         description: >-
-            CC R10 CASE 3 (negative control, deterministic): identical member pair to
-            check-r10-stage but WITHOUT stage: fields — and, per the R1 re-design, with the
-            steps in the OPPOSITE walk position: the assert runs FIRST (bed root, host-side
-            in_container:false, dialling the writer member's VM) while the writer runs SECOND
-            (deploy-level vm member). Without stage:, the assert fires before the marker can
-            exist and FAILS deterministically; the write then completes. The stage twin
-            (check-r10-stage) proves the stage: ordering is what makes the positive pass.
+            CC R10 CASE 3 (negative control, deterministic): identical member pair to check-r10-stage but WITHOUT stage: fields — and, per the R1 re-design, with the steps in the OPPOSITE walk position: the assert runs FIRST (bed root, host-side in_container:false, dialling the writer member's VM) while the writer runs SECOND (deploy-level vm member). Without stage:, the assert fires before the marker can exist and FAILS deterministically; the write then completes. The stage twin (check-r10-stage) proves the stage: ordering is what makes the positive pass.
         plan:
             - check: member B asserts the marker from the HOST over the writer member's resolved identity — WITHOUT stage:, this runs FIRST, before the writer member has written anything, and FAILS deterministically
               id: r10-race-b-asserts
@@ -4039,17 +4005,7 @@ check-plugin-requires-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Sole R10 witness of the DECLARED inter-plugin dependency gate (plugin.requires). The
-            fixture candy/plugin-example-require declares TWO peers in its candy manifest —
-            verb:externalprobe (compiled into charly: the resolve branch) and
-            verb:exampledispatchpeer (served out-of-process by candy/plugin-example-dispatch: the
-            on-demand connect branch) — and its examplerequire verb peer-invokes both over the host
-            broker. NO plan references verb:exampledispatchpeer: the gate connects it at LOAD from
-            the authored declaration alone (the manifest is THE source; no sdk.NewMetaWithRequires
-            call, no charly-core change per new plugin) — the run log's plugin-example-dispatch
-            served line is the retained evidence. The step proves the fixture's verb dispatches and
-            peer-invokes BOTH declared peers (a non-optional miss would have failed the bed's load
-            loud). disposable: true authorizes destroy+rebuild.
+            Sole R10 witness of the DECLARED inter-plugin dependency gate (plugin.requires). The fixture candy/plugin-example-require declares TWO peers in its candy manifest — verb:externalprobe (compiled into charly: the resolve branch) and verb:exampledispatchpeer (served out-of-process by candy/plugin-example-dispatch: the on-demand connect branch) — and its examplerequire verb peer-invokes both over the host broker. NO plan references verb:exampledispatchpeer: the gate connects it at LOAD from the authored declaration alone (the manifest is THE source; no sdk.NewMetaWithRequires call, no charly-core change per new plugin) — the run log's plugin-example-dispatch served line is the retained evidence. The step proves the fixture's verb dispatches and peer-invokes BOTH declared peers (a non-optional miss would have failed the bed's load loud). disposable: true authorizes destroy+rebuild.
         plan:
             - check: the examplerequire verb dispatches and PEER-INVOKES both declared peers (verb:externalprobe, compiled in; verb:exampledispatchpeer, connected on demand from the authored declaration) over the host broker — the bed's own load resolved the declaration first (a non-optional miss would have failed it loud), and the run log's plugin-example-dispatch served line shows the gate connected the out-of-process peer although NO plan references its word
               id: examplerequire-dispatches
@@ -4082,7 +4038,7 @@ check-kindcluster:
         disposable: true
         lifecycle: dev
         add_candy:
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.276.1350'
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313'
         description: >-
             Sole R10 witness of the externalized deploy:kindcluster substrate: a disposable local
             Kubernetes-in-Docker cluster provisioned by kind on the user's container engine
@@ -4171,13 +4127,9 @@ check-kindcluster-docker:
         disposable: true
         lifecycle: dev
         add_candy:
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.276.1350'
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313'
         description: >-
-            R10 witness of deploy:kindcluster on the DOCKER engine: a disposable local
-            Kubernetes-in-Docker cluster provisioned by kind on docker, probed with the
-            `kube:` verb against the context kind writes (kind-check-kindcluster-docker).
-            Proves the engine selector reaches kind's KIND_EXPERIMENTAL_PROVIDER and the
-            cluster comes up on docker; teardown is `kind delete cluster`.
+            R10 witness of deploy:kindcluster on the DOCKER engine: a disposable local Kubernetes-in-Docker cluster provisioned by kind on docker, probed with the `kube:` verb against the context kind writes (kind-check-kindcluster-docker). Proves the engine selector reaches kind's KIND_EXPERIMENTAL_PROVIDER and the cluster comes up on docker; teardown is `kind delete cluster`.
         plan:
             - check: the kind cluster exists on the docker engine
               id: kcd-cluster-exists
@@ -4239,17 +4191,9 @@ check-kindcluster-nerdctl:
         disposable: true
         lifecycle: dev
         add_candy:
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.295.1506'
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313'
         description: >-
-            R10 witness of deploy:kindcluster on the ROOTLESS CONTAINERD engine: a
-            disposable local Kubernetes-in-Docker cluster provisioned by kind on rootless
-            containerd through the nerdctl CLI (which requires the rootless containerd
-            precondition the layer-kind candy's kind-engine-prepare applies), probed with
-            the `kube:` verb against the context kind writes
-            (kind-check-kindcluster-nerdctl). Proves the engine selector reaches
-            KIND_EXPERIMENTAL_PROVIDER (nerdctl for the containerd engine) and the cluster
-            comes up on containerd;
-            teardown is `kind delete cluster`.
+            R10 witness of deploy:kindcluster on the ROOTLESS CONTAINERD engine: a disposable local Kubernetes-in-Docker cluster provisioned by kind on rootless containerd through the nerdctl CLI (which requires the rootless containerd precondition the layer-kind candy's kind-engine-prepare applies), probed with the `kube:` verb against the context kind writes (kind-check-kindcluster-nerdctl). Proves the engine selector reaches KIND_EXPERIMENTAL_PROVIDER (nerdctl for the containerd engine) and the cluster comes up on containerd; teardown is `kind delete cluster`.
         plan:
             - check: the kind cluster exists on the containerd engine
               id: kcn-cluster-exists
@@ -4316,16 +4260,10 @@ check-kindcluster-workload:
         disposable: true
         lifecycle: dev
         add_candy:
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.276.1350'
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313'
         image: check-k8s-deploy-app
         description: >-
-            R10 for the deploy:kindcluster WORKLOAD leg + engine-aware image loading: a
-            disposable kind cluster on podman with the locally-built check-k8s-deploy-app
-            image loaded into the kind node (`kind load image-archive`, the podman path)
-            and applied through the shared kubernetes generator (Kustomize). Proves the
-            provider's workload preresolve (resolveWorkloadImage + materializeKustomize)
-            and the engine-aware load + `kubectl apply -k` end to end; the kube: probes
-            assert the workload Deployment object landed.
+            R10 for the deploy:kindcluster WORKLOAD leg + engine-aware image loading: a disposable kind cluster on podman with the locally-built check-k8s-deploy-app image loaded into the kind node (`kind load image-archive`, the podman path) and applied through the shared kubernetes generator (Kustomize). Proves the provider's workload preresolve (resolveWorkloadImage + materializeKustomize) and the engine-aware load + `kubectl apply -k` end to end; the kube: probes assert the workload Deployment object landed.
         plan:
             - check: the kindcluster-workload cluster exists on the podman engine
               id: kwl-cluster-exists
@@ -4392,13 +4330,9 @@ check-kindcluster-lock:
         disposable: true
         lifecycle: dev
         add_candy:
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.276.1350'
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313'
         description: >-
-            R10 regression for charly#680: a disposable kindcluster ROOT (external-in-place)
-            with a deploy-level kindcluster MEMBER. Teardown runs the root's `deploy del`,
-            which holds the ledger lock and forks the member's `deploy del` — the pre-#680
-            deadlock site. A completing teardown proves the lock-inheritance fix on the
-            production propagation path.
+            R10 regression for charly#680: a disposable kindcluster ROOT (external-in-place) with a deploy-level kindcluster MEMBER. Teardown runs the root's `deploy del`, which holds the ledger lock and forks the member's `deploy del` — the pre-#680 deadlock site. A completing teardown proves the lock-inheritance fix on the production propagation path.
         plan:
             - check: the kindcluster-lock cluster exists on the podman engine
               id: kl-cluster-exists
@@ -4420,16 +4354,12 @@ check-kindcluster-lock:
         kindcluster:
             from: check-kindcluster-cluster
             description: >-
-                The deploy-level kindcluster MEMBER of check-kindcluster-lock: on teardown
-                the root's `deploy del` forks this member's `deploy del`, the pre-#680
-                self-deadlock site. Shares the check-kindcluster-cluster template with its
-                root (R3); its own kind cluster name derives from this deploy's name.
+                The deploy-level kindcluster MEMBER of check-kindcluster-lock: on teardown the root's `deploy del` forks this member's `deploy del`, the pre-#680 self-deadlock site. Shares the check-kindcluster-cluster template with its root (R3); its own kind cluster name derives from this deploy's name.
             plan:
                 - check: the lock bed's deploy-level member cluster exists on the podman engine
                   id: kl-member-cluster-exists
                   description: >-
-                    The nested member's own kindcluster came up (its name contains "member"),
-                    so the teardown fork it triggers is the real deadlock site.
+                    The nested member's own kindcluster came up (its name contains "member"), so the teardown fork it triggers is the real deadlock site.
                   context:
                     - runtime
                   exit_status: 0
@@ -4479,21 +4409,7 @@ check-pkg-uninstall:
         ram: 2G
         lifecycle: dev
         description: >-
-            R10 witness for the `{{pkgName .}}` uninstall render (opencharly/charly#667), run
-            INSIDE the disposable eval-host-vm guest. Boots the guest, delivers the pruned
-            check/eval-host-project-pkg-uninstall project, then runs
-            `charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`: the
-            GUEST's charly runs the inner local bed, whose deploy-level member composes a
-            candy pinning charly=2026.268.1917 from the published charly-arch repo. At
-            bring-up-members the member's SystemPackagesStep emits ReverseOpPackageRemove and
-            the production path (candy/plugin-fleet recordDeploy → buildkit.RenderTemplate with
-            TemplateFuncs' `pkgName`) records `pacman -Rs --noconfirm charly` into the ledger's
-            `uninstall_cmd`; at cleanup-members `deploy del <member>` replays it ON THE GUEST.
-            The inner bed's root plan asserts (1) the RENDER — the recorded uninstall_cmd is the
-            BARE `pacman -Rs --noconfirm charly`, NOT `charly=2026.268.1917` (fails on the
-            pre-#667 template) — and (2) the INSTALL — `pacman -Q charly` reports the pinned
-            version. Every side effect (the pinned install, its rendered removal) is confined to
-            the disposable guest; the outer bed's cleanup is `vm destroy`.
+            R10 witness for the `{{pkgName .}}` uninstall render (opencharly/charly#667), run INSIDE the disposable eval-host-vm guest. Boots the guest, delivers the pruned check/eval-host-project-pkg-uninstall project, then runs `charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`: the GUEST's charly runs the inner local bed, whose deploy-level member composes a candy pinning charly=2026.268.1917 from the published charly-arch repo. At bring-up-members the member's SystemPackagesStep emits ReverseOpPackageRemove and the production path (candy/plugin-fleet recordDeploy → buildkit.RenderTemplate with TemplateFuncs' `pkgName`) records `pacman -Rs --noconfirm charly` into the ledger's `uninstall_cmd`; at cleanup-members `deploy del <member>` replays it ON THE GUEST. The inner bed's root plan asserts (1) the RENDER — the recorded uninstall_cmd is the BARE `pacman -Rs --noconfirm charly`, NOT `charly=2026.268.1917` (fails on the pre-#667 template) — and (2) the INSTALL — `pacman -Q charly` reports the pinned version. Every side effect (the pinned install, its rendered removal) is confined to the disposable guest; the outer bed's cleanup is `vm destroy`.
         plan:
             - check: deliver the pruned guest project into the guest project dir (host-side scp over the managed charly-check-pkg-uninstall ssh alias — the domain is named after this DEPLOY, not the eval-host-vm entity)
               id: guest-project-delivered
@@ -4751,7 +4667,7 @@ check-wave-pins:
                       ${CHARLY_BIN} box new project "$P"
                       ${CHARLY_BIN} -C "$P" box new candy my-candy
                       ${CHARLY_BIN} -C "$P" candy add-rpm my-candy curl
-                      ${CHARLY_BIN} -C "$P" box new box my-box --base quay.io/fedora/fedora:43 --candy my-candy
+                      ${CHARLY_BIN} -C "$P" box new box my-box --base quay.io/fedora/fedora:43 --build rpm --candy my-candy
                       ${CHARLY_BIN} -C "$P" box validate
                       ${CHARLY_BIN} -C "$P" box generate my-box
                       test -f "$P/.build/my-box/Containerfile"
@@ -4892,9 +4808,7 @@ seam-proof-candy:
             - name: SEAM_PROOF_TOKEN
               key: charly/seam-proof/token
               description: >-
-                  The seam's proof token. Resolved from the credential store at CONFIG time; when it
-                  is missing everywhere EnsureCandySecret MINTS one, so this bed proves delivery, not
-                  retrieval from a pre-seeded store.
+                The seam's proof token. Resolved from the credential store at CONFIG time; when it is missing everywhere EnsureCandySecret MINTS one, so this bed proves delivery, not retrieval from a pre-seeded store.
         plan:
             - check: the candy declares exactly ONE required secret and adds no services, so its own plan is a no-op that must pass
               id: seam-proof-declared
@@ -4905,6 +4819,13 @@ seam-proof-candy:
 seam-proof-box:
     candy:
         base: quay.io/fedora/fedora:43
+        platform:
+            - linux/amd64
+        build:
+            - rpm
+        merge:
+            auto: false
+            max_mb: 128
         distro: [fedora]   # a LIST of distro names; the composed candy installs its packages with these
         description: |-
             The smallest BOX composing the seam's candy (a box carries base:, a candy carries
@@ -4917,10 +4838,7 @@ seam-proof-box:
 check-seam-proof:
     pod:
         description: >-
-            R10 for the config-time secret seam (plugin-deploy-pod#73): a disposable pod whose box
-            chain authors secret_require:, so the seam's box walk reaches the candy. The check
-            asserts DELIVERY WITHOUT LEAKING — the value's LENGTH only, never the value (a bed log is
-            output, and D-SEC-1 lists output).
+            R10 for the config-time secret seam (plugin-deploy-pod#73): a disposable pod whose box chain authors secret_require:, so the seam's box walk reaches the candy. The check asserts DELIVERY WITHOUT LEAKING — the value's LENGTH only, never the value (a bed log is output, and D-SEC-1 lists output).
         image: seam-proof-box
         disposable: true
         lifecycle: dev
@@ -4961,17 +4879,7 @@ check-repo-cache-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Sole live proof that the --repo resolver reads the ONE cache root, and that each of
-            the three ways of naming it points at the same store: a seeded immutable entry
-            (a fresh root each arm) resolves under $XDG_CACHE_HOME/charly/repos/<repo>@<ref>,
-            under CHARLY_CACHE_DIR/repos/<repo>@<ref>, and through the kept CHARLY_REPO_CACHE
-            override (which names the repos directory itself). The fixture repo exists nowhere,
-            and every arm runs with every github.com clone rewritten to a missing local path,
-            so a PASS can only mean the seeded entry answered — a cache miss fails on the spot
-            instead of reaching the network. The `miss` arm is the control that proves the
-            rewrite is in force: an empty root must attempt that clone and fail. Each arm drives
-            the ONE implementation in scripts/check-repo-cache.sh; only the root it seeds and the
-            variable that names it differ, so a failure names the root.
+            Sole live proof that the --repo resolver reads the ONE cache root, and that each of the three ways of naming it points at the same store: a seeded immutable entry (a fresh root each arm) resolves under $XDG_CACHE_HOME/charly/repos/<repo>@<ref>, under CHARLY_CACHE_DIR/repos/<repo>@<ref>, and through the kept CHARLY_REPO_CACHE override (which names the repos directory itself). The fixture repo exists nowhere, and every arm runs with every github.com clone rewritten to a missing local path, so a PASS can only mean the seeded entry answered — a cache miss fails on the spot instead of reaching the network. The `miss` arm is the control that proves the rewrite is in force: an empty root must attempt that clone and fail. Each arm drives the ONE implementation in scripts/check-repo-cache.sh; only the root it seeds and the variable that names it differ, so a failure names the root.
         plan:
             - check: with no root override, the seeded entry resolves under the XDG cache root
               id: repo-cache-xdg-default
@@ -5028,15 +4936,7 @@ check-nested-overlay:
         disposable: true
         lifecycle: dev
         description: >-
-            Host-build regression guard for the nested-overlay path. Deploys the committed fixture
-            (charly/testdata/nested-overlay) from a FIXED host path: the parent supplies its
-            RESOLVED parent volumes (hostBuildOverlay -> resolveParentVolumes) and the nested child
-            pod's add_candy overlay build must still succeed ON THE HOST — the venue translation
-            applies only to a build that runs through the parent's venue
-            (opencharly/plugin-deploy-pod#122), which `deploy add` is not. A regression in the host
-            prep or in the plugin's venue gate fails this deploy. Requires network (the fixture's
-            fedora-minimal base image and the @github candy refs resolve at build) and nested
-            rootless podman.
+            Host-build regression guard for the nested-overlay path. Deploys the committed fixture (charly/testdata/nested-overlay) from a FIXED host path: the parent supplies its RESOLVED parent volumes (hostBuildOverlay -> resolveParentVolumes) and the nested child pod's add_candy overlay build must still succeed ON THE HOST — the venue translation applies only to a build that runs through the parent's venue (opencharly/plugin-deploy-pod#122), which `deploy add` is not. A regression in the host prep or in the plugin's venue gate fails this deploy. Requires network (the fixture's fedora-minimal base image and the @github candy refs resolve at build) and nested rootless podman.
         plan:
             - check: the nested parent deploys and its child overlay builds through the parent's bind volumes
               id: nested-overlay-builds

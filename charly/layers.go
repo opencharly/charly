@@ -8,11 +8,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// PortSpec shorthand (scalar `8080` / `"tcp:5900"`) is canonicalized to the
-// {port, protocol} struct form by the CUE loader's normalizer (cue_normalize.go,
-// expandPortSpecNode); the custom UnmarshalYAML was deleted in the CUE loader
-// switch (Cutover 1).
-
 // ShellAllowlist enumerates valid per-shell sub-block keys inside `shell:`.
 // Adding a new shell here is a renderer change (new managed-block / drop-in
 // destination); keep in sync with deploy_host_helpers.go shell-detection

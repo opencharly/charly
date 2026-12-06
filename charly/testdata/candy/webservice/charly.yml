@@ -1,8 +1,9 @@
 webservice:
     candy:
-        port:
-            - 8080
-            - 9090
+        provide:
+            endpoint:
+                web: {port: 8080, protocol: http}
+                admin: {port: 9090, protocol: http}
         port_relay:
             - 8080
         route:

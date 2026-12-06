@@ -32,7 +32,10 @@ func dispatchDeployTarget(ctx context.Context, req spec.DeployTargetDispatchRequ
 		return spec.DeployTargetDispatchReply{}, fmt.Errorf("deploy-dispatch %s: marshal request: %w", req.Op, err)
 	}
 	invokeCtx := specexec.ContextWithExecutor(ctx,
-		specexec.NewInProcExecutor(&inprocExecutorClient{srv: &executorReverseServer{exec: exec, build: build, rebootable: rebootable}}))
+		specexec.NewInProcExecutor(&inprocExecutorClient{srv: &executorReverseServer{exec: exec, build: build, rebootable: rebootable,
+			// command:deploy is the generic dispatcher, not the kind's provider: it carries the
+			// deployment's scope onward without owning it (plugin_host_state.go).
+			deployment: &deploymentScope{identity: spec.Ref(req.Name), kind: req.Word}}}))
 	res, err := prov.Invoke(invokeCtx, &Operation{Reserved: "deploy", Op: ops.OpDeployDispatch, Params: reqJSON})
 	if err != nil {
 		return spec.DeployTargetDispatchReply{}, fmt.Errorf("deploy-dispatch %s: deploy plugin: %w", req.Op, err)
