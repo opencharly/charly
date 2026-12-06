@@ -12,7 +12,7 @@ makes a candy a plugin is that block:
 ```yaml
 my-plugin:
   candy:
-    description: |-                 # mandatory (ADE)
+    description: |-                 # mandatory (the candy schema)
       What this plugin provides.
     plugin:
       providers: [verb:myprobe]     # "<class>:<word>" — class ∈ kind|verb|deploy|step|builder|command|build
@@ -21,13 +21,15 @@ my-plugin:
       primary:
         myprobe: marker             # scalar sugar target: `myprobe: hello` == {marker: hello}
     plan:
-      - check: the myprobe verb dispatches and passes   # ADE: ≥1 deterministic check
+      - check: the myprobe verb dispatches and passes   # the candy's own acceptance; optional (D-VAL-1)
         myprobe: { marker: hello }  # the verb sugar — map value = the plugin input verbatim
         context: [runtime]
 ```
 
 A candy with no `plugin:` block is an ordinary candy; one WITH it is a plugin. Full candy authoring surface
-applies (`/charly-image:layer`), including the mandatory `description:` and `plan:`+`check:` (ADE).
+applies (`/charly-image:layer`), including the mandatory `description:` (the candy schema) and
+the ADE `plan:`. A `check:` step is optional: a check is the candy's own acceptance when it has
+one, and a candy without one is proven by the checks of the stacks that compose it (D-VAL-1).
 
 ## Placement — EXTERNAL by default for new plugins
 
