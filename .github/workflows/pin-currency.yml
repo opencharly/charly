@@ -1,11 +1,12 @@
 # The pin-currency control — the gate that stops a BEHIND pin reaching main.
 #
 # WHAT IT ASKS. `charly task pin-current` asks whether every `box/*` gitlink is at the
-# tip of the branch its own `.gitmodules` entry declares, and a pin that is BEHIND
-# FAILS. There is no neglect bound and no age: the old 168 h bound was deleted, so the
-# strict failure replaces the argued one. It consults no tag — currency is a branch
-# question, and a tag marks a merge, not the served tip a gitlink should record. The
-# remedy is `charly task ff`.
+# tip of the branch its own `.gitmodules` entry declares. A pin THIS CHANGE MOVED that
+# is BEHIND FAILS; a behind pin the change did not move is REPORTED, not failed
+# (AGENTS.md Part II #3 — the org's lag after a change started is the pin wave's job,
+# whose remedy is `charly task ff`). The split is carried by CHANGED_SINCE below. There
+# is no neglect bound and no age, and no tag is consulted — currency is a branch
+# question, and a tag marks a merge, not the served tip a gitlink should record.
 #
 # WHY THERE IS NO SCHEDULE. The umbrella's strict pin gate is the org-wide detector of
 # a drift that happened with no PR at all, and a daily red job here would be a second
@@ -63,5 +64,9 @@ jobs:
       - name: The control's own proof — a behind pin must go red, the tip must pass
         run: ./bin/charly task pin-current-proof
 
-      - name: The control — every box/* pin at the tip of the branch its intent names (a behind pin FAILS)
-        run: ./bin/charly task pin-current
+      - name: The control — every box/* pin this change MOVED is current; a behind pin it did not move is reported
+        env:
+          # The commit the pull request started from. A pin unchanged since it is
+          # REPORTED when behind; a pin the change moved must be current or this fails.
+          CHANGED_SINCE: ${{ github.event.pull_request.base.sha }}
+        run: ./bin/charly task pin-current --param CHANGED_SINCE="$CHANGED_SINCE"
