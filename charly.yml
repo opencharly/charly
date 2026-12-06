@@ -1593,11 +1593,9 @@ check-builder-vm:
 # =============================================================================
 # check-group — R10 witness for the member-tree bed shape with an IN-SUBSTRATE
 # nested member (the unroll-group-deploy target spelling, Cutover C task 1). The
-# bed's root is a vm: PRIMARY carrying the group scalars (charly migrate unrolled
-# the targetless `group:` node, a kind the schema no longer defines; the FIRST
-# member, check-group-vm, is this vm: PRIMARY) and the remaining shape is
-# unchanged. The nested check-group-member (a kind:local deploy of check-group-app)
-# stays INSIDE the vm node — tree position, so it deploys in the GUEST — and the marker check authored
+# bed's root is a vm: PRIMARY carrying the group scalars (the FIRST member,
+# check-group-vm, is this vm: PRIMARY) and the remaining shape is unchanged. The nested check-group-member (a kind:local deploy
+# of check-group-app) stays INSIDE the vm node — tree position, so it deploys in the GUEST — and the marker check authored
 # on the member's OWN plan asserts /etc/check-group-marker there: the shape that
 # motivated the parse-guard's declared-fields feed (a member key inside a substrate
 # body must never be misread as a kind discriminator).
