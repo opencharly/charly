@@ -1749,7 +1749,7 @@ systemd-container:
                {{else}} {{end}}systemctl enable {{$unit}}{{end}}
         post_assembly_template: |
             # Container-environment units, masked at BUILD time per
-            # CONTAINERD-IMAGES.md §2 (the lease-image contract):
+            # the lease images of the umbrella's image contract:
             #   * serial-getty@hvc0 — under krun the boot hangs on dev-hvc0.device;
             #     INERT under runc. The krun arm is NOT claimed here (no handler
             #     exists yet, charly#1027), so this is carried as the contract's

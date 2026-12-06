@@ -136,11 +136,8 @@ state is `cur`/`behind`/`blocked-by`/`not-on-the-served-line`).
 
 ## Where things are documented
 
-- The umbrella `AGENTS.md` — the org-wide rulebook (above); the umbrella's `VISION.md` —
-  thesis and direction; its `SOUL.md` — identity; its `GUIDANCE.md` — what to teach about
-  charly and which word is used for whom.
-- `PROGRAM/` — binding program north-star documents (one file per program, named in every
-  spawn brief).
+- The map of the documents in the umbrella `README.md` — every org-level document, what it is
+  for and what it owns: the rulebook, the architecture, the hive spec, the words, the why.
 - `README.md` and current subsystem docs — present behavior and user guidance.
 - The opencharly/marketplace repo — every skill and the full skill index.
 - [opencharly.ai](https://opencharly.ai) — generated from these sources by
