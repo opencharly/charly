@@ -394,26 +394,35 @@ func loadRealCandy(repoRoot, name string) (spec.CandyReader, error) {
 	dropScalarHeader(&doc)
 	normalizePackageShorthand(&doc)
 	desugarCommandSugar(&doc)
-	// Decode the document's top-level KEYS first, then only the one entity this tool needs.
-	// A fixture may carry non-entity top-level keys (a standalone repo's `import:` list), and a
-	// blanket decode of every key into the entity struct fails on the first sequence value.
+	ly, err := decodeEntity(&doc, name, yamlPath)
+	if err != nil {
+		return nil, err
+	}
+	m, v, _ := loaderkit.ScanInlineCandy(name, dir, &ly)
+	return deploykit.NewSpecCandyModel(m, v), nil
+}
+
+// decodeEntity decodes ONE named entity's `candy:` entry from a fixture document.
+//
+// It reads the document's top-level KEYS first, then decodes only the entity it was asked
+// for: a fixture may carry non-entity top-level keys (a standalone repo's `import:` list),
+// and a blanket decode of every key into the entity struct fails on the first sequence value.
+func decodeEntity(doc *yaml.Node, name, yamlPath string) (spec.CandyYAML, error) {
 	var root map[string]yaml.Node
 	if err := doc.Decode(&root); err != nil {
-		return nil, fmt.Errorf("decode %s: %w", yamlPath, err)
+		return spec.CandyYAML{}, fmt.Errorf("decode %s: %w", yamlPath, err)
 	}
 	node, ok := root[name]
 	if !ok {
-		return nil, fmt.Errorf("%s: no top-level %q entry", yamlPath, name)
+		return spec.CandyYAML{}, fmt.Errorf("%s: no top-level %q entry", yamlPath, name)
 	}
 	var entry struct {
 		Candy spec.CandyYAML `yaml:"candy"`
 	}
 	if err := node.Decode(&entry); err != nil {
-		return nil, fmt.Errorf("decode %s: entry %q: %w", yamlPath, name, err)
+		return spec.CandyYAML{}, fmt.Errorf("decode %s: entry %q: %w", yamlPath, name, err)
 	}
-	ly := entry.Candy
-	m, v, _ := loaderkit.ScanInlineCandy(name, dir, &ly)
-	return deploykit.NewSpecCandyModel(m, v), nil
+	return entry.Candy, nil
 }
 
 // normalizePackageShorthand / desugarCommandSugar / isRunStepWithCommandSugar /
