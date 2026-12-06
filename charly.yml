@@ -437,6 +437,7 @@ check-kubevirt-operator-ctx:
     kubernetes:
         box: ""
         kubeconfig_context: vm-check-kubevirt-operator
+
 claude:
     agent:
         description: Anthropic Claude Code CLI — autonomous coding agent.
@@ -958,6 +959,7 @@ check-kubevirt-vm:
     check-kubevirt-vm-boxrun:
         vm:
             from: check-kubevirt-vm-box
+
 check-kubevirt-operator:
     vm:
         from: k3s-vm
@@ -2360,52 +2362,52 @@ check-commands-local:
                 - runtime
               command:
                 command: |
-                    set -eu
-                    # charly#839: the R4a `candy params` verb had no standing witness in the bed roster.
-                    # ONE step, because the four contracts share ONE scratch fixture (R3: the setup is not
-                    # copy-pasted per arm), and because the label above must not claim more than the step
-                    # asserts - each failing arm checks the file name it says it checks.
-                    #
-                    # Exit status is asserted with if/grep -q and NEVER through a pipe: `cmd | grep`
-                    # reports GREP's status, so a piped assertion cannot tell a red gate from a green one -
-                    # the trap codified in the rulebook (opencharly/opencharly#444) after a false rc=0.
-                    d=$(mktemp -d)
-                    trap 'rm -rf "$d"' EXIT
-                    ${CHARLY_BIN} -C "$d" box new project . >/dev/null
-                    ${CHARLY_BIN} -C "$d" box new candy p839 >/dev/null
-                    # `box new candy` alone is NOT enough: `candy params` refuses a candy with no CUE
-                    # schema ("no schema directory at candy/<name>/schema"), so the step authors the
-                    # minimal params-bearing schema itself. Measured while spiking this row.
-                    mkdir -p "$d/candy/p839/schema"
-                    printf '#P839Input: {\n\tName: string\n\tTags?: [...string]\n}\n' > "$d/candy/p839/schema/p839.cue"
-                    f="$d/candy/p839/params/cue_types_gen.go"
-                    out="$d/check.out"
-                    # ARM 1 - generate: the projection is written and carries the schemaretag contract.
-                    ${CHARLY_BIN} -C "$d" candy params p839
-                    test -f "$f"
-                    if grep -n 'json:"' "$f" | grep -v 'yaml:"' | grep -q .; then
-                      echo "a json tag without a yaml tag in $f"; exit 1
-                    fi
-                    grep -q 'yaml:"Name,omitempty" json:"Name"' "$f"
-                    # ARM 2 - current: green.
-                    if ! ${CHARLY_BIN} -C "$d" candy params p839 --check >"$out" 2>&1; then
-                      echo "a current projection failed --check"; cat "$out"; exit 1
-                    fi
-                    grep -q 'is current' "$out"
-                    # ARM 3 - drift: RED, and it NAMES the file.
-                    printf '\n// drift\n' >> "$f"
-                    if ${CHARLY_BIN} -C "$d" candy params p839 --check >"$out" 2>&1; then
-                      echo "a DRIFTED projection passed --check"; cat "$out"; exit 1
-                    fi
-                    grep -q 'is STALE' "$out"
-                    grep -q 'cue_types_gen.go' "$out"
-                    # ARM 4 - missing projection: RED, and it NAMES the file too (the arm the label promises).
-                    rm -f "$f"
-                    if ${CHARLY_BIN} -C "$d" candy params p839 --check >"$out" 2>&1; then
-                      echo "a MISSING projection passed --check"; cat "$out"; exit 1
-                    fi
-                    grep -q 'is missing' "$out"
-                    grep -q 'cue_types_gen.go' "$out"
+                  set -eu
+                  # charly#839: the R4a `candy params` verb had no standing witness in the bed roster.
+                  # ONE step, because the four contracts share ONE scratch fixture (R3: the setup is not
+                  # copy-pasted per arm), and because the label above must not claim more than the step
+                  # asserts - each failing arm checks the file name it says it checks.
+                  #
+                  # Exit status is asserted with if/grep -q and NEVER through a pipe: `cmd | grep`
+                  # reports GREP's status, so a piped assertion cannot tell a red gate from a green one -
+                  # the trap codified in the rulebook (opencharly/opencharly#444) after a false rc=0.
+                  d=$(mktemp -d)
+                  trap 'rm -rf "$d"' EXIT
+                  ${CHARLY_BIN} -C "$d" box new project . >/dev/null
+                  ${CHARLY_BIN} -C "$d" box new candy p839 >/dev/null
+                  # `box new candy` alone is NOT enough: `candy params` refuses a candy with no CUE
+                  # schema ("no schema directory at candy/<name>/schema"), so the step authors the
+                  # minimal params-bearing schema itself. Measured while spiking this row.
+                  mkdir -p "$d/candy/p839/schema"
+                  printf '#P839Input: {\n\tName: string\n\tTags?: [...string]\n}\n' > "$d/candy/p839/schema/p839.cue"
+                  f="$d/candy/p839/params/cue_types_gen.go"
+                  out="$d/check.out"
+                  # ARM 1 - generate: the projection is written and carries the schemaretag contract.
+                  ${CHARLY_BIN} -C "$d" candy params p839
+                  test -f "$f"
+                  if grep -n 'json:"' "$f" | grep -v 'yaml:"' | grep -q .; then
+                    echo "a json tag without a yaml tag in $f"; exit 1
+                  fi
+                  grep -q 'yaml:"Name,omitempty" json:"Name"' "$f"
+                  # ARM 2 - current: green.
+                  if ! ${CHARLY_BIN} -C "$d" candy params p839 --check >"$out" 2>&1; then
+                    echo "a current projection failed --check"; cat "$out"; exit 1
+                  fi
+                  grep -q 'is current' "$out"
+                  # ARM 3 - drift: RED, and it NAMES the file.
+                  printf '\n// drift\n' >> "$f"
+                  if ${CHARLY_BIN} -C "$d" candy params p839 --check >"$out" 2>&1; then
+                    echo "a DRIFTED projection passed --check"; cat "$out"; exit 1
+                  fi
+                  grep -q 'is STALE' "$out"
+                  grep -q 'cue_types_gen.go' "$out"
+                  # ARM 4 - missing projection: RED, and it NAMES the file too (the arm the label promises).
+                  rm -f "$f"
+                  if ${CHARLY_BIN} -C "$d" candy params p839 --check >"$out" 2>&1; then
+                    echo "a MISSING projection passed --check"; cat "$out"; exit 1
+                  fi
+                  grep -q 'is missing' "$out"
+                  grep -q 'cue_types_gen.go' "$out"
             - check: command=charly clean --dry-run exits 0 and prints the would-remove retention report (proving the externalized clean command owns the report + reaches the shared retention engine over the "retention" HostBuild seam, touching nothing)
               id: clean-dry-run-runs
               exit_status: 0
@@ -2451,46 +2453,46 @@ check-commands-local:
                 - runtime
               command:
                 command: |
-                    set -eu
-                    # The ref cache lives under os.UserCacheDir() and is PROCESS-SHARED: any other
-                    # charly process on this host (another session's bed, an operator's build) can
-                    # perturb it between these two invocations, which is a gate keyed on shared
-                    # mutable state — a false-red generator (charly#650). Isolating the cache makes
-                    # the second run cache-served BY CONSTRUCTION, which is what this step has
-                    # always meant to assert.
-                    cache=$(mktemp -d)
-                    trap 'rm -rf "$cache"' EXIT
-                    first=$(XDG_CACHE_HOME=$cache ${CHARLY_BIN} box reconcile --remote --dry-run 2>&1)
-                    printf '%s\n' "$first"
-                    second=$(XDG_CACHE_HOME=$cache ${CHARLY_BIN} box reconcile --remote --dry-run 2>&1)
-                    printf '%s\n' "$second"
-                    if printf '%s' "$second" | grep -q 'fetching git metadata'; then
-                      echo "box reconcile --remote re-probed the remote instead of serving the persisted cache"; exit 1
-                    fi
-                    # The equality below compares the reconcile REPORT, never the loader's own
-                    # preamble. MEASURED (2026-11-18, this host, on BOTH the shipped 2026.321.2122
-                    # binary and the tree under test): the "plugin <name>: served from …" lines
-                    # that precede the report label the SAME project plugin by its short name in
-                    # one run and by its module path in the next, and print in map order — so a
-                    # whole-stdout comparison made this gate red over two runs whose reconcile
-                    # report was byte-identical (68 pin(s), the same list). What the step means by
-                    # "agree with the first" is the report: it begins at the first
-                    # "already reconciled" / "would rewrite N pin(s):" line.
-                    report() { printf '%s\n' "$1" | awk '/^(already reconciled|would rewrite [0-9]+ pin\(s\):)/{on=1} on'; }
-                    report "$first" > "$cache/first.report"
-                    report "$second" > "$cache/second.report"
-                    # EVERY arm names what failed: a bare `test` prints nothing, and a step that
-                    # fails without a word is the class charly#1149 and charly#1141 carry — the run
-                    # cannot say which assertion went red, so the next reader guesses.
-                    if [ ! -s "$cache/first.report" ]; then
-                      echo "the first run printed no reconcile report (want 'already reconciled' or 'would rewrite N pin(s):')"; exit 1
-                    fi
-                    if ! cmp -s "$cache/first.report" "$cache/second.report"; then
-                      echo "the second run's reconcile report differs from the first:"
-                      diff "$cache/first.report" "$cache/second.report" || true
-                      exit 1
-                    fi
-                    echo BOX-RECONCILE-CACHED-OK
+                  set -eu
+                  # The ref cache lives under os.UserCacheDir() and is PROCESS-SHARED: any other
+                  # charly process on this host (another session's bed, an operator's build) can
+                  # perturb it between these two invocations, which is a gate keyed on shared
+                  # mutable state — a false-red generator (charly#650). Isolating the cache makes
+                  # the second run cache-served BY CONSTRUCTION, which is what this step has
+                  # always meant to assert.
+                  cache=$(mktemp -d)
+                  trap 'rm -rf "$cache"' EXIT
+                  first=$(XDG_CACHE_HOME=$cache ${CHARLY_BIN} box reconcile --remote --dry-run 2>&1)
+                  printf '%s\n' "$first"
+                  second=$(XDG_CACHE_HOME=$cache ${CHARLY_BIN} box reconcile --remote --dry-run 2>&1)
+                  printf '%s\n' "$second"
+                  if printf '%s' "$second" | grep -q 'fetching git metadata'; then
+                    echo "box reconcile --remote re-probed the remote instead of serving the persisted cache"; exit 1
+                  fi
+                  # The equality below compares the reconcile REPORT, never the loader's own
+                  # preamble. MEASURED (2026-11-18, this host, on BOTH the shipped 2026.321.2122
+                  # binary and the tree under test): the "plugin <name>: served from …" lines
+                  # that precede the report label the SAME project plugin by its short name in
+                  # one run and by its module path in the next, and print in map order — so a
+                  # whole-stdout comparison made this gate red over two runs whose reconcile
+                  # report was byte-identical (68 pin(s), the same list). What the step means by
+                  # "agree with the first" is the report: it begins at the first
+                  # "already reconciled" / "would rewrite N pin(s):" line.
+                  report() { printf '%s\n' "$1" | awk '/^(already reconciled|would rewrite [0-9]+ pin\(s\):)/{on=1} on'; }
+                  report "$first" > "$cache/first.report"
+                  report "$second" > "$cache/second.report"
+                  # EVERY arm names what failed: a bare `test` prints nothing, and a step that
+                  # fails without a word is the class charly#1149 and charly#1141 carry — the run
+                  # cannot say which assertion went red, so the next reader guesses.
+                  if [ ! -s "$cache/first.report" ]; then
+                    echo "the first run printed no reconcile report (want 'already reconciled' or 'would rewrite N pin(s):')"; exit 1
+                  fi
+                  if ! cmp -s "$cache/first.report" "$cache/second.report"; then
+                    echo "the second run's reconcile report differs from the first:"
+                    diff "$cache/first.report" "$cache/second.report" || true
+                    exit 1
+                  fi
+                  echo BOX-RECONCILE-CACHED-OK
                 in_container: false
             - check: charly box authoring verbs (set/add-candy/rm-candy/write/cat) dispatch NESTED under the box grammar group and mutate a scratch project's charly.yml byte-faithfully, proving the authoring command plugin (candy/plugin-authoring, command:set/add-candy/rm-candy/write/cat, P14b) owns the yaml.Node candy-list edits (kit.MappingChild / kit.SaveYAMLNodeFile) + the dot-path writer (kit.SetByDotPath) + the project-rooted file escape hatch (resolveProjectFile) host-side — add-candy appends, rm-candy removes (curl absent after), set writes default.image_registry, write+cat round-trip a file. fetch/refresh stay covered by the Go tests + the golden-parity spike (they reenter core over HostBuild("cli") and hit the network, unsuitable for this bed)
               id: box-authoring-dispatches
@@ -2579,15 +2581,15 @@ check-idle-guard-starved:
                 - runtime
               command:
                 command: |
-                    set -eu
-                    # The venue's own tree, derived from the binary the check runtime stamped:
-                    # ${CHARLY_BIN} is <repo>/bin/charly, so two levels up is the checkout whose
-                    # charly/ module carries the changed code.
-                    repo=$(cd "$(dirname "${CHARLY_BIN}")/.." && pwd)
-                    cd "$repo/charly"
-                    tmp=$(mktemp -d)
-                    trap 'rm -rf "$tmp"' EXIT
-                    GOTMPDIR=$tmp TMPDIR=$tmp go test . -run '^TestIdleGuardStarvedProducerArm$' -count=1 -v
+                  set -eu
+                  # The venue's own tree, derived from the binary the check runtime stamped:
+                  # ${CHARLY_BIN} is <repo>/bin/charly, so two levels up is the checkout whose
+                  # charly/ module carries the changed code.
+                  repo=$(cd "$(dirname "${CHARLY_BIN}")/.." && pwd)
+                  cd "$repo/charly"
+                  tmp=$(mktemp -d)
+                  trap 'rm -rf "$tmp"' EXIT
+                  GOTMPDIR=$tmp TMPDIR=$tmp go test . -run '^TestIdleGuardStarvedProducerArm$' -count=1 -v
                 in_container: false
 # =================================================================
 # check-loader-flat-import-local — R10 witness for the FLAT-import plugin PRESCAN path.
@@ -2693,15 +2695,15 @@ check-migrate-local:
                 - runtime
               command:
                 command: |
-                    set -eu
-                    d=$(mktemp -d)
-                    trap 'rm -rf "$d"' EXIT
-                    rc=0
-                    ${CHARLY_BIN} -C charly/testdata/migrate-retired-pipeline box validate > "$d/validate.log" 2>&1 || rc=$?
-                    if [ "$rc" -eq 0 ]; then echo "a retired-grammar fixture PASSED validate — the control is vacuous"; cat "$d/validate.log"; exit 1; fi
-                    grep -q 'stages: field not allowed' "$d/validate.log" || { echo "the refusal did not name stages:"; cat "$d/validate.log"; exit 1; }
-                    grep -q 'concurrency: field not allowed' "$d/validate.log" || { echo "the refusal did not name concurrency:"; cat "$d/validate.log"; exit 1; }
-                    exit 0
+                  set -eu
+                  d=$(mktemp -d)
+                  trap 'rm -rf "$d"' EXIT
+                  rc=0
+                  ${CHARLY_BIN} -C charly/testdata/migrate-retired-pipeline box validate > "$d/validate.log" 2>&1 || rc=$?
+                  if [ "$rc" -eq 0 ]; then echo "a retired-grammar fixture PASSED validate — the control is vacuous"; cat "$d/validate.log"; exit 1; fi
+                  grep -q 'stages: field not allowed' "$d/validate.log" || { echo "the refusal did not name stages:"; cat "$d/validate.log"; exit 1; }
+                  grep -q 'concurrency: field not allowed' "$d/validate.log" || { echo "the refusal did not name concurrency:"; cat "$d/validate.log"; exit 1; }
+                  exit 0
             - check: migrate emits an intent-labelled step inside the pooled fan-out arm, drops the invalid args.type, and the emitted document LOADS
               id: migrate-emits-a-loadable-arm
               exit_status: 0
@@ -2709,34 +2711,34 @@ check-migrate-local:
                 - runtime
               command:
                 command: |
-                    set -eu
-                    d=$(mktemp -d)
-                    trap 'rm -rf "$d"' EXIT
-                    cp -a charly/testdata/migrate-retired-pipeline/. "$d/"
-                    rc=0
-                    ${CHARLY_BIN} -C "$d" migrate > "$d/migrate.log" 2>&1 || rc=$?
-                    [ "$rc" -eq 0 ] || { echo "migrate failed rc=$rc"; cat "$d/migrate.log"; exit 1; }
-                    grep -q 'applied pipeline-lobster-syntax' "$d/migrate.log" || { echo "the pipeline reshape did not run"; cat "$d/migrate.log"; exit 1; }
-                    if [ "$(grep -cE '^[[:space:]]*(stages|concurrency):' "$d/charly.yml")" -ne 0 ]; then
-                      echo "the retired grammar survived the reshape"; exit 1
-                    fi
-                    grep -qE '^[[:space:]]*- run: assess$' "$d/charly.yml" || { echo "no intent label on the lifted verb stage"; sed -n '/steps:/,$p' "$d/charly.yml"; exit 1; }
-                    if [ "$(grep -cE '^[[:space:]]*- agent:$' "$d/charly.yml")" -ne 0 ]; then
-                      echo "the lifted verb was emitted as BARE step-level sugar"; sed -n '/steps:/,$p' "$d/charly.yml"; exit 1
-                    fi
-                    grep -qE '^[[:space:]]*item_var: pr$' "$d/charly.yml" || { echo "no pooled fan-out lane arm (item_var)"; sed -n '/steps:/,$p' "$d/charly.yml"; exit 1; }
-                    grep -qE '^[[:space:]]*batch_size: 16$' "$d/charly.yml" || { echo "the lane arm did not carry the concurrency budget"; sed -n '/steps:/,$p' "$d/charly.yml"; exit 1; }
-                    grep -qE '^[[:space:]]*prs:$' "$d/charly.yml" || { echo "the fan-out collection arg is not declared"; sed -n '/args:/,$p' "$d/charly.yml"; exit 1; }
-                    grep -qF '$pr.stdout' "$d/charly.yml" || { echo "the retired per-lane reference was not rebound to the lane item"; sed -n '/steps:/,$p' "$d/charly.yml"; exit 1; }
-                    if [ "$(grep -cE '^[[:space:]]+type: ' "$d/charly.yml")" -ne 0 ]; then
-                      echo "args still carries the invalid type: key"; sed -n '/args:/,$p' "$d/charly.yml"; exit 1
-                    fi
-                    rc=0
-                    ${CHARLY_BIN} -C "$d" box validate > "$d/validate.log" 2>&1 || rc=$?
-                    [ "$rc" -eq 0 ] || { echo "the emitted document does NOT load rc=$rc"; grep -vE '^WARNING' "$d/validate.log" | tail -5; exit 1; }
-                    grep -q 'box validate: OK' "$d/validate.log" || { echo "validate did not report OK"; cat "$d/validate.log"; exit 1; }
-                    grep -q '0 warnings, 0 errors' "$d/validate.log" || { echo "validate reported a warning"; cat "$d/validate.log"; exit 1; }
-                    exit 0
+                  set -eu
+                  d=$(mktemp -d)
+                  trap 'rm -rf "$d"' EXIT
+                  cp -a charly/testdata/migrate-retired-pipeline/. "$d/"
+                  rc=0
+                  ${CHARLY_BIN} -C "$d" migrate > "$d/migrate.log" 2>&1 || rc=$?
+                  [ "$rc" -eq 0 ] || { echo "migrate failed rc=$rc"; cat "$d/migrate.log"; exit 1; }
+                  grep -q 'applied pipeline-lobster-syntax' "$d/migrate.log" || { echo "the pipeline reshape did not run"; cat "$d/migrate.log"; exit 1; }
+                  if [ "$(grep -cE '^[[:space:]]*(stages|concurrency):' "$d/charly.yml")" -ne 0 ]; then
+                    echo "the retired grammar survived the reshape"; exit 1
+                  fi
+                  grep -qE '^[[:space:]]*- run: assess$' "$d/charly.yml" || { echo "no intent label on the lifted verb stage"; sed -n '/steps:/,$p' "$d/charly.yml"; exit 1; }
+                  if [ "$(grep -cE '^[[:space:]]*- agent:$' "$d/charly.yml")" -ne 0 ]; then
+                    echo "the lifted verb was emitted as BARE step-level sugar"; sed -n '/steps:/,$p' "$d/charly.yml"; exit 1
+                  fi
+                  grep -qE '^[[:space:]]*item_var: pr$' "$d/charly.yml" || { echo "no pooled fan-out lane arm (item_var)"; sed -n '/steps:/,$p' "$d/charly.yml"; exit 1; }
+                  grep -qE '^[[:space:]]*batch_size: 16$' "$d/charly.yml" || { echo "the lane arm did not carry the concurrency budget"; sed -n '/steps:/,$p' "$d/charly.yml"; exit 1; }
+                  grep -qE '^[[:space:]]*prs:$' "$d/charly.yml" || { echo "the fan-out collection arg is not declared"; sed -n '/args:/,$p' "$d/charly.yml"; exit 1; }
+                  grep -qF '$pr.stdout' "$d/charly.yml" || { echo "the retired per-lane reference was not rebound to the lane item"; sed -n '/steps:/,$p' "$d/charly.yml"; exit 1; }
+                  if [ "$(grep -cE '^[[:space:]]+type: ' "$d/charly.yml")" -ne 0 ]; then
+                    echo "args still carries the invalid type: key"; sed -n '/args:/,$p' "$d/charly.yml"; exit 1
+                  fi
+                  rc=0
+                  ${CHARLY_BIN} -C "$d" box validate > "$d/validate.log" 2>&1 || rc=$?
+                  [ "$rc" -eq 0 ] || { echo "the emitted document does NOT load rc=$rc"; grep -vE '^WARNING' "$d/validate.log" | tail -5; exit 1; }
+                  grep -q 'box validate: OK' "$d/validate.log" || { echo "validate did not report OK"; cat "$d/validate.log"; exit 1; }
+                  grep -q '0 warnings, 0 errors' "$d/validate.log" || { echo "validate reported a warning"; cat "$d/validate.log"; exit 1; }
+                  exit 0
 # =================================================================
 # check-plugin-buildcache-local — R10 witness for PHASE 1 of the one-store
 # cache wave (charly#896): the plugin build cache is the ONE OCI-Image-Layout
@@ -2835,203 +2837,203 @@ check-plugin-buildcache-local:
               timeout: 1800s
               command:
                 command: |
-                    set -eu
-                    # The bed's own scratch space. Every arm's cache root is private and inside it.
-                    work="$(mktemp -d)"
-                    cache_dir="${work}/cache"
-                    trap 'rm -rf "${work}"' EXIT
+                  set -eu
+                  # The bed's own scratch space. Every arm's cache root is private and inside it.
+                  work="$(mktemp -d)"
+                  cache_dir="${work}/cache"
+                  trap 'rm -rf "${work}"' EXIT
 
-                    # AN OBSERVATION SHIM, first on PATH: every `go build` the cache issues is
-                    # RECORDED, then delegated to the real go. This is the instrument — the bed
-                    # counts WORK, never exit codes.
-                    shim="${work}/shim"
-                    mkdir -p "${shim}"
-                    # The REAL toolchain binary, never a wrapper: `command -v go` can name a version
-                    # manager's shim (mise, asdf, goenv) that re-resolves `go` through PATH, finds
-                    # THIS shim first, and fails every build with a recursion error
-                    # (opencharly/charly#1138). GOROOT names the toolchain itself.
-                    real_go="$(go env GOROOT)/bin/go"
-                    build_log="${work}/gobuilds.log"
-                    : > "${build_log}"
-                    cat > "${shim}/go" <<SHIM
-                    #!/bin/sh
-                    for a in "\$@"; do
-                      if [ "\$a" = "build" ]; then
-                        echo "go build" >> "${build_log}"
-                        break
-                      fi
-                    done
-                    exec "${real_go}" "\$@"
-                    SHIM
-                    chmod 0755 "${shim}/go"
-                    count_builds() { wc -l < "${build_log}" | tr -d ' '; }
-
-                    # THE SCRATCH PROJECT, AND WHY ITS PATH IS STABLE ACROSS ARMS.
-                    #
-                    # The arms drive ONE copy of the fixture at a FIXED path and run it three times.
-                    # That stability is the measurement, not a convenience: the pre-cutover cache
-                    # keyed its output filename by the ABSOLUTE source path
-                    # (`<safeName>-<sha256(abs srcDir)[:8]>`), so a per-arm temp path would give every
-                    # arm a DIFFERENT filename, force a rebuild every time, and make a "second build
-                    # hits" assertion unprovable-and-unfalsifiable — it would fail on the old code for
-                    # the wrong reason and pass on new code that was still path-keyed. Holding the path
-                    # fixed tests what the cutover actually claims: the key is over the source CONTENT.
-                    #
-                    # The fixture is resolved from the repo tree the bed ships in (the runner's cwd is
-                    # the project root), exactly as check-loader-flat-import-local does.
-                    fixture="charly/testdata/plugin-buildcache-project"
-                    test -d "${fixture}" || { echo "FAIL: fixture ${fixture} not found from $(pwd)" >&2; exit 1; }
-                    proj="${work}/proj"
-                    mkdir -p "${proj}/candy"
-                    cp -a "${fixture}/charly.yml" "${proj}/charly.yml"
-                    cp -a "${fixture}/candy/plugin-example-kind" "${proj}/candy/"
-
-                    # A PRIVATE cache root for the run — nothing outside the step's temp dir is written
-                    # by the arms (D-STORE-8).
-                    export CHARLY_CACHE_DIR="${cache_dir}"
-
-                    # run_arm <arm-name> — drive `box validate` on the scratch project. This reaches
-                    # the plugin prescan and therefore the loader's host-build arm for a REFERENCED
-                    # out-of-tree word. ${CHARLY_BIN} is the binary under review (the runtime check-var
-                    # resolver stamps the active binary), and the shim is first on PATH so every
-                    # `go build` it spawns is RECORDED.
-                    run_arm() {
-                      ( cd "${proj}" && PATH="$shim:$PATH" "${CHARLY_BIN}" box validate >"${work}/arm-$1.log" 2>&1 ) || {
-                        echo "FAIL: arm $1 ('box validate' on the fixture) exited non-zero:" >&2
-                        tail -20 "${work}/arm-$1.log" >&2
-                        exit 1
-                      }
-                    }
-
-                    # --- ARM 1: COLD. Must MISS and build: the PERMANENT POSITIVE CONTROL ---
-                    # This arm is what makes the two assertions below meaningful: it proves, in this
-                    # very run, that the chosen path DOES build. A cache that does nothing cannot
-                    # produce it.
-                    run_arm cold
-                    cold_after="$(count_builds)"
-                    # The positive control counts SUCCESSFUL work: a build that ran and failed is
-                    # warn-skipped by the loader, so `box validate` still exits 0, and an attempt
-                    # would otherwise count as a build (opencharly/charly#1138).
-                    if grep -q 'provider build/connect failed' "${work}/arm-cold.log"; then
-                      echo "FAIL: the COLD arm's plugin build FAILED, so it is no positive control:" >&2
-                      grep 'provider build/connect failed' "${work}/arm-cold.log" >&2
-                      exit 1
+                  # AN OBSERVATION SHIM, first on PATH: every `go build` the cache issues is
+                  # RECORDED, then delegated to the real go. This is the instrument — the bed
+                  # counts WORK, never exit codes.
+                  shim="${work}/shim"
+                  mkdir -p "${shim}"
+                  # The REAL toolchain binary, never a wrapper: `command -v go` can name a version
+                  # manager's shim (mise, asdf, goenv) that re-resolves `go` through PATH, finds
+                  # THIS shim first, and fails every build with a recursion error
+                  # (opencharly/charly#1138). GOROOT names the toolchain itself.
+                  real_go="$(go env GOROOT)/bin/go"
+                  build_log="${work}/gobuilds.log"
+                  : > "${build_log}"
+                  cat > "${shim}/go" <<SHIM
+                  #!/bin/sh
+                  for a in "\$@"; do
+                    if [ "\$a" = "build" ]; then
+                      echo "go build" >> "${build_log}"
+                      break
                     fi
-                    if [ "${cold_after}" -lt 1 ]; then
-                      echo "FAIL: the COLD arm issued no 'go build' (${cold_after}) — the path under test does not build, so neither the hit nor the miss assertion below would mean anything" >&2
-                      exit 1
-                    fi
+                  done
+                  exec "${real_go}" "\$@"
+                  SHIM
+                  chmod 0755 "${shim}/go"
+                  count_builds() { wc -l < "${build_log}" | tr -d ' '; }
 
-                    # --- ARM 2: SAME source, SAME path. Must HIT: zero further builds ---------
-                    run_arm warm
-                    warm_after="$(count_builds)"
-                    if [ "${warm_after}" != "${cold_after}" ]; then
-                      echo "FAIL: the second build of UNCHANGED source re-ran 'go build' (${cold_after} -> ${warm_after}) — the store did not hit" >&2
-                      exit 1
-                    fi
+                  # THE SCRATCH PROJECT, AND WHY ITS PATH IS STABLE ACROSS ARMS.
+                  #
+                  # The arms drive ONE copy of the fixture at a FIXED path and run it three times.
+                  # That stability is the measurement, not a convenience: the pre-cutover cache
+                  # keyed its output filename by the ABSOLUTE source path
+                  # (`<safeName>-<sha256(abs srcDir)[:8]>`), so a per-arm temp path would give every
+                  # arm a DIFFERENT filename, force a rebuild every time, and make a "second build
+                  # hits" assertion unprovable-and-unfalsifiable — it would fail on the old code for
+                  # the wrong reason and pass on new code that was still path-keyed. Holding the path
+                  # fixed tests what the cutover actually claims: the key is over the source CONTENT.
+                  #
+                  # The fixture is resolved from the repo tree the bed ships in (the runner's cwd is
+                  # the project root), exactly as check-loader-flat-import-local does.
+                  fixture="charly/testdata/plugin-buildcache-project"
+                  test -d "${fixture}" || { echo "FAIL: fixture ${fixture} not found from $(pwd)" >&2; exit 1; }
+                  proj="${work}/proj"
+                  mkdir -p "${proj}/candy"
+                  cp -a "${fixture}/charly.yml" "${proj}/charly.yml"
+                  cp -a "${fixture}/candy/plugin-example-kind" "${proj}/candy/"
 
-                    # --- ARM 3: EDITED source, SAME path. Must MISS: exactly one further build ---
-                    # The edit lands on the project the NEXT arm validates; editing any other copy
-                    # would leave the measured source unchanged and let a content-blind key pass.
-                    printf '\n// cache-invalidating edit (plugin-buildcache bed)\n' >> "${proj}/candy/plugin-example-kind/plugin.go"
-                    run_arm edited
-                    edited_after="$(count_builds)"
-                    if [ "${edited_after}" -le "${warm_after}" ]; then
-                      echo "FAIL: an EDITED source did not invalidate the store (${warm_after} -> ${edited_after}) — a key that ignores content is not a content-addressed cache" >&2
-                      exit 1
-                    fi
+                  # A PRIVATE cache root for the run — nothing outside the step's temp dir is written
+                  # by the arms (D-STORE-8).
+                  export CHARLY_CACHE_DIR="${cache_dir}"
 
-                    # --- CORROBORATION: the store really holds content-addressed bytes ---
-                    # This is the assertion that FAILS on the pre-cutover code, and it is the one that
-                    # makes the bed coverage of THIS change rather than of plugin building in general:
-                    # the old cluster wrote `~/.cache/charly/plugins/<safeName>-<sourceTag>` with a
-                    # `.lock` and a `.stamp` BESIDE the binary, so it produced no store tree at all.
-                    store="${cache_dir}/plugin-build"
-                    blobs="$(find "${store}/blobs" -type f 2>/dev/null | wc -l | tr -d ' ')"
-                    if [ "${blobs}" -lt 2 ]; then
-                      echo "FAIL: the store at ${store} holds ${blobs} blob file(s) — too few for a payload plus an entry manifest (the build did not go through the content-addressed store)" >&2
-                      find "${cache_dir}" -maxdepth 2 >&2 || true
-                      exit 1
-                    fi
-                    views="$(find "${store}/views" -type f 2>/dev/null | wc -l | tr -d ' ')"
-                    if [ "${views}" -lt 1 ]; then
-                      echo "FAIL: the store at ${store} holds no view — the build produced no servable binary" >&2
-                      exit 1
-                    fi
-
-                    # --- THE DELETIONS, asserted POSITIVELY in the store tree ---------
-                    # The cutover removes the per-binary lock from the cache and the `.stamp` sidecar
-                    # entirely (freshness IS the key now). Assert their absence HERE, in the store the
-                    # run just wrote, so the claim is about bytes on disk.
-                    if find "${store}" \( -name '*.lock' -o -name 'locks' \) -print -quit | grep -q .; then
-                      echo "FAIL: the store tree ${store} carries a lock — locks are not cache items (homes rule)" >&2
-                      find "${store}" \( -name '*.lock' -o -name 'locks' \) >&2
-                      exit 1
-                    fi
-                    if find "${store}" -name '*.stamp' -print -quit | grep -q .; then
-                      echo "FAIL: the store tree ${store} carries a .stamp sidecar — it dies with this cutover (freshness IS the key)" >&2
-                      exit 1
-                    fi
-
-                    # --- THE VIEW SHARES THE PAYLOAD'S INODE (the bytes exist ONCE) -----
-                    # `nlink >= 2` is the observable of a hardlink view: the caller execs the view, and
-                    # the same bytes are the store's blob — never a copy.
-                    linked=0
-                    for v in "${store}/views"/*; do
-                      [ -e "${v}" ] || continue
-                      nl="$(stat -c %h "${v}" 2>/dev/null || echo 1)"
-                      if [ "${nl}" -ge 2 ]; then linked=$((linked + 1)); fi
-                    done
-                    if [ "${linked}" -lt 1 ]; then
-                      echo "FAIL: no view under ${store}/views has a second hardlink — the bytes were copied, not linked, so they do not exist once" >&2
-                      exit 1
-                    fi
-
-                    # --- ARM 4: CHARLY_REPO_OVERRIDE — the loader's OTHER changed call site ---------
-                    # overridePluginBinary is a changed path in this cutover, and arms 1-3 never
-                    # reach it (no override is set, so resolvePluginBinary never takes the override
-                    # arm). Setting an override for the plugin's REPO is the ONLY thing that routes
-                    # the resolve through it. Two assertions make the arm ATTRIBUTABLE rather than
-                    # assumed: the run log must name the LOCAL OVERRIDE provenance (a run that
-                    # silently took the plain host-build path cannot pass), and the override's build
-                    # must land in its own store's view dir (so it went through buildcache.Build
-                    # too). A FRESH private cache makes it a cold build, so the log line is proven
-                    # by work done rather than by a cached provenance print.
-                    override_cache="${work}/cache-override"
-                    override_proj="${work}/proj-override"
-                    override_root="${work}/override-root"
-                    mkdir -p "${override_proj}/candy" "${override_root}/candy"
-                    cp -a "${fixture}/charly.yml" "${override_proj}/charly.yml"
-                    cp -a "${fixture}/candy/plugin-example-kind" "${override_proj}/candy/"
-                    cp -a "${fixture}/candy/plugin-example-kind" "${override_root}/candy/"
-                    override_before="$(count_builds)"
-                    ( cd "${override_proj}" \
-                        && CHARLY_CACHE_DIR="${override_cache}" \
-                           CHARLY_REPO_OVERRIDE="github.com/opencharly/plugin-example-kind=${override_root}" \
-                           PATH="$shim:$PATH" "${CHARLY_BIN}" box validate >"${work}/arm-override.log" 2>&1 ) || {
-                      echo "FAIL: the CHARLY_REPO_OVERRIDE arm ('box validate') exited non-zero:" >&2
-                      tail -20 "${work}/arm-override.log" >&2
+                  # run_arm <arm-name> — drive `box validate` on the scratch project. This reaches
+                  # the plugin prescan and therefore the loader's host-build arm for a REFERENCED
+                  # out-of-tree word. ${CHARLY_BIN} is the binary under review (the runtime check-var
+                  # resolver stamps the active binary), and the shim is first on PATH so every
+                  # `go build` it spawns is RECORDED.
+                  run_arm() {
+                    ( cd "${proj}" && PATH="$shim:$PATH" "${CHARLY_BIN}" box validate >"${work}/arm-$1.log" 2>&1 ) || {
+                      echo "FAIL: arm $1 ('box validate' on the fixture) exited non-zero:" >&2
+                      tail -20 "${work}/arm-$1.log" >&2
                       exit 1
                     }
-                    override_after="$(count_builds)"
-                    if [ "${override_after}" -le "${override_before}" ]; then
-                      echo "FAIL: with CHARLY_REPO_OVERRIDE set for the plugin's repo, NO 'go build' ran (${override_before} -> ${override_after}) — overridePluginBinary was not exercised" >&2
-                      tail -20 "${work}/arm-override.log" >&2
-                      exit 1
-                    fi
-                    if ! grep -q 'using LOCAL OVERRIDE' "${work}/arm-override.log"; then
-                      echo "FAIL: the override arm logged no LOCAL OVERRIDE provenance — it fell back to a plain host build, so overridePluginBinary is still unproven" >&2
-                      tail -20 "${work}/arm-override.log" >&2
-                      exit 1
-                    fi
-                    override_store="${override_cache}/plugin-build"
-                    override_views="$(find "${override_store}/views" -type f 2>/dev/null | wc -l | tr -d ' ')"
-                    if [ "${override_views}" -lt 1 ]; then
-                      echo "FAIL: the override arm built nothing into its store's view dir (${override_store}/views) — it did not go through buildcache.Build" >&2
-                      exit 1
-                    fi
+                  }
 
-                    echo "BUILDCACHE-ARMS-OK cold_builds=${cold_after} warm_builds=${warm_after} edited_builds=${edited_after} override_builds=$((override_after - override_before)) blobs=${blobs} views=${views} linked=${linked} override_views=${override_views}"
+                  # --- ARM 1: COLD. Must MISS and build: the PERMANENT POSITIVE CONTROL ---
+                  # This arm is what makes the two assertions below meaningful: it proves, in this
+                  # very run, that the chosen path DOES build. A cache that does nothing cannot
+                  # produce it.
+                  run_arm cold
+                  cold_after="$(count_builds)"
+                  # The positive control counts SUCCESSFUL work: a build that ran and failed is
+                  # warn-skipped by the loader, so `box validate` still exits 0, and an attempt
+                  # would otherwise count as a build (opencharly/charly#1138).
+                  if grep -q 'provider build/connect failed' "${work}/arm-cold.log"; then
+                    echo "FAIL: the COLD arm's plugin build FAILED, so it is no positive control:" >&2
+                    grep 'provider build/connect failed' "${work}/arm-cold.log" >&2
+                    exit 1
+                  fi
+                  if [ "${cold_after}" -lt 1 ]; then
+                    echo "FAIL: the COLD arm issued no 'go build' (${cold_after}) — the path under test does not build, so neither the hit nor the miss assertion below would mean anything" >&2
+                    exit 1
+                  fi
+
+                  # --- ARM 2: SAME source, SAME path. Must HIT: zero further builds ---------
+                  run_arm warm
+                  warm_after="$(count_builds)"
+                  if [ "${warm_after}" != "${cold_after}" ]; then
+                    echo "FAIL: the second build of UNCHANGED source re-ran 'go build' (${cold_after} -> ${warm_after}) — the store did not hit" >&2
+                    exit 1
+                  fi
+
+                  # --- ARM 3: EDITED source, SAME path. Must MISS: exactly one further build ---
+                  # The edit lands on the project the NEXT arm validates; editing any other copy
+                  # would leave the measured source unchanged and let a content-blind key pass.
+                  printf '\n// cache-invalidating edit (plugin-buildcache bed)\n' >> "${proj}/candy/plugin-example-kind/plugin.go"
+                  run_arm edited
+                  edited_after="$(count_builds)"
+                  if [ "${edited_after}" -le "${warm_after}" ]; then
+                    echo "FAIL: an EDITED source did not invalidate the store (${warm_after} -> ${edited_after}) — a key that ignores content is not a content-addressed cache" >&2
+                    exit 1
+                  fi
+
+                  # --- CORROBORATION: the store really holds content-addressed bytes ---
+                  # This is the assertion that FAILS on the pre-cutover code, and it is the one that
+                  # makes the bed coverage of THIS change rather than of plugin building in general:
+                  # the old cluster wrote `~/.cache/charly/plugins/<safeName>-<sourceTag>` with a
+                  # `.lock` and a `.stamp` BESIDE the binary, so it produced no store tree at all.
+                  store="${cache_dir}/plugin-build"
+                  blobs="$(find "${store}/blobs" -type f 2>/dev/null | wc -l | tr -d ' ')"
+                  if [ "${blobs}" -lt 2 ]; then
+                    echo "FAIL: the store at ${store} holds ${blobs} blob file(s) — too few for a payload plus an entry manifest (the build did not go through the content-addressed store)" >&2
+                    find "${cache_dir}" -maxdepth 2 >&2 || true
+                    exit 1
+                  fi
+                  views="$(find "${store}/views" -type f 2>/dev/null | wc -l | tr -d ' ')"
+                  if [ "${views}" -lt 1 ]; then
+                    echo "FAIL: the store at ${store} holds no view — the build produced no servable binary" >&2
+                    exit 1
+                  fi
+
+                  # --- THE DELETIONS, asserted POSITIVELY in the store tree ---------
+                  # The cutover removes the per-binary lock from the cache and the `.stamp` sidecar
+                  # entirely (freshness IS the key now). Assert their absence HERE, in the store the
+                  # run just wrote, so the claim is about bytes on disk.
+                  if find "${store}" \( -name '*.lock' -o -name 'locks' \) -print -quit | grep -q .; then
+                    echo "FAIL: the store tree ${store} carries a lock — locks are not cache items (homes rule)" >&2
+                    find "${store}" \( -name '*.lock' -o -name 'locks' \) >&2
+                    exit 1
+                  fi
+                  if find "${store}" -name '*.stamp' -print -quit | grep -q .; then
+                    echo "FAIL: the store tree ${store} carries a .stamp sidecar — it dies with this cutover (freshness IS the key)" >&2
+                    exit 1
+                  fi
+
+                  # --- THE VIEW SHARES THE PAYLOAD'S INODE (the bytes exist ONCE) -----
+                  # `nlink >= 2` is the observable of a hardlink view: the caller execs the view, and
+                  # the same bytes are the store's blob — never a copy.
+                  linked=0
+                  for v in "${store}/views"/*; do
+                    [ -e "${v}" ] || continue
+                    nl="$(stat -c %h "${v}" 2>/dev/null || echo 1)"
+                    if [ "${nl}" -ge 2 ]; then linked=$((linked + 1)); fi
+                  done
+                  if [ "${linked}" -lt 1 ]; then
+                    echo "FAIL: no view under ${store}/views has a second hardlink — the bytes were copied, not linked, so they do not exist once" >&2
+                    exit 1
+                  fi
+
+                  # --- ARM 4: CHARLY_REPO_OVERRIDE — the loader's OTHER changed call site ---------
+                  # overridePluginBinary is a changed path in this cutover, and arms 1-3 never
+                  # reach it (no override is set, so resolvePluginBinary never takes the override
+                  # arm). Setting an override for the plugin's REPO is the ONLY thing that routes
+                  # the resolve through it. Two assertions make the arm ATTRIBUTABLE rather than
+                  # assumed: the run log must name the LOCAL OVERRIDE provenance (a run that
+                  # silently took the plain host-build path cannot pass), and the override's build
+                  # must land in its own store's view dir (so it went through buildcache.Build
+                  # too). A FRESH private cache makes it a cold build, so the log line is proven
+                  # by work done rather than by a cached provenance print.
+                  override_cache="${work}/cache-override"
+                  override_proj="${work}/proj-override"
+                  override_root="${work}/override-root"
+                  mkdir -p "${override_proj}/candy" "${override_root}/candy"
+                  cp -a "${fixture}/charly.yml" "${override_proj}/charly.yml"
+                  cp -a "${fixture}/candy/plugin-example-kind" "${override_proj}/candy/"
+                  cp -a "${fixture}/candy/plugin-example-kind" "${override_root}/candy/"
+                  override_before="$(count_builds)"
+                  ( cd "${override_proj}" \
+                      && CHARLY_CACHE_DIR="${override_cache}" \
+                         CHARLY_REPO_OVERRIDE="github.com/opencharly/plugin-example-kind=${override_root}" \
+                         PATH="$shim:$PATH" "${CHARLY_BIN}" box validate >"${work}/arm-override.log" 2>&1 ) || {
+                    echo "FAIL: the CHARLY_REPO_OVERRIDE arm ('box validate') exited non-zero:" >&2
+                    tail -20 "${work}/arm-override.log" >&2
+                    exit 1
+                  }
+                  override_after="$(count_builds)"
+                  if [ "${override_after}" -le "${override_before}" ]; then
+                    echo "FAIL: with CHARLY_REPO_OVERRIDE set for the plugin's repo, NO 'go build' ran (${override_before} -> ${override_after}) — overridePluginBinary was not exercised" >&2
+                    tail -20 "${work}/arm-override.log" >&2
+                    exit 1
+                  fi
+                  if ! grep -q 'using LOCAL OVERRIDE' "${work}/arm-override.log"; then
+                    echo "FAIL: the override arm logged no LOCAL OVERRIDE provenance — it fell back to a plain host build, so overridePluginBinary is still unproven" >&2
+                    tail -20 "${work}/arm-override.log" >&2
+                    exit 1
+                  fi
+                  override_store="${override_cache}/plugin-build"
+                  override_views="$(find "${override_store}/views" -type f 2>/dev/null | wc -l | tr -d ' ')"
+                  if [ "${override_views}" -lt 1 ]; then
+                    echo "FAIL: the override arm built nothing into its store's view dir (${override_store}/views) — it did not go through buildcache.Build" >&2
+                    exit 1
+                  fi
+
+                  echo "BUILDCACHE-ARMS-OK cold_builds=${cold_after} warm_builds=${warm_after} edited_builds=${edited_after} override_builds=$((override_after - override_before)) blobs=${blobs} views=${views} linked=${linked} override_views=${override_views}"
                 in_container: false
 # =================================================================
 # check-preflight-local — R10 witness for the RELOCATED check-run image
@@ -3437,6 +3439,7 @@ check-r10-stage-race:
                   command:
                     command: "echo marker-from-A > /home/fedora/stage-marker"
                   context: [runtime]
+
 # docs — the docs-site generation CONFIG entity for this repo (the #DocsConfig
 # contract, spec/schema/docs.cue): everything `charly docs generate` needs,
 # declared in the repo's charly.yml. The docs kind word routes on the generic
@@ -3479,6 +3482,7 @@ docs:
         # into (the generator leaves non-owned trees untouched).
         output:
             hand_authored: [dock, drawing-office, forge, inspection, perimeter, shipping, operator, machine-shop, media-room]
+
 # This bed exercises documentation discovery, not host installation. Its only
 # writes are retained generation inputs, caches and output below .check/.
 check-docs-sources-app:
@@ -3507,15 +3511,16 @@ docs-source-proof:
               timeout: 7200s
               exit_status: 0
               stdout:
-                - contains: DOCS-SOURCES-PASS
+                  - contains: DOCS-SOURCES-PASS
               command:
-                command: |
-                    set -eu
-                    test -n "${DOCS_GENERATOR_BIN:?set the pinned standalone plugin-docs binary}"
-                    test -n "${DOCS_SITE_SOURCE:?set the docs consumer checkout}"
-                    test -n "${DOCS_NARRATIVE_SOURCE:?set the pinned umbrella narrative checkout}"
-                    go run ./check/docs-sources/main.go --root "$PWD" --generator "$DOCS_GENERATOR_BIN" --site "$DOCS_SITE_SOURCE" --narrative "$DOCS_NARRATIVE_SOURCE"
-                in_container: false
+                  command: |
+                      set -eu
+                      test -n "${DOCS_GENERATOR_BIN:?set the pinned standalone plugin-docs binary}"
+                      test -n "${DOCS_SITE_SOURCE:?set the docs consumer checkout}"
+                      test -n "${DOCS_NARRATIVE_SOURCE:?set the pinned umbrella narrative checkout}"
+                      go run ./check/docs-sources/main.go --root "$PWD" --generator "$DOCS_GENERATOR_BIN" --site "$DOCS_SITE_SOURCE" --narrative "$DOCS_NARRATIVE_SOURCE"
+                  in_container: false
+
 # =============================================================================
 # kind:task entities — the repository's own maintenance surface, run via
 # `./bin/charly task <name>` (plugin-task, compiled in). These replace the former
@@ -3525,68 +3530,71 @@ docs-source-proof:
 # `scripts/bootstrap-charly.sh` — the build that PRODUCES the binary cannot itself
 # be a charly task.
 # =============================================================================
+
 mods-tidy:
-    task:
-        description: Adopt the shared sdk/spec pins in every in-repo module that carries them, then tidy (keeps go.mod AND go.sum in step)
-        dir: .
-        plan:
-            - run: adopt the shared pins and tidy every lockstep module
-              command: |
-                set -e
-                core=charly/go.mod
-                want_sdk=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/sdk[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
-                want_spec=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/spec[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
-                [ -n "$want_sdk" ] || { echo "mods-tidy: no sdk pin found in $core" >&2; exit 1; }
-                [ -n "$want_spec" ] || { echo "mods-tidy: no spec pin found in $core" >&2; exit 1; }
-                echo "shared pins: sdk=$want_sdk spec=$want_spec"
-                n=0; fail=0
-                for d in tools/*/; do
-                  [ -f "$d/go.mod" ] || continue
-                  grep -qE 'github\.com/opencharly/(sdk|spec)' "$d/go.mod" || continue
-                  if ( cd "$d" \
-                       && GOWORK=off GOFLAGS=-mod=mod go mod edit \
-                            -require="github.com/opencharly/sdk@$want_sdk" \
-                            -require="github.com/opencharly/spec@$want_spec" \
-                       && GOWORK=off GOFLAGS=-mod=mod go mod tidy ); then
-                    n=$((n+1))
-                  else
-                    echo "TIDY FAILED: $d" >&2; fail=1
-                  fi
-                done
-                echo "aligned and tidied $n modules"
-                exit $fail
-              context: [deploy]
-            - check: every lockstep module now carries the shared pins
-              command: |
-                set -e
-                core=charly/go.mod
-                want_sdk=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/sdk[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
-                want_spec=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/spec[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
-                for d in tools/*/; do
-                  [ -f "$d/go.mod" ] || continue
-                  grep -qE 'github\.com/opencharly/(sdk|spec)' "$d/go.mod" || continue
-                  grep -q "github.com/opencharly/sdk $want_sdk" "$d/go.mod" || { echo "$d on stale sdk pin" >&2; exit 1; }
-                  grep -q "github.com/opencharly/spec $want_spec" "$d/go.mod" || { echo "$d on stale spec pin" >&2; exit 1; }
-                done
-                echo "all lockstep modules on sdk=$want_sdk spec=$want_spec"
-              context: [runtime]
+  task:
+    description: Adopt the shared sdk/spec pins in every in-repo module that carries them, then tidy (keeps go.mod AND go.sum in step)
+    dir: .
+    plan:
+      - run: adopt the shared pins and tidy every lockstep module
+        command: |
+          set -e
+          core=charly/go.mod
+          want_sdk=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/sdk[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
+          want_spec=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/spec[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
+          [ -n "$want_sdk" ] || { echo "mods-tidy: no sdk pin found in $core" >&2; exit 1; }
+          [ -n "$want_spec" ] || { echo "mods-tidy: no spec pin found in $core" >&2; exit 1; }
+          echo "shared pins: sdk=$want_sdk spec=$want_spec"
+          n=0; fail=0
+          for d in tools/*/; do
+            [ -f "$d/go.mod" ] || continue
+            grep -qE 'github\.com/opencharly/(sdk|spec)' "$d/go.mod" || continue
+            if ( cd "$d" \
+                 && GOWORK=off GOFLAGS=-mod=mod go mod edit \
+                      -require="github.com/opencharly/sdk@$want_sdk" \
+                      -require="github.com/opencharly/spec@$want_spec" \
+                 && GOWORK=off GOFLAGS=-mod=mod go mod tidy ); then
+              n=$((n+1))
+            else
+              echo "TIDY FAILED: $d" >&2; fail=1
+            fi
+          done
+          echo "aligned and tidied $n modules"
+          exit $fail
+        context: [deploy]
+      - check: every lockstep module now carries the shared pins
+        command: |
+          set -e
+          core=charly/go.mod
+          want_sdk=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/sdk[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
+          want_spec=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/spec[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
+          for d in tools/*/; do
+            [ -f "$d/go.mod" ] || continue
+            grep -qE 'github\.com/opencharly/(sdk|spec)' "$d/go.mod" || continue
+            grep -q "github.com/opencharly/sdk $want_sdk" "$d/go.mod" || { echo "$d on stale sdk pin" >&2; exit 1; }
+            grep -q "github.com/opencharly/spec $want_spec" "$d/go.mod" || { echo "$d on stale spec pin" >&2; exit 1; }
+          done
+          echo "all lockstep modules on sdk=$want_sdk spec=$want_spec"
+        context: [runtime]
+
 push:
-    task:
-        description: Build all enabled images and push to ghcr.io/opencharly (requires gh write:packages)
-        dir: .
-        plan:
-            - run: build this worktree's charly binary (the ONE non-charly entrypoint)
-              command: ./scripts/bootstrap-charly.sh
-              context: [deploy]
-            - check: the gh token carries the write:packages scope (needed to push)
-              command: gh auth status -h github.com 2>&1 | grep -q 'write:packages'
-              context: [deploy]
-            - run: log podman into ghcr.io with the gh token
-              command: gh auth token | podman login ghcr.io -u "$(gh api /user --jq .login)" --password-stdin
-              context: [deploy]
-            - run: build and push every enabled image
-              command: bin/charly box build --push
-              context: [deploy]
+  task:
+    description: Build all enabled images and push to ghcr.io/opencharly (requires gh write:packages)
+    dir: .
+    plan:
+      - run: build this worktree's charly binary (the ONE non-charly entrypoint)
+        command: ./scripts/bootstrap-charly.sh
+        context: [deploy]
+      - check: the gh token carries the write:packages scope (needed to push)
+        command: gh auth status -h github.com 2>&1 | grep -q 'write:packages'
+        context: [deploy]
+      - run: log podman into ghcr.io with the gh token
+        command: gh auth token | podman login ghcr.io -u "$(gh api /user --jq .login)" --password-stdin
+        context: [deploy]
+      - run: build and push every enabled image
+        command: bin/charly box build --push
+        context: [deploy]
+
 # =============================================================================
 # pins — the pin operation over THIS repo's own box/* gitlinks.
 #
@@ -3612,18 +3620,19 @@ push:
 # that is behind.
 # =============================================================================
 pins:
-    task:
-        description: The pin operation over this repo's own box/* gitlinks (mode via param) — MODE=ff fast-forwards EVERY pin this repo declares and does not commit, MODE=currency asks whether every pin is at the tip of the branch its intent names (a behind pin FAILS), and its Message IS the answer
-        dir: .
-        params:
-            MODE:
-                description: status|ff|verify|currency (the git-submodules mode) — ff fast-forwards EVERY pin this repo declares and does not commit
-                default: verify
-        plan:
-            - run: run git-submodules in the selected mode
-              git-submodules:
-                mode: "${MODE}"
-              context: [runtime]
+  task:
+    description: The pin operation over this repo's own box/* gitlinks (mode via param) — MODE=ff fast-forwards EVERY pin this repo declares and does not commit, MODE=currency asks whether every pin is at the tip of the branch its intent names (a behind pin FAILS), and its Message IS the answer
+    dir: .
+    params:
+      MODE:
+        description: status|ff|verify|currency (the git-submodules mode) — ff fast-forwards EVERY pin this repo declares and does not commit
+        default: verify
+    plan:
+      - run: run git-submodules in the selected mode
+        git-submodules:
+          mode: "${MODE}"
+        context: [runtime]
+
 # ff — the named entry point for the advance half: a thin wrapper that SELECTS
 # the mode of the ONE definition above, so the pin operation exists exactly once.
 #
@@ -3637,15 +3646,16 @@ pins:
 # FAILS LOUD for every path it could not advance — an ff over a tree it could not
 # fully advance must never report success.
 ff:
-    task:
-        description: Fast-forward EVERY pin this repo declares — this repo's own box/* gitlinks — to the tip the remote serves for the ref each path's own .gitmodules entry names, never a PR branch; it rolls the checkouts that exist and stages their gitlinks, and it does not commit and does not open a PR
-        dir: .
-        plan:
-            - run: fast-forward EVERY pin this repo declares to the ref its intent names
-              task:
-                task: pins
-                param: [MODE=ff]
-              context: [runtime]
+  task:
+    description: Fast-forward EVERY pin this repo declares — this repo's own box/* gitlinks — to the tip the remote serves for the ref each path's own .gitmodules entry names, never a PR branch; it rolls the checkouts that exist and stages their gitlinks, and it does not commit and does not open a PR
+    dir: .
+    plan:
+      - run: fast-forward EVERY pin this repo declares to the ref its intent names
+        task:
+          task: pins
+          param: [MODE=ff]
+        context: [runtime]
+
 # pin-current — the named entry point for the CONTROL half: the thin wrapper that
 # SELECTS the currency mode of the ONE definition above.
 #
@@ -3656,15 +3666,16 @@ ff:
 # month — and no tag is consulted: currency is a branch question, and a tag marks
 # a merge, not the served tip a gitlink records.
 pin-current:
-    task:
-        description: Ask whether every box/* pin is at the tip of the branch its intent names — a behind pin FAILS; `charly task ff` is the remedy
-        dir: .
-        plan:
-            - run: ask whether every box/* pin is at the tip of the branch its intent names
-              task:
-                task: pins
-                param: [MODE=currency]
-              context: [runtime]
+  task:
+    description: Ask whether every box/* pin is at the tip of the branch its intent names — a behind pin FAILS; `charly task ff` is the remedy
+    dir: .
+    plan:
+      - run: ask whether every box/* pin is at the tip of the branch its intent names
+        task:
+          task: pins
+          param: [MODE=currency]
+        context: [runtime]
+
 # pin-current-proof — the control's own proof that it CAN fail, on scratch git
 # repos, using the wiring EXTRACTED from the two entities above (so the proof
 # cannot drift from the control it proves).
@@ -3676,15 +3687,16 @@ pin-current:
 # `MODE=currency` and no `STALE_AFTER`, so a regression to the bound fails the
 # proof before either arm runs.
 pin-current-proof:
-    task:
-        description: The control's own proof — pin-current FAILS on a behind pin and PASSES at the tip, on the wiring EXTRACTED from this manifest
-        dir: .
-        plan:
-            - check: the control fails on a behind pin and passes at the tip
-              command: "bash scripts/check-pin-current.sh"
-              stdout:
-                - contains: PIN-CURRENT-PROOF-OK
-              context: [runtime]
+  task:
+    description: The control's own proof — pin-current FAILS on a behind pin and PASSES at the tip, on the wiring EXTRACTED from this manifest
+    dir: .
+    plan:
+      - check: the control fails on a behind pin and passes at the tip
+        command: "bash scripts/check-pin-current.sh"
+        stdout:
+          - contains: PIN-CURRENT-PROOF-OK
+        context: [runtime]
+
 # pin-verb-scope — the control over this repo's OWN pin-advance claim.
 #
 # The advance half's own description used to call the advance a non-mutating
@@ -3716,15 +3728,16 @@ pin-current-proof:
 # The surfaces are located by STRUCTURAL anchors, so a surface that MOVES is a
 # finding rather than a silent pass.
 pin-verb-scope:
-    task:
-        description: Check this repo's own pin-advance claim — every claim-maker surface must state that the verb fast-forwards EVERY pin this repo declares, no tracked file may call the advance a non-mutating kind, and the shared rule's grammar and exempt-mode list must live in the rule file's own header, with every reader it names still reading it
-        dir: .
-        plan:
-            - check: every pin-advance claim in this repo states its scope, no tracked file calls the advance a non-mutating kind, and the shared rule has one home
-              command: "python3 -I scripts/check-pin-verb-scope.py"
-              stdout:
-                - contains: PIN-VERB-SCOPE-OK
-              context: [runtime]
+  task:
+    description: Check this repo's own pin-advance claim — every claim-maker surface must state that the verb fast-forwards EVERY pin this repo declares, no tracked file may call the advance a non-mutating kind, and the shared rule's grammar and exempt-mode list must live in the rule file's own header, with every reader it names still reading it
+    dir: .
+    plan:
+      - check: every pin-advance claim in this repo states its scope, no tracked file calls the advance a non-mutating kind, and the shared rule has one home
+        command: "python3 -I scripts/check-pin-verb-scope.py"
+        stdout:
+          - contains: PIN-VERB-SCOPE-OK
+        context: [runtime]
+
 # pin-verb-scope-proof — the control's own proof that it CAN fail.
 #
 # A gate that cannot fail is a green light that proves nothing. The self-test
@@ -3739,15 +3752,16 @@ pin-verb-scope:
 # The shipped tree must be GREEN in the same run, so the arms are discriminating
 # rather than merely loud.
 pin-verb-scope-proof:
-    task:
-        description: Prove the pin-verb-scope control can fail — every arm must go red on its own mutation, including the retired wording this issue is about, while the shipped tree stays green
-        dir: .
-        plan:
-            - check: the control bites on every arm it claims to cover
-              command: "python3 -I scripts/check-pin-verb-scope.py --self-test"
-              stdout:
-                - contains: 'check-pin-verb-scope --self-test: OK'
-              context: [runtime]
+  task:
+    description: Prove the pin-verb-scope control can fail — every arm must go red on its own mutation, including the retired wording this issue is about, while the shipped tree stays green
+    dir: .
+    plan:
+      - check: the control bites on every arm it claims to cover
+        command: "python3 -I scripts/check-pin-verb-scope.py --self-test"
+        stdout:
+          - contains: 'check-pin-verb-scope --self-test: OK'
+        context: [runtime]
+
 # =============================================================================
 # check-task-app + check-task — the R10 witness for the compiled-in `charly task`
 # surface (candy/plugin-task: kind:task / command:task / verb:task).
@@ -3767,24 +3781,25 @@ pin-verb-scope-proof:
 # update`) re-runs the task idempotently.
 # =============================================================================
 check-task-smoke:
-    task:
-        description: the R10 smoke task — writes a marker, then checks it (proves the plan walk)
-        dir: .
-        # The marker path is a declared task VAR, not a shell ${VAR:-default} idiom:
-        # the plan-step grammar expands ${NAME} through the task env (vars ← env ←
-        # resolved params), so the value flows through the SAME documented mechanism
-        # on both steps rather than a shell default.
-        vars:
-            SMOKE_DIR: /tmp/charly-task-smoke
-        plan:
-            - run: write the marker
-              command: "mkdir -p ${SMOKE_DIR} && echo TASK-SMOKE-OK > ${SMOKE_DIR}/marker"
-              context: [deploy]
-            - check: the marker is present
-              command: "test -f ${SMOKE_DIR}/marker && cat ${SMOKE_DIR}/marker"
-              stdout:
-                - contains: TASK-SMOKE-OK
-              context: [runtime]
+  task:
+    description: the R10 smoke task — writes a marker, then checks it (proves the plan walk)
+    dir: .
+    # The marker path is a declared task VAR, not a shell ${VAR:-default} idiom:
+    # the plan-step grammar expands ${NAME} through the task env (vars ← env ←
+    # resolved params), so the value flows through the SAME documented mechanism
+    # on both steps rather than a shell default.
+    vars:
+      SMOKE_DIR: /tmp/charly-task-smoke
+    plan:
+      - run: write the marker
+        command: "mkdir -p ${SMOKE_DIR} && echo TASK-SMOKE-OK > ${SMOKE_DIR}/marker"
+        context: [deploy]
+      - check: the marker is present
+        command: "test -f ${SMOKE_DIR}/marker && cat ${SMOKE_DIR}/marker"
+        stdout:
+          - contains: TASK-SMOKE-OK
+        context: [runtime]
+
 # The params + stdin fixtures, beside check-task-smoke for the SAME reason that one is
 # here rather than in a temp dir: they must be real project entities.
 #
@@ -3796,186 +3811,187 @@ check-task-smoke:
 # the fixture here keeps every ${...} reference inside an entity, where the TASK's own
 # env expansion owns it and no check op's text ever contains it.
 task-params-fixture:
-    task:
-        description: params fixture — one DEFAULTED param and one REQUIRED param, both resolving through the task env (the check-task bed's task-params-* steps)
-        dir: .
-        params:
-            GREETING:
-                default: hello
-            WHO:
-                required: true
-        plan:
-            - check: the defaulted param and the supplied param both reached the step
-              command: 'test "${GREETING}" = hello && test "${WHO}" = world'
-              context: [runtime]
+  task:
+    description: params fixture — one DEFAULTED param and one REQUIRED param, both resolving through the task env (the check-task bed's task-params-* steps)
+    dir: .
+    params:
+      GREETING:
+        default: hello
+      WHO:
+        required: true
+    plan:
+      - check: the defaulted param and the supplied param both reached the step
+        command: 'test "${GREETING}" = hello && test "${WHO}" = world'
+        context: [runtime]
 task-stdin-fixture:
-    task:
-        description: stdin fixture — BOTH piped-stdin forms (TASK_STDIN and TASK_STDIN_FILE) must carry the payload (the check-task bed's task-stdin-visible step)
-        dir: .
-        plan:
-            - check: both stdin forms carry the payload
-              command: 'test "${TASK_STDIN}" = PIPE-PAYLOAD && test "$(cat "${TASK_STDIN_FILE}")" = PIPE-PAYLOAD'
-              context: [runtime]
+  task:
+    description: stdin fixture — BOTH piped-stdin forms (TASK_STDIN and TASK_STDIN_FILE) must carry the payload (the check-task bed's task-stdin-visible step)
+    dir: .
+    plan:
+      - check: both stdin forms carry the payload
+        command: 'test "${TASK_STDIN}" = PIPE-PAYLOAD && test "$(cat "${TASK_STDIN_FILE}")" = PIPE-PAYLOAD'
+        context: [runtime]
 check-task-app:
-    local:
-        description: |-
-            Minimal kind:local TEMPLATE for the check-task member — a BARE `local:` node
-            declaring no candy (the task bed exercises the task surface, not a layer).
-        candy: []
+  local:
+    description: |-
+      Minimal kind:local TEMPLATE for the check-task member — a BARE `local:` node
+      declaring no candy (the task bed exercises the task surface, not a layer).
+    candy: []
 check-task:
-    local:
-        from: check-task-app
-        host: local
-        disposable: true
-        lifecycle: dev
-        description: >-
-            Sole R10 witness of the compiled-in `charly task` surface (candy/plugin-task). A disposable kind:local deploy on host: local (a) lists the declared tasks through command:task (its Invoke(OpRun) reads the host's loaded project over the reverse channel), and (b) composes the declared check-task-smoke task into the bed's own plan through a `task:` verb step — proving the kind:task load, the command:task CLI, and the verb:task composition end-to-end, plus the task plan walk (kit.RunPlan) that writes and reads the marker.
-        plan:
-            - check: command=charly task list enumerates the declared tasks (command:task reads the host project over the reverse channel)
-              id: task-list-declared
-              stdout:
-                - contains: check-task-smoke
-                - contains: mods-tidy
-                # The pin surface this change adds must be DECLARED and loadable: each
-                # string below can only be printed by the task entity that carries it, so
-                # the bed goes RED if the surface is missing (opencharly/charly#936).
-                - contains: MODE=currency asks whether every pin is at the tip of the branch its intent names
-                # The advance half's own description must state its SCOPE and its TARGET:
-                # the verb fast-forwards EVERY pin this repo declares, to the tip the remote
-                # serves for the ref each path's own .gitmodules entry names
-                # (opencharly/charly#1079).
-                - contains: Fast-forward EVERY pin this repo declares
-                - contains: to the tip the remote serves for the ref each path's own .gitmodules entry names
-                # And the SCOPE control's own proof must be DECLARED too
-                # (opencharly/charly#1079).
-                - contains: Prove the pin-verb-scope control can fail
-                # The pin-currency control's own proof must be DECLARED, and its two arms
-                # must RUN here: a behind pin must go red and the tip must pass.
-                - contains: pin-current FAILS on a behind pin and PASSES at the tip
-              context:
-                - runtime
-              command:
-                command: ${CHARLY_BIN} task list
-                in_container: false
-            - check: the declared task runs through verb:task (kind:task load + the plan walk write the marker)
-              id: task-verb-runs
+  local:
+    from: check-task-app
+    host: local
+    disposable: true
+    lifecycle: dev
+    description: >-
+      Sole R10 witness of the compiled-in `charly task` surface (candy/plugin-task). A disposable kind:local deploy on host: local (a) lists the declared tasks through command:task (its Invoke(OpRun) reads the host's loaded project over the reverse channel), and (b) composes the declared check-task-smoke task into the bed's own plan through a `task:` verb step — proving the kind:task load, the command:task CLI, and the verb:task composition end-to-end, plus the task plan walk (kit.RunPlan) that writes and reads the marker.
+    plan:
+      - check: command=charly task list enumerates the declared tasks (command:task reads the host project over the reverse channel)
+        id: task-list-declared
+        stdout:
+          - contains: check-task-smoke
+          - contains: mods-tidy
+          # The pin surface this change adds must be DECLARED and loadable: each
+          # string below can only be printed by the task entity that carries it, so
+          # the bed goes RED if the surface is missing (opencharly/charly#936).
+          - contains: MODE=currency asks whether every pin is at the tip of the branch its intent names
+          # The advance half's own description must state its SCOPE and its TARGET:
+          # the verb fast-forwards EVERY pin this repo declares, to the tip the remote
+          # serves for the ref each path's own .gitmodules entry names
+          # (opencharly/charly#1079).
+          - contains: Fast-forward EVERY pin this repo declares
+          - contains: to the tip the remote serves for the ref each path's own .gitmodules entry names
+          # And the SCOPE control's own proof must be DECLARED too
+          # (opencharly/charly#1079).
+          - contains: Prove the pin-verb-scope control can fail
+          # The pin-currency control's own proof must be DECLARED, and its two arms
+          # must RUN here: a behind pin must go red and the tip must pass.
+          - contains: pin-current FAILS on a behind pin and PASSES at the tip
+        context:
+          - runtime
+        command:
+          command: ${CHARLY_BIN} task list
+          in_container: false
+      - check: the declared task runs through verb:task (kind:task load + the plan walk write the marker)
+        id: task-verb-runs
+        task:
+          task: check-task-smoke
+        context:
+          - runtime
+      - check: the declared PIN task's own plan walks end to end through verb:task (kind:task load + the git-submodules status walk) — the new surface this change adds, witnessed by its own execution rather than by its declaration
+        id: task-pins-verb-runs
+        task:
+          task: pins
+          param: [MODE=status]
+        context:
+          - runtime
+      - check: the pin-currency CONTROL's own proof runs end to end through verb:task — a pin recorded behind its branch's served tip must FAIL and the same pin at the tip must pass
+        id: task-pin-current-proof-runs
+        task:
+          task: pin-current-proof
+        context:
+          - runtime
+      - check: the pin-verb-scope CONTROL itself runs green on the tree the bed just realized — every claim-maker surface in it states its scope, no tracked file calls the advance a non-mutating kind, and the shared rule's grammar and exempt-mode list live in the rule file's own header
+        id: task-pin-verb-scope-runs
+        task:
+          task: pin-verb-scope
+      - check: the pin-verb-scope CONTROL's own proof runs end to end through verb:task — every arm must go red on its own mutation, and the shipped tree must stay green
+        id: task-pin-verb-scope-proof-runs
+        task:
+          task: pin-verb-scope-proof
+        context:
+          - runtime
+      # --- the workflow-wave additions to candy/plugin-task (B5) ---------------------
+      # `--output` is the hand-off a workflow `$id.stdout` ref reads: the FINAL step's
+      # CapturedValue raw on stdout, with the human report diverted to stderr so stdout
+      # carries the value ALONE. Its producer is candy/plugin-command (a PASS result
+      # stashes its stdout in CapturedValue); this is the end of that chain.
+      - check: command=charly task --output prints the FINAL step's captured stdout RAW on stdout, the human report diverted to stderr (the hand-off a workflow `$id.stdout` ref reads)
+        id: task-output-captured
+        exit_status: 0
+        stdout:
+          - contains: TASK-SMOKE-OK
+        stderr:
+          - contains: check-task-smoke
+        context:
+          - runtime
+        command:
+          command: ${CHARLY_BIN} task check-task-smoke --output
+          in_container: false
+      - check: --output and --json are rejected TOGETHER with the NAMED error (never a silent precedence, never a half-formatted stdout)
+        id: task-output-json-exclusive
+        exit_status: 1
+        stderr:
+          - contains: '--output and --json are mutually exclusive'
+        context:
+          - runtime
+        command:
+          command: ${CHARLY_BIN} task check-task-smoke --output --json
+          in_container: false
+      # The param/closure helpers are THIS plugin's again (opencharly/spec#304 unit 2
+      # moved them home from sdk/workflowkit, whose pipeline lowering was their only
+      # other caller); these three steps pin that the behaviour is unchanged across the
+      # move. Both halves are asserted: the resolution actually happens, and a broken
+      # one is still a NAMED error rather than a silent empty value.
+      - check: a task's params — the defaulted one AND the supplied one — resolve through the task env (the same self-check FAILS on a wrong value and SKIPS on an unresolved name, so a pass is never vacuous)
+        id: task-params-resolved
+        exit_status: 0
+        context:
+          - runtime
+        command:
+          command: ${CHARLY_BIN} task task-params-fixture --param WHO=world
+          in_container: false
+      - check: a MISSING required param is still the NAMED error the plugin's own param resolver produces (never a silent empty value the step runs with)
+        id: task-params-required-named
+        exit_status: 1
+        stderr:
+          - contains: 'required parameter "WHO" not supplied (--param WHO=VALUE)'
+        context:
+          - runtime
+        command:
+          command: ${CHARLY_BIN} task task-params-fixture
+          in_container: false
+      - check: a depends_on CYCLE is still the NAMED error naming the WHOLE chain (the plugin's own closure helper) — never a hang, never a silent truncation to a shorter order
+        id: task-helpers-cycle-named
+        exit_status: 1
+        stderr:
+          - contains: 'task dependency cycle: cycle-a -> cycle-b -> cycle-a'
+        context:
+          - runtime
+        command:
+          command: |-
+            d=$(mktemp -d); mkdir -p "$d/candy/x"
+            printf 'discover:\n    - path: candy\n      recursive: true\n' > "$d/charly.yml"
+            cat >> "$d/charly.yml" <<'YAML'
+            cycle-a:
               task:
-                task: check-task-smoke
-              context:
-                - runtime
-            - check: the declared PIN task's own plan walks end to end through verb:task (kind:task load + the git-submodules status walk) — the new surface this change adds, witnessed by its own execution rather than by its declaration
-              id: task-pins-verb-runs
+                description: cycle fixture a
+                dir: .
+                depends_on: [cycle-b]
+                plan:
+                  - check: c
+                    command: "true"
+            cycle-b:
               task:
-                task: pins
-                param: [MODE=status]
-              context:
-                - runtime
-            - check: the pin-currency CONTROL's own proof runs end to end through verb:task — a pin recorded behind its branch's served tip must FAIL and the same pin at the tip must pass
-              id: task-pin-current-proof-runs
-              task:
-                task: pin-current-proof
-              context:
-                - runtime
-            - check: the pin-verb-scope CONTROL itself runs green on the tree the bed just realized — every claim-maker surface in it states its scope, no tracked file calls the advance a non-mutating kind, and the shared rule's grammar and exempt-mode list live in the rule file's own header
-              id: task-pin-verb-scope-runs
-              task:
-                task: pin-verb-scope
-            - check: the pin-verb-scope CONTROL's own proof runs end to end through verb:task — every arm must go red on its own mutation, and the shipped tree must stay green
-              id: task-pin-verb-scope-proof-runs
-              task:
-                task: pin-verb-scope-proof
-              context:
-                - runtime
-            # --- the workflow-wave additions to candy/plugin-task (B5) ---------------------
-            # `--output` is the hand-off a workflow `$id.stdout` ref reads: the FINAL step's
-            # CapturedValue raw on stdout, with the human report diverted to stderr so stdout
-            # carries the value ALONE. Its producer is candy/plugin-command (a PASS result
-            # stashes its stdout in CapturedValue); this is the end of that chain.
-            - check: command=charly task --output prints the FINAL step's captured stdout RAW on stdout, the human report diverted to stderr (the hand-off a workflow `$id.stdout` ref reads)
-              id: task-output-captured
-              exit_status: 0
-              stdout:
-                - contains: TASK-SMOKE-OK
-              stderr:
-                - contains: check-task-smoke
-              context:
-                - runtime
-              command:
-                command: ${CHARLY_BIN} task check-task-smoke --output
-                in_container: false
-            - check: --output and --json are rejected TOGETHER with the NAMED error (never a silent precedence, never a half-formatted stdout)
-              id: task-output-json-exclusive
-              exit_status: 1
-              stderr:
-                - contains: '--output and --json are mutually exclusive'
-              context:
-                - runtime
-              command:
-                command: ${CHARLY_BIN} task check-task-smoke --output --json
-                in_container: false
-            # The param/closure helpers are THIS plugin's again (opencharly/spec#304 unit 2
-            # moved them home from sdk/workflowkit, whose pipeline lowering was their only
-            # other caller); these three steps pin that the behaviour is unchanged across the
-            # move. Both halves are asserted: the resolution actually happens, and a broken
-            # one is still a NAMED error rather than a silent empty value.
-            - check: a task's params — the defaulted one AND the supplied one — resolve through the task env (the same self-check FAILS on a wrong value and SKIPS on an unresolved name, so a pass is never vacuous)
-              id: task-params-resolved
-              exit_status: 0
-              context:
-                - runtime
-              command:
-                command: ${CHARLY_BIN} task task-params-fixture --param WHO=world
-                in_container: false
-            - check: a MISSING required param is still the NAMED error the plugin's own param resolver produces (never a silent empty value the step runs with)
-              id: task-params-required-named
-              exit_status: 1
-              stderr:
-                - contains: 'required parameter "WHO" not supplied (--param WHO=VALUE)'
-              context:
-                - runtime
-              command:
-                command: ${CHARLY_BIN} task task-params-fixture
-                in_container: false
-            - check: a depends_on CYCLE is still the NAMED error naming the WHOLE chain (the plugin's own closure helper) — never a hang, never a silent truncation to a shorter order
-              id: task-helpers-cycle-named
-              exit_status: 1
-              stderr:
-                - contains: 'task dependency cycle: cycle-a -> cycle-b -> cycle-a'
-              context:
-                - runtime
-              command:
-                command: |-
-                    d=$(mktemp -d); mkdir -p "$d/candy/x"
-                    printf 'discover:\n    - path: candy\n      recursive: true\n' > "$d/charly.yml"
-                    cat >> "$d/charly.yml" <<'YAML'
-                    cycle-a:
-                      task:
-                        description: cycle fixture a
-                        dir: .
-                        depends_on: [cycle-b]
-                        plan:
-                          - check: c
-                            command: "true"
-                    cycle-b:
-                      task:
-                        description: cycle fixture b
-                        dir: .
-                        depends_on: [cycle-a]
-                        plan:
-                          - check: c
-                            command: "true"
-                    YAML
-                    CHARLY_PROJECT_DIR="$d" ${CHARLY_BIN} task cycle-a
-                    rc=$?; rm -rf "$d"; exit $rc
-                in_container: false
-            - check: piped stdin reaches a task's steps as TASK_STDIN and as the TASK_STDIN_FILE path — both ALWAYS defined in non-TTY mode, both carrying the piped bytes
-              id: task-stdin-visible
-              exit_status: 0
-              context:
-                - runtime
-              command:
-                command: printf '%s' 'PIPE-PAYLOAD' | ${CHARLY_BIN} task task-stdin-fixture
-                in_container: false
+                description: cycle fixture b
+                dir: .
+                depends_on: [cycle-a]
+                plan:
+                  - check: c
+                    command: "true"
+            YAML
+            CHARLY_PROJECT_DIR="$d" ${CHARLY_BIN} task cycle-a
+            rc=$?; rm -rf "$d"; exit $rc
+          in_container: false
+      - check: piped stdin reaches a task's steps as TASK_STDIN and as the TASK_STDIN_FILE path — both ALWAYS defined in non-TTY mode, both carrying the piped bytes
+        id: task-stdin-visible
+        exit_status: 0
+        context:
+          - runtime
+        command:
+          command: printf '%s' 'PIPE-PAYLOAD' | ${CHARLY_BIN} task task-stdin-fixture
+          in_container: false
+
 # =============================================================================
 # check-plugin-requires-local — the R10 witness of the DECLARED inter-plugin
 # dependency gate (`plugin.requires:`). The fixture candy/plugin-example-require
@@ -4011,6 +4027,7 @@ check-plugin-requires-local:
                 external_peer: exampledispatchpeer
               context:
                 - runtime
+
 # =============================================================================
 # check-kindcluster — the R10 bed for the deploy:kindcluster substrate (the
 # local Kubernetes-in-Docker cluster provisioned by kubernetes-sigs/kind). It is
@@ -4091,6 +4108,7 @@ check-kindcluster:
                 kube_resource: namespaces
               stdout:
                 - contains: kube-system
+
 # =============================================================================
 # check-kindcluster-docker / check-kindcluster-nerdctl — the docker and rootless
 # containerd R10 witnesses of the SAME deploy:kindcluster substrate the podman bed
@@ -4230,6 +4248,7 @@ check-kindcluster-nerdctl:
                 kube_resource: namespaces
               stdout:
                 - contains: kube-system
+
 # =============================================================================
 # check-kindcluster-workload — R10 for the deploy:kindcluster WORKLOAD leg +
 # engine-aware image loading (plan Phase 6). A disposable kind cluster on podman
@@ -4296,6 +4315,7 @@ check-kindcluster-workload:
                 namespace: default
               stdout:
                 - contains: "check-kindcluster-workload"
+
 # =============================================================================
 # check-kindcluster-lock — R10 regression witness for the charly#680 LEDGER-LOCK
 # deadlock, exercising the PRODUCTION propagation path (withLedgerLockHeld threaded
@@ -4524,6 +4544,7 @@ check-kind-host-vm:
                             test -x /usr/local/bin/kind-engine-prepare
                             test -f /etc/charly/kind-node-image
                             echo KIND-HOST-PROFILE-OK
+
 # =====================================================================
 # check-wave-pins — the R10 gate for the wave's COMMITTED pin story.
 #
@@ -4558,6 +4579,7 @@ check-wave-pins-app:
             exercises are COMPILED IN — the subject is the module graph the binary was built from,
             not a candy composed at deploy time.
         candy: []
+
 check-wave-pins:
     local:
         from: check-wave-pins-app
@@ -4685,6 +4707,7 @@ check-wave-pins:
                     cat "$EV"
                     echo WAVE-VM-LIST-OK
                 in_container: false
+
 # =============================================================================
 # charly-skill-shelf — the concept candy owning the charly CLI's own skills.
 #
@@ -4721,6 +4744,7 @@ charly-version-skill:
         name: charly-version
         family: core
         owner: charly-skill-shelf
+
 # =============================================================================
 # The three `internals` contributor skills whose source of truth is THIS repo's
 # own Go module / plugin kernel — routed here from the `layer-charly-internals`
@@ -4757,6 +4781,7 @@ plugin-skill:
         triggers:
             - "Authoring a plugin (a candy with a `plugin:` block) / builtin vs out-of-tree plugin / per-plugin `.cue` schema (single source → `gengotypes` for dev + schema-over-`Describe` RPC at runtime) / the plugin SDK (`github.com/opencharly/sdk`, the proxy-resolved contract module — no submodule) / `sdk/**` / a compiled-in plugin candy (`compiled_plugins:`) or host-coupled kit candy / an external plugin module"
             - "Editing `spec/schema/*.cue` / `charly task cue-gen` / `cue exp gengotypes` / generated `cue_types_gen.go` / Schema Driven Design (SDD) / a schema spike"
+
 seam-proof-candy:
     candy:
         description: |-
@@ -4800,7 +4825,7 @@ seam-proof-box:
         merge:
             auto: false
             max_mb: 128
-        distro: [fedora] # a LIST of distro names; the composed candy installs its packages with these
+        distro: [fedora]   # a LIST of distro names; the composed candy installs its packages with these
         description: |-
             The smallest BOX composing the seam's candy (a box carries base:, a candy carries
             secret_require: — one entity cannot be both). This bed exercises the BOX path, which is
@@ -4887,6 +4912,7 @@ check-repo-cache-local:
               command:
                 command: bash scripts/check-repo-cache.sh miss "${CHARLY_BIN}"
                 in_container: false
+
 check-nested-overlay-app:
     local:
         description: |-
@@ -4901,6 +4927,7 @@ check-nested-overlay-app:
               command:
                 command: "test -x ${CHARLY_BIN}"
                 in_container: false
+
 check-nested-overlay:
     local:
         from: check-nested-overlay-app
@@ -4918,12 +4945,12 @@ check-nested-overlay:
                 - runtime
               command:
                 command: |
-                    set -eu
-                    d=/tmp/charly-nested-bed
-                    rm -rf "$d"; mkdir -p "$d"
-                    cp -a charly/testdata/nested-overlay/. "$d/"
-                    trap '${CHARLY_BIN} -C "$d" deploy del nested-parent >/dev/null 2>&1 || true; rm -rf "$d"' EXIT
-                    ${CHARLY_BIN} -C "$d" box build nested-parent-box
-                    ${CHARLY_BIN} -C "$d" box build nested-child-box
-                    ${CHARLY_BIN} -C "$d" deploy add nested-parent
+                  set -eu
+                  d=/tmp/charly-nested-bed
+                  rm -rf "$d"; mkdir -p "$d"
+                  cp -a charly/testdata/nested-overlay/. "$d/"
+                  trap '${CHARLY_BIN} -C "$d" deploy del nested-parent >/dev/null 2>&1 || true; rm -rf "$d"' EXIT
+                  ${CHARLY_BIN} -C "$d" box build nested-parent-box
+                  ${CHARLY_BIN} -C "$d" box build nested-child-box
+                  ${CHARLY_BIN} -C "$d" deploy add nested-parent
                 in_container: false
