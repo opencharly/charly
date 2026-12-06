@@ -54,7 +54,7 @@ func captureStderr(t *testing.T, fn func()) string {
 // (`spec/storeroot.CacheDir`, re-exported as `storekit.CacheDir`) —
 // XDG_CACHE_HOME alone would no longer contain it. XDG_RUNTIME_DIR is not
 // pinned here, so the store's per-key build lock lands under the state root; HOME is redirected with
-// the rest so a test never writes into the operator's real roots.
+// the rest so a test never writes into the user's real roots.
 func isolatePluginSearch(t *testing.T, bakedDir string) {
 	t.Helper()
 	cacheHome := t.TempDir()

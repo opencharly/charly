@@ -142,7 +142,7 @@ $ R 1323 1333; R 1372 1385; R 1436 1442; R 2067 2081; R 3896 3916
 3902| 8| lifecycle: dev
 3903| 8| description: >-
 3904| 12| R10 witness for the Phase 5 kind-host profil
-3905| 12| eval-vm guest (off the operator's workstatio
+3905| 12| eval-vm guest (off the user's workstatio
 3906| 12| under this vm node applies the profile (`fro
 3907| 12| via kit.NestedExecutor — the eval-vm canonic
 3908| 12| a vm node deploys into the guest, never the 
@@ -286,7 +286,7 @@ indent 4 to 8 — which is the position their own comments always claimed.
 - Not a per-bed workaround (each bed restructured ad hoc) — that leaves the
   asymmetry and the class alive.
 - Not a **per-kind CUE edit** — opening each substrate body in turn would re-apply the same
-  defect once per plugin instead of once at the one shared seam. The operator's direction is
+  defect once per plugin instead of once at the one shared seam. The keeper's direction is
   binding here: nesting must work EXACTLY the same everywhere, whatever the plugin.
 - Not a `nested:` field, a `host:` venue-kind, or any second placement spelling — those are the parallel paths the member-tree cutover already deleted. `host: local` (end-state 5) is the guard's marker on a deploy-level member, not a venue kind: it carries the one value `local` and selects no venue.
 - Not a core kind-switch — the descent stays a plugin-declared trait.

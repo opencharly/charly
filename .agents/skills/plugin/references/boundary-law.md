@@ -235,5 +235,5 @@ the deploy-substrate plugins, the command plugins).
 
 The active migration-wave sequencing and each wave's tracked residue exit live in the cutover plan and
 each repo's `git log`, never as a snapshot here — a wave-by-wave ledger drifts the moment a wave lands.
-P16 lands last, with all three gates green. GPU host-detection legs are the operator-dropped exception
+P16 lands last, with all three gates green. GPU host-detection legs are the keeper-dropped exception
 (revisitable on hardware), not a K-wave item.

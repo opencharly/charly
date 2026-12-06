@@ -11,7 +11,7 @@ package main
 // the STORE ISOLATION in one place: the build cache root is $XDG_CACHE_HOME/charly, relocated by
 // its own overrides — $CHARLY_CACHE_HOME, or $CHARLY_CACHE_DIR (storekit.CacheDir) — and a test
 // that built into the
-// operator's real cache would be a write outside the temp dir (D-STORE-8).
+// user's real cache would be a write outside the temp dir (D-STORE-8).
 //
 // The returned path is the store's hardlink VIEW — the same thing the loader hands to
 // LocalTransport — so a suite asserting "the host-built binary connects" still exercises exactly the
