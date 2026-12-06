@@ -23,13 +23,9 @@ permissions:
 
 jobs:
   go:
-    # The fleet's egress cannot use proxy.golang.org or fetch vanity imports direct: measured
-    # on charly-ci-no-2, the Google proxy returns 403 for module zips (klauspost/compress,
-    # ollama, cloudflare/circl, MirrexOne/unqueryvet across three runs) while the same zips
-    # fetch cold from the operator's host, and a `direct` fetch of the tools' vanity import
-    # (go.digitalxero.dev/go-msix) ends in EOF. goproxy.io serves both kinds (verified cold
-    # from the operator's host); go.sum still verifies every zips against the checksum
-    # database, so the mirror cannot alter content. `direct` remains the fallback.
+    # The fleet host's egress cannot reach proxy.golang.org module zips, and a direct fetch
+    # cannot resolve the tools modules' vanity import, so the job fetches from goproxy.io with
+    # `direct` as the fallback. go.sum and the checksum database verify every module's content.
     env:
       GOPROXY: https://goproxy.io,direct
     # The org's self-hosted fleet (label `opencharly`, host `no`) runs this instead of a
