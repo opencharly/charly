@@ -71,8 +71,9 @@ var allowedThirdPartyPrefixes = []string{
 //     ban below, and it matches the kind-prefixed standalone plugin repos.
 //
 // github.com/opencharly/sdk (root OR any subpackage — kit/buildkit/deploykit/
-// loaderkit/vmshared) is NEVER allowed here: the sdk mechanism kits + the sdk
-// root plugin-authoring package are for PLUGINS to import, never the host.
+// loaderkit/vmshared) is allowed ONLY for `sdk/storekit` (below, D-CORE-1): every
+// other sdk mechanism kit + the sdk root plugin-authoring package are for PLUGINS
+// to import, never the host.
 //
 // ⚑ THIS GATE'S VERDICT SPACE IS DELIBERATELY CHANGED by the relocation below, and the change is
 // described here as what it is rather than as "no change to what this gate permits". Before: ANY
@@ -93,6 +94,14 @@ var allowedOpencharlyPrefixes = []string{
 	"github.com/opencharly/charly",
 	"github.com/opencharly/plugin-",
 }
+
+// allowedSDKStorePrefix is the ONE sdk mechanism core builds on: the store. D-CORE-1 defines core
+// as including "the store instance (built on the sdk store)", and D-SDK-1 counts the store and
+// its roots among the sdk's shared mechanisms — so `sdk/storekit` is the boundary, not a debt
+// row: its own import set is stdlib plus `spec/lock`, nothing else. Every other sdk kit stays
+// forbidden, and the residual inventory below covers relocated call sites that must name an
+// exit.
+const allowedSDKStorePrefix = "github.com/opencharly/sdk/storekit"
 
 // residualSDKImportSites is the INVENTORY of core's residual sdk-kit imports after a relocation:
 // one entry per file, naming the call sites it carries and the exit that dissolves them. It is
@@ -142,15 +151,16 @@ const forbiddenSDKPrefix = "github.com/opencharly/sdk"
 
 // TestImportPurity_HostImportsOnlySpecAndVettedThirdParty walks every .go file
 // in charly/ (prod AND test, package main plus internal/pluginsgen) and
-// asserts its imports are all stdlib, the reviewed third-party allowlist, or
-// github.com/opencharly/{spec,charly} — never github.com/opencharly/sdk.
-func TestImportPurity_HostImportsOnlySpecAndVettedThirdParty(t *testing.T) {
-	var sdkViolations []string
-	var otherViolations []string
-
-	err := filepath.Walk(".", func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
+// asserts its imports are all stdlib, the reviewed third-party allowlist,
+// github.com/opencharly/{spec,charly}, or sdk/storekit (D-CORE-1) — never any
+// other github.com/opencharly/sdk package.
+// scanImportPurity is the gate's ONE walk: it returns every sdk-mechanism
+// violation and every non-allowlist violation under root. It takes a root so a
+// fixture can drive exactly the predicate the real tree is judged by.
+func scanImportPurity(root string) (sdkViolations, otherViolations []string, err error) {
+	walkErr := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
 		}
 		if info.IsDir() {
 			base := filepath.Base(path)
@@ -176,10 +186,14 @@ func TestImportPurity_HostImportsOnlySpecAndVettedThirdParty(t *testing.T) {
 			if isStdlibImport(importPath) {
 				continue
 			}
-			// NOTE: no allowlist is consulted here, by design. A relocated mechanism's residual
-			// call sites are TRACKED in residualSDKImportSites above and reported by the dedicated
-			// test below — the gate reports them and never permits them, so loosening it can never
-			// be mistaken for a reviewed boundary.
+			// The ONE sdk mechanism core builds on is the store (D-CORE-1, D-SDK-1); every other
+			// sdk import is reported by this walk. A relocated mechanism's residual call sites are
+			// not allowlisted HERE: they are TRACKED in residualSDKImportSites above and classified
+			// by the dedicated test below, which is what keeps loosening from being mistaken for a
+			// reviewed boundary.
+			if hasAllowedPrefix(importPath, []string{allowedSDKStorePrefix}) {
+				continue
+			}
 			if importPath == forbiddenSDKPrefix || strings.HasPrefix(importPath, forbiddenSDKPrefix+"/") {
 				sdkViolations = append(sdkViolations, fmt.Sprintf(
 					"%s:%d: forbidden import %q — the sdk mechanism kits (and the sdk root plugin-authoring package) are for PLUGINS, never the host; charly/ core imports spec/* + proto only",
@@ -195,6 +209,11 @@ func TestImportPurity_HostImportsOnlySpecAndVettedThirdParty(t *testing.T) {
 		}
 		return nil
 	})
+	return sdkViolations, otherViolations, walkErr
+}
+
+func TestImportPurity_HostImportsOnlySpecAndVettedThirdParty(t *testing.T) {
+	sdkViolations, otherViolations, err := scanImportPurity(".")
 	if err != nil {
 		t.Fatalf("walk charly/ for import purity: %v", err)
 	}
@@ -242,6 +261,46 @@ func TestImportPurity_HostImportsOnlySpecAndVettedThirdParty(t *testing.T) {
 	if len(otherViolations) > 0 {
 		t.Errorf("IMPORT-PURITY gate: %d import(s) outside the reviewed allowlist:\n%s",
 			len(otherViolations), strings.Join(otherViolations, "\n"))
+	}
+}
+
+// TestImportPurity_StoreIsTheOnlySDKMechanismTheWalkPermits drives the gate's OWN walk over a
+// fixture tree: sdk/storekit and its subpackages pass, sdk/storekitfoo (a different module path,
+// not a subpackage) and every other sdk kit are reported. Removing the gate's store branch leaves
+// the fixture's store.go flagged, so this test fails with it.
+func TestImportPurity_StoreIsTheOnlySDKMechanismTheWalkPermits(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, imp string) string {
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path, []byte("package fixture\n\nimport _ \""+imp+"\"\n"), 0o644); err != nil {
+			t.Fatalf("write fixture %s: %v", name, err)
+		}
+		return path
+	}
+	store := write("store.go", "github.com/opencharly/sdk/storekit")
+	sub := write("store_sub.go", "github.com/opencharly/sdk/storekit/sub")
+	near := write("near_miss.go", "github.com/opencharly/sdk/storekitfoo")
+	kit := write("kit.go", "github.com/opencharly/sdk/kit")
+
+	sdkViolations, _, err := scanImportPurity(root)
+	if err != nil {
+		t.Fatalf("scan the fixture: %v", err)
+	}
+	flagged := func(path string) bool {
+		for _, v := range sdkViolations {
+			if strings.HasPrefix(v, path+":") {
+				return true
+			}
+		}
+		return false
+	}
+	if flagged(store) || flagged(sub) {
+		t.Fatalf("the walk rejected sdk/storekit — D-CORE-1's store instance cannot be built in core:\n%s", strings.Join(sdkViolations, "\n"))
+	}
+	for _, want := range []string{near, kit} {
+		if !flagged(want) {
+			t.Fatalf("the walk permitted %s — the store exception is a subpackage prefix, not a word", want)
+		}
 	}
 }
 
