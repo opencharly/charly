@@ -10,10 +10,15 @@
 # a test that FAILS without the change; this is that test for THIS repo's wiring.
 #
 # WHAT IT PROVES, on real scratch git repos, with the SHIPPED task wiring, and with
-# NO neglect bound (the old bound is deleted — "behind" alone now FAILS):
-#   1. BEHIND FAILS. A pin recorded at an ANCESTOR of the branch's served tip is
-#      reported `behind`, the not-current count leads the verdict, the remedy
-#      (`charly task ff`) is named, and the task exits non-zero.
+# NO neglect bound (the old bound is deleted). Whether "behind" fails depends on ONE
+# thing, the change's relation to the pin (AGENTS.md Part II #3):
+#   1. BEHIND FAILS when the change moved the pin. A pin recorded at an ANCESTOR of
+#      the branch's served tip, whose gitlink the change carries, is reported
+#      `behind`, the not-current count leads the verdict, the remedy (`charly task
+#      ff`) is named, and the task exits non-zero.
+#   1b. A BEHIND PIN THE CHANGE DID NOT MOVE IS REPORTED, NOT FAILED (AGENTS.md Part
+#      II #3): the same fixture with `--param CHANGED_SINCE=<the pin's own commit>`
+#      names the pin as NOT current and exits 0.
 #   2. AT THE TIP PASSES. The same fixture with the gitlink recorded at the served
 #      tip exits 0 and reports `0 of 1 pin(s) NOT current`.
 #   3. THE WIRING IS THE SHIPPED ONE. The `pins` and `pin-current` entities are
@@ -105,8 +110,13 @@ done
 # also mentions `MODE=currency`, so a file-wide grep could pass over a regressed
 # wrapper.
 WRAPPER="$(extract_entity "pin-current:" "$MANIFEST")"
-if ! printf '%s\n' "$WRAPPER" | grep -qF 'param: [MODE=currency]'; then
-  echo "FAIL: the extracted pin-current wrapper does not carry param: [MODE=currency]" >&2
+if ! printf '%s\n' "$WRAPPER" | grep -qF 'MODE=currency'; then
+  echo "FAIL: the extracted pin-current wrapper does not carry MODE=currency" >&2
+  exit 1
+fi
+if ! printf '%s\n' "$WRAPPER" | grep -qF 'CHANGED_SINCE=${CHANGED_SINCE}'; then
+  echo "FAIL: the extracted pin-current wrapper does not pass CHANGED_SINCE — a pin" >&2
+  echo "      the change did not move would fail the control (AGENTS.md Part II #3)" >&2
   exit 1
 fi
 if printf '%s\n' "$WRAPPER" | grep -q 'STALE_AFTER'; then
@@ -144,6 +154,9 @@ make_fixture() {
     git add .gitmodules && G commit -qm gm
     git update-index --add --cacheinfo "160000,$rec,leaf"
     G commit -qm "pin leaf"
+    # A change AFTER the pin, so a later arm can name the pin's own commit as the
+    # change's start: the pin is then UNCHANGED by what the change did.
+    echo other > other && git add other && G commit -qm other
     git -c protocol.file.allow=always submodule update --init -q leaf
   )
   cp "$WORK/charly.yml" "$dir/charly.yml"
@@ -171,6 +184,29 @@ for needle in 'currency: 1 of 1 pin(s) NOT current' 'leaf: behind' 'charly task 
   fi
 done
 echo "   a behind pin (recorded $RECORDED, served $(printf '%.10s' "$SERVED")) was reported NOT current and the control exited $rc"
+
+# ---------------------------------------------------------------------------
+# Arm UNMOVED — the rule AGENTS.md Part II #3 states: a pin the change did not move
+# is REPORTED when behind, not failed. The fixture is identical; the only addition
+# is CHANGED_SINCE naming the commit that set the pin, so the pin is unchanged by
+# what came after.
+# ---------------------------------------------------------------------------
+echo "== the control: the SAME behind pin, unchanged since the change's start, must be REPORTED and PASS =="
+PIN_COMMIT="$(git -C "$WORK/behind" rev-parse HEAD^)"
+set +e
+out="$(cd "$WORK/behind" && "$CH" task pin-current --param CHANGED_SINCE="$PIN_COMMIT" 2>&1)"
+rc=$?
+set -e
+printf '%s\n' "$out" | sed 's/^/   | /'
+if [ "$rc" -ne 0 ]; then
+  echo "FAIL: the UNMOVED arm — a behind pin the change did not move must be reported, not failed" >&2
+  exit 1
+fi
+if ! printf '%s\n' "$out" | grep -qF 'currency: 1 of 1 pin(s) NOT current'; then
+  echo "FAIL: the UNMOVED arm — the verdict must still name the behind pin" >&2
+  exit 1
+fi
+echo "   the same behind pin, unchanged since $PIN_COMMIT, was reported and the control exited 0"
 
 # ---------------------------------------------------------------------------
 # Arm AT THE TIP — the same fixture, the only difference the recorded gitlink.
