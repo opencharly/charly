@@ -167,6 +167,18 @@ func runServiceCapture(lt spec.LifecycleTarget, argv []string) (out string, code
 	return "", 0, false, lt.Shell(context.Background(), argv)
 }
 
+// podStartOptsFromPayload maps a decoded #PodStartPayload onto the ctx-carried podStartOpts the
+// registered start plan hook (pod_lifecycle_dispatch.go) marshals for the deploy plugin. It is the
+// host-side half of the `--publish` forwarding (D-PUB-1): the CLI layer the plugin merges over the
+// deployment's own `publish:`. Named so the mapping is directly testable — removing
+// `Publish: p.Publish` silently drops every `charly start --publish` override.
+func podStartOptsFromPayload(p spec.PodStartPayload) podStartOpts {
+	return podStartOpts{
+		Env: p.Env, EnvFile: p.EnvFile, Publish: p.Publish, VolumeFlag: p.VolumeFlag,
+		Bind: p.Bind, NoAutoDetect: p.NoAutoDetect,
+	}
+}
+
 // hostBuildPodLifecycle is the ONE op-discriminated handler behind the "pod-lifecycle" HostBuild
 // kind (#55 W3 A10b). It decodes req.Payload into the #PodXPayload matching req.Op only once op is
 // known — mirrors typedHostBuilder's own outer decode-then-run shape one level down, exactly like
@@ -178,10 +190,7 @@ func hostBuildPodLifecycle(_ context.Context, req spec.PodLifecycleRequest, _ bu
 		if perr != nil {
 			return spec.PodLifecycleReply{}, perr
 		}
-		opts := podStartOpts{
-			Env: p.Env, EnvFile: p.EnvFile, Publish: p.Publish, VolumeFlag: p.VolumeFlag,
-			Bind: p.Bind, NoAutoDetect: p.NoAutoDetect,
-		}
+		opts := podStartOptsFromPayload(p)
 		err := dispatchAndRunLifecycle("start", req.Node, req.Box, req.Instance, func(lt spec.LifecycleTarget) error {
 			return lt.Start(withPodStartOpts(context.Background(), opts))
 		})
