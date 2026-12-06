@@ -22,7 +22,7 @@ import:
     # carries `build: [pac]`, which the spec this tree ships requires. An older pin is
     # refused at load time (`#CandyValue.base: field not allowed` is the cascade of that
     # `build:` disjunction), so this is a floor, not a preference.
-    - arch: '@github.com/opencharly/distro-arch:v2026.326.1455'
+    - arch: '@github.com/opencharly/distro-arch:v2026.339.2351'
     # cachyos is a FLOOR, not a ceiling: never pin it below v2026.281.1001 (that was the
     # tag that dropped the retired `pod-openclaw` pins from the CachyOS refs list), but
     # v2026.281.1001 itself carries a DEAD ref — its `box/crabbox-e2e/charly.yml` pins
@@ -42,7 +42,7 @@ import:
     # pod-whisper ref is v2026.335.1510, and that pod's cachyos import is v2026.332.1008 —
     # the release that deleted box/jupyter-ml-cdi and box/unsloth-studio-cdi — so the
     # closure this tree resolves no longer defines them (opencharly/opencharly#1364).
-    - cachyos: '@github.com/opencharly/distro-cachyos:v2026.335.1533'
+    - cachyos: '@github.com/opencharly/distro-cachyos:v2026.340.0953'
     - debian: '@github.com/opencharly/distro-debian:v2026.274.0746'
     - fedora: '@github.com/opencharly/distro-fedora:v2026.325.1900'
     - ubuntu: '@github.com/opencharly/distro-ubuntu:v2026.274.0752'
