@@ -19,8 +19,7 @@ func init() {
 // field table live ONCE in poll (ResolveReadiness + the PluginEnv emitter), shared with the
 // out-of-process plugins. The bounds come from the CHARLY_READINESS_* environment over the named
 // fallbacks: no document carries readiness bounds (DESIGN D-DEF-1/D-DEF-2 admit no document
-// `defaults:` block, and a readiness home is opencharly/spec#504), so the resolver is handed no
-// configuration block.
+// `defaults:` block), so the resolver is handed no configuration block.
 
 var (
 	readinessOnce   sync.Once
