@@ -23,6 +23,15 @@ permissions:
 
 jobs:
   go:
+    # The fleet's egress cannot use proxy.golang.org or fetch vanity imports direct: measured
+    # on charly-ci-no-2, the Google proxy returns 403 for module zips (klauspost/compress,
+    # ollama, cloudflare/circl, MirrexOne/unqueryvet across three runs) while the same zips
+    # fetch cold from the operator's host, and a `direct` fetch of the tools' vanity import
+    # (go.digitalxero.dev/go-msix) ends in EOF. goproxy.io serves both kinds (verified cold
+    # from the operator's host); go.sum still verifies every zips against the checksum
+    # database, so the mirror cannot alter content. `direct` remains the fallback.
+    env:
+      GOPROXY: https://goproxy.io,direct
     # The org's self-hosted fleet (label `opencharly`, host `no`) runs this instead of a
     # GitHub-hosted runner, whose queue can stall a run indefinitely: a hosted run sat
     # `queued` for >15 min and never started, and because the org-required `validate /
@@ -49,12 +58,6 @@ jobs:
         env:
           TMPDIR: /tmp/charly-ci
           GOTMPDIR: /tmp/charly-ci
-          # The fleet's egress denies proxy.golang.org module zips (403 on
-          # klauspost/compress@v1.20.0 and ollama@v0.40.5, measured on charly-ci-no-2 while
-          # the same zips fetch cold from the operator's host), so this module's deps come
-          # from their origin over git. The tools step keeps the proxy: its modules include a
-          # vanity import (`go.digitalxero.dev/go-msix`) that only the proxy resolves.
-          GOPROXY: direct
         run: |
           mkdir -p /tmp/charly-ci
           # THE BUDGET IS MEASURED, NOT A MAGIC NUMBER (opencharly/charly#1318): the same
@@ -113,10 +116,6 @@ jobs:
       # the repo root silently selects the root baseline config and never runs the
       # curated set at all (charly#767).
       - name: golangci-lint
-        env:
-          # Same fleet egress: the proxy 403s module zips (MirrexOne/unqueryvet@v1.5.4 here),
-          # and this tool's graph is GitHub-hosted, so it comes from the origin.
-          GOPROXY: direct
         run: |
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2
           ( cd charly && "$(go env GOPATH)/bin/golangci-lint" run ./... )
