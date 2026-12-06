@@ -271,7 +271,7 @@ func loaderThreaded() spec.Threaded {
 	// composed set. Def names are per-word (`#VmValue` for `vm`, `#CandyValue` for `candy`), so
 	// the union introduces no cross-plugin collision. The receiving process compiles base+source itself, so a body that moved into
 	// a plugin is reachable from a loader-side helper or a plugin over the reverse channel, with
-	// no registry query and no base fallback (PROGRAM/schema-ownership-rca-rdd.md §3 I2/I3/I4).
+	// no registry query and no base fallback (D-SCH-1, D-SCH-3).
 	t.KindGates = map[string]spec.KindGate{}
 	pluginSchemas.mu.Lock()
 	src := make([]string, 0, len(pluginSchemas.srcSeen))
