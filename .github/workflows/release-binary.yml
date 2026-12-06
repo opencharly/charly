@@ -76,6 +76,11 @@ jobs:
     # not a red PR check (only `ci.yml`, which runs on pull_request, can gate a PR). The
     # hosted runner remains the fallback.
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    # The fleet host's egress cannot reach proxy.golang.org module zips (403 for
+    # segmentio/encoding@v0.5.4 in the welded-plugin build), so the build fetches from the
+    # mirror the org's ci uses, with `direct` as the fallback.
+    env:
+      GOPROXY: https://goproxy.io,direct
     steps:
       - uses: actions/checkout@v5
         with:
