@@ -23,6 +23,14 @@ permissions:
 
 jobs:
   go:
+    # The fleet's egress denies proxy.golang.org module zips (403 on
+    # klauspost/compress@v1.20.0 and ollama@v0.40.5, measured twice on charly-ci-no-2 while
+    # the same zips fetch cold from the operator's host), and a cache miss turns that into a
+    # failed job. The runner reaches github.com for its own checkout, so fetch modules from
+    # the origin over git instead of the proxy: `direct` is the documented fallback and the
+    # one source this runner is proven to reach.
+    env:
+      GOPROXY: direct
     # The org's self-hosted fleet (label `opencharly`, host `no`) runs this instead of a
     # GitHub-hosted runner, whose queue can stall a run indefinitely: a hosted run sat
     # `queued` for >15 min and never started, and because the org-required `validate /
