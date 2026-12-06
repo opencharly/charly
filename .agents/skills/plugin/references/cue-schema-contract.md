@@ -11,9 +11,10 @@ exceptions. A capability that DOES have a structured input declares its `input_d
 validates the authored input against it. The schema is
 SELF-CONTAINED (package-less, references no base def) and used two ways — the SAME contract core `spec` uses:
 
-1. **DEV-TIME → Go params.** `cue exp gengotypes` (driven by `charly task cue-gen`, which wraps the schema with
-   `package params` + `@go(params)`) emits the plugin's `params/cue_types_gen.go`. The provider decodes
-   `plugin_input` into that TYPED struct — never a hand-parsed `map[string]any`, never a hand-written struct.
+1. **DEV-TIME → Go params.** `charly candy params <plugin>` runs the canonical pipeline
+   (`spec/schemaparams.Generate`: concatenate, compose, generate in process, then normalize the struct
+   tags) and writes the plugin's `params/cue_types_gen.go`. The provider decodes `plugin_input` into that
+   TYPED struct — never a hand-parsed `map[string]any`, never a hand-written struct.
 2. **RUNTIME → schema-over-RPC.** The plugin SERVES its `.cue` source over the Provider **`Describe`**
    channel (the proto `Capabilities.schema_cue` field + structured `ProvidedCapability{class,word,input_def}`).
    The host splices it onto charly's base schema (`base & plugin`: a self-contained text body unified onto
@@ -75,9 +76,18 @@ schema-handling one.
 
 ## Why self-contained schemas
 
-A plugin's `#<Word>Input` references NO base def, so it compiles STANDALONE — the exact property
-`cue exp gengotypes` needs to generate Go params, AND the property that lets the SDK compile it serve-side.
+A plugin's `#<Word>Input` references NO base def, so it compiles STANDALONE — the exact property the
+canonical pipeline needs to generate Go params, AND the property that lets the SDK compile it serve-side.
 The host's `base & plugin` splice therefore exists to detect a def-name **collision** with the base, not to
 resolve base references. (`TestExternalSchemaSelfContained` proves a base-referencing schema fails a standalone
 compile.)
 
+## A committed projection is the canonical pipeline's output
+
+`params/cue_types_gen.go` is generated, so the committed file must be exactly what the canonical
+pipeline produces. Before a change that touches a projection is committed: run
+`charly candy params <plugin> --check` (the drift gate), then build, vet and test the plugin's module.
+A projection committed without that gate can disagree with its schema — a missing tag pass, stale doc
+comments, a removed or renamed definition — and the change's body then describes a diff that is not
+the one shipping. Where a repo has no CI step for the check, the drift is silent until someone runs
+the gate by hand.
