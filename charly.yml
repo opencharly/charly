@@ -3621,16 +3621,20 @@ push:
 # =============================================================================
 pins:
   task:
-    description: The pin operation over this repo's own box/* gitlinks (mode via param) — MODE=ff fast-forwards EVERY pin this repo declares and does not commit, MODE=currency asks whether every pin is at the tip of the branch its intent names (a behind pin FAILS), and its Message IS the answer
+    description: The pin operation over this repo's own box/* gitlinks (mode via param) — MODE=ff fast-forwards EVERY pin this repo declares and does not commit, MODE=currency asks whether every pin is at the tip of the branch its intent names (a pin the change MOVED and is behind FAILS; a behind pin it did not move is REPORTED), and its Message IS the answer
     dir: .
     params:
       MODE:
         description: status|ff|verify|currency (the git-submodules mode) — ff fast-forwards EVERY pin this repo declares and does not commit
         default: verify
+      CHANGED_SINCE:
+        description: a commit (the PR base, or the commit a change started from); in currency mode a pin whose gitlink is unchanged since it is REPORTED when behind, and only a pin the change MOVED fails — unset, every behind pin fails
+        default: ""
     plan:
       - run: run git-submodules in the selected mode
         git-submodules:
           mode: "${MODE}"
+          changed_since: "${CHANGED_SINCE}"
         context: [runtime]
 
 # ff — the named entry point for the advance half: a thin wrapper that SELECTS
@@ -3660,20 +3664,25 @@ ff:
 # SELECTS the currency mode of the ONE definition above.
 #
 # WHAT IT ASKS: whether every `box/*` pin is at the tip of the branch its own
-# `.gitmodules` entry declares. A pin that is BEHIND FAILS. There is no neglect
-# bound and no age — the old 168 h bound and its cadence measurement are DELETED,
-# so a pin behind its branch fails whether it has been behind for a minute or a
-# month — and no tag is consulted: currency is a branch question, and a tag marks
-# a merge, not the served tip a gitlink records.
+# `.gitmodules` entry declares. A pin THIS CHANGE MOVED that is BEHIND FAILS; a
+# behind pin the change did not move is REPORTED and does not fail it (AGENTS.md
+# Part II #3: a pin the org advanced after the change started is the pin wave's
+# job, not this PR's). With CHANGED_SINCE unset, every behind pin fails. There is
+# no neglect bound and no age, and no tag is consulted: currency is a branch
+# question, and a tag marks a merge, not the served tip a gitlink records.
 pin-current:
   task:
-    description: Ask whether every box/* pin is at the tip of the branch its intent names — a behind pin FAILS; `charly task ff` is the remedy
+    description: Ask whether every box/* pin is at the tip of the branch its intent names — a pin this change MOVED and is behind FAILS, a behind pin it did not move is reported; `charly task ff` is the remedy
     dir: .
+    params:
+      CHANGED_SINCE:
+        description: the commit the change started from (its PR base); a pin unchanged since it is reported when behind, and only a pin the change moved fails — unset, every behind pin fails
+        default: ""
     plan:
       - run: ask whether every box/* pin is at the tip of the branch its intent names
         task:
           task: pins
-          param: [MODE=currency]
+          param: [MODE=currency, "CHANGED_SINCE=${CHANGED_SINCE}"]
         context: [runtime]
 
 # pin-current-proof — the control's own proof that it CAN fail, on scratch git
