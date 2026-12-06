@@ -93,7 +93,7 @@ deploy/check exactly like a builtin (the folded member goes through the SAME `va
 channel that externalizes the structural kind decoders: **the deploy-substrate kinds
 pod/vm/kubernetes/local (C2-substrate, candy/plugin-substrate — one provider serving all of them)** and
 **the LAST one, the `candy` box⊻layer factory (C2-candy, candy/plugin-candy-kind)** — both COMPILED-IN. The
-targetless `group:` kind is removed (`spec/schema/deploy.cue`); its members unroll onto the substrate node. The substrate consumer added the TEMPLATE-map fold
+targetless `group:` kind is removed (`spec/schema/deploy.cue`); its members unroll onto the substrate node. The substrate consumer's TEMPLATE-map fold
 arm: a substrate node in standalone-TEMPLATE shape (a bare `vm:`/`pod:` — no from:/image:, no members) folds
 into the typed map `uf.Pod`/`uf.VM`/`uf.Kubernetes`/`uf.Local`, alongside the deploy-shape fold into
 `uf.Deploy`; candy folds into `uf.Box` (image) / `uf.Candy` (layer). So EVERY authoring kind is plugin-served:
