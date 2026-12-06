@@ -23,6 +23,11 @@ permissions:
 
 jobs:
   go:
+    # The fleet host's egress cannot reach proxy.golang.org module zips, and a direct fetch
+    # cannot resolve the tools modules' vanity import, so the job fetches from goproxy.io with
+    # `direct` as the fallback. go.sum and the checksum database verify every module's content.
+    env:
+      GOPROXY: https://goproxy.io,direct
     # The org's self-hosted fleet (label `opencharly`, host `no`) runs this instead of a
     # GitHub-hosted runner, whose queue can stall a run indefinitely: a hosted run sat
     # `queued` for >15 min and never started, and because the org-required `validate /
@@ -39,6 +44,11 @@ jobs:
         with:
           go-version-file: charly/go.mod
           cache-dependency-path: charly/go.sum
+          # The runner's module cache is persistent, so setup-go's restore extracts a saved
+          # archive over files that already exist and tar aborts ("Cannot open: File exists").
+          # The persistent cache already serves modules; a cold runner fetches from the
+          # declared GOPROXY.
+          cache: false
 
       # A short TMPDIR is load-bearing, not hygiene: go-plugin serves each plugin over a UNIX
       # socket at $TMPDIR/plugin<random digits> and sun_path caps the whole path at 107 bytes.
