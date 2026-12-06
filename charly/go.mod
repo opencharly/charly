@@ -24,7 +24,7 @@ require (
 	github.com/opencharly/plugin-command/candy/plugin-command v0.2026339.110
 	github.com/opencharly/plugin-distro/candy/plugin-distro v0.2026338.910
 	github.com/opencharly/plugin-dns/candy/plugin-dns v0.2026338.932
-	github.com/opencharly/plugin-doctor/candy/plugin-doctor v0.2026338.859
+	github.com/opencharly/plugin-doctor/candy/plugin-doctor v0.2026339.1039
 	github.com/opencharly/plugin-dsh/candy/plugin-dsh v0.2026338.1125
 	github.com/opencharly/plugin-egress/candy/plugin-egress v0.2026338.914
 	github.com/opencharly/plugin-enc/candy/plugin-enc v0.2026338.922

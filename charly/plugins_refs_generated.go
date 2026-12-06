@@ -125,7 +125,6 @@ var pluginProviderRefs = map[string]string{
 	"kind:vm":                   "github.com/opencharly/plugin-substrate/candy/plugin-substrate",
 	"loader:loader":             "github.com/opencharly/plugin-loader/candy/plugin-loader",
 	"refs:refs":                 "github.com/opencharly/plugin-refs/candy/plugin-refs",
-	"step:apk-install":          "github.com/opencharly/plugin-installstep/candy/plugin-installstep",
 	"step:builder":              "github.com/opencharly/plugin-installstep/candy/plugin-installstep",
 	"step:examplestepkind":      "github.com/opencharly/plugin-example-stepkind/candy/plugin-example-stepkind",
 	"step:file":                 "github.com/opencharly/plugin-installstep/candy/plugin-installstep",

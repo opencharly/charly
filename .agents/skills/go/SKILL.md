@@ -121,31 +121,23 @@ Go builds and golangci-lint routinely exceed that, and the failures look like to
 bugs ("disk quota exceeded", "parallel golangci-lint is running") — they are
 environmental, not code defects. On such a host:
 
-- Run Go builds/tests with `GOTMPDIR=~/.cache/go-tmp` (a root-fs dir) — Go's build
-  work then never touches the capped temp dir.
-- golangci-lint v2 locks at `$TMPDIR/golangci-lint.lock`; a missing TMPDIR dir makes
-  the lock open fail with ENOENT, which golangci-lint reports as "parallel golangci-lint
-  is running" — a false positive, not a real parallel run. Create the TMPDIR dir first
-  (or pass `--allow-parallel-runners` with a fresh cache). See `/charly-internals:go-quality`.
-- **Keep `$TMPDIR` short for any suite that connects a plugin.** go-plugin serves
-  each plugin over a UNIX socket at `$TMPDIR/plugin<random digits>`, and `sun_path`
-  caps the whole path at 107 BYTES — leaving `$TMPDIR` a little under 90 bytes once
-  the `/plugin<digits>` suffix is accounted for. The digit count varies, so a path
-  near the budget fails intermittently: the same directory passes, then fails,
-  unchanged. Use a short path such as `/tmp/cs` and leave headroom.
-
-  **This does not contradict the `GOTMPDIR=~/.cache/go-tmp` rule above; the two
-  variables go to different places for different reasons.** `GOTMPDIR` carries Go's
-  build work, which is large, so it moves OFF the quota-capped temp dir and may be
-  long — no socket is created there. `$TMPDIR` carries the plugin socket, which is a
-  few bytes, so the quota is irrelevant TO THE SOCKET and the binding constraint on
-  `$TMPDIR` is path LENGTH. Short-and-on-`/tmp` for `$TMPDIR`, long-and-off-`/tmp`
-  for `GOTMPDIR`. (`/tmp` still has a cumulative cap — see the last bullet in this
-  section — and golangci-lint's lock also lives under `$TMPDIR`; neither changes
-  where the socket must go.)
-
-  Over budget, `bind` returns `invalid argument` and the loader reports
-  `Unrecognized remote plugin message` / `Failed to read any lines from plugin's
+- **Point `TMPDIR` and `GOTMPDIR` at one SHORT directory ON DISK**, e.g.
+  `mkdir -p /var/tmp/g<2 chars>` and
+  `export TMPDIR=/var/tmp/g<2 chars> GOTMPDIR=/var/tmp/g<2 chars>`, one per lane.
+  On disk, because the system temp dir is commonly a RAM-backed tmpfs: Go's build work
+  (`GOTMPDIR`), podman's image copies and npm's compile cache (`TMPDIR`) are gigabytes
+  of memory there. Short, because both carry UNIX sockets and `sun_path` caps a socket
+  path at 107 bytes: go-plugin serves each plugin at `$TMPDIR/plugin<random digits>`,
+  and `t.TempDir()` roots under `$GOTMPDIR` when it is set (`$TMPDIR` otherwise), where
+  socket tests bind. The digit count varies, so a path near the budget fails
+  intermittently — the same directory passes, then fails, unchanged. One directory per lane, because
+  golangci-lint's lock lives at `$TMPDIR/golangci-lint.lock` and parallel lanes on one
+  `TMPDIR` collide on it.
+- golangci-lint v2 reports a missing `TMPDIR` directory (the lock open fails with
+  ENOENT) as "parallel golangci-lint is running" — a false positive, not a real
+  parallel run. Create the directory first. See `/charly-internals:go-quality`.
+- **A socket path over budget** makes `bind` return `invalid argument`, and the loader
+  reports `Unrecognized remote plugin message` / `Failed to read any lines from plugin's
   stdout`, blaming architecture, libraries, or permissions — none of which is the
   cause. The visible failure is a downstream assertion, e.g.
   `TestExternalStructKind_StructuralDecode` reporting `structural plugin kind not
@@ -239,10 +231,10 @@ environmental, not code defects. On such a host:
   command that writes to stdout/stderr exits 1 with no output, `python3` exits 120
   (Python's "failed to flush stdout at shutdown" code), while no-output commands
   (`true`, `echo x > /dev/null`) still succeed. The underlying error is
-  `write error: Disk quota exceeded`. Fix: clear the accumulated `tmp.*` Go temp
-  dirs (and other junk) in /tmp to drop usage below the cap — on this host 17G of
-  `tmp.*` dirs had accumulated from lint runs and other operations. A session
-  restart also resets it (fresh sandbox quota).
+  `write error: Disk quota exceeded`. Fix: remove your own temp directories from the
+  system temp dir to drop usage below the cap, and keep `TMPDIR`/`GOTMPDIR` on disk
+  (the first bullet) so they do not accumulate there again. A session restart also
+  resets it (fresh sandbox quota).
 
 ## C10 — deployed binary matches source; runtime deps live in the PKGBUILD
 
