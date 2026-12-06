@@ -1,8 +1,7 @@
 package main
 
-// Pins the #Box CUE schema's `readiness:` field (added by the unified-readiness
-// cutover so the `defaults.readiness:` block — a BoxConfig field — is modeled per
-// the #Box completeness invariant). A valid readiness block is ACCEPTED; a typo'd
+// Pins the #Box CUE schema's `readiness:` field (#Readiness, a BoxConfig field modeled per the
+// #Box completeness invariant). A valid readiness block is ACCEPTED; a typo'd
 // sub-key (closedness) and a non-duration value (the #Duration regex) are
 // REJECTED. Without the #Readiness schema addition the closed #Box rejects the
 // `readiness` key outright, so the ACCEPT case fails — that is what makes this

@@ -49,7 +49,7 @@ import (
 //
 // NO ABSOLUTE CAP — matching ResolvedReadiness.WatchProgress for an intentionally
 // unbounded long-runner: a wall-clock ceiling would re-introduce the exact false
-// kill this replaces. The window is the project's readiness `no_progress` (the SAME
+// kill this replaces. The window is the resolved readiness `no_progress` (the SAME
 // field the executors' watchdogs use — R3), config-sourced, not a new literal.
 
 // errPluginCallIdle is the sentinel the idle watchdog cancels with, so a caller can

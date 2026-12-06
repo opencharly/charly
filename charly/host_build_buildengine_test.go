@@ -29,8 +29,8 @@ func TestHostBuildConnectPlugins_BrokenPluginIsFatal(t *testing.T) {
 		}
 	}
 	// Project root: the candy/ dir is discovered (the plugin candy lives there).
-	must(filepath.Join(dir, "charly.yml"), `defaults:
-  registry: ghcr.io/example
+	must(filepath.Join(dir, "charly.yml"), `default:
+  image_registry: ghcr.io/example
 discover:
   - path: candy
     recursive: true

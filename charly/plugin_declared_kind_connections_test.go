@@ -61,7 +61,7 @@ func TestClaimKindConnectsTriesEachWordOncePerDir(t *testing.T) {
 // LoadUnified), at every boundary the connect ran.
 func TestConnectDeclaredKindsLoadsItsDirOnce(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "charly.yml"), []byte("defaults: {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "charly.yml"), []byte("default: {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	before := loadUnifiedCalls.Load()

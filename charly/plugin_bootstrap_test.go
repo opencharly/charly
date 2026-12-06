@@ -27,7 +27,7 @@ func (zzWireTestBootstrapProvider) Invoke(_ context.Context, op *Operation) (*Re
 	_ = json.Unmarshal(op.Params, &in)
 	out := in.Config
 	if strings.Contains(out, "CHARLY_F9_WIRE_TEST") {
-		out = strings.Replace(out, "registry: stale.example", "registry: fresh.example", 1)
+		out = strings.Replace(out, "image_registry: stale.example", "image_registry: fresh.example", 1)
 	}
 	j, err := marshalJSON(map[string]string{"config": out})
 	if err != nil {
@@ -45,7 +45,7 @@ func TestBootstrapTransformReachesParse(t *testing.T) {
 	t.Cleanup(snapshotProviderState())
 	RegisterBuiltinProvider(zzWireTestBootstrapProvider{}) // global but marker-gated → no pollution
 	dir := t.TempDir()
-	cfg := "# CHARLY_F9_WIRE_TEST\ndefaults:\n  registry: stale.example\n"
+	cfg := "# CHARLY_F9_WIRE_TEST\ndefault:\n  image_registry: stale.example\n"
 	if err := os.WriteFile(filepath.Join(dir, "charly.yml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -56,8 +56,8 @@ func TestBootstrapTransformReachesParse(t *testing.T) {
 	if !found {
 		t.Fatal("LoadUnified did not find the config")
 	}
-	if uf.Defaults.Registry != "fresh.example" {
-		t.Errorf("merged.Defaults.Registry=%q, want the bootstrap-transformed %q — the transform did not reach the parse", uf.Defaults.Registry, "fresh.example")
+	if uf.Default == nil || uf.Default.ImageRegistry != "fresh.example" {
+		t.Errorf("merged.Default=%+v, want the bootstrap-transformed image_registry %q — the transform did not reach the parse", uf.Default, "fresh.example")
 	}
 }
 

@@ -68,7 +68,6 @@ var reverseChannelHostBuilderWhitelist = []reverseChannelKindClause{
 	{"step-emit", "step_emit_hostbuild.go", "M — STAY+CONSOLIDATE"},
 	{"buildengine-connect-plugins", "host_build_buildengine.go", "M — plugin-loading mechanism"},
 	{"buildengine-context-ignore-baseline", "host_build_buildengine.go", "B — same-module embed boundary"},
-	{"retention-defaults", "host_build_retention_defaults.go", "B — reads the project's defaults.keep_images/keep_check_runs directly from charly.yml with NO project walk and NO @github ref resolution"},
 
 	// --- Rows not yet given a seam category ---
 	{"overlay", "build_overlay.go", "UNDOCUMENTED "},

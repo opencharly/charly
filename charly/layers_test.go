@@ -286,7 +286,9 @@ func TestHasInstallFiles(t *testing.T) {
 	}
 }
 
-func TestCandyPorts(t *testing.T) {
+// A candy's ports are the endpoints it provides (`provide: {endpoint: …}`, D-CAP-8), read through
+// the scanned candy's Endpoint(); a candy that provides none has none.
+func TestCandyEndpoints(t *testing.T) {
 	layers, err := ScanCandy("testdata")
 	if err != nil {
 		t.Fatalf("ScanCandy() error = %v", err)
@@ -296,46 +298,13 @@ func TestCandyPorts(t *testing.T) {
 	if ws == nil {
 		t.Fatal("webservice candy not found")
 	}
-
-	if !ws.HasPorts() {
-		t.Error("webservice should have ports")
+	eps := ws.Endpoint()
+	if len(eps) != 2 || eps["web"].Port != 8080 || eps["admin"].Port != 9090 || eps["web"].Protocol != "http" {
+		t.Errorf("Endpoint() = %+v, want web:8080/http and admin:9090/http", eps)
 	}
 
-	ports, err := ws.Port()
-	if err != nil {
-		t.Fatalf("Ports() error = %v", err)
-	}
-	if !reflect.DeepEqual(ports, []string{"8080", "9090"}) {
-		t.Errorf("Ports() = %v, want [8080 9090]", ports)
-	}
-
-	// Test caching
-	ports2, err := ws.Port()
-	if err != nil {
-		t.Fatalf("Ports() second call error = %v", err)
-	}
-	if !reflect.DeepEqual(ports, ports2) {
-		t.Error("Ports() should return cached result")
-	}
-}
-
-func TestCandyPortsNone(t *testing.T) {
-	layers, err := ScanCandy("testdata")
-	if err != nil {
-		t.Fatalf("ScanCandy() error = %v", err)
-	}
-
-	pixi := layers["pixi"]
-	if pixi.HasPorts() {
-		t.Error("pixi should not have ports")
-	}
-
-	ports, err := pixi.Port()
-	if err != nil {
-		t.Fatalf("Ports() error = %v", err)
-	}
-	if ports != nil {
-		t.Errorf("Ports() = %v, want nil", ports)
+	if pixi := layers["pixi"]; len(pixi.Endpoint()) != 0 {
+		t.Errorf("pixi Endpoint() = %+v, want none", pixi.Endpoint())
 	}
 }
 
@@ -507,7 +476,7 @@ func TestCandyPortRelay(t *testing.T) {
 	layer := testCandy("chrome", spec.CandyModel{
 		Plan:           []spec.Step{{Run: "build", Op: cmdOp("true")}},
 		PortRelayPorts: []int{9222},
-		Port:           []spec.PortSpec{{Port: 9222, Protocol: "http"}},
+		Endpoint:       map[string]spec.Endpoint{"cdp": {Port: 9222, Protocol: "http"}},
 	}, spec.CandyView{})
 
 	if len(layer.RelayPorts()) == 0 {
@@ -533,7 +502,7 @@ func TestCandyPortRelayMultiple(t *testing.T) {
 	layer := testCandy("multi", spec.CandyModel{
 		Plan:           []spec.Step{{Run: "build", Op: cmdOp("true")}},
 		PortRelayPorts: []int{9222, 5900},
-		Port:           []spec.PortSpec{{Port: 9222, Protocol: "http"}, {Port: 5900, Protocol: "tcp"}},
+		Endpoint:       map[string]spec.Endpoint{"cdp": {Port: 9222, Protocol: "http"}, "vnc": {Port: 5900}},
 	}, spec.CandyView{})
 
 	relay := layer.RelayPorts()

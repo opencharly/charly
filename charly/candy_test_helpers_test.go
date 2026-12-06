@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -210,8 +209,7 @@ func (a *testCandyReader) Capabilities() *spec.CandyCapability { return a.m.Capa
 func (a *testCandyReader) RequiresCapabilities() []string      { return a.m.RequiresCapability }
 func (a *testCandyReader) Engine() string                      { return a.m.Engine }
 func (a *testCandyReader) Secret() []spec.CandySecret          { return a.m.Secret }
-func (a *testCandyReader) PortSpecs() []spec.PortSpec          { return a.m.Port }
-func (a *testCandyReader) HasPorts() bool                      { return len(a.m.Port) > 0 }
+func (a *testCandyReader) Endpoint() map[string]spec.Endpoint  { return a.m.Endpoint }
 func (a *testCandyReader) HasEnvAccepts() bool                 { return len(a.m.EnvAccept) > 0 }
 func (a *testCandyReader) HasEnvProvides() bool                { return len(a.v.EnvProvides) > 0 }
 func (a *testCandyReader) HasEnvRequires() bool                { return len(a.m.EnvRequire) > 0 }
@@ -232,21 +230,6 @@ func (a *testCandyReader) AgentProvide() []spec.AgentRuntimeCapability { return 
 func (a *testCandyReader) HasAgentProvides() bool                      { return len(a.v.AgentProvide) > 0 }
 func (a *testCandyReader) TerminalProfiles() map[string]spec.TerminalProfile {
 	return a.v.TerminalProfiles
-}
-
-func (a *testCandyReader) Port() ([]string, error) {
-	if len(a.m.Port) == 0 {
-		return nil, nil
-	}
-	out := make([]string, len(a.m.Port))
-	for i, p := range a.m.Port {
-		if p.Protocol == "udp" {
-			out[i] = strconv.Itoa(p.Port) + "/udp"
-		} else {
-			out[i] = strconv.Itoa(p.Port)
-		}
-	}
-	return out, nil
 }
 
 var _ spec.CandyReader = (*testCandyReader)(nil)

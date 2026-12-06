@@ -34,19 +34,13 @@ import (
 )
 
 // resolveImageRefForEnsure converts a user-authored image identifier into a fully-qualified
-// registry ref usable for `LocalImageExists`. Short names need cfg; full refs pass through.
-// (Ported verbatim from the deleted former core ensure-image helper file; the remote-ref branch
-// is gone — the caller (plugin_executor_reverse.go's BuilderStep ResolveImage closure) already
-// routes a remote `@github.com/...` ref through the "remote-image-resolve" seam instead of
-// calling this.)
-//
-// #55 coneB-br2: resolveImageRefPlugin's #8 cfg.ResolveBoxRef path (coneK1 #8, BANKED in
-// candy/plugin-build/ensure.go) lifted host-side — byte-identical to the former
-// deploykit.ResolveSpecBox → buildkit.ResolveBox path (namespace descent via SplitNamespaceRef,
-// resolved.Name = leaf, resolved.Registry = img.Registry || nsCfg.Defaults.Registry, then
-// ResolveShellImageRef). projectDir is retained in the signature for the host-internal caller
-// but no longer needed for the resolve (cfg.ResolveBoxRef is pure config-nav — no build
-// vocabulary fill).
+// registry ref usable for `LocalImageExists`. Short names need cfg; full refs pass through. A
+// remote `@github.com/...` ref never reaches it: the caller (plugin_executor_reverse.go's BuilderStep
+// ResolveImage closure) routes those through the "remote-image-resolve" seam. A short name resolves
+// through cfg.ResolveBoxRef (namespace descent via SplitNamespaceRef) to the box's leaf name under
+// its namespace document's effective default.image_registry, then ResolveShellImageRef.
+// projectDir stays in the signature for the host-internal caller; cfg.ResolveBoxRef is pure config
+// navigation and needs no build vocabulary fill.
 func resolveImageRefForEnsure(image string, cfg *spec.Config, projectDir string) (string, error) {
 	_ = projectDir
 	if image == "" {
@@ -63,8 +57,10 @@ func resolveImageRefForEnsure(image string, cfg *spec.Config, projectDir string)
 }
 
 // resolveBoxImageRegistryName resolves the (registry, repository) pair the BOX BUILD names for a
-// box ref: the box's own registry, falling back to its NAMESPACE's defaults.registry, and the
-// box's LEAF name — a namespace prefix addresses the box, it is never part of the image repo.
+// box ref: its NAMESPACE document's effective `default.image_registry` (D-CANDY-10 — the local
+// document's over the project's, resolved by core's linker, link_defaults.go; a box names no registry
+// of its own), and the box's LEAF name — a namespace prefix addresses the box, it is never part of
+// the image repo.
 //
 // This is the ONE naming rule shared by the builder venue (resolveImageRefForEnsure) and the
 // pod-overlay prep (hostBuildOverlay): an overlay BaseImage must name exactly the ref
@@ -74,13 +70,12 @@ func resolveBoxImageRegistryName(image string, cfg *spec.Config) (registry, name
 	if cfg == nil {
 		return "", "", fmt.Errorf("short name %q requires a project directory with charly.yml", image)
 	}
-	img, nsCfg, ok := cfg.ResolveBoxRef(image)
+	_, nsCfg, ok := cfg.ResolveBoxRef(image)
 	if !ok {
 		return "", "", fmt.Errorf("resolving %q via charly.yml: not found", image)
 	}
-	registry = img.Registry
-	if registry == "" {
-		registry = nsCfg.Defaults.Registry
+	if nsCfg.Default != nil {
+		registry = string(nsCfg.Default.ImageRegistry)
 	}
 	return registry, spec.LeafName(image), nil
 }

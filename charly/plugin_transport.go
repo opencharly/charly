@@ -71,9 +71,8 @@ func (t *LocalTransport) Connect(ctx context.Context) (*PluginUnit, io.Closer, e
 		args = []string{"__plugin", "serve"}
 	}
 	cmd := exec.Command(t.BinPath, args...)
-	// Thread the host's RESOLVED readiness (project defaults.readiness ⊕ host env) into the
-	// plugin via CHARLY_READINESS_* env — the out-of-process plugin cannot LoadUnified, so its
-	// poll.ResolveReadiness picks these up instead of only the built-in fallbacks. Other plugins
+	// Thread the host's RESOLVED readiness into the plugin via CHARLY_READINESS_* env, so its
+	// poll.ResolveReadiness reads the same bounds the host resolved. Other plugins
 	// ignore the unknown env; the vm plugin's poll-gates honor it.
 	cmd.Env = append(os.Environ(), readinessPluginEnv()...)
 	// Thread the host's own executable path so a command plugin that must shell BACK to
@@ -120,7 +119,7 @@ func localPluginClientConfig(cmd *exec.Cmd) *plugin.ClientConfig {
 		// plugin stdout bytes are lost to the go-plugin handshake.
 		SyncStdout: os.Stdout,
 		SyncStderr: os.Stderr,
-		// Bound the exec→handshake window with the project's RESOLVED readiness per-attempt
+		// Bound the exec→handshake window with the RESOLVED readiness per-attempt
 		// bound instead of go-plugin's unconfigurable 60s default (client.go:398). The window
 		// covers only spawning the already-built binary and completing its handshake — the build
 		// runs before Connect — but under heavy parallel load that is exactly where a healthy
@@ -130,10 +129,10 @@ func localPluginClientConfig(cmd *exec.Cmd) *plugin.ClientConfig {
 		//
 		// per_attempt is the readiness field whose documented meaning is "how long may ONE
 		// attempt at an operation take" (per_attempt_heavy is for a whole multi-probe pass, not a
-		// single spawn), so this reuses the project's own configured answer rather than adding a
-		// second source of truth: a user running a heavier roster raises
-		// defaults.readiness.per_attempt (or CHARLY_READINESS_PER_ATTEMPT) and every wait in the
-		// system, this one included, moves together.
+		// single spawn), so this reuses the one configured answer rather than adding a second
+		// source of truth: a user running a heavier roster raises
+		// CHARLY_READINESS_PER_ATTEMPT and every wait in the system, this one included, moves
+		// together.
 		StartTimeout: loadedReadiness().PerAttempt,
 	}
 }

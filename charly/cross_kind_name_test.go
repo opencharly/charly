@@ -39,8 +39,8 @@ func TestCrossKindNameReuse_LoaderAcceptsAllKinds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(filepath.Join(dir, "charly.yml"), `defaults:
-  registry: ghcr.io/example
+	must(filepath.Join(dir, "charly.yml"), `default:
+  image_registry: ghcr.io/example
 discover:
   - path: box
     recursive: true

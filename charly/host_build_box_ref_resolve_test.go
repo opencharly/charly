@@ -34,3 +34,52 @@ func TestResolveImageRefForEnsure_ShortNameRequiresCfg(t *testing.T) {
 		t.Errorf("error should mention charly.yml, got: %v", err)
 	}
 }
+
+// TestResolveBoxImageRegistryName_TheDocumentNamesTheRegistry pins D-CANDY-10 at the box-ref
+// resolve: a box publishes under its document's effective default.image_registry, and its leaf name
+// is the repository.
+func TestResolveBoxImageRegistryName_TheDocumentNamesTheRegistry(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, root, "charly.yml", `default:
+  image_registry: ghcr.io/example
+mybox:
+  candy:
+    base: quay.io/fedora/fedora:43
+    build: [rpm]
+    distro: [fedora]
+`)
+	cfg, err := LoadConfig(root)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	registry, name, err := resolveBoxImageRegistryName("mybox", cfg)
+	if err != nil {
+		t.Fatalf("resolveBoxImageRegistryName: %v", err)
+	}
+	if registry != "ghcr.io/example" || name != "mybox" {
+		t.Fatalf("resolveBoxImageRegistryName = (%q, %q), want (%q, %q)", registry, name, "ghcr.io/example", "mybox")
+	}
+}
+
+// TestLoad_ABoxAuthoringRegistryIsRejected pins that a box names no registry of its own
+// (D-CANDY-10): the document's default.image_registry is the only place a publish registry is
+// written, so a box `registry:` fails the load.
+func TestLoad_ABoxAuthoringRegistryIsRejected(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, root, "charly.yml", `default:
+  image_registry: ghcr.io/example
+mybox:
+  candy:
+    base: quay.io/fedora/fedora:43
+    build: [rpm]
+    distro: [fedora]
+    registry: ghcr.io/other
+`)
+	_, err := LoadConfig(root)
+	if err == nil {
+		t.Fatal("LoadConfig accepted a box that authors registry:, want a load error")
+	}
+	if !strings.Contains(err.Error(), "registry") {
+		t.Fatalf("LoadConfig error = %v, want it to name the registry field", err)
+	}
+}
