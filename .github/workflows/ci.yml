@@ -113,6 +113,10 @@ jobs:
       # the repo root silently selects the root baseline config and never runs the
       # curated set at all (charly#767).
       - name: golangci-lint
+        env:
+          # Same fleet egress: the proxy 403s module zips (MirrexOne/unqueryvet@v1.5.4 here),
+          # and this tool's graph is GitHub-hosted, so it comes from the origin.
+          GOPROXY: direct
         run: |
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2
           ( cd charly && "$(go env GOPATH)/bin/golangci-lint" run ./... )
