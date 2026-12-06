@@ -27,8 +27,8 @@ my-plugin:
 ```
 
 A candy with no `plugin:` block is an ordinary candy; one WITH it is a plugin. Full candy authoring surface
-applies (`/charly-image:layer`), including the mandatory `description:` (the candy schema).
-A `plan:` and a `check:` step are optional: a check is the candy's own acceptance when it has
+applies (`/charly-image:layer`), including the mandatory `description:` (the candy schema) and
+the ADE `plan:`. A `check:` step is optional: a check is the candy's own acceptance when it has
 one, and a candy without one is proven by the checks of the stacks that compose it (D-VAL-1).
 
 ## Placement — EXTERNAL by default for new plugins
