@@ -1582,17 +1582,14 @@ check-builder-vm:
                       command:
                         command: 'test -f "$HOME/.npm-global/lib/node_modules/is-number/package.json"'
 # =============================================================================
-# check-group — R10 witness for the POST-MIGRATE member-tree bed shape with an
-# IN-SUBSTRATE nested member (the group-kind removal's unroll-group-deploy target
-# spelling, Cutover C task 1). The bed WAS a targetless `group:` node served by the
-# compiled-in plugin-group; `charly migrate` unrolled it — the FIRST member
-# (check-group-vm) became this vm: PRIMARY (the bed's own substrate node, carrying
-# the group scalars) and the remaining shape is unchanged. The nested
-# check-group-member (a kind:local deploy of check-group-app) stays INSIDE the vm
-# node — tree position, so it deploys in the GUEST — and the marker check authored
-# on the member's OWN plan asserts /etc/check-group-marker there: the shape that
-# motivated the parse-guard's declared-fields feed (a member key inside a substrate
-# body must never be misread as a kind discriminator).
+# check-group — R10 witness for the member-tree bed shape with an IN-SUBSTRATE
+# nested member. The bed's root is the vm: PRIMARY check-group-vm (the bed's own
+# substrate node); the nested check-group-member (a kind:local deploy of
+# check-group-app) sits INSIDE the vm node — tree position, so it deploys in the
+# GUEST — and the marker check authored on the member's OWN plan asserts
+# /etc/check-group-marker there: the shape that motivated the parse-guard's
+# declared-fields feed (a member key inside a substrate body must never be misread
+# as a kind discriminator).
 # =============================================================================
 check-group-app:
     local:

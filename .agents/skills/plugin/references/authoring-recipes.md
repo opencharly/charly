@@ -90,10 +90,10 @@ M16 (egress) move those in-core capabilities onto this phase machinery.
 `structural` field) in its Describe — its `OpLoad` returns a `spec.Deploy` (DeployNode) MEMBER TREE the host
 folds into `uf.Deploy`, the SAME map the in-proc pod/candy decoders populate, so the entity participates in
 deploy/check exactly like a builtin (the folded member goes through the SAME `validateDeploy`). This is the
-channel that externalizes the structural kind decoders — ALL of them are now DONE: **`group` (C2-group,
-candy/plugin-group)**, **the deploy-substrate kinds pod/vm/kubernetes/local (C2-substrate,
-candy/plugin-substrate — one provider serving all of them)**, and **the LAST one, the `candy` box⊻layer factory
-(C2-candy, candy/plugin-candy-kind)** — all COMPILED-IN. The substrate consumer added the TEMPLATE-map fold
+channel that externalizes the structural kind decoders: **the deploy-substrate kinds
+pod/vm/kubernetes/local (C2-substrate, candy/plugin-substrate — one provider serving all of them)** and
+**the LAST one, the `candy` box⊻layer factory (C2-candy, candy/plugin-candy-kind)** — both COMPILED-IN. The
+targetless `group:` kind is removed (`spec/schema/deploy.cue`); its members unroll onto the substrate node. The substrate consumer's TEMPLATE-map fold
 arm: a substrate node in standalone-TEMPLATE shape (a bare `vm:`/`pod:` — no from:/image:, no members) folds
 into the typed map `uf.Pod`/`uf.VM`/`uf.Kubernetes`/`uf.Local`, alongside the deploy-shape fold into
 `uf.Deploy`; candy folds into `uf.Box` (image) / `uf.Candy` (layer). So EVERY authoring kind is plugin-served:
@@ -112,10 +112,9 @@ reached through the ProjectLoader seam (`loaderkit.BuildResourceMemberChildren` 
 truth, C4) and threads the decoded subtree to
 `OpLoad` via `op.Env` (`spec.StructuralKindLoadEnv{Members}`). The plugin decodes only its kind-specific scalar
 body from `op.Params` and ATTACHES the host-threaded members to its `spec.Deploy` reply — Members for a
-targetless kind (group), Children for a workload — so the reconstructed `uf.Deploy` entry is BYTE-EQUIVALENT to
-the FORMER builtin `group`'s in-proc decode — the invariant C2-group's `check-group` bed + the
-`TestExternalStructKind_StructuralDecode` byte-equivalence test both prove (`${HOST:…}` refs survive as
-literals, resolved later by tree position). A
+targetless structural kind, Children for a workload — so the reconstructed `uf.Deploy` entry carries the
+authored member tree unchanged; the `check-group` bed and the `TestExternalStructKind_StructuralDecode` test
+both prove it (`${HOST:…}` refs survive as literals, resolved later by tree position). A
 FLAT kind carrying member children is a HARD error (never a silent drop). The parser admits sub-entity children
 under a recognized external STRUCTURAL kind (`externalKindMayNestMembers`), core non-resource kinds stay guarded.
 Reference (out-of-process-only): `candy/plugin-example-structkind` (decodes deploy-config scalars from
