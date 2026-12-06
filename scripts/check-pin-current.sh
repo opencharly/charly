@@ -10,7 +10,8 @@
 # a test that FAILS without the change; this is that test for THIS repo's wiring.
 #
 # WHAT IT PROVES, on real scratch git repos, with the SHIPPED task wiring, and with
-# NO neglect bound (the old bound is deleted — "behind" alone now FAILS):
+# NO neglect bound (the old bound is deleted). Whether "behind" fails depends on ONE
+# thing, the change's relation to the pin (AGENTS.md Part II #3):
 #   1. BEHIND FAILS when the change moved the pin. A pin recorded at an ANCESTOR of
 #      the branch's served tip, whose gitlink the change carries, is reported
 #      `behind`, the not-current count leads the verdict, the remedy (`charly task
