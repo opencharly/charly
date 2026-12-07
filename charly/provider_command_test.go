@@ -68,9 +68,8 @@ func TestCommandCompileIn_ExampleCommandInProc(t *testing.T) {
 	}
 }
 
-// TestCommandCompileIn_AliasInProc proves the P14 alias extraction: `charly alias …`, formerly a
-// dedicated builtin CommandProvider, is now the compiled-in command candy candy/plugin-alias —
-// registered IN-PROC as a ClassCommand inprocProvider (NOT a *grpcProvider, NOT a static builtin
+// TestCommandCompileIn_AliasInProc proves that `charly alias …` is the compiled-in command candy
+// candy/plugin-alias — registered IN-PROC as a ClassCommand inprocProvider (NOT a *grpcProvider, NOT a static builtin
 // CommandProvider), so dispatchCommand routes `charly alias` to it via Invoke(ops.OpRun) and its
 // `add`/`install` handlers reach the host over the HostBuild("cli") reverse channel. (End-to-end
 // CLI dispatch is exercised by the live check-commands-local bed + the plugin's Go tests.)
@@ -90,9 +89,8 @@ func TestCommandCompileIn_AliasInProc(t *testing.T) {
 	}
 }
 
-// TestCommandCompileIn_StatusInProc proves the P14a chunk 2b status extraction: `charly status
-// …`, formerly a dedicated builtin CommandProvider (the plugin_command_status.go registration,
-// deleted), is now the compiled-in command candy candy/plugin-status — registered IN-PROC as a
+// TestCommandCompileIn_StatusInProc proves that `charly status …` is the compiled-in command candy
+// candy/plugin-status — registered IN-PROC as a
 // ClassCommand inprocProvider (NOT a *grpcProvider, NOT a static builtin CommandProvider), so
 // dispatchCommand routes `charly status` to it via Invoke(ops.OpRun) and its render/overlay logic
 // reaches the compiled-in verb:status-fanout by InvokeProvider'ing it directly over the reverse channel.
@@ -114,9 +112,8 @@ func TestCommandCompileIn_StatusInProc(t *testing.T) {
 	}
 }
 
-// TestCommandCompileIn_SshInProc proves the #118 loader+check-tail ssh extraction: `charly ssh
-// tunnel spice/vnc`, formerly a dedicated builtin CommandProvider (the plugin_command_ssh.go
-// registration, deleted), is now the compiled-in command candy candy/plugin-ssh — registered
+// TestCommandCompileIn_SshInProc proves that `charly ssh tunnel spice/vnc` is the compiled-in
+// command candy candy/plugin-ssh — registered
 // IN-PROC as a ClassCommand inprocProvider (NOT a *grpcProvider, NOT a static builtin
 // CommandProvider), so dispatchCommand routes `charly ssh` to it via Invoke(ops.OpRun) and its tunnel
 // handler reaches verb:libvirt by InvokeProvider'ing it directly over the reverse channel. (The
@@ -138,16 +135,14 @@ func TestCommandCompileIn_SshInProc(t *testing.T) {
 	}
 }
 
-// TestCommandCompileIn_CmdInProc proves the #118 loader+check-tail cmd extraction: `charly cmd`,
-// formerly a dedicated builtin CommandProvider (the plugin_command_cmd.go registration, deleted), is
-// now the compiled-in command candy candy/plugin-cmd — registered IN-PROC as a ClassCommand
+// TestCommandCompileIn_CmdInProc proves that `charly cmd` is the compiled-in command candy
+// candy/plugin-cmd — registered IN-PROC as a ClassCommand
 // inprocProvider (NOT a *grpcProvider, NOT a static builtin CommandProvider), so dispatchCommand
 // routes `charly cmd` to it via Invoke(ops.OpRun). The plugin owns the CLI grammar + the completion
 // notification and drives the deploy-lifecycle-coupled interactive exec via the hidden `charly __cmd`
 // core reentry over HostBuild("cli"); the __cmd handler (cmd.go) stays core as deploy-lifecycle
-// RESIDUE. `cmd` was the LAST static-builtin deploy-lifecycle command — start/stop/restart/logs/
-// remove/shell/service/volume/cp/config/update already moved to candy/plugin-pod and reap-orphans to
-// candy/plugin-substrate — so the former TestCommandProviders_DeployLifecycleCommands is retired.
+// RESIDUE. The deploy-lifecycle commands (start/stop/restart/logs/remove/shell/service/volume/cp/
+// config/update) are candy/plugin-pod's and reap-orphans is candy/plugin-substrate's.
 func TestCommandCompileIn_CmdInProc(t *testing.T) {
 	prov, ok := providerRegistry.resolve(ClassCommand, "cmd")
 	if !ok {
@@ -164,35 +159,27 @@ func TestCommandCompileIn_CmdInProc(t *testing.T) {
 	}
 }
 
-// TestCommandCompileIn_PodInProc proves the DEPLOY wave's CLI-struct port: `charly start`/
-// `stop`/`restart`/`logs`/`remove`/`shell`/`service`/`volume`/`cp`/`config`/`update`, formerly
-// dedicated builtin CommandProviders (plugin_command_start.go / plugin_command_stop.go /
-// plugin_command_restart.go / plugin_command_logs.go / plugin_command_remove.go /
-// plugin_command_shell.go / plugin_command_service.go / plugin_command_volume.go /
-// plugin_command_cp.go / plugin_command_config.go / plugin_command_update.go, deleted), are
-// now the compiled-in command candy candy/plugin-pod — registered IN-PROC as ClassCommand
+// TestCommandCompileIn_PodInProc proves that `charly start`/`stop`/`restart`/`logs`/`remove`/
+// `shell`/`service`/`volume`/`cp`/`config`/`update` are the compiled-in command candy
+// candy/plugin-pod — registered IN-PROC as ClassCommand
 // inprocProviders (NOT *grpcProvider, NOT a static builtin CommandProvider), so
 // dispatchCommand routes each to it via Invoke(ops.OpRun): restart/volume/cp call sdk/kit +
 // sdk/deploykit directly (no host seam — pure logic, no core-only type or registry need).
-// Cutover B unit 2 (pod-lifecycle-CLI-dispatch): start/stop/logs/shell/update/service/remove now
+// start/stop/logs/shell/update/service/remove
 // ALL own their orchestration in-plugin, reaching the host only for the irreducible
 // ResolveTarget + live-executor dispatch (start/stop/logs/shell/update/service) or the two
 // genuinely host-coupled remove axes (credential env, deploy-entry cleanup) + the
 // CHARLY_PREEMPT_LEASE-gated arbiter release (remove) — via the CONSOLIDATED
-// host_build_pod_lifecycle_dispatch.go (replacing the former per-verb podStartCmd/podStopCmd/
-// podLogsCmd/podShellCmd/podUpdateCmd/podServiceCmd/podRemoveCmd core reconstructions for all
-// seven verbs) — over the ONE op-discriminated HostBuild("pod-lifecycle") kind (#55 W3 A10b
-// unified the former eight dedicated per-verb kinds — HostBuild("pod-start")/("pod-stop")/
-// ("pod-logs")/("pod-remove")/("pod-shell")/("pod-service")/("pod-update")/("pod-cmd") — into
-// this one, discriminated by req.Op).
+// host_build_pod_lifecycle_dispatch.go, over the ONE op-discriminated HostBuild("pod-lifecycle")
+// kind, discriminated by req.Op.
 // Setup/Remove dispatch deploy:pod's sdk.OpConfigSetup/OpConfigRemove (the P13-KERNEL
 // direction-flip) peer-to-peer via InvokeProvider, with no "pod-config-setup"/"pod-config-remove"
 // host-build seam — the SAME pattern candy/plugin-fleet/
 // from_box_pod.go proves for the source-less from-box path. command:config's other four leaves —
-// Status/Mount/Unmount/Passwd — no longer route through core at all (wave γ): candy/plugin-pod's
+// Status/Mount/Unmount/Passwd do not route through core: candy/plugin-pod's
 // enc_cmd.go dispatches verb:enc/verb:credential DIRECTLY via InvokeProvider, the same
 // ALREADY-LIVE pattern candy/plugin-deploy-pod/lifecycle.go proves for the start/stop path.
-// (End-to-end CLI dispatch is exercised live — see the DEPLOY wave report — and by the R10 bed roster.)
+// (End-to-end CLI dispatch is exercised live by the R10 bed roster.)
 func TestCommandCompileIn_PodInProc(t *testing.T) {
 	for _, word := range []string{"start", "stop", "restart", "logs", "remove", "shell", "service", "volume", "cp", "config", "update"} {
 		prov, ok := providerRegistry.resolve(ClassCommand, word)
@@ -211,9 +198,8 @@ func TestCommandCompileIn_PodInProc(t *testing.T) {
 	}
 }
 
-// TestCommandCompileIn_ReapOrphansInProc proves the K5 status-subsystem relocation:
-// `charly reap-orphans`, formerly a dedicated builtin CommandProvider
-// (plugin_command_reap_orphans.go, deleted), is now served by the compiled-in
+// TestCommandCompileIn_ReapOrphansInProc proves that `charly reap-orphans` is served by the
+// compiled-in
 // candy/plugin-substrate (command:reap-orphans, alongside its existing kind:pod/vm/kubernetes/
 // local + OpStatusCollect capabilities) — registered IN-PROC as a ClassCommand
 // inprocProvider (NOT a *grpcProvider, NOT a static builtin CommandProvider), so
@@ -248,8 +234,7 @@ func TestCommandCompileIn_ReapOrphansInProc(t *testing.T) {
 // TestCommandCompileIn_SshInProc. `mcp` itself is correctly absent (the MCP server does not expose "start an MCP server" as one of
 // its own tools). `check` is the ONE exception (F-CLI-NEST, asserted separately below): it DOES
 // declare a subcommand catalog, so buildCLIModel folds its holder in via declaringCommandHolders
-// and its children — check.box included — ARE reflected, restoring the MCP tool discoverability
-// this test used to assert was permanently lost.
+// and its children — check.box included — ARE reflected, so their MCP tools are discoverable.
 func TestCommandProviders_ExtractedReachMCP(t *testing.T) {
 	paths := cliModelLeafPaths(t)
 	if paths["alias.list"] {
@@ -276,8 +261,8 @@ func TestCommandProviders_ExtractedReachMCP(t *testing.T) {
 	// only the generic kit.SetByDotPath / kit.MappingChild — no hidden core command for any). All are
 	// absent from this builtin-only model — a compiled-in command
 	// is a DYNAMIC holder (collectExternalCommandPlugins), never a builtin CommandProvider.
-	// NOTE: `version` is DELIBERATELY NOT here — it was excluded from C15 (the distro repos'
-	// packaging workflows stamp the package version via `bin/charly version`), so it stays a CORE
+	// NOTE: `version` is DELIBERATELY NOT here — the distro repos' packaging workflows stamp the
+	// package version via `bin/charly version`, so it stays a CORE
 	// command and IS present in the builtin model (asserted by TestCLIModel_CoversCommands).
 	if paths["clean"] {
 		t.Error("clean unexpectedly present in the builtin CLI model — `clean` is now a compiled-in command (candy/plugin-clean, command:clean), a dynamic holder not a builtin CommandProvider")
