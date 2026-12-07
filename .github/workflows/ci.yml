@@ -68,6 +68,13 @@ jobs:
           # local one (204s), so 606s < 1200s and a genuine hang still fails the job, by
           # name, well inside the GitHub job limit.
           go test -timeout 20m ./charly/...
+          # THE PLUGIN-CONNECT TESTS ALSO RUN UNDER THE RACE DETECTOR. They assert timing across the
+          # spawn, handshake and readiness legs of a real child process, and a caller cancellation
+          # that one leg ignores only shows when that leg is slow: the race-instrumented binary
+          # takes seconds to exec, so -race is what makes the leg slow on every run instead of
+          # only on a loaded runner (opencharly/charly#1028). The run is scoped to those tests
+          # because the full suite under -race costs several times the budget above.
+          go test -race -count=1 -timeout 10m -run 'TestConnectPluginReady|TestConnectDeadline|TestBoundedTeardown|TestLocalTransport_ReadyTimeout|TestPluginConnectCallSites' ./charly/
 
       # The in-repo modules BESIDE charly/ — the `tools/*` sweep. They are separate
       # modules resolved with GOWORK=off (they are not workspace members), so
