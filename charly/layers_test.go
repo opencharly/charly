@@ -408,7 +408,7 @@ func TestCandyPixiNoLock(t *testing.T) {
 	}
 }
 
-func TestCandyVolumes(t *testing.T) {
+func TestCandyMounts(t *testing.T) {
 	layers, err := ScanCandy("testdata")
 	if err != nil {
 		t.Fatalf("ScanCandy() error = %v", err)
@@ -435,7 +435,7 @@ func TestCandyVolumes(t *testing.T) {
 	}
 }
 
-func TestCandyVolumesNone(t *testing.T) {
+func TestCandyMountsNone(t *testing.T) {
 	layers, err := ScanCandy("testdata")
 	if err != nil {
 		t.Fatalf("ScanCandy() error = %v", err)

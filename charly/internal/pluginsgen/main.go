@@ -411,10 +411,9 @@ func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, g
 			candyDir = filepath.Join(local, "candy", name)
 		} else {
 			// The module root IS candy/<name>; read it from the Go module graph at the exact
-			// version the build compiles (go list -m -json). Using the graph rather than a
-			// git-ref fetch accepts EVERY valid module version — a release tag and a
-			// commit-pinned pseudo-version alike — because the module proxy names the source
-			// the build consumes.
+			// version the build compiles (go list -m -json). The graph names EVERY valid
+			// module version — a release tag and a commit-pinned pseudo-version alike — because
+			// the module proxy is the source the build consumes.
 			dir, err := moduleSourceDir(root, mod, version)
 			if err != nil {
 				return nil, nil, nil, nil, fmt.Errorf("compiled plugin %q: %w", name, err)

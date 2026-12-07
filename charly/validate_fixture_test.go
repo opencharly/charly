@@ -306,9 +306,7 @@ func TestValidate_MountsValid(t *testing.T) {
 }
 
 // A duplicate mount name is impossible: `mount:` is a map keyed by the mount name (D-VOL-1), so
-// uniqueness is structural and the retired list-form duplicate-name validator has nothing to
-// check. TestValidate_VolumesDuplicate is deleted with the list form rather than kept against a
-// shape the schema no longer admits.
+// uniqueness is structural and no duplicate-name check exists.
 
 // TestValidate_AliasesValid ← TestValidateAliasesValid (candy + box aliases both valid).
 func TestValidate_AliasesValid(t *testing.T) {
