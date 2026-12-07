@@ -9,10 +9,9 @@ import (
 
 // ctxBox[T] is the generic ctx-value plumbing every pod-lifecycle CLI-extras type threads from the
 // host_build_pod_lifecycle_dispatch.go handler, through a LifecycleTarget call that carries no opts
-// of its own (Start/Stop/Attach), into the pod plan hooks below (#55 W3 A10, R3): ONE generic
-// with/from pair replaces what used to be four hand-rolled ctxKey+With+From triplets. Each opts type
-// below instantiates its own ctxBox[T] — a distinct Go type per T, so the context key stays
-// collision-free by construction, exactly as the former per-type empty-struct keys were.
+// of its own (Start/Stop/Attach), into the pod plan hooks below: ONE generic with/from pair
+// threads the value. Each opts type below instantiates its own ctxBox[T] — a distinct Go type per
+// T, so the context key is collision-free by construction.
 type ctxBox[T any] struct{}
 
 func (ctxBox[T]) with(ctx context.Context, v T) context.Context {

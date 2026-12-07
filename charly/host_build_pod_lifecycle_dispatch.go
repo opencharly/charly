@@ -12,12 +12,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// host_build_pod_lifecycle_dispatch.go — the CONSOLIDATED "pod-lifecycle" F10 host-builder (Cutover
-// B unit 2, the pod-lifecycle-CLI-dispatch family; #55 W3 A10 folded start/stop's former
-// pod_lifecycle_verb.go wrappers in here (A10a), then #55 W3 A10b unified the former 8-per-verb
-// "pod-{start,stop,shell,cmd,logs,update,service,remove}" HostBuild kinds into this ONE
-// op-discriminated handler behind ONE registered kind, converging the seam on the codebase's own
-// established idiom (#ArbiterInvokeInput's flat action-multiplexed shape; charly/provider.go's own
+// host_build_pod_lifecycle_dispatch.go — the CONSOLIDATED "pod-lifecycle" F10 host-builder: ONE
+// op-discriminated handler behind ONE registered kind, following the codebase's own established
+// idiom (#ArbiterInvokeInput's flat action-multiplexed shape; charly/provider.go's own
 // Operation.Params json.RawMessage envelope) — spec.PodLifecycleRequest carries op+box+instance+
 // node (the shared envelope) plus an opaque payload the switch below re-decodes into the matching
 // #PodXPayload once op is known, exactly like every OTHER Invoke op on the wire already works.
@@ -28,21 +25,19 @@ import (
 // boundary law — the ONE step that cannot cross the plugin boundary), then run exactly one
 // LifecycleTarget method against it. dispatchAndRunLifecycle is that shared core — every case below
 // is just the per-op payload-decode → closure translation, not a second copy of the
-// resolve+error-check skeleton. Every OTHER piece of the former podStartCmd/podStopCmd/
-// podShellCmd/podLogsCmd/podServiceCmd orchestration (remote-ref validation,
-// CanonicalizeDeployArg, resolveServiceInit/validateServiceName/argv-rendering) MOVED to
-// candy/plugin-pod's pod_cmd.go + service_resolve.go — the plugin now performs those checks
-// itself before calling this seam, mirroring the P13-KERNEL deploy-node-dispatch precedent at
-// single-node granularity (no ancestor-descriptor list is needed: dispatchLifecycleTarget resolves
-// exactly ONE deploy-config entry, never a tree).
+// resolve+error-check skeleton. The other pieces of the per-op orchestration (remote-ref
+// validation, CanonicalizeDeployArg, resolveServiceInit/validateServiceName/argv-rendering) are
+// candy/plugin-pod's (pod_cmd.go + service_resolve.go) — the plugin performs those checks itself
+// before calling this seam, mirroring the deploy-node-dispatch precedent at single-node
+// granularity (no ancestor-descriptor list is needed: dispatchLifecycleTarget resolves exactly ONE
+// deploy-config entry, never a tree).
 //
 // update and remove do NOT share the LifecycleTarget shape and are NOT forced into it: update
 // keeps the dispatchByDeployTarget leg pair (update_deploy_dispatch.go) — registry+loader-coupled
 // the same way, just via the deploy node instead of the per-host deploy config, never touching a
-// LifecycleTarget at all. K-wave 2 cone CONTESTED THINned that file 178 → 104: the deploy-node
-// resolution + disposability note moved to candy/plugin-pod (the plugin threads the resolved node
-// on #PodLifecycleRequest.node), leaving core exactly the irreducible loadDeployPlugins +
-// ResolveTarget body. remove is FULLY ported to candy/plugin-pod's RemoveCmd.Run()
+// LifecycleTarget at all. The deploy-node resolution + disposability note are candy/plugin-pod's
+// (the plugin threads the resolved node on #PodLifecycleRequest.node), leaving core exactly the
+// irreducible loadDeployPlugins + ResolveTarget body. remove is FULLY ported to candy/plugin-pod's RemoveCmd.Run()
 // (remove_orchestration.go + remove_tunnel.go); all that remains under op="remove" is the
 // arbiter-release bracket, host-process CHARLY_PREEMPT_LEASE state a placement-agnostic plugin
 // cannot own. Forcing these two through dispatchAndRunLifecycle would trade a real shape mismatch
@@ -66,16 +61,14 @@ import (
 // ships out-of-process by default, and `charly shell`/`cmd`/`logs -f` already work against it in
 // production on exactly this mechanism.
 
-// --- the arbiter-release bracket (folded from the deleted preempt.go, K-wave 2 cone
-// CONTESTED) ----------------------------------------------------------------------
+// --- the arbiter-release bracket ---------------------------------------------------
 //
 // The op="remove" arbiter-release bracket is the ONE remaining core-side arbiter interaction:
-// candy/plugin-pod's RemoveCmd.Run() defers this HostBuild op="remove" as its LAST step,
-// reproducing the former core `defer releaseResourceClaim(...)`'s "always runs, after everything
-// else" semantics. The release MUST stay host-side: CHARLY_PREEMPT_LEASE is host-process env
+// candy/plugin-pod's RemoveCmd.Run() defers this HostBuild op="remove" as its LAST step, with the
+// "always runs, after everything else" semantics of a deferred release. The release MUST stay host-side: CHARLY_PREEMPT_LEASE is host-process env
 // state a placement-agnostic plugin cannot own (candy/plugin-pod ships out-of-process by
-// default, so its own process env cannot see the outer orchestrator's lease guard). Every OTHER
-// former arbiter consumer is peer-dispatch now — candy/plugin-check's bed_session, candy/plugin-vm's
+// default, so its own process env cannot see the outer orchestrator's lease guard). Every other
+// arbiter consumer is peer-dispatch — candy/plugin-check's bed_session, candy/plugin-vm's
 // vm_arbiter_shim, and candy/plugin-fleet's handleLifecycleSimple all Invoke verb:arbiter
 // directly (the compiled-in placement class bed_session.go documents) — so this release chain is
 // the surviving in-core proxy, exercising the generic core→verb registry bridge.
@@ -180,7 +173,7 @@ func podStartOptsFromPayload(p spec.PodStartPayload) podStartOpts {
 }
 
 // hostBuildPodLifecycle is the ONE op-discriminated handler behind the "pod-lifecycle" HostBuild
-// kind (#55 W3 A10b). It decodes req.Payload into the #PodXPayload matching req.Op only once op is
+// kind. It decodes req.Payload into the #PodXPayload matching req.Op only once op is
 // known — mirrors typedHostBuilder's own outer decode-then-run shape one level down, exactly like
 // the plugin wire protocol's Operation.Params json.RawMessage.
 func hostBuildPodLifecycle(_ context.Context, req spec.PodLifecycleRequest, _ buildEngineContext) (spec.PodLifecycleReply, error) {
@@ -271,7 +264,7 @@ func hostBuildPodLifecycle(_ context.Context, req spec.PodLifecycleRequest, _ bu
 		// The container command's non-zero exit rides the REPLY's ExitCode field, NOT the HostBuild
 		// error return (which stringifies the typed *exitcode.ExitCodeError, losing the code) — the
 		// reply is reconstructed from it so the user sees the command's own code, exactly as the
-		// former __cmd/CliReply.ExitCode path did. A genuine (non-exit-code) failure still propagates
+		// __cmd/CliReply.ExitCode path does. A genuine (non-exit-code) failure still propagates
 		// as the error.
 		p, perr := decodeLifecyclePayload[spec.PodCmdPayload](req.Op, req.Payload)
 		if perr != nil {
@@ -295,7 +288,7 @@ func hostBuildPodLifecycle(_ context.Context, req spec.PodLifecycleRequest, _ bu
 			Box: req.Box, Tag: p.Tag, Build: p.Build, Instance: req.Instance,
 			Seed: p.Seed, ForceSeed: p.ForceSeed, DataFrom: p.DataFrom,
 			// The node rides the shared #PodLifecycleRequest.node envelope (the plugin resolved
-			// it plugin-side from the merged tree — K-wave 2 cone CONTESTED); absent ⇒ the same
+			// it plugin-side from the merged tree; absent ⇒ the same
 			// "no charly.yml" error dispatchByDeployTarget reports.
 			Node: req.Node,
 		}
@@ -304,7 +297,7 @@ func hostBuildPodLifecycle(_ context.Context, req spec.PodLifecycleRequest, _ bu
 	case "remove":
 		// remove is FULLY reduced (Cutover B unit 2 remove-verb completion, option (b)):
 		// candy/plugin-pod's RemoveCmd.Run() owns the ENTIRE orchestration itself
-		// (remove_orchestration.go + remove_tunnel.go); the former host-coupled axes
+		// (remove_orchestration.go + remove_tunnel.go); the host-coupled axes
 		// (pod-config-hook-secret-env, pod-config-clean-deploy-entry) are BOTH retired — the
 		// credential env resolves plugin-side and the deploy-entry cleanup runs plugin-side via
 		// deploykit.CleanDeployEntry. All that remains under op="remove" is the
@@ -315,8 +308,8 @@ func hostBuildPodLifecycle(_ context.Context, req spec.PodLifecycleRequest, _ bu
 		// deploy-dispatch Start/Stop bracket is peer-dispatch
 		// (candy/plugin-fleet's handleLifecycleSimple Invokes verb:arbiter directly; there is no
 		// "arbiter-bracket-*" HostBuild seam). The plugin defers this call as its
-		// LAST step, reproducing the former core `defer releaseResourceClaim(...)`'s "always
-		// runs, after everything else" semantics. It does NOT touch a LifecycleTarget, so it
+		// LAST step, with the "always runs, after everything else" semantics of a deferred
+		// release. It does NOT touch a LifecycleTarget, so it
 		// stays outside dispatchAndRunLifecycle (see file header).
 		releaseResourceClaim(spec.DeployKey(req.Box, req.Instance))
 		return spec.PodLifecycleReply{}, nil
