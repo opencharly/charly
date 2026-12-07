@@ -104,8 +104,8 @@ func TestConnectPluginReady_BoundsAStuckDescribe(t *testing.T) {
 	// readiness read the bound covers, and a loaded runner legitimately stretches that
 	// prefix; the deadline error above is the mechanism's proof. The ceiling stays a real
 	// one — it catches a call that parks instead of returning — with a margin for the work
-	// outside the bound's scope. The margin is sized above the longest handshake measured on
-	// a loaded self-hosted runner (1m42s) and far below a park.
+	// outside the bound's scope. The margin is sized above a slow spawn/handshake and far
+	// below a park.
 	const loadMargin = 2 * time.Minute
 	if elapsed > bound+loadMargin {
 		t.Errorf("the bound took %s to return; want the readiness read bounded at %s plus at most a slow spawn/handshake", elapsed, bound)
