@@ -1127,7 +1127,7 @@ func pluginProvidesReferencedWord(providers []string, refs map[string]struct{}) 
 // in-proc host reverse channel (the SAME executorReverseServer path command:validate /
 // command:deploy drive, threaded on ctx via specexec.ContextWithExecutor) — so the deploykit
 // projection/overlay/merge lives INSIDE loaderkit, off charly core, and this read routes through
-// the loader broker exactly like every Cone A Unit 3 dispatch reader. The in-proc executor reaches
+// the loader broker exactly like every other dispatch reader of it. The in-proc executor reaches
 // only the compiled-in loader-* host legs (it never runs the
 // deploy-plugins-connect seam), so a PRE-CONNECT caller (deployNodePluginContext feeding
 // loadDeployPlugins BEFORE any out-of-process plugin connects) never recurses.
@@ -1140,9 +1140,9 @@ func pluginProvidesReferencedWord(providers []string, refs map[string]struct{}) 
 // NOT the boundary-law "host-boundary-object" trap: the merge IS a loader mechanism the plugin
 // drives; the shed landed once the seam exposed it.
 //
-// Relocated from check_cmd.go (#55 W3 B3): deployNodePluginContext's real significance is as
-// loadDeployPlugins' (below) direct input — plugin-LOADER infrastructure, not a check-only
-// concern. check_cmd.go's resolveCheckRunnerContext still calls
+// deployNodePluginContext's real significance is as loadDeployPlugins' (below) direct input —
+// plugin-LOADER infrastructure, not a check-only concern. check_cmd.go's
+// resolveCheckRunnerContext still calls
 // deployNodePluginContext directly (same package, different file).
 func resolveMergedDeployTree(dir string) (map[string]spec.DeployNode, error) {
 	ctx := hostInProcCtx()
@@ -1366,9 +1366,8 @@ func resolveDeployNodeByPath(tree map[string]spec.DeployNode, name string) (*spe
 // ensureDeployProviderConnected at ResolveTarget (one step shared by every deploy path); this
 // function loads the plugins the deploy's PLAN references plus its add_candy candies.
 //
-// FLOOR-M (Cone A shape 3 adjudication): this function directly drives loadProjectPlugins, which
-// mutates providerRegistry — a clause-M kernel mechanism (plugin loading) that cannot live in a
-// plugin. It sits beside its callees collectReferencedPluginWords/loadProjectPlugins — the body
+// This function directly drives loadProjectPlugins, which mutates providerRegistry — a clause-M
+// kernel mechanism (plugin loading) that cannot live in a plugin. It sits beside its callees collectReferencedPluginWords/loadProjectPlugins — the body
 // of the deploy-plugins-connect HostBuild seams — and is called directly by two more core files
 // (pod_lifecycle_verb.go, update_deploy_dispatch.go).
 func loadDeployPlugins(dir, deployName string, extraAddCandy []spec.ExtraCandyRef) error {
