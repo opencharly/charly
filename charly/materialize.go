@@ -9,27 +9,26 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// materialize.go — the host-coupled leaf LEGS of project materialize (#46/K1/#48). The per-document/
-// per-namespace root-wins MERGE ORCHESTRATION (the former materializeLoadedProject) RELOCATED to
-// sdk/loaderkit (loaderkit.MaterializeLoadedProject, task #48) — a kind-blind walk+merge MECHANISM
-// that never touches the registry, so it belongs in the sdk kit consumed by plugins, exactly like
-// LoadUnified (#47). This file keeps ONLY the genuinely host-/registry-/bootstrap-coupled leaf legs
-// the loaderkit orchestration calls back through (hostMaterializeProjectSeams): the per-document
+// materialize.go — the host-coupled leaf LEGS of project materialize. The per-document/
+// per-namespace root-wins MERGE ORCHESTRATION is sdk/loaderkit's
+// loaderkit.MaterializeLoadedProject — a kind-blind walk+merge MECHANISM that never
+// touches the registry, so it lives in the sdk kit consumed by plugins, exactly like LoadUnified.
+// This file holds ONLY the genuinely host-/registry-/bootstrap-coupled leaf legs the
+// loaderkit orchestration calls back through (hostMaterializeProjectSeams): the per-document
 // registry kind-decode (materializeProject → the registered spec.Materializer), the bootstrap-candy-
 // routed discovered-manifest fold (foldDiscoveredManifests / materializeDiscoveredNode — the
-// parsed-node box⊻layer routing (CandyIsImage, parser consolidation F2.1) shared with
-// ApplyDiscover, R3), and the
+// parsed-node box⊻layer routing (CandyIsImage) shared with ApplyDiscover), and the
 // binary-embedded default vocabulary (applyEmbeddedDefaults / materializeDocStream).
 //
-// CLASSIFICATION (K1 unit 1 / #48). The ACTUAL registry resolve + live Provider dispatch stays core
+// CLASSIFICATION. The ACTUAL registry resolve + live Provider dispatch stays core
 // (clause M, unchanged — provider_kind_invoke.go + provider_registry.go). The per-node NOT-FOUND
 // policy is candy/plugin-loader (loaderkit.Materialize). The walk/merge ORCHESTRATION is
 // sdk/loaderkit (loaderkit.MaterializeLoadedProject). What remains here are the three host leaf legs
 // that ARE registry-/bootstrap-/host-coupled — reached kind-blind by the loaderkit orchestration.
 
 // hostMaterializeProjectSeams wires charly's three host-coupled materialize leaf legs into the
-// spec.MaterializeProjectSeams the relocated orchestration (loaderkit.MaterializeLoadedProject,
-// #48) calls back through. The compiled-in placement reaches each leg DIRECTLY (zero marshal); the
+// spec.MaterializeProjectSeams the loaderkit orchestration (loaderkit.MaterializeLoadedProject)
+// calls back through. The compiled-in placement reaches each leg DIRECTLY (zero marshal); the
 // out-of-module plugin path (candy/plugin-fleet's execLoaderExecutor) drives the SAME orchestration
 // over the single "loader-materialize" host leg (host_build_loader_floor.go), which constructs these SAME
 // seams — so both placements are byte-identical.
@@ -63,9 +62,8 @@ func foldDiscoveredManifests(dms []spec.DiscoveredManifest, uf *spec.UnifiedFile
 // materializeDiscoveredNode folds ONE discovered manifest node into uf — the SINGLE per-node
 // handler foldDiscoveredManifests drives. A LAYER candy registers a lazy `From:` directory
 // reference (scanCandy parses it later; explicit entry wins); every other kind materializes via the
-// registered spec.Materializer (materializeNodeInto, K1 unit 1). The box⊻layer pre-check is the
-// PARSED-NODE routing (sdk/loaderkit CandyIsImage, reached through the loader seam — parser
-// consolidation F2.1; the former genericNode reconstruction is deleted).
+// registered spec.Materializer (materializeNodeInto). The box⊻layer pre-check is the
+// PARSED-NODE routing (sdk/loaderkit CandyIsImage, reached through the loader seam).
 func materializeDiscoveredNode(pn spec.ParsedNode, dir, rootDir, manifest string, uf *spec.UnifiedFile) error {
 	// F3.1: ask the PROVIDER via the word-keyed capability carrier — never compare pn.Disc to
 	// the "candy" literal. Resolve the disc's provider through the registry (word-keyed DATA,
@@ -130,7 +128,7 @@ func materializeDocStream(data []byte, srcLabel string, uf *spec.UnifiedFile) er
 }
 
 // materializeNodeInto folds ONE parsed node into uf via the registered spec.Materializer plugin
-// (K1 unit 1, #46) — the not-found DISPATCH POLICY lives in candy/plugin-loader
+// — the not-found DISPATCH POLICY lives in candy/plugin-loader
 // (loaderkit.Materialize), reached through requireMaterializer(); the actual registry resolve +
 // provider dispatch stays host-side behind the DecodeEntity/BuildDeployEntity seam callbacks
 // (hostMaterializeSeams, loader_threaded.go) — clause M never leaves charly core.
@@ -139,10 +137,8 @@ func materializeDocStream(data []byte, srcLabel string, uf *spec.UnifiedFile) er
 // across a document's node list ACCUMULATE rather than reset — maps are reference types, so this is
 // a cheap map-header copy, not a deep copy) and copies the result back after.
 //
-// (K-wave 2 cone R1 unit C): this file owns every other
-// host-coupled materialize leg AND hostMaterializeProjectSeams, the seam these two are reached
-// through, so the accumulator plumbing belongs beside them rather than beside the deleted
-// genericNode bridge it used to share a file with (parser consolidation F2.1).
+// The accumulator plumbing lives beside the other host-coupled materialize legs and
+// hostMaterializeProjectSeams, the seam these two are reached through.
 func materializeNodeInto(pn spec.ParsedNode, uf *spec.UnifiedFile) error {
 	acc := spec.MaterializedProject{
 		Box: uf.Box, Candy: uf.Candy, Deploy: uf.Deploy, PluginKinds: uf.PluginKinds,
@@ -159,7 +155,7 @@ func materializeNodeInto(pn spec.ParsedNode, uf *spec.UnifiedFile) error {
 // host-side entry the plugin dispatch drops into: the registered loader plugin's spec.ProjectWalker
 // (candy/plugin-loader, over sdk/loaderkit.Walk) builds the spec.LoadedProject/ParsedProject and
 // loaderkit.MaterializeLoadedProject calls this per document via the MaterializeProject host seam
-// (#48) this file wires.
+// this file wires.
 func materializeProject(pp *spec.ParsedProject, uf *spec.UnifiedFile) error {
 	if pp == nil {
 		return nil
