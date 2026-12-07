@@ -184,8 +184,8 @@ func main() {
 	// (D-CHK-4) reads the running charly's release through kit.CharlyVersionOf, which answers for
 	// THIS executable from this registration and refuses a process that registered none — a
 	// `go test` binary must never re-execute itself. Registered before any plugin connects or
-	// command dispatches.
-	defer proc.RegisterCharlyCLI(BuildCalVer)()
+	// command dispatches; it lasts the process (the returned restore is for a test's own use).
+	proc.RegisterCharlyCLI(BuildCalVer)
 
 	// Load project .env into process environment before any config resolution.
 	// Real env vars take precedence over .env values.
