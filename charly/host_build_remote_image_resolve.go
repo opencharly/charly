@@ -4,11 +4,11 @@ package main
 // candy/plugin-build's build:ensure word (core-min wave 3) AND candy/plugin-box's dispatchBuild for
 // `charly box build @ref` (P8b — after buildkit.DetectRemoteBuildRef detects the pivot sdk-side).
 //
-// K1 LOADER WAVE: the seam does ONLY the git clone/cache (EnsureRepoDownloaded — K1/B host floor,
-// refs.go) + version resolution, returning the cached source dir + the box's short name. The former
-// host-side box-RESOLVE this seam used to run (LoadConfig + the vocab fill + deploykit.ResolveSpecBox
-// + projectLoad.scanCandies) — and the registry pull ref it produced — MOVED PLUGIN-SIDE: the calling
-// plugin (candy/plugin-build's ensureRemoteRef) loads the cached repo's cfg via the K1 loader reverse
+// The seam does ONLY the git clone/cache (EnsureRepoDownloaded — the host floor, refs.go) +
+// version resolution, returning the cached source dir + the box's short name. The host-side
+// box-RESOLVE (LoadConfig + the vocab fill + deploykit.ResolveSpecBox + projectLoad.scanCandies)
+// and the registry pull ref it produces are PLUGIN-SIDE: the calling plugin
+// (candy/plugin-build's ensureRemoteRef) loads the cached repo's cfg via the loader reverse
 // legs + reads the box's registry/name itself (loaderkit.LoadUnified +
 // the effective default.image_registry + kit.ResolveShellImageRef), which lets
 // charly core shed its deploykit import. The reply carries no candy-map/Resolved/Config field:

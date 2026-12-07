@@ -20,8 +20,8 @@ import (
 const boxFetchResolveBuilderKind = "box-fetch-resolve"
 
 // hostBuildBoxFetchResolve resolves req.Spec to its local cache path, force-removing the cache entry
-// first when req.Refresh is set (the former BoxRefreshCmd body: normalize the spec, resolve a
-// mutable-ref's default branch, remove any existing cache dir) so a stale cache re-clones.
+// first when req.Refresh is set (normalize the spec, resolve a mutable-ref's default branch,
+// remove any existing cache dir) so a stale cache re-clones.
 func hostBuildBoxFetchResolve(_ context.Context, req spec.BoxFetchResolveRequest, _ buildEngineContext) (spec.BoxFetchResolveReply, error) {
 	if req.Spec == "" {
 		return spec.BoxFetchResolveReply{}, fmt.Errorf("box-fetch-resolve: empty spec")
