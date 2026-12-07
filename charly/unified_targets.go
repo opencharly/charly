@@ -263,10 +263,10 @@ func (t *pluginDeployTarget) Add(ctx context.Context, dctx *spec.DeployContext, 
 	ctx = withOverlayBuildInputs(ctx, &overlayBuildInputs{plans: plans, parentExec: opts.ParentExec, parentNode: opts.ParentNode})
 
 	// Secret injection + artifact retrieval + the register-hint-driven k3s-post-provision
-	// dispatch now run PLUGIN-SIDE inside command:deploy's handleDeployApply (Cone A shape 3, see
-	// candy/plugin-fleet/secrets_artifacts.go), wrapped around this SAME dispatch call, in the
-	// SAME relative order (secrets injected before, artifacts+k3s dispatched after) — this Add no
-	// longer needs the reply's ArtifactKey for anything itself.
+	// dispatch run PLUGIN-SIDE inside command:deploy's handleDeployApply
+	// (candy/plugin-fleet/secrets_artifacts.go), wrapped around this SAME dispatch call, in the
+	// SAME relative order (secrets injected before, artifacts+k3s dispatched after) — this Add does
+	// not need the reply's ArtifactKey itself.
 	if _, err := t.dispatch(ctx, spec.DeployTargetDispatchRequest{
 		Op: "add", Dir: dir, PlansJSON: plansJSON, OptsJSON: optsJSON, DistroCfgJSON: t.distroCfgJSON(),
 		VenueJSON: t.applyParentExecOverride(opts),

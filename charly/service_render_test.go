@@ -6,12 +6,10 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// The RenderService template-render matrix relocated to
-// candy/plugin-init/render_service_unit_test.go (#55 W3 B4): RenderService/
-// renderServiceViaPlugin are deleted — charly core no longer holds a front door to
-// candy/plugin-init's render logic at all (sdk/deploykit's renderSeamCaller.renderService
-// reaches it via direct InvokeProvider peer dispatch instead). The two tests below are
-// unrelated to that seam (spec.ServiceEntry's own pure methods) and stay here.
+// The RenderService template-render matrix lives in
+// candy/plugin-init/render_service_unit_test.go; charly core holds no front door to that render
+// logic (sdk/deploykit's renderSeamCaller.renderService reaches it via direct InvokeProvider peer
+// dispatch). The two tests below cover spec.ServiceEntry's own pure methods.
 
 func TestServiceEntryIsPackaged(t *testing.T) {
 	packaged := &spec.ServiceEntry{UsePackaged: "foo.service"}

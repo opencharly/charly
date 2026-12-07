@@ -137,6 +137,39 @@ func localPluginClientConfig(cmd *exec.Cmd) *plugin.ClientConfig {
 	}
 }
 
+// handshakeHonoringCaller runs go-plugin's spawn and handshake so that the caller's context ends the
+// wait. client.Client takes no context: it waits for the child's handshake line under StartTimeout
+// alone, so a caller that cancels while a slow child is still starting (a large binary under load,
+// or under the race detector, takes seconds to exec) would otherwise wait the whole spawn out
+// before the cancellation is noticed at the describe leg.
+//
+// On cancellation it returns the caller's error at once and reports reaping=true: the child is
+// torn down by a goroutine that first waits for client.Client to return, because go-plugin's Start
+// writes the command's process while it starts, and a teardown that read it concurrently would race
+// it. The caller must not run its own teardown when reaping is true; the child lives at most until
+// its start completes or StartTimeout ends it.
+func handshakeHonoringCaller(ctx context.Context, client *plugin.Client, teardown func()) (rpc plugin.ClientProtocol, reaping bool, err error) {
+	type result struct {
+		rpc plugin.ClientProtocol
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		r, e := client.Client()
+		done <- result{r, e}
+	}()
+	select {
+	case r := <-done:
+		return r.rpc, false, r.err
+	case <-ctx.Done():
+		go func() {
+			<-done
+			teardown()
+		}()
+		return nil, true, ctx.Err()
+	}
+}
+
 // processPid returns cmd's OS pid once it has been started, or 0 when cmd is nil or not
 // yet started. Nil-safe: the idle guard's CPU-progress source is simply absent at 0.
 func processPid(cmd *exec.Cmd) int {
@@ -165,9 +198,11 @@ func pluginClientLogger(output io.Writer) hclog.Logger {
 // readTimeout bounds ONLY the readiness read (the describe leg), started after the handshake — see
 // pluginReadyTimeout for why the bound belongs to that leg and not to the whole connect.
 func connectAndDescribe(ctx context.Context, client *plugin.Client, readTimeout time.Duration, teardown func(), cmd *exec.Cmd) (*PluginUnit, error) {
-	rpc, err := client.Client()
+	rpc, reaping, err := handshakeHonoringCaller(ctx, client, teardown)
 	if err != nil {
-		teardown()
+		if !reaping {
+			teardown()
+		}
 		return nil, pluginPhase("start/handshake", fmt.Errorf("plugin client: %w", err))
 	}
 	// The plugin process is STARTED only now (client.Client spawns it), so its pid is
