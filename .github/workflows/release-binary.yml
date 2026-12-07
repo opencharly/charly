@@ -76,6 +76,15 @@ jobs:
     # not a red PR check (only `ci.yml`, which runs on pull_request, can gate a PR). The
     # hosted runner remains the fallback.
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    # THE FLEET'S EGRESS REFUSES proxy.golang.org's SIGNED REDIRECT. Go's COMMA
+    # GOPROXY list advances past an entry only on HTTP 404/410 — every other status
+    # is terminal — so the default `https://proxy.golang.org,direct` aborts on the
+    # refusal and `direct` is never tried. The PIPE form falls through on ANY error
+    # and hands the module to its own VCS, github.com, which this job already reaches
+    # for the plugin clones. This is the mechanism image-build.yml carries, applied
+    # to the release path (C4); the measurement is in the PR body.
+    env:
+      GOPROXY: https://proxy.golang.org|direct
     steps:
       - uses: actions/checkout@v5
         with:
@@ -95,6 +104,11 @@ jobs:
         with:
           go-version-file: charly/go.mod
           cache-dependency-path: charly/go.sum
+          # The runner's module cache is persistent, so setup-go's restore extracts a
+          # saved archive over files that already exist and tar aborts ("Cannot open:
+          # File exists"). The persistent cache already serves modules; a cold runner
+          # fetches from the declared GOPROXY.
+          cache: false
       - name: Resolve the release tag + CalVer (tag push, tag-on-merge completion, or manual dispatch)
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
