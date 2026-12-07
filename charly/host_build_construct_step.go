@@ -17,8 +17,8 @@ import (
 // deploykit.constructOpStep.
 //
 // An EMPTY reply (Step == nil, no error) means "not special — build the generic
-// OpStep", exactly as compileActOp's own fallthrough did; the caller (deploykit)
-// performs that construction itself rather than paying a second round-trip for it.
+// OpStep": the caller (deploykit) performs that construction itself rather than paying a
+// second round-trip for it.
 const constructStepBuilderKind = "construct-step"
 
 func hostBuildConstructStep(_ context.Context, req spec.ConstructStepRequest, _ buildEngineContext) (spec.ConstructStepReply, error) {
@@ -28,10 +28,9 @@ func hostBuildConstructStep(_ context.Context, req spec.ConstructStepRequest, _ 
 		return spec.ConstructStepReply{}, nil
 	}
 
-	// VERB-FIRST PRECEDENCE — see compileActOp's original doc comment (install_build_act.go,
-	// git history): a `run: plugin: <word>` whose word resolves as a VERB is a verb act,
-	// resolved BEFORE the class:step authored-external-step branch below (a class:step WORD
-	// can collide with a verb word, e.g. `file`).
+	// VERB-FIRST PRECEDENCE: a `run: plugin: <word>` whose word resolves as a VERB is a verb
+	// act, resolved BEFORE the class:step authored-external-step branch below (a class:step
+	// WORD can collide with a verb word, e.g. `file`).
 	if prov, ok := providerRegistry.ResolveVerb(op.Plugin); ok {
 		if stepprov, ok := prov.(TypedStepProvider); ok {
 			step := stepprov.ConstructStep(op, stepConstructCtx{
