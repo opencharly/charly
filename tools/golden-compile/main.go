@@ -323,7 +323,6 @@ func loadEmbeddedBuildVocabulary(repoRoot string) (*spec.DistroConfig, *spec.Bui
 				BaseUser:        d.BaseUser,
 				Pacstrap:        d.Pacstrap,
 				Debootstrap:     d.Debootstrap,
-				AlpineBootstrap: d.AlpineBootstrap,
 				Bootloader:      d.Bootloader,
 				Dnf:             d.Dnf,
 			}
