@@ -45,12 +45,10 @@ func prescanProjectCommandWords() {
 // Precedence: CHARLY_PROJECT_DIR, then -C/--dir, then --repo / CHARLY_PROJECT_REPO, then cwd.
 // Returns "" only when every source is exhausted and os.Getwd() also fails.
 //
-// --repo IS resolved here. It used to be deliberately skipped, on the reasoning that resolving it
-// would fetch a remote repo on every charly invocation and that a remote project's command plugins
-// could simply go un-pre-registered. Both halves were wrong: the fetch is attempted ONLY when the
-// flag or env var is actually present (a bare invocation never touches the network), and "not
-// pre-registered" is not a benign gap — the grammar is frozen by kong.Parse, so an unregistered
-// word is an unknown verb, which made --repo unable to reach the very commands it exists to serve.
+// --repo IS resolved here. The fetch is attempted ONLY when the flag or env var is actually
+// present (a bare invocation never touches the network), and a word that is not pre-registered
+// cannot be recovered — the grammar is frozen by kong.Parse, so an unregistered word is an
+// unknown verb, and --repo could not reach the very commands it exists to serve.
 func projectDirPreParse() string {
 	if d := os.Getenv(spec.ProjectDirEnv); d != "" {
 		return d
@@ -134,7 +132,7 @@ func scanDirFlag(args []string) string {
 // It is the PROJECT-INDEPENDENT counterpart of prescanProjectCommandWords and the
 // no-baked-manifest counterpart of discoverBakedPluginWords. A package install serves these
 // words from baked binaries, so they are part of the CLI contract; a dev/worktree build has
-// no baked plugins at all, which used to make every one of them an unknown verb even though
+// no baked plugins at all, so without this list every such word is an unknown verb even though
 // the binary itself is what the user just built. Dispatch stays deferred and lazy:
 // resolveCommandPluginBinary's welded leg host-builds the plugin from the pinned ref on first
 // use, so this only puts the word in the grammar.

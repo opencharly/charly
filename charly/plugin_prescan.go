@@ -440,14 +440,11 @@ func declaredExternalCommandIdentities() map[string]string {
 	return out
 }
 
-// The former registerExternalVerbsFromCandies lived here: it re-walked the host's SCANNED candy map
-// to register the external VERB/STEP words each plugin candy declares, so a not-yet-connected
-// `run:` plugin verb/step still validated as build/deploy-act-capable in standalone
-// `charly box validate`. Its ONLY caller was the validate host seam, which no longer scans anything
-// — candy/plugin-box reads the same three fields off its OWN envelope (CandyView.IsPlugin /
+// `charly box validate` registers the external VERB/STEP words a plugin candy declares from the
+// project's own envelope: candy/plugin-box reads the three fields (CandyView.IsPlugin /
 // PluginSource / PluginProviders) and sends the capability strings to
-// hostBuildValidateWordSets (validate_project_host.go), which does the registration (K-wave 2 cone
-// R1 unit B). The registration itself stays kernel: it mutates the provider registry.
+// hostBuildValidateWordSets (validate_project_host.go). The registration stays kernel: it mutates
+// the provider registry.
 
 // prescanDeclaredPluginWords reads the project root's `discover:` and `import:` directives
 // from rootData (leniently — ignoring everything else), walks each discovered manifest dir
