@@ -12,7 +12,7 @@ import (
 // plans; this host half does ONLY the floor-M residue a plugin cannot: reconstruct the ancestor
 // executor chain (spec.ReconstructParentExec over the registry-coupled deriveChildExecutorForPath),
 // loadConfigForDeploy (LoadUnified), and ResolveTarget + utgt.Add. Plan re-materialization +
-// EmitOpts + the ancestor loop are spec helpers (K-wave 2 cone R2 bank D thin).
+// EmitOpts + the ancestor loop are spec helpers.
 const deployResolveTargetAddBuilderKind = "resolve-target-add"
 
 func hostBuildResolveTargetAdd(_ context.Context, req spec.DeployResolveTargetAddRequest, _ buildEngineContext) (spec.DeployResolveTargetAddReply, error) {

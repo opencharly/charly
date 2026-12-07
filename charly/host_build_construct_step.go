@@ -8,14 +8,13 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// host_build_construct_step.go — the "construct-step" F10 host-builder (K5-A item 1,
-// compile-seam ctx-threading): the ONE genuinely host-only piece of the former
-// charly/install_build_act.go:compileActOp — resolving a `run: plugin: <word>` op's
-// word against the PROVIDER REGISTRY (a clause-M kernel mechanism a plugin cannot hold
-// its own copy of) to decide how it lowers. Everything ELSE compileActOp did (the
-// generic OpStep construction for every non-plugin verb) is now fully portable and
-// lives in sdk/deploykit's buildGenericOpStep — this handler is reached ONLY for the
-// `verb == "plugin"` sub-case, via deploykit.constructOpStep.
+// host_build_construct_step.go — the "construct-step" F10 host-builder: the ONE
+// genuinely host-only piece of constructing an op — resolving a `run: plugin: <word>`
+// op's word against the PROVIDER REGISTRY (a clause-M kernel mechanism a plugin cannot
+// hold its own copy of) to decide how it lowers. The generic OpStep construction for
+// every non-plugin verb is portable and lives in sdk/deploykit's buildGenericOpStep;
+// this handler is reached ONLY for the `verb == "plugin"` sub-case, via
+// deploykit.constructOpStep.
 //
 // An EMPTY reply (Step == nil, no error) means "not special — build the generic
 // OpStep", exactly as compileActOp's own fallthrough did; the caller (deploykit)
