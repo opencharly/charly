@@ -104,10 +104,9 @@ jobs:
             exit 1
           fi
 
-      # The history-narration ratchet (opencharly/charly#1380): guidance and comments state
-      # what IS; history lives in the squash commit (D-CODE-4). The baseline records the
-      # current debt, so new narration, growth in a known file, or a stale (over-)baseline
-      # fails — quality never goes backwards.
+      # The history-narration ratchet: guidance and comments state what IS; history lives in
+      # the squash commit (D-CODE-4). The baseline records the current debt, so new narration,
+      # growth in a known file, or a stale (over-)baseline fails.
       - name: History narration ratchet
         run: |
           python3 scripts/check-history-narration.py --self-test

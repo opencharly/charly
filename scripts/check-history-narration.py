@@ -6,9 +6,9 @@ only): text describes what IS, true of the tree it ships in; history has one hom
 commit (D-CODE-4). A sentence narrating what was deleted, moved, renamed or done in an earlier
 wave is a C1 finding. This gate makes that finding mechanical.
 
-WHY A BASELINE AND NOT A CLEAN SWEEP IN THE GATE: the tree carries a known set of narration
-(measured 2026-12-07: 140 files, 361 occurrences). A gate that starts red is useless, so the
-baseline records each file's current count and the gate ratchets in three directions:
+WHY A BASELINE AND NOT A CLEAN SWEEP IN THE GATE: the tree carries existing narration, so a
+gate that started red would be useless. The baseline records each file's current count and the
+gate ratchets in three directions:
   - a file NOT in the baseline with a hit FAILS (new narration),
   - a file whose count GREW FAILS (new narration in a known file),
   - a file whose count SHRANK FAILS (stale baseline: lower it in the same change).
