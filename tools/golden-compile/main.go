@@ -3,14 +3,13 @@
 // charly/deploy_compile_parity_test.go's TestDeployCompileParity_PluginRoundTrip compares its
 // live plugin-compiled output against.
 //
-// WHY THIS TOOL EXISTS (#55 K3 cone 1, the golden-fixture redesign): the parity test's OLD side
-// used to call deploykit.BuildDeployPlan directly, in-process, which meant charly/
-// deploy_compile_parity_test.go imported github.com/opencharly/sdk/deploykit — a violation of
-// charly-core's import-purity target (charly imports ONLY spec + the proto/plugin-api wire
-// contract, never an sdk mechanism kit). This tool computes that SAME OLD-side ground truth
-// OFFLINE, standalone (a separate module — mirrors the tools/gomod-canonical precedent: its own
-// go.mod, NOT part of the repo-root go.work), and writes it to a checked-in golden file the
-// charly-side test loads via plain encoding/json — no sdk import needed there anymore.
+// WHY THIS TOOL EXISTS: the parity test compares its live plugin-compiled output against a
+// checked-in golden file, so charly/ deploy_compile_parity_test.go never imports
+// github.com/opencharly/sdk/deploykit — charly-core's import-purity target (charly imports ONLY
+// spec + the proto/plugin-api wire contract, never an sdk mechanism kit). This tool computes that
+// ground truth OFFLINE, standalone (a separate module — mirrors the tools/gomod-canonical
+// precedent: its own go.mod, NOT part of the repo-root go.work), and writes it to the golden file
+// the charly-side test loads via plain encoding/json.
 //
 // DETERMINISM: BuildDeployPlan is a pure function of (candy, ResolvedBox, HostContext) — it never
 // dials a plugin itself (see candy/plugin-fleet/install_build_test.go's
@@ -28,8 +27,8 @@
 //
 // REGENERATE with: cd tools/golden-compile && GOWORK=off go run .
 //
-// GOWORK=off and the cd are both REQUIRED, and the plain `go run ./tools/golden-compile` this
-// line used to advertise does not work: this tool is its own module and is deliberately absent
+// GOWORK=off and the cd are both REQUIRED: the plain `go run ./tools/golden-compile` does not
+// work because this tool is its own module and is deliberately absent
 // from the repo-root go.work, so from the root the go command refuses it ("contained in a module
 // that is not one of the workspace modules"). The tool resolves the repo root two directories up
 // on its own; pass -repo to override.
@@ -233,14 +232,13 @@ func collectBuilderContext(layer spec.CandyReader, img *buildkit.ResolvedBox, ne
 	return out, nil
 }
 
-// buildParityImage constructs the SAME hand-built fedora ResolvedBox
-// charly/deploy_compile_parity_test.go used to build in-process (a real builder config + fedora
-// distro so the pixi builder step resolves) — but with its DistroDef read from the REAL checked-in
-// charly/charly.yml embedded vocabulary (via resolveDistro's pure field-copy replica below) rather
-// than a synthetic literal, so its cache-mount/format data is byte-identical to what the live
-// resolved-project envelope (candy/plugin-build's resolveProjectEnvelope) produces for the NEW
-// side — otherwise the golden and the live comparison would diverge on data neither side actually
-// computes wrong.
+// buildParityImage constructs the hand-built fedora ResolvedBox the parity test needs (a real
+// builder config + fedora distro so the pixi builder step resolves), with its DistroDef read from
+// the REAL checked-in charly/charly.yml embedded vocabulary (via resolveDistro's pure field-copy
+// replica below) rather than a synthetic literal, so its cache-mount/format data is byte-identical
+// to what the live resolved-project envelope (candy/plugin-build's resolveProjectEnvelope)
+// produces for the live side — otherwise the golden and the live comparison would diverge on data
+// neither side actually computes wrong.
 func buildParityImage(repoRoot string) (*buildkit.ResolvedBox, error) {
 	distroCfg, builderCfg, err := loadEmbeddedBuildVocabulary(repoRoot)
 	if err != nil {

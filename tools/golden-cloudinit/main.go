@@ -2,21 +2,20 @@
 // candy/plugin-egress/testdata/cloudinit_egress_golden_userdata.yaml and
 // candy/plugin-egress/testdata/cloudinit_egress_golden_metadata.yaml that
 // candy/plugin-egress/egress_test.go's TestGoldenCloudInit_OutputValidatesAgainstSchema loads via
-// plain os.ReadFile — no sdk import needed there anymore.
+// plain os.ReadFile — no sdk import needed there.
 //
-// WHY THIS TOOL EXISTS (#55 final-tail closure, mirroring tools/golden-compile's precedent
-// exactly): the test used to call sdk/vmshared.RenderCloudInit directly, in-process, which meant
-// charly/egress_test.go imported github.com/opencharly/sdk/vmshared — a violation of charly-core's
-// import-purity target. The test's OWN assertion is "the real renderer's real output satisfies
-// charly's real egress gate end-to-end" — sdk/vmshared's OWN test suite stubs
-// ValidateEgress to a permissive no-op (egress_seam_test.go), so it never proves this. This tool
-// computes the SAME render this test used to drive live (identical VmSpec/CloudInitRuntimeParams
-// fixture), with vmshared.ValidateEgress wired to the SAME permissive stub sdk/vmshared's own
-// suite uses (the render's internal gate is a pass-through here — capturing content, not
-// re-validating it), and writes the resulting user-data / meta-data documents to checked-in
-// golden files. The plugin-egress test then re-validates those golden bytes against the REAL
-// egress schema (the egress family relocated there with the shim, K-wave 2 cone R2) — proving
-// the identical invariant, driven from a golden fixture instead of a live sdk call.
+// WHY THIS TOOL EXISTS (mirroring tools/golden-compile's precedent exactly): the plugin-egress
+// test loads the golden files via plain os.ReadFile and never imports
+// github.com/opencharly/sdk/vmshared — charly-core's import-purity target. The test's OWN
+// assertion is "the real renderer's real output satisfies charly's real egress gate end-to-end" —
+// sdk/vmshared's OWN test suite stubs ValidateEgress to a permissive no-op (egress_seam_test.go),
+// so it never proves this. This tool computes the SAME render OFFLINE (identical
+// VmSpec/CloudInitRuntimeParams fixture), with vmshared.ValidateEgress wired to the SAME permissive
+// stub sdk/vmshared's own suite uses (the render's internal gate is a pass-through here — capturing
+// content, not re-validating it), and writes the resulting user-data / meta-data documents to
+// checked-in golden files. The plugin-egress test then re-validates those golden bytes against the
+// REAL egress schema (the egress family lives in candy/plugin-egress) — proving the identical
+// invariant, driven from a golden fixture.
 //
 // DETERMINISM: RenderCloudInit is a pure function of (VmSpec, CloudInitRuntimeParams) given a
 // permissive egress stub — no I/O, no plugin RPC.
