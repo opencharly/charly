@@ -13,10 +13,10 @@ import (
 
 // checkrun_helpers_test.go — the check-engine unit-test DISPATCH helper.
 //
-// Production charly core no longer constructs an in-proc plan-walk engine at all: the deploy-scope
-// check DRIVE (variable expansion, `eventually:` retry, per-probe never-hang, exclude_distros/context
-// gating, and — for a builtin verb — the actual RunVerb dispatch) moved PLUGIN-SIDE in the #55
-// CHECK-ENGINE cone (Unit 2): command:check's OpVerifyChecks handler threads a live venue executor
+// Production charly core constructs no in-proc plan-walk engine: the deploy-scope check DRIVE
+// (variable expansion, `eventually:` retry, per-probe never-hang, exclude_distros/context gating,
+// and — for a builtin verb — the actual RunVerb dispatch) is PLUGIN-SIDE: command:check's
+// OpVerifyChecks handler threads a live venue executor
 // to the compiled-in candy/plugin-check, which builds its OWN engine and reaches BACK into charly
 // core's hostVerbResolver/providerRegistry over the InvokeProvider reverse channel for every builtin
 // verb.
@@ -24,19 +24,15 @@ import (
 // This helper drives the handful of check-engine tests that genuinely assert CHARLY's OWN dispatch
 // (e.g. the context-vs-mode skip gate, opInContext) through that SAME production seam — a REAL
 // local shell venue (specexec.ShellExecutor{}), never a directly-constructed kit.Runner (which would
-// test a construction path production no longer uses). Tests asserting kit.RunOne/kit.RunPlan's OWN
-// wrapper semantics, or a specific verb's OWN RunVerb logic, moved to sdk/kit's own test suite /
-// each verb's own candy module respectively (R3 — see the #55 decoupling cone Batch D report for the
-// full per-file breakdown).
+// test a construction path production does not use). Tests asserting kit.RunOne/kit.RunPlan's OWN
+// wrapper semantics, or a specific verb's OWN RunVerb logic, live in sdk/kit's own test suite /
+// each verb's own candy module respectively.
 //
-// dispatchVerifyChecks below is the RELOCATED body of the former check_cmd.go production function
-// of the same name (#55 W3 B3 remainder): its production callers (runUnifiedTargetChecks/Test) had
-// zero real callers anywhere in the tree, so it moved here — its only remaining role. The former
-// "ops" drive shape it used to feed died alongside Test(); this helper now wraps each Op as a
-// single-step Plan instead. RunOne (sdk/kit/planrun.go) is the SAME per-step primitive both the
-// deleted kit.Runner.Run(ops) path and the surviving kit.RunPlan(plan) path dispatched through, so
+// dispatchVerifyChecks below is test-only code: runUnifiedTargetChecks/Test have zero real callers,
+// so it exercises the production seam from the unit tests and wraps each Op as a single-step Plan.
+// RunOne (sdk/kit/planrun.go) is the per-step primitive kit.RunPlan(plan) dispatches through, so
 // the context-vs-mode gate (opInContext) this helper's tests assert is identically exercised either
-// way — no coverage was lost switching shapes.
+// way — no coverage depends on the shape.
 
 // dispatchVerifyChecks drives a deploy-scope check pass PLUGIN-SIDE via command:check's
 // OpVerifyChecks, against a live venue executor threaded over the in-proc reverse channel (the
