@@ -4,281 +4,119 @@ description: |-
   Go CLI development: building the charly binary, running tests, source structure, and the SDD operationalization (spec/schema/*.cue -> `charly task cue-gen`). Use before reading/modifying charly Go source or spec/schema/*.cue.
 ---
 
-# Go - CLI Development
+# go — Go CLI development in the charly core
 
-## Overview
+## When to load
 
-The `charly` CLI is a Go program in the `charly/` directory. It uses the Kong CLI framework, go-containerregistry for OCI operations, and YAML parsing for configuration. All computation, validation, and building logic lives in Go. The non-charly entrypoint is the bootstrap build `scripts/bootstrap-charly.sh`; the repository's maintenance surface is the `kind: task` entities in `charly.yml`, run via `charly task`. (A few umbrella-only helper scripts that generate PR bodies / splice the dispatcher are invoked BY those tasks.)
+Before reading or modifying `charly/` Go source, before a change to `spec/schema/*.cue`, and
+before the first build or test run of the binary under change.
 
-## Reference Index
+## Rules that never bend
 
-| Topic | File |
+1. **Build the worktree-local, CalVer-stamped binary** with `scripts/bootstrap-charly.sh` and
+   invoke it through that worktree's `bin/`; never install it as a shared binary. A shared
+   binary is not the source under test (C10, this repo's `AGENTS.md`).
+2. **Confirm the binary is the source**: `./bin/charly version` matches what you built. Syncing
+   source does not rebuild anything, and an old version means the fix under test is not under
+   test (C10).
+3. **The core gate is `go test ./...` and `go vet ./...` from `charly/`**, then the build above;
+   never run bare module-wide Go commands from the superproject.
+4. **All logic lives in Go.** The ONE non-charly entrypoint is `scripts/bootstrap-charly.sh`;
+   repository maintenance is the `kind: task` entities in `charly.yml`, run via `charly task`.
+5. **Core is a plugin host.** No per-kind branch, no kind-word switch, no per-kind map, no
+   charly-side re-export alias: authored param types are referenced as `spec.X` directly, and
+   the compiler is the field-parity check. A concrete-kind need creates a plugin
+   (`/charly-internals:plugin`).
+6. **A `charly.yml` schema change is CUE-first**: edit `spec/schema/*.cue`, run `charly task
+   cue-gen` in the spec repo, and never hand-edit `spec/spec/cue_types_gen.go` or `vocab_gen.go`;
+   `TestGenReproducible` fails when the committed generated files differ from a fresh run (SDD;
+   `references/sdd.md`).
+7. **A new runtime OS dependency goes into the charly candy's `packaging:` section**
+   (`packaging/charly.yml`), the single source the `charly generate-packages` plugin reads. A
+   manual install on one host does not survive a fresh install on a synced host.
+8. **Keep `TMPDIR`/`GOTMPDIR` short, on disk, one per lane.** The system temp dir is often a
+   capped or RAM-backed tmpfs, and the failures it produces read as tool bugs
+   (`references/environment.md`).
+9. **Test files sit beside their source** (`foo.go` → `foo_test.go`).
+
+## The procedure
+
+### Build, test, format
+
+| Action | Command |
 |---|---|
-| The loader, the import/namespace resolver, the remote-ref seams and capabilities | `references/loader.md` |
-| Schema Driven Design and the `spec/spec` package | `references/sdd.md` |
-| The external substrates, the InstallPlan IR, the VM path and self-exec | `references/subsystems.md` |
-| The file-by-file Source Code Map | `references/source-map.md` |
-| The step-by-step recipe for changing the `charly.yml` schema (CUE is the single source of truth) | `references/schema-change-recipe.md` |
-| Design notes for the Go-side architecture not obvious from reading the source cold (Kong flag-namespace collision, env-var proxy for parent-flag detection, the `yaml.v3` Node API, scalar-to-sequence upgrades, the path-traversal guard, the two-step project-dir resolver) | `references/implementation-insights.md` |
+| Build | `scripts/bootstrap-charly.sh` (compiles to `bin/charly`, CalVer-stamped; no install) |
+| Install for solo use | `scripts/bootstrap-charly.sh --install` (copies to `$HOME/.local/bin/charly`) |
+| Package a release | `charly generate-packages` (nFPM; `packaging/charly.yml` is its source) |
+| Run all tests | `cd charly && go test ./...` |
+| Run one test | `cd charly && go test -run TestName ./...` |
+| Vet | `cd charly && go vet ./...` |
+| Format | `cd charly && gofmt -w .` |
 
-## Quick Reference
+In a multi-teammate or multi-worktree setup, no task installs to the host during in-flight
+work: each worktree builds its own `bin/charly` with `scripts/bootstrap-charly.sh`. The
+charly-dev candy (declared in the repo-root `charly.yml`) copies that repo-root file directly,
+so there is no second path to keep in sync.
 
-| Action | Command | Description |
-|--------|---------|-------------|
-| Build | `scripts/bootstrap-charly.sh` | Compile to `bin/charly` (CalVer-stamped), NO install. The charly-dev candy (declared in the repo-root `charly.yml`) copies THIS file directly — there is no second path to keep in sync. Does NOT touch any packaging source (the native packages are built by the `charly generate-packages` plugin from `packaging/charly.yml`'s `packaging:` section) |
-| Package | `charly generate-packages` (nFPM plugin) | Build a distro-native `.pkg.tar.zst`/`.rpm`/`.deb` release artifact via the `charly generate-packages` plugin (nFPM, `sdk/packagekit`), published to the per-distro package repos. Install it yourself with your OWN package manager (`pacman -U`/`dnf install`/`apt install`) |
-| Install (portable) | `scripts/bootstrap-charly.sh --install` | Copy `bin/charly` to `$HOME/.local/bin/charly` (solo bootstrap; NOT a multi-teammate dev-loop step — see below) |
-| Run tests | `cd charly && go test ./...` | Run all tests |
-| Run specific test | `cd charly && go test -run TestName ./...` | Run single test |
-| Vet | `cd charly && go vet ./...` | Static analysis |
-| Format | `cd charly && gofmt -w .` | Format code |
+### Add a CLI command
 
-In a multi-teammate / multi-worktree setup, NO task installs to the
-host during in-flight work — use `scripts/bootstrap-charly.sh` per worktree instead; the
-discipline is C10 in this repo's `AGENTS.md` ("C10 and the core Go gate").
+1. Define the command struct in the file that owns its area (or a new file).
+2. Add it to the `CLI` struct in `charly/main.go`.
+3. Implement its `Run()` method.
+4. Add `*_test.go` coverage beside it.
+5. `cd charly && go test ./... && go build -o ../bin/charly .`
 
-## Project Directory Structure
+### Add a validation rule
 
-```
-project/
-├── bin/charly                     # Built by `scripts/bootstrap-charly.sh` (gitignored)
-├── charly/                        # Go module (kong CLI, go-containerregistry)
-│   └── charly.yml             # The binary's embedded default config (//go:embed,
-│                              # embed_defaults.go): distro/builder/init/resource
-│                              # build vocabulary + the sidecar: template library.
-│                              # Parsed by the SAME unified loader as any project
-│                              # charly.yml; a project ships none of it.
-├── .build/                    # Generated Containerfiles (gitignored)
-├── charly.yml                  # Image definitions + the kind:task maintenance surface
-├── scripts/bootstrap-charly.sh # The ONE non-charly entrypoint (builds bin/charly)
-├── candy/<name>/             # Layer directories
-├── marketplace/                   # Git submodule (opencharly/plugins)
-├── docs/                      # Git submodule (opencharly/docs)
-└── templates/                 # supervisord.header.conf (referenced by init.supervisord.header_file)
-```
+A host-natural check that needs the raw loader goes in
+`candy/plugin-box/validate_schema_rules.go`; the per-kind/op/candy/graph rule engine lives in
+the compiled-in `command:box` plugin (`candy/plugin-box`) over the resolved-project envelope.
+Add per-entity and per-op rules there (`/charly-internals:plugin` for placement).
 
-Submodule convention: `box/<distro>` are this repo's submodules, each rooted at its
-`distro-<distro>` repo; the sdk contract module (`github.com/opencharly/sdk`) is NOT a
-submodule — it resolves from the module proxy at the pinned require version in every
-go.mod. Clone with `--recurse-submodules` (no sdk checkout exists to fetch) or run
-`git submodule update --init` after a plain clone. See
-`/charly-internals:guidance` for how a skill is written and kept true.
+### Change the charly.yml schema
 
-## Go Module Info
+Follow `references/schema-change-recipe.md` in full: CUE first, regenerate, bind behavior,
+keep the drift gates green, and ship the migration-table entry when an authored wire key
+changes.
 
-- Go version: 1.26.8 (the `go` directive of `charly/go.mod`)
-- Key dependencies: `kong` (CLI), `go-containerregistry` (OCI), and `github.com/opencharly/sdk` (the plugin contract module — required at the shared pinned version, resolved from the module proxy; there is no `replace`). The credential store's `go-keyring` (Secret Service API) is NOT a core dependency — it links only into the out-of-process `candy/plugin-secrets` plugin (the C2 dep-shed)
-- Module path: `charly/go.mod`
-
-## Common Workflows
-
-### Add a New CLI Command
-
-1. Define command struct in appropriate file (or new file)
-2. Add to CLI struct in `main.go`
-3. Implement `Run()` method
-4. Add tests in `*_test.go`
-5. Build and test: `cd charly && go test ./... && go build -o ../bin/charly .`
-
-### Add a New Validation Rule
-
-A host-natural check that needs the raw loader goes in `candy/plugin-box/validate_schema_rules.go`; the
-per-kind/op/candy/graph rule engine lives in the compiled-in `command:box` plugin
-(`candy/plugin-box`) over the resolved-project envelope — add per-entity/op rules
-there.
-
-See `references/schema-change-recipe.md` for the full recipe when the change touches the `charly.yml` schema itself (CUE is the single source of truth).
-
-### Debug a Build Issue
+### Debug a build (`/charly-build:build`, `/charly-build:generate`)
 
 ```bash
-# Generate Containerfiles without building
-bin/charly box generate
-
-# Inspect generated output
-cat .build/<image>/Containerfile
-
-# Validate configuration
-bin/charly box validate
-
-# Inspect resolved image config
-bin/charly box inspect <image>
+bin/charly box generate                 # emit Containerfiles without building
+cat .build/<image>/Containerfile        # inspect the generated output
+bin/charly box validate                 # validate the configuration
+bin/charly box inspect <image>          # inspect the resolved image config
 ```
 
-### Intermediate image cache invalidation
+Live verification of the deployed binary is `/charly-check:check`.
 
-`charly box build` auto-generates intermediate images (e.g., `ghcr.io/opencharly/charly-fedora-2-dbus-nodejs`) that aggregate the `charly` layer plus common layers for cache reuse across many downstream images. These intermediates are aggressively podman-cached. Updating `bin/charly` does invalidate the COPY step inside the intermediate, but if the intermediate tag already exists locally, `charly box build` may reuse it without re-running the build chain. To force a fresh binary propagation after a `bin/charly` rebuild:
+## When it goes wrong
 
-```bash
-charly clean --invalidate 'charly-fedora-2*'
-charly box build <image>
-```
+| Symptom | Cause | The ONE action |
+|---|---|---|
+| `disk quota exceeded` from a build or lint | `TMPDIR`/`GOTMPDIR` on a capped tmpfs | Point both at one short on-disk directory (`references/environment.md`) |
+| `parallel golangci-lint is running` with one lane | golangci-lint reports a missing `TMPDIR` directory as a lock collision | Create the `TMPDIR` directory first |
+| `Unrecognized remote plugin message` / `Failed to read any lines from plugin's stdout` | a socket path over the 107-byte `sun_path` budget under a long `TMPDIR` | Shorten `TMPDIR`/`GOTMPDIR` |
+| Bash output capture exits 1 with no output, `python3` exits 120 | cumulative `/tmp` cap reached | Remove your own temp dirs; keep `TMPDIR` on disk |
+| An intermediate image reuses a stale binary | podman cache on an existing intermediate tag | `charly clean --invalidate '<name>*'`, then rebuild |
+| A baked plugin answers instead of the project candy | a baked word short-circuits the project scan | Prove the project loaded (`references/environment.md`) |
 
-`bin/charly` at the repo root is the ONE path: host-side invocations use it, and the charly-dev candy's `copy: bin/charly` resolves against the repo root and reads the same file. There is no second copy to fall out of step, so a stale binary cannot be baked into a check bed by a forgotten sync.
+## References
 
-## Environment constraints — sandboxed /tmp + Go temp dirs
-
-Some dev hosts (a sandboxed runner, a small tmpfs `/tmp`) cap writes to the system
-temp dir at a few tens of MB per command, regardless of the free space `df` reports.
-Go builds and golangci-lint routinely exceed that, and the failures look like tool
-bugs ("disk quota exceeded", "parallel golangci-lint is running") — they are
-environmental, not code defects. On such a host:
-
-- **Point `TMPDIR` and `GOTMPDIR` at one SHORT directory ON DISK**, e.g.
-  `mkdir -p /var/tmp/g<2 chars>` and
-  `export TMPDIR=/var/tmp/g<2 chars> GOTMPDIR=/var/tmp/g<2 chars>`, one per lane.
-  On disk, because the system temp dir is commonly a RAM-backed tmpfs: Go's build work
-  (`GOTMPDIR`), podman's image copies and npm's compile cache (`TMPDIR`) are gigabytes
-  of memory there. Short, because both carry UNIX sockets and `sun_path` caps a socket
-  path at 107 bytes: go-plugin serves each plugin at `$TMPDIR/plugin<random digits>`,
-  and `t.TempDir()` roots under `$GOTMPDIR` when it is set (`$TMPDIR` otherwise), where
-  socket tests bind. The digit count varies, so a path near the budget fails
-  intermittently — the same directory passes, then fails, unchanged. One directory per lane, because
-  golangci-lint's lock lives at `$TMPDIR/golangci-lint.lock` and parallel lanes on one
-  `TMPDIR` collide on it.
-- golangci-lint v2 reports a missing `TMPDIR` directory (the lock open fails with
-  ENOENT) as "parallel golangci-lint is running" — a false positive, not a real
-  parallel run. Create the directory first. See `/charly-internals:go-quality`.
-- **A socket path over budget** makes `bind` return `invalid argument`, and the loader
-  reports `Unrecognized remote plugin message` / `Failed to read any lines from plugin's
-  stdout`, blaming architecture, libraries, or permissions — none of which is the
-  cause. The visible failure is a downstream assertion, e.g.
-  `TestExternalStructKind_StructuralDecode` reporting `structural plugin kind not
-  folded into uf.Deploy; have deploy keys []`.
-
-- **`CHARLY_PLUGIN_DIR` prepends; `CHARLY_PLUGIN_ONLY=1` is what excludes.** A word
-  is **BAKED** when a provider binary for it sits in `/usr/lib/charly/plugins/`
-  beside a `<name>.providers` manifest naming that word — put there by the OS
-  package, or by a candy's `bake_plugin:` step at image-build time. Baked-ness is
-  per WORD, not per machine: `cat /usr/lib/charly/plugins/*.providers` lists exactly
-  which words are baked on the host you are standing on.
-  `bakedPluginDirs()` returns `$CHARLY_PLUGIN_DIR` when set and then appends the FHS
-  `/usr/lib/charly/plugins`, so pointing the dir at an empty directory masks nothing.
-  `CHARLY_PLUGIN_ONLY=1` drops the FHS path, making the search exactly
-  `$CHARLY_PLUGIN_DIR` (or empty when that is unset). It is an EXACT `1` match, so a
-  typo leaves the FHS path in place. That is safe for a deployed container — it keeps
-  finding its own baked plugins — but it is NOT safe for the test below, where the
-  same typo produces a silently ineffective flag. Which is why that procedure leads
-  with a control rather than trusting the variable was read.
-
-  **Baked lookup is keyed by WORD and short-circuits the project scan.**
-  `resolveCommandPluginBinary` returns on a baked hit before the project loads: a
-  baked word resolves to the baked binary and its project declaration is never
-  consulted, while an unbaked word falls through to the project scan normally. So
-  `charly examplecommand hello world` prints `hello world` from the project candy
-  even where the charly package is installed — `examplecommand` is not baked.
-
-  To exercise a BAKED word's project declaration, drop the FHS path. Worked with
-  `generate-packages`. **Check the two preconditions first** — the procedure is only
-  meaningful for a word that is both baked and declared:
-
-  ```
-  $ cat /usr/lib/charly/plugins/*.providers | grep -c '^command:generate-packages$'
-  1
-  $ ls candy/generate-packages/charly.yml | wc -l
-  1
-  ```
-
-  Then run the two arms. **The `Note: local candy … shadows …` preamble is the
-  signal, not noise** — it appears because the flag made charly load the PROJECT.
-  Check for it with a predicate rather than by counting; the preamble is two identical
-  lines per shadowed candy (the project loads twice); the set varies by host and the
-  ordering varies from run to run:
-
-  ```
-  $ CHARLY_PLUGIN_ONLY=1 ./bin/charly generate-packages 2>&1 \
-      | grep -q '^Note: local candy' && echo "project loaded" || echo "baked short-circuit"
-  project loaded
-
-  $ ./bin/charly generate-packages 2>&1 \
-      | grep -q '^Note: local candy' && echo "project loaded" || echo "baked short-circuit"
-  baked short-circuit
-  ```
-
-  **Run that control first.** Without it you cannot tell a working flag from a
-  silently ineffective one: `CHARLY_PLUGIN_ONLY` is an EXACT `1` match, so a typo
-  leaves the FHS path in place — and the last line of the run is BYTE-IDENTICAL with
-  and without the flag. A `tail -1` alone therefore has exactly the property this
-  section opens by warning about: it cannot distinguish the two sources.
-
-  With the control passing, the arms read the resolution itself:
-
-  ```
-  $ CHARLY_PLUGIN_ONLY=1 ./bin/charly generate-packages 2>&1 | tail -1
-  generate-packages: missing flags: --arch=STRING, --binary=STRING, --candy=STRING, --out=STRING, --plugins=STRING, --version=STRING
-
-  $ mv candy/generate-packages /tmp/gp-aside
-  $ CHARLY_PLUGIN_ONLY=1 ./bin/charly generate-packages 2>&1 | tail -1
-  charly: error: unexpected argument generate-packages
-  $ mv /tmp/gp-aside candy/generate-packages
-  ```
-
-  **What each step licenses.** The control establishes that the flag took effect and
-  the project was loaded. Given that, arm 1 succeeding shows a PROJECT candy served
-  the word — with `CHARLY_PLUGIN_DIR` unset the baked search is empty, so nothing else
-  could have. Arm 2 attributes it to `candy/generate-packages` specifically, by
-  removing that one candy and watching the word stop resolving.
-
-  Both arms need the flag. Without it, arm 2 still succeeds — the baked binary
-  answers once the project candy is gone — so the removal would tell you nothing.
-
-- `.claude/hooks/pre-commit-gate.sh` (the staged-Go-lint discipline backstop) redirects
-  its own lint temp dirs to `~/.cache/charly-gate-lint/` and creates the TMPDIR/GOTMPDIR
-  subdirs, so it is unaffected by the cap wherever it runs. Every supported harness that
-  roots in the umbrella binds it (`/charly-internals:harness`), so the staged-Go-lint smoke
-  runs at commit time (the two bullets above still apply for anything the hook does not
-  cover).
-- **Cumulative /tmp usage cap — the Bash tool's output capture dies.** Beyond the
-  per-command cap, the sandbox also caps TOTAL /tmp usage (observed at ~80% of the
-  tmpfs). When /tmp fills to that point, the Bash tool's output capture fails: every
-  command that writes to stdout/stderr exits 1 with no output, `python3` exits 120
-  (Python's "failed to flush stdout at shutdown" code), while no-output commands
-  (`true`, `echo x > /dev/null`) still succeed. The underlying error is
-  `write error: Disk quota exceeded`. Fix: remove your own temp directories from the
-  system temp dir to drop usage below the cap, and keep `TMPDIR`/`GOTMPDIR` on disk
-  (the first bullet) so they do not accumulate there again. A session restart also
-  resets it (fresh sandbox quota).
-
-## C10 — deployed binary matches source; runtime deps live in the PKGBUILD
-
-See the project rulebook's C10 mandate (`AGENTS.md`). Applied to the `charly` toolchain:
-
-- **Syncing source does not rebuild the binary.** Syncthing / git / rsync move
-  *source* between hosts. After pushing code, rebuild on the target — `scripts/bootstrap-charly.sh` in that checkout — and verify `./bin/charly version` matches what
-  you built — if the version is old, the fix under test isn't really under test.
-  The version check is the explicit proof that the binary under test is the source
-  under test (C10, this repo's `AGENTS.md`).
-- **Every runtime OS dependency goes into the charly candy's `packaging:`
-  section** (`packaging/charly.yml` `packaging.formats.*.depends`) — the
-  single source of truth (`nc`, `socat`, `xorriso`, `qemu-guest-agent`, …),
-  read by the `charly generate-packages` plugin (sdk/packagekit). A manual
-  install on one host is a bug report disguised as a fix — it won't survive a
-  fresh install on a synced host.
-
-The verification side (checking the deployed binary + deps on a live target)
-is `/charly-check:check` Standards 7–9; the single-path `bin/charly` note is above and in
-`/charly-tools:charly`.
-
-## Style Guide
-
-- All logic belongs in Go. The non-charly entrypoint is the bootstrap build (`scripts/bootstrap-charly.sh`).
-- Bootstrap build only (shell), Go for all other logic.
-- Test files alongside source files (`foo.go` -> `foo_test.go`).
-
-## Cross-References
-
-- `/charly-internals:generate-source` — Understanding generated Containerfiles + deep dive on the task emission pipeline (`sdk/deploykit/tasks_emit.go`).
-- `/charly-image:layer` — **Canonical author-facing reference** for the task verb catalog that `sdk/deploykit/tasks_emit.go` implements.
-- `/charly-build:validate` — Validation rules and error handling (`validateCandyTasks` in `candy/plugin-box/validate_rules.go`).
-- `/charly-build:build` — Using the built CLI.
-- `/charly-check:check` — Author-facing reference for the declarative-testing feature that `checkspec.go` / `planrun_adapter.go` (the op-context grammar) / `checkrun.go` / `checkrun_charly_verbs.go` / `description_collect.go` / `check_cmd.go` / `check_endpoint_resolve.go` / `check_graphics_endpoint.go` (the host-endpoint reverse-legs) implement — plus `sdk/kit/checkvars.go` and `sdk/kit/local_image.go`. Op-level check validation is `candy/plugin-box/validate_check.go`; the `charly check` CLI + every check-run mode body live in the compiled-in `command:check` plugin `candy/plugin-check/`.)
-- `/charly-build:charly-mcp-cmd` — Author-facing reference for both (a) the declarative `mcp:` client check verb (method catalog, URL-rewrite behavior, port-publishing gotcha, transport dispatch — served out-of-process by `candy/plugin-mcp`, which resolves its endpoint via the `check_endpoint_resolve.go` reverse-legs) and (b) the `charly mcp serve` server (`candy/plugin-mcp` `command:mcp`: one tool per CLI leaf, auto-generated from the `charly __cli-model` reflection seam, destructive-hint + `--read-only` filter, Streamable-HTTP + stdio transports, auto-fallback to `opencharly/charly` — pair with `cli_model_cmd.go` + `main_repo.go` + `box_fetch_reentry.go` + `candy/plugin-authoring` + `sdk/kit/yaml.go` in `references/source-map.md`).
-- `/charly-coder:charly-mcp` — The candy that deploys `charly mcp serve` inside a container: bind-mount volume NAME `project` at the container PATH `/workspace`, `CHARLY_PROJECT_DIR=/workspace` so build-mode MCP tools (`box.list.boxes`, `box.inspect`, etc.) reach `charly.yml` from outside the project checkout — or auto-fall back to `opencharly/charly` when `/workspace` is empty (the fallback fires on absence of charly.yml, not absence of CHARLY_PROJECT_DIR).
-- `/charly-check:wl`, `/charly-check:cdp`, `/charly-check:vnc`, and `/charly-check:dbus` are out-of-process verbs served by `candy/plugin-wl` / `candy/plugin-cdp` / `candy/plugin-vnc` / `candy/plugin-dbus` (cdp/vnc resolve their endpoints via the `check_endpoint_resolve.go` reverse-legs; `wl`/`dbus` are EXEC-based and reach the venue over the executor).
-- Source: `charly/` directory (~304 source + ~294 test .go files).
-
-## When to Use This Skill
-
-**MUST be invoked** before reading or modifying Go source files. Invoke this skill BEFORE launching Explore agents on charly/ code.
-
-Live-deploy verification: see `/charly-check:check` (the 11 Testing Standards) and `/charly-internals:disposable`.
+- `references/loader.md` — the loader, the import/namespace resolver, the remote-ref seams and
+  capabilities. Load before reading `charly/loader_threaded.go` or `sdk/loaderkit`.
+- `references/sdd.md` — Schema Driven Design and the `spec/spec` package. Load before any
+  CUE or generated-type work.
+- `references/subsystems.md` — the external substrates, the InstallPlan IR, the VM path and
+  self-exec. Load for deploy/substrate work.
+- `references/source-map.md` — the file-by-file source map. Load when locating a file.
+- `references/schema-change-recipe.md` — the step-by-step recipe for changing the `charly.yml`
+  schema. Load at "Change the charly.yml schema".
+- `references/implementation-insights.md` — Go-side design notes not obvious from reading the
+  source cold (Kong flag namespace, env-var proxy, `yaml.v3` Node API, path-traversal guard,
+  the project-dir resolver). Load when touching those areas.
+- `references/project-layout.md` — the repository tree, the submodule convention, module info
+  and the intermediate-image cache. Load for orientation or a build-cache question.
+- `references/environment.md` — the sandbox `/tmp` limits, the `TMPDIR`/`GOTMPDIR` discipline
+  and the baked-vs-project plugin resolution procedure. Load at "When it goes wrong".
+- `references/cold-read.md` — the reader tasks that prove this skill usable.
