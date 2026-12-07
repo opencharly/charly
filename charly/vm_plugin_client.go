@@ -21,7 +21,7 @@ import (
 // plugin cannot call).
 //
 // Cutover B unit 2 (R-E4): the wire shapes (spec.VmPluginEnv / spec.VmSnapInternalReq /
-// spec.VmDisplayEndpoint / spec.VmResolveResult) are now CUE-sourced (sdk/schema/vmclient.cue) —
+// spec.VmDisplayEndpoint / spec.VmResolveResult) are now CUE-sourced (spec/schema/vmclient.cue) —
 // they were hand-written Go structs here (an SDD violation) mirrored by an INDEPENDENT
 // hand-written twin in candy/plugin-vm (vm_target.go's DisplayEndpoint decoded the identical
 // shape by field name). Both retype onto the SAME generated defs now (R3, one shape). This
