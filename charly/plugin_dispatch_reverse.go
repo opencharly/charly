@@ -21,10 +21,9 @@ import (
 // arm (one fixed ops.OpExecute step) to "invoke ANY provider/op" + "request a host build".
 //
 // MIGRATION INVENTORY: this file's `kit` import (specexec.VenueFromDescriptor, the S1
-// venue-scoped-executor-session re-materialization below) is UNTIL-FLOOR-SLIM-proper — it
-// exits with the reverse-broker floor slimming, at which point the venue re-materialization
-// this seam performs moves into the generic reverse-channel broker mechanism itself (clause-M,
-// kernel-resident) rather than a per-file core call site.
+// venue-scoped-executor-session re-materialization below) is debt: the venue re-materialization
+// belongs in the generic reverse-channel broker mechanism itself (clause-M, kernel-resident),
+// not in a per-file core call site.
 
 // InvokeProvider dispatches op on another provider (class, reserved) on the calling plugin's
 // behalf (F10) — the host is the dispatch BROKER (plugin→host→plugin), since it owns the registry.
@@ -68,8 +67,7 @@ import (
 // "oci-dispatch" word, leaving zero live callers of EmitOCI/StepProvider. executorInvoker
 // itself is unrelated to that removal — it is InvokeProvider's OWN out-of-process/in-proc
 // discriminator (mirrors the build-context BuildEmitter marker interface, provider_verb.go)
-// and is consumed by host_build_construct_step.go and provider_checkenv.go
-// (host_build_pod_config.go was deleted in K-wave 2 cone R3).
+// and is consumed by host_build_construct_step.go and provider_checkenv.go.
 type executorInvoker interface {
 	InvokeWithExecutor(ctx context.Context, op *Operation, exec spec.DeployExecutor, build buildEngineContext, rebootable bool, cc *checkContextReverseServer) (*Result, error)
 }
@@ -77,9 +75,8 @@ type executorInvoker interface {
 // canonicalProviderRef returns the canonical @github candy ref for a capability IDENTITY,
 // read from the GENERATED provider-ref index — THE one word→ref lookup, class-agnostic (a
 // deploy:pod substrate and a verb:libvirt verb resolve through the same table; boundary-law
-// clause D). It replaces the former `substrateFallbackRef`, whose `class != ClassDeployTarget`
-// branch was a "special case for a substrate vs a verb" (plan §4): the "known-substrate
-// default" was never substrate-specific — it was simply "the index knows this identity". The
+// clause D). It is class-agnostic: the "known-substrate default" is not substrate-specific —
+// it is simply "the index knows this identity". The
 // caller's own ref still wins (the general escape hatch for an arbitrary out-of-tree candy the
 // project references nowhere); "" means the index does not know the identity (nothing to
 // connect).
@@ -404,8 +401,8 @@ func hostBuilderFor(kind string) (hostBuilder, bool) {
 // typedHostBuilder adapts a typed host-builder onto the []byte hostBuilder wire: it decodes
 // specJSON into In, runs fn, and marshals Out. Domain errors stay the builder's own convention
 // (an in-band Reply.Error the fn sets before returning a nil error, or a Go error the fn returns);
-// a DECODE failure is a host-side contract bug and returns a Go error tagged with label. This kills
-// the per-builder json.Unmarshal/marshalJSON skeleton every host-builder used to hand-roll (R3).
+// a DECODE failure is a host-side contract bug and returns a Go error tagged with label. No
+// per-builder json.Unmarshal/marshalJSON skeleton is hand-rolled.
 func typedHostBuilder[In, Out any](label string, fn func(context.Context, In, buildEngineContext) (Out, error)) hostBuilder {
 	return func(ctx context.Context, specJSON []byte, build buildEngineContext) ([]byte, error) {
 		var in In

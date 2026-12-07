@@ -383,8 +383,7 @@ func safePluginBinName(name string) string {
 // the cache tree (the homes rule); and a second os.UserCacheDir() root has no place here, since
 // such a root ignores CHARLY_CACHE_DIR.
 //
-// The `-buildvcs=false` decision that used to live in pluginBuildVCSFlag is now unconditional
-// inside buildcache.Build, for the same reason it was made here (charly#178): `-buildvcs=auto`
+// `-buildvcs=false` is unconditional inside buildcache.Build: `-buildvcs=auto`
 // walks `git status` on a subdirectory target and fails DETERMINISTICALLY in a linked worktree
 // outside the main repo path — a single `go build` reproduces it, so it is a Go worktree bug and
 // not a concurrency race. Every plugin build, test AND production, stays `-buildvcs=false`; there
@@ -643,8 +642,8 @@ func loadBakedPluginBinary(bin string) bool {
 }
 
 // connectBakedPlugin resolves the Provider for (class, word), lazily connecting a BAKED binary
-// on a registry MISS — the verb/command-class generalization of the baked path the command
-// dispatch formerly inlined. (1) already-registered (the eager path) → returned directly;
+// on a registry MISS — the verb/command-class form of the baked path. (1) already-registered
+// (the eager path) → returned directly;
 // (2) a baked binary (discoverBakedPluginWords mapped class:word → bin) → connect it DIRECTLY
 // (no source build) and re-resolve. Returns (nil,false) when neither holds — the caller decides
 // whether to fall through to a project-source build (connectPluginByWord) or fail. Shared by the
@@ -728,7 +727,7 @@ func ensureDeployProviderConnected(target string) {
 //
 // The identity's PARENT is threaded through every leg (`providerKey`), so a nested
 // `command:<word>:<parent>` connect reaches the provider serving THAT identity — never a
-// bare-word twin (the former code dropped the parent here and re-resolved the top-level word).
+// bare-word twin.
 func connectPluginByWordRef(class ProviderClass, word, parent, extraRef string) (Provider, bool) {
 	if p, ok := connectBakedPlugin(class, word, parent); ok {
 		return p, true
@@ -1033,8 +1032,8 @@ func loadPluginUnit(ctx context.Context, name string, source string, srcDir stri
 // build-time multi-stage ops.OpResolve leg (C10) AND their deploy-time ops.OpCollectContext/
 // ops.OpReverse legs are connected PRECISELY + on-demand at the moment of first Invoke, via
 // InvokeProvider's own connectPluginByWordRef fallback carrying the builder's canonical ref
-// (ops.InvokeProviderOpts.ExtraRef; K-wave 2 cone R1 deleted the separate host-side
-// ensureBuildersConnected pre-pass, which was a second copy of that same fallback). Either way the
+// (ops.InvokeProviderOpts.ExtraRef — one fallback, not a separate host-side pre-pass). Either
+// way the
 // connect is scoped to the builders actually detected + distro-gated — NOT surfaced across an
 // entire box scan, which over-built unrelated builder plugins (e.g. aur on a fedora deploy).
 //
@@ -1143,7 +1142,7 @@ func pluginProvidesReferencedWord(providers []string, refs map[string]struct{}) 
 //
 // Relocated from check_cmd.go (#55 W3 B3): deployNodePluginContext's real significance is as
 // loadDeployPlugins' (below) direct input — plugin-LOADER infrastructure, not a check-only
-// concern despite the former file's name. check_cmd.go's resolveCheckRunnerContext still calls
+// concern. check_cmd.go's resolveCheckRunnerContext still calls
 // deployNodePluginContext directly (same package, different file).
 func resolveMergedDeployTree(dir string) (map[string]spec.DeployNode, error) {
 	ctx := hostInProcCtx()
@@ -1252,11 +1251,11 @@ func deployNodePluginContext(cfg *spec.Config, dir, name string) (addCandy []spe
 		if n.Target != "" {
 			// The substrate WORD is the reference the loader scopes on; its PROVIDER is connected
 			// by ensureDeployProviderConnected at ResolveTarget, the ONE connect step every deploy
-			// path shares. This block used to ALSO inject canonicalProviderRef here, a second
-			// connect path that only worked when `name` already resolved to a node — so a NEW
-			// deploy name never connected its substrate (charly#1038) and, when the provider was
-			// already served from a baked binary, the injected ref's project-source connect
-			// collided with it instead of deduplicating. A project that VENDORS the substrate candy
+			// path shares. This block does NOT inject canonicalProviderRef: that second connect
+			// path works only when `name` already resolves to a node, so a NEW deploy name would
+			// never connect its substrate, and a provider already served from a baked binary would
+			// collide with the injected ref's project-source connect. A project that VENDORS the
+			// substrate candy
 			// still loads it from this word; one that does not is connected lazily at resolution.
 			refWords = append(refWords, n.Target)
 		}
@@ -1369,11 +1368,9 @@ func resolveDeployNodeByPath(tree map[string]spec.DeployNode, name string) (*spe
 //
 // FLOOR-M (Cone A shape 3 adjudication): this function directly drives loadProjectPlugins, which
 // mutates providerRegistry — a clause-M kernel mechanism (plugin loading) that cannot live in a
-// plugin. Relocated here (from the deleted charly/deploy_add_shared.go) to sit beside its callees
-// collectReferencedPluginWords/loadProjectPlugins (R3) — already the body of two thin HostBuild
-// seams (deploy-plugins-connect — the former deploy-del-resolve seam died with the del
-// resolution moving to candy/plugin-fleet, K-wave 2 cone R2 bank C) and called directly by two
-// more core files (pod_lifecycle_verb.go, update_deploy_dispatch.go).
+// plugin. It sits beside its callees collectReferencedPluginWords/loadProjectPlugins — the body
+// of the deploy-plugins-connect HostBuild seams — and is called directly by two more core files
+// (pod_lifecycle_verb.go, update_deploy_dispatch.go).
 func loadDeployPlugins(dir, deployName string, extraAddCandy []spec.ExtraCandyRef) error {
 	proj, cerr := loadProject(dir)
 	if cerr != nil {
@@ -1488,8 +1485,7 @@ func loadProjectPlugins(ctx context.Context, candies map[string]spec.CandyReader
 		// deploy, check), and a single process that builds AND deploys connects twice
 		// (e.g. `charly deploy add` → loadDeployPlugins, then candy/plugin-build's
 		// resolveBuildEngine reaching hostBuildConnectPlugins for its own build-time
-		// connect step — #55 step3 3-II deleted the former host-side NewGenerator that
-		// used to run this). Skip a plugin already connected FROM
+		// connect step). Skip a plugin already connected FROM
 		// THE SAME SOURCE in this process — short-circuiting the whole build+connect+
 		// schema-append+register before any of it runs a second time. A SAME word
 		// already registered from a DIFFERENT origin is a genuine bijection collision
@@ -1618,7 +1614,7 @@ func recordScopedOutPlugin(candyName string, providers []string) {
 // for a nested-command miss (empty otherwise), so the identity key matches the one the
 // registry and the baked manifests use.
 //
-// Four different situations reach this point and used to be indistinguishable:
+// Four different situations reach this point and are distinguishable:
 //
 //   - a project candy declares the word but perf-scoping dropped it (charly never loaded it),
 //   - the word is in a `.providers` manifest but its binary is missing,
