@@ -1,14 +1,10 @@
 package main
 
 // builder_venue.go — the buildEngineContext DATA envelope. The VENUE-AGNOSTIC BuilderStep
-// execution path this file used to carry (runVenueBuilderStep/runVenueHomeArtifactBuilder,
-// builderStepImage, venueBuilderTarName) took a buildEngineContext parameter only to close over
-// its Cfg/ProjectDir fields when building the injected image-resolve/ensure closures
-// (resolveImageRefForEnsure/dispatchBuildEnsure) — the SAME shape deploykit.BuildDepPkgsOnHost
-// already took directly. Relocated to sdk/deploykit/venue_builder.go (#118 coneB-p8bremainder),
-// taking resolveImage/ensureImage as explicit parameters instead of the buildEngineContext
-// struct; the caller (plugin_executor_reverse.go's RunHostStep) builds the two closures from its
-// own buildEngineContext and passes them in — mirroring how it already called BuildDepPkgsOnHost.
+// execution path lives in sdk/deploykit/venue_builder.go: it takes resolveImage/ensureImage as
+// explicit parameters rather than the buildEngineContext struct, and the caller
+// (plugin_executor_reverse.go's RunHostStep) builds the two closures from its own
+// buildEngineContext and passes them in — the SAME shape deploykit.BuildDepPkgsOnHost takes.
 //
 // buildEngineContext ITSELF stays core: it carries *Config/*Generator/*buildkit.ResolvedBox
 // (core-only types) and is threaded across a dozen already-floor host_build_*.go seams
@@ -17,24 +13,23 @@ package main
 // sdk plugin can hold itself (it names core project-loader types), same class as those seams'
 // own floor justification.
 //
-// Generator (below) COLOCATED here from the deleted charly/generate.go in K-wave 2 cone R1. That
-// file's whole reason to exist was the host-side build/render state: the candy-scan Generator the
-// render-seam floor cached, the builder OpResolve Invoke, the remote-candy staging, the bare-name
-// candy lookup. Every one of those is now plugin-side (the render reaches the host for nothing, and
-// the FS-prep pair moved to candy/plugin-build/host_prep.go), leaving exactly the two SCALARS the
-// pod-overlay step-emit reads off this envelope. A separate file for a two-field struct whose only
-// consumer is buildEngineContext would be dumping, not structure — so it lives with its owner.
+// Generator (below) lives with buildEngineContext because that is its only consumer. The
+// host-side build/render state is plugin-side: the candy-scan Generator the render seam consults,
+// the builder OpResolve Invoke, the remote-candy staging, the bare-name candy lookup, and the
+// FS-prep pair in candy/plugin-build/host_prep.go all live there, leaving exactly the two SCALARS
+// the pod-overlay step-emit reads off this envelope. A separate file for a two-field struct would
+// be dumping, not structure — so it lives with its owner.
 
 import (
 	"github.com/opencharly/spec/spec"
 )
 
-// Generator is the pod-overlay BUILD-emit scalar carrier hung on buildEngineContext.Generator. It is
-// the RESIDUE of the former host-side build Generator: dispatchOCIStep (oci_step_emit.go) reads the
-// two fields below to populate a class:step ops.OpEmit's spec.BuildEnv, and hostBuildOverlay
-// (build_overlay.go) constructs it with just ExtraCandyRefs set. Nothing else survives — the host
-// holds no candy map, box map, build dir, or Containerfile cache any more; candy/plugin-build owns
-// the whole resolve+render over its own envelope-hydrated deploykit.Generator.
+// Generator is the pod-overlay BUILD-emit scalar carrier hung on buildEngineContext.Generator.
+// dispatchOCIStep (oci_step_emit.go) reads the two fields below to populate a class:step
+// ops.OpEmit's spec.BuildEnv, and hostBuildOverlay (build_overlay.go) constructs it with just
+// ExtraCandyRefs set. The host holds no candy map, box map, build dir, or Containerfile cache;
+// candy/plugin-build owns the whole resolve+render over its own envelope-hydrated
+// deploykit.Generator.
 type Generator struct {
 	// ExtraCandyRefs is the ORIGINAL spec.ResolveOpts.ExtraCandyRefs of the overlay build (a pod
 	// deploy's add_candy: refs, possibly REMOTE/qualified — e.g. "@github.com/…:vTAG"). It must stay
@@ -75,13 +70,13 @@ type buildEngineContext struct {
 	DistroCfg *spec.DistroConfig
 
 	// The following are populated ONLY by the pod-overlay BUILD-emit path (the
-	// buildEngineContext). They no longer feed an in-core renderer directly (the former
-	// HOST-COUPLED system-packages/builder/local-pkg-install/op step-emitters — C1.2-C1.5 — were
-	// relocated onto candy/plugin-installstep's OWN "resolved-project"-built deploykit.Generator,
-	// K5-Unit-6b): dispatchOCIStep (charly/oci_step_emit.go) reads Generator/Box to populate
-	// the class:step ops.OpEmit's spec.BuildEnv scalars (Image=Box.Name, DevLocalPkg=Generator.DevLocalPkg)
-	// so the plugin can render without a per-render host round-trip. They are zero for every
-	// deploy-leg buildEngineContext — the Builder DEPLOY leg is runVenueBuilderStep and the
+	// buildEngineContext). The HOST-COUPLED system-packages/builder/local-pkg-install/op
+	// step-emitters (C1.2-C1.5) render on candy/plugin-installstep's OWN
+	// "resolved-project"-built deploykit.Generator: dispatchOCIStep (charly/oci_step_emit.go)
+	// reads Generator/Box to populate the class:step ops.OpEmit's spec.BuildEnv scalars
+	// (Image=Box.Name, DevLocalPkg=Generator.DevLocalPkg) so the plugin can render without a
+	// per-render host round-trip. They are zero for every deploy-leg buildEngineContext — the
+	// Builder DEPLOY leg is runVenueBuilderStep and the
 	// LocalPkgInstall DEPLOY leg is deploykit.ExecLocalPkgInstall (separate host-engine paths
 	// driven via RunHostStep), which read none of them.
 	Generator *Generator

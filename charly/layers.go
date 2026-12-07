@@ -17,20 +17,18 @@ import (
 // All format sections are now parsed dynamically as PackageSection via the embedded distro format names.
 // See PackageSection type and CandyYAML.UnmarshalYAML for the generic parsing.
 
-// ScanCandy returns all candies for the project at dir. Post-unified-cutover
-// this loads charly.yml via LoadUnified, applies discover:, and projects
-// the candies map. Legacy `candy/` directory scan remains as a fallback when
+// ScanCandy returns all candies for the project at dir. This loads charly.yml via
+// LoadUnified, applies discover:, and projects
+// the candies map. A `candy/` directory scan remains as a fallback when
 // charly.yml is absent (e.g., transitional test fixtures).
 // spec.DefaultCandyDir is the single source of truth for the on-disk directory that
 // holds candy definitions. The discover: block overrides it per project
 // for discovery; write/resolve paths fall back to this default. Renaming the
 // candy directory project-wide is a one-line change in spec.
 // The value lives in spec (the types-only fabric module shared with out-of-tree
-// plugin candies). (W0 deleted the former in-core DefaultCandyDir/DefaultBoxDir
-// aliases — every consumer reads spec.DefaultCandyDir directly; DefaultBoxDir itself
-// had zero live callers, pure residue — spec.DefaultBoxDir is still the symmetric
-// on-disk box-definitions directory, discovered per-box as
-// <spec.DefaultBoxDir>/<name>/<spec.UnifiedFileName>.)
+// plugin candies). Every consumer reads spec.DefaultCandyDir directly;
+// spec.DefaultBoxDir is the symmetric on-disk box-definitions directory, discovered
+// per-box as <spec.DefaultBoxDir>/<name>/<spec.UnifiedFileName>.
 
 // The per-directory discovery manifest filename is the ONE filename the code
 // knows — spec.UnifiedFileName ("charly.yml"). There is no
@@ -149,20 +147,19 @@ func legacyScanCandiesDirScanned(dir string) (map[string]spec.ScannedCandy, erro
 	return scanned, nil
 }
 
-// withLocalRawRefs moved to spec.WithLocalRawRefs (spec/resolve_opts.go, K-wave 2 cone R1 A2):
-// candy/plugin-build's own CollectRemoteRefsOpts call needs the identical augmentation, so the
-// rule lives in the shared fabric module both sides import instead of being duplicated across the
-// boundary. See its doc comment there for the pinned-remote-dep rationale.
+// withLocalRawRefs lives in spec.WithLocalRawRefs (spec/resolve_opts.go): candy/plugin-build's
+// own CollectRemoteRefsOpts call needs the identical augmentation, so the rule lives in the
+// shared fabric module both sides import instead of being duplicated across the boundary. See its
+// doc comment there for the pinned-remote-dep rationale.
 
 // scanCandyFromLocal is projectLoad.scanCandies's step-2-onward body (remote-ref collect,
-// fix-point fetch, per-entity-version arbitration, host-completion + finalize) — now a THIN host
-// wrapper (K3 U4-b) that builds the ScanSeams host-coupled legs and delegates the pure fix-point to
+// fix-point fetch, per-entity-version arbitration, host-completion + finalize) — a THIN host
+// wrapper that builds the ScanSeams host-coupled legs and delegates the pure fix-point to
 // the loaderkit scan mechanism through the ProjectLoader seam (requireProjectLoader). The ROOT
 // project's projectLoad.scanCandies calls this with its own (localScanned, cfg); the
-// namespaced-box resolve used to call it too (via the deleted host namespaced-box fill), but that
-// whole walk now runs plugin-side — candy/plugin-build's fillNamespacedBoxes calls
+// namespaced-box walk runs plugin-side — candy/plugin-build's fillNamespacedBoxes calls
 // loaderkit.ScanCandyFromLocal over inputs it scans and collects itself.
-// Behavior-identical to the pre-move function (same steps 2-5).
+// The host wrapper performs the same steps 2-5 as the loaderkit mechanism.
 func scanCandyFromLocal(localScanned map[string]spec.ScannedCandy, cfg *spec.Config, opts spec.ResolveOpts) (map[string]spec.CandyReader, error) {
 	return requireProjectLoader().ScanCandyFromLocal(localScanned, opts.InitCfg, scanSeamsFor(cfg, opts))
 }
