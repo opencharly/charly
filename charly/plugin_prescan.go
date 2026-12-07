@@ -446,8 +446,8 @@ func declaredExternalCommandIdentities() map[string]string {
 // `charly box validate`. Its ONLY caller was the validate host seam, which no longer scans anything
 // — candy/plugin-box reads the same three fields off its OWN envelope (CandyView.IsPlugin /
 // PluginSource / PluginProviders) and sends the capability strings to
-// hostBuildValidateWordSets (validate_project_host.go), which does the registration (K-wave 2 cone
-// R1 unit B). The registration itself stays kernel: it mutates the provider registry.
+// hostBuildValidateWordSets (validate_project_host.go), which does the registration. The
+// registration itself stays kernel: it mutates the provider registry.
 
 // prescanDeclaredPluginWords reads the project root's `discover:` and `import:` directives
 // from rootData (leniently — ignoring everything else), walks each discovered manifest dir

@@ -211,7 +211,7 @@ func (s *executorReverseServer) getFile(ctx context.Context, req *pb.GetFileRequ
 	return &pb.GetFileReply{Content: content, Error: errString(err)}, nil
 }
 
-// RunHostStep is the HOST-ENGINE channel leg (the generalization of the former F3 build channel): an
+// RunHostStep is the HOST-ENGINE channel leg (the generalized build channel): an
 // OUT-OF-PROCESS deploy/step plugin walking an InstallPlan hits one of the seven step kinds
 // it CANNOT execute itself because each needs in-core host machinery that cannot move into
 // the leaf plugin/kit package — BuilderStep (podman / BuilderRun / dispatchBuildEnsure),

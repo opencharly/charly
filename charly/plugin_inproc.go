@@ -116,9 +116,8 @@ func registerCompiledPlugin(srv pb.ProviderServer, meta pb.PluginMetaServer) {
 	if cs, ok := srv.(spec.CandyScanner); ok {
 		activeCandyScanner = cs
 	}
-	// The refs backend is NO LONGER wired here (K-wave 2 cone R1). charly core used to resolve a
-	// compiled-in refs plugin to a typed spec.RefsDownloader and thread it into every fetch, because
-	// core sat in the middle of the fetch orchestration. That orchestration now lives in
+	// The refs backend is NOT wired here: charly core does not resolve a compiled-in refs plugin to
+	// a typed spec.RefsDownloader, because the fetch orchestration is not core's. It lives in
 	// candy/plugin-loader, which reaches the backend the way any plugin reaches a peer —
 	// InvokeProvider(class:"refs", word:"refs", OpResolve), served by candy/plugin-refs's Invoke
 	// alongside its unchanged typed Download. Swapping the refs plugin still swaps the backend; core

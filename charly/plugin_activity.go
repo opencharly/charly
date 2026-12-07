@@ -13,17 +13,15 @@ import (
 	"github.com/opencharly/spec/storeroot"
 )
 
-// plugin_activity.go — the per-call PLUGIN IDLE guard. It replaces the former
-// total-duration cap on the plugin→plugin dispatch (InvokeProvider).
+// plugin_activity.go — the per-call PLUGIN IDLE guard: a plugin→plugin dispatch
+// (InvokeProvider) fails when it makes no progress within the idle window, never at a fixed
+// total duration.
 //
-// WHY: `defaultPluginInvokeTimeout` (10m) was added as a HUNG-PLUGIN guard (#474):
-// a plugin deadlock (the deploy-del futex_wait hang — plugins waiting on a peer
-// that waits on them, 0% CPU) must fail fast rather than wedge the host forever.
-// But applying it as a TOTAL-duration bound also guillotined calls that are long
-// BY DESIGN and actively progressing: a full unattended OS reinstall
-// (`charly update` → deploy-dispatch op=rebuild → plugin-deploy-vm) legitimately
-// runs ~13 min and was cut off at exactly 10m with `context deadline exceeded`
-// (measured: check-omarchy-iso-vm's R10 [update], 788 s, after 64/64 check-live).
+// WHY: `defaultPluginInvokeTimeout` (10m) is the HUNG-PLUGIN guard (#474): a plugin
+// deadlock (plugins waiting on a peer that waits on them, 0% CPU) must fail fast rather than
+// wedge the host forever. A TOTAL-duration bound also cuts calls that are long BY DESIGN and
+// actively progressing — a full unattended OS reinstall (`charly update` → deploy-dispatch
+// op=rebuild → plugin-deploy-vm) legitimately runs well past 10m — so the bound is IDLE time.
 //
 // THE SIGNAL IS HOST-VISIBLE WORK, not wall-clock. Every reverse-channel LEG the
 // host performs for the peer plugin (RunSystem/RunUser/PutFile/GetFile/RunCapture/
@@ -103,14 +101,12 @@ var (
 //     quiet BuildKit RUN is invisible to the descendant tree while the daemon installs
 //     packages; the client can emit no line for longer than the window.
 //
-//     The reader used to sum the peer process's OWN counters alone, and that was a
-//     false-positive class by construction (#699): /proc/<pid>/stat's
-//     utime+stime+cutime+cstime folds in a descendant's CPU only AFTER that descendant
-//     has been REAPED, so a peer parked in wait() on a live CPU-active child reads as
-//     frozen for the child's entire life — the shape of a deploy plugin while its
-//     overlay/engine children run. It now sums the whole live tree (procTree), which is
-//     monotone for CPU: a reaped descendant's ticks move into its parent's cutime, itself
-//     summed. (I/O bytes have no reap accounting, so the sum can DIP when a descendant
+//     The reader sums the whole live tree (procTree), not the peer process's own
+//     counters: /proc/<pid>/stat's utime+stime+cutime+cstime folds in a descendant's CPU
+//     only AFTER that descendant has been REAPED (#699), so a peer parked in wait() on a
+//     live CPU-active child reads as frozen for the child's entire life — the shape of a
+//     deploy plugin while its overlay/engine children run. The tree sum is monotone for
+//     CPU: a reaped descendant's ticks move into its parent's cutime, itself summed. (I/O bytes have no reap accounting, so the sum can DIP when a descendant
 //     exits; a dip never counts as advance, so it cannot manufacture progress.)
 type pluginActivity struct {
 	// pid is the tree root: the peer plugin process whose process tree's CPU/I/O counts as
