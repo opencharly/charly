@@ -178,6 +178,15 @@ func TestCueKinds_Corpus(t *testing.T) {
 		// test covers (the same exemption plugin KIND nodes get).
 		prescanDeclaredPluginWords(data, filepath.Dir(f))
 		for _, gn := range parseCorpusDocs(t, f, data) {
+			if isPreMigrationCandy(f, gn.Disc, gn.Name) {
+				// The declared one-entry transition exclusion (pre_migration_corpus_test.go):
+				// this candy still authors the `volume:` list shape, which the current #CandyValue
+				// schema rejects; it is removed by the change that re-pins box/fedora after
+				// opencharly/distro-fedora#163 lands.
+				// Every other candy in this file is still parsed and validated below.
+				t.Logf("pre-migration exclusion %s:%s.%s — opencharly/distro-fedora#163", f, gn.Disc, gn.Name)
+				continue
+			}
 			prov, _ := providerRegistry.ResolveKind(gn.Disc)
 			if _, gated := kindValueDefPath(prov, gn.Disc); !gated {
 				// A PLUGIN kind declaring a self-contained input def (agent/distro/init/…)
