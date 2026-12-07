@@ -71,7 +71,7 @@ type buildEngineContext struct {
 
 	// The following are populated ONLY by the pod-overlay BUILD-emit path (the
 	// buildEngineContext). The HOST-COUPLED system-packages/builder/local-pkg-install/op
-	// step-emitters (C1.2-C1.5) render on candy/plugin-installstep's OWN
+	// step-emitters render on candy/plugin-installstep's OWN
 	// "resolved-project"-built deploykit.Generator: dispatchOCIStep (charly/oci_step_emit.go)
 	// reads Generator/Box to populate the class:step ops.OpEmit's spec.BuildEnv scalars
 	// (Image=Box.Name, DevLocalPkg=Generator.DevLocalPkg) so the plugin can render without a
