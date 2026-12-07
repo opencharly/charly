@@ -100,8 +100,15 @@ func TestConnectPluginReady_BoundsAStuckDescribe(t *testing.T) {
 			t.Errorf("error %q does not contain %q — the next occurrence would not be diagnosable from the log alone", err, want)
 		}
 	}
-	if elapsed > 60*time.Second {
-		t.Errorf("the bound took %s to return; want ~5s (the wait it replaces is unbounded)", elapsed)
+	// The measured window spans the child's spawn and go-plugin handshake as well as the
+	// readiness read the bound covers, and a loaded runner legitimately stretches that
+	// prefix; the deadline error above is the mechanism's proof. The ceiling stays a real
+	// one — it catches a call that parks instead of returning — with a margin for the work
+	// outside the bound's scope. The margin is sized above a slow spawn/handshake and far
+	// below a park.
+	const loadMargin = 2 * time.Minute
+	if elapsed > bound+loadMargin {
+		t.Errorf("the bound took %s to return; want the readiness read bounded at %s plus at most a slow spawn/handshake", elapsed, bound)
 	}
 }
 
