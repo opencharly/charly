@@ -9,18 +9,18 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// validate_fixture_test.go — the (c') converted-test infrastructure (task #60): the validate ENGINE
-// moved to candy/plugin-box, so its former in-memory `Validate(cfg, layers, dir, opts)` unit tests are
-// re-expressed as tiny ON-DISK fixture projects driven through the REAL pipeline (load → project →
-// plugin rule) via dispatchValidateForTest (validate_dispatch_test.go) — the compiled-in command:validate dispatch (RDD-proven the
-// dispatch works in-process). Each converted test writes a fixture + asserts the SAME diagnostic the
-// synthetic unit pinned; the scenario-mapping table (scratchpad/k3d-scenario-mapping.md) is the
-// no-net-loss audit. The former trailing HOST-NATURAL rule block (validateBuildAndDistro/
-// validateBuilderRefs direct-call tests) relocated to
-// candy/plugin-box/validate_config_rules_test.go alongside its subjects (K3-W2, task #13) — those
-// rules are no longer host-natural at all, the plugin self-loads its own raw config now.
+// validate_fixture_test.go — the (c') converted-test infrastructure: the validate ENGINE lives in
+// candy/plugin-box, and its in-memory `Validate(cfg, layers, dir, opts)` unit tests are re-expressed
+// as tiny ON-DISK fixture projects driven through the REAL pipeline (load → project → plugin rule)
+// via dispatchValidateForTest (validate_dispatch_test.go) — the compiled-in command:validate dispatch
+// (RDD-proven the dispatch works in-process). Each converted test writes a fixture + asserts the SAME
+// diagnostic the synthetic unit asserts; the scenario-mapping table
+// (scratchpad/k3d-scenario-mapping.md) is the no-net-loss audit. The HOST-NATURAL rule block
+// (validateBuildAndDistro/validateBuilderRefs direct-call tests) lives in
+// candy/plugin-box/validate_config_rules_test.go alongside its subjects: those rules are
+// plugin-side, and the plugin self-loads its own raw config.
 //
-// WHY THIS FILE STAYS CORE (K-wave 2 test migration, task #23): these are the SEAM-INTEGRATION tests
+// WHY THIS FILE STAYS CORE: these are the SEAM-INTEGRATION tests
 // for the dispatch mechanism (dispatchValidateForTest → command:validate → candy/plugin-box), a core
 // mechanism. The behavior half (the validate RULES) lives in candy/plugin-box, whose
 // validate_{config_rules,pure,word_sets}_test.go cover the rules DIRECTLY as envelope-unit tests.
@@ -34,14 +34,14 @@ import (
 // move needs a plugin-side executor harness (a mock pb.ExecutorServiceClient that answers the
 // build:project + word-sets + loader legs) — documented, not forced.
 //
-// Assertion note: the new path may word a diagnostic slightly differently than the former synthetic
-// unit (e.g. the copr/repo section label is now `distro.<name>.copr`, not `rpm.copr`, and the ADE +
-// version rules are surfaced by CUE-conformance / the tolerant projector). Every substring asserted
-// below was captured from the ACTUAL `charly box validate` output on the fixture — never a guess.
+// Assertion note: a diagnostic is worded by the current path (e.g. the copr/repo section label is
+// `distro.<name>.copr`, not `rpm.copr`, and the ADE + version rules are surfaced by
+// CUE-conformance / the tolerant projector). Every substring asserted below is captured from the
+// ACTUAL `charly box validate` output on the fixture — never a guess.
 
 // writeValidateFixture writes a project tree (relative-path → file body) under a fresh temp dir and
-// returns it. Keys are charly.yml + candy/<name>/charly.yml (the authored form of the former synthetic
-// cfg/layers structs), so the fixture goes through the real loader.
+// returns it. Keys are charly.yml + candy/<name>/charly.yml, so the fixture goes through the real
+// loader.
 func writeValidateFixture(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -396,7 +396,7 @@ mybox:
 // ---------------------------------------------------------------------------
 // Package-section rules (validatePkgConfig — plugin-box). NOTE: package sections are authored under
 // `distro:` blocks, so the diagnostic labels are `distro.<name>.copr` / `distro.<name>.repo` — NOT
-// the former synthetic `rpm.copr` (asserted from the real output). The `modules` variant is an
+// `rpm.copr` (asserted from the real output). The `modules` variant is an
 // ENVELOPE-UNIT test in candy/plugin-box (a real `distro.<name>.module` produces Raw key "module",
 // which the rule — checking "modules" — never matches; see k3d-scenario-mapping.md).
 // ---------------------------------------------------------------------------
@@ -1288,12 +1288,12 @@ func TestValidateOps_RejectsRuntimeOnlyActInBuild(t *testing.T) {
 }
 
 // TestValidateCandyCUESchema_ClosednessThroughRealPipeline is the end-to-end gate for the
-// CUE-schema-conformance rule after K-wave 2 cone R1 unit B relocated it out of the host
-// (charly/validate.go, deleted) into candy/plugin-box's validate_schema_rules.go. The rule's other
-// tests (cue_candy_reject_test.go) call the loader seam DIRECTLY, so they stay green whether or not
-// anything still WIRES the rule into `charly box validate` — which is exactly the regression a
-// relocation risks. This one drives the real pipeline: a candy manifest with a typo'd top-level key
-// must still surface the `candy "…": CUE schema: … field not allowed` diagnostic in the verdict.
+// CUE-schema-conformance rule, which lives in candy/plugin-box's validate_schema_rules.go. The
+// rule's other tests (cue_candy_reject_test.go) call the loader seam DIRECTLY, so they stay green
+// whether or not anything still WIRES the rule into `charly box validate` — which is exactly the
+// regression a rule reached only through its unit tests risks. This one drives the real pipeline: a
+// candy manifest with a typo'd top-level key must still surface the
+// `candy "…": CUE schema: … field not allowed` diagnostic in the verdict.
 func TestValidateCandyCUESchema_ClosednessThroughRealPipeline(t *testing.T) {
 	mustValidateErr(t, fx(t, `mycandy:
   candy:
