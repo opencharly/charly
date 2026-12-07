@@ -2,10 +2,9 @@ package main
 
 // The concat → package cutover's proof (TODO 2.5, D-SCH-2, DESIGN §10.3).
 //
-// charly used to compile the base document schema as ONE package-less blob — every
-// `schema/*.cue` body concatenated via `schemaconcat.ConcatSchema` — and now composes it by
-// IMPORT: `github.com/opencharly/spec/schema` as a CUE module instance (cue_schema.go). The two
-// forms must be the SAME SCHEMA, and that is asserted here as VALUE EQUALITY — every top-level
+// charly composes the base document schema by IMPORT: `github.com/opencharly/spec/schema` as a
+// CUE module instance (cue_schema.go), beside the concatenated form (`schemaconcat.ConcatSchema`).
+// The two forms must be the SAME SCHEMA, and that is asserted here as VALUE EQUALITY — every top-level
 // field of one, by name, rendered and compared against the other's — rather than as "a corpus of
 // documents validated the same way".
 //

@@ -20,10 +20,8 @@ import (
 // built doc's root value IS the entity). Validates CONCRETELY (not just closed) —
 // several REJECT cases below (e.g. a PCI hostdev missing its required slot/function)
 // only fail under concrete validation; the seam's ValidateEntityClosedCUE alone would silently
-// pass them. This inlines what the former validateEntityCUE did (dead-code-radical-
-// removal-batch deletion — its production callers were dead, but concrete validation
-// itself is very much alive: it's now also restored at the real load-time gate,
-// validateKindValueCUE in provider_kind_invoke.go, for the #<Kind>Value-gated kinds).
+// pass them. This is concrete validation; the real load-time gate does the same for the
+// #<Kind>Value-gated kinds (validateKindValueCUE in provider_kind_invoke.go).
 func validateKindBody(t *testing.T, kind, yamlBody string) error {
 	t.Helper()
 	doc, err := requireProjectLoader().CueDocFromYAML("t.yml", []byte(yamlBody))
@@ -236,8 +234,7 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 		{"candy extract absolute accepted", "candy",
 			candy(candyHead + candyPlan + "  extract:\n  - source: img:tag\n    path: /usr/bin/x\n    dest: /opt/x\n"), false},
 
-		// --- Part A: VM/libvirt validator deletion — coverage migrated from the
-		//     deleted Go VM/libvirt validators (formerly vfio_test.go / vm_snapshot_test.go). ---
+		// --- Part A: coverage of the Go VM/libvirt validators. ---
 		// hostdev pci: hex source domain/bus/slot/function + managed enum
 		{"vm hostdev pci full hex accepted", "vm",
 			"source:\n  kind: cloud_image\n  url: http://x\nlibvirt:\n  devices:\n    hostdevs:\n    - type: pci\n      managed: \"yes\"\n      source:\n        domain: \"0x0000\"\n        bus: \"0x01\"\n        slot: \"0x00\"\n        function: \"0x0\"\n", false},
