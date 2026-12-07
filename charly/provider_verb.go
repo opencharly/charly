@@ -26,9 +26,8 @@ type CheckVerbProvider interface {
 // live-container verbs served OUT-OF-PROCESS (candy/plugin-*); they are reached via the
 // generic `plugin:` Invoke envelope (invokeVerbProvider), NOT a typed in-proc contract —
 // their method allowlist + required-modifier checks live in the plugin, and their
-// method-name enum is enforced by CUE on core #Op. The former in-proc live-verb seam
-// (a compiled-in live verb owning its method contract + the host's subprocess dispatcher)
-// was deleted once the externalization orphaned it.
+// method-name enum is enforced by CUE on core #Op. The method contract and subprocess dispatch
+// live in each verb's plugin.
 
 // ProvisionActor is the optional do:act half of a verb provider: it renders the
 // shell that performs a state-provision verb's side-effect on the live target
@@ -119,8 +118,8 @@ func checkVerbProviderBijection(verbs []string) error {
 		// Pure-install verbs (mkdir/copy/write/link/download/setcap/build) render
 		// ONLY to install steps — runOne never check-dispatches them (it skips an
 		// install verb authored as a check), so they need no CheckVerbProvider.
-		// (`command` was the lone check-dispatched installVerb; it left spec.OpVerbs in
-		// the command→plugin extraction, so this loop no longer sees it.)
+		// (`command` is not a check-dispatched installVerb: it is not in spec.OpVerbs, so
+		// this loop does not see it.)
 		if spec.InstallVerbs[v] {
 			continue
 		}

@@ -6,24 +6,20 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// provider_step.go — the pod-overlay build-emit BIJECTION gate. K5-A item 2 relocated the FULL
-// per-kind dispatch DECISION (which peer renders a given InstallStep's Containerfile fragment) out
-// of core entirely, into candy/plugin-installstep's "oci-dispatch" word — including the ONE
-// remaining kind that could carry an in-proc StepProvider (ExternalPlugin). There is no
-// StepProvider interface, no builtinStepBase and no stepProviderFor: they have zero callers
-// (R1/R2 — not merely "not the primary path"; the F11 zero-per-kind-residue self-test asserts it).
-// ExternalPlugin's build-emit is an
-// UNCONDITIONAL Go-level type-switch arm in candy/plugin-installstep/oci_dispatch.go
-// (dispatchExternalPluginVerb), needing no registry entry at all — the plugin resolves ITS
-// class:verb target directly via InvokeProvider, bypassing the (now-deleted) ClassStep
-// "ExternalPlugin" registration entirely.
+// provider_step.go — the pod-overlay build-emit BIJECTION gate. The FULL per-kind dispatch
+// DECISION (which peer renders a given InstallStep's Containerfile fragment) is
+// candy/plugin-installstep's "oci-dispatch" word, including ExternalPlugin. There is no
+// StepProvider interface, no builtinStepBase and no stepProviderFor (the F11 zero-per-kind-residue
+// self-test asserts it). ExternalPlugin's build-emit is an UNCONDITIONAL Go-level type-switch arm
+// in candy/plugin-installstep/oci_dispatch.go (dispatchExternalPluginVerb), needing no registry
+// entry at all — the plugin resolves ITS class:verb target directly via InvokeProvider, with no
+// ClassStep "ExternalPlugin" registration.
 
 // spec.PluginEmitStepWords (K5-A item 2) is the map RELOCATED to sdk/deploykit so the
 // plugin-side "oci-dispatch" word (candy/plugin-installstep) can consult the SAME kind→word
 // vocabulary the host's checkStepProviderBijection uses — R3, one source of truth for the 12
 // compiler-emitted kinds' build-emit word mapping. See spec.PluginEmitStepWords for the full doc
-// (categories, host-coupled vs pure). (W0 deleted the former in-core pluginEmitStepWords alias —
-// every consumer reads spec.PluginEmitStepWords directly.)
+// (categories, host-coupled vs pure); every consumer reads spec.PluginEmitStepWords directly.
 
 // checkStepProviderBijection asserts every InstallStep kind is SERVED. The 12 kinds in
 // spec.PluginEmitStepWords must resolve to a compiled-in class:step plugin declaring a

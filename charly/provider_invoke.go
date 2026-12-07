@@ -21,8 +21,7 @@ import (
 // marshal `in` into Operation.Params, Invoke(word/op) on ctx, and decode the JSON
 // reply into Out. ctx threads any caller context (a cancellable ctx for the
 // credential await-unlock, an in-proc reverse-channel executor for the arbiter). A
-// nil/empty reply body yields the zero Out — the guard every former hand skeleton
-// carried.
+// nil/empty reply body yields the zero Out — the guard a hand-written codec would carry.
 func invokeTyped[In, Out any](ctx context.Context, prov Provider, word, op string, in In) (Out, error) {
 	var out Out
 	// Fail fast on a HUNG plugin when the caller supplied no deadline of its own. A

@@ -10,8 +10,8 @@ import (
 )
 
 // e3KindTestProv is a fake EXTERNAL kind provider (a Provider that is NOT a
-// KindProvider — it has no typed DecodeNode, only the Invoke envelope), used to
-// prove the E3 kind-class out-of-proc path without standing up a real gRPC plugin.
+// KindProvider — it has no typed DecodeNode, only the Invoke envelope), proving the E3 kind-class
+// out-of-proc path without standing up a real gRPC plugin.
 // Its Invoke(ops.OpLoad) echoes the validated value as the entity.
 type e3KindTestProv struct{}
 
@@ -55,5 +55,5 @@ func TestRunPluginKind_DecodesViaEnvelope(t *testing.T) {
 	}
 }
 
-// TestMergePluginKindsMap_NameKeyedOverride relocated to sdk/loaderkit/merge_test.go
-// alongside MergePluginKindsMap (K1-proper — the merge half of the loader moved to loaderkit).
+// TestMergePluginKindsMap_NameKeyedOverride tests MergePluginKindsMap in
+// sdk/loaderkit/merge_test.go.

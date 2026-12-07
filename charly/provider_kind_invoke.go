@@ -127,7 +127,7 @@ func runPluginKind(prov Provider, pn spec.ParsedNode, acc *spec.MaterializedProj
 		}
 		// The #StructuralKindLoadEnv wire contract is CUE-frozen at the map form; the host IR is
 		// the ONE ordered member list — convert at the marshal seam only (the wire JSON is
-		// identical: encoding/json sorts map keys, exactly as the former map value marshaled).
+		// identical: encoding/json sorts map keys).
 		// The wire carries every member as OPAQUE BYTES (D-SCH-7): the host marshals each
 		// canonical node once, at the same seam, so the plugin decodes what it needs.
 		envMembers := make(map[string]spec.RawBody, len(members))
@@ -238,8 +238,7 @@ func dispatchKindOpValidate(prov Provider, pn spec.ParsedNode, paramsJSON json.R
 // threads it to the plugin's ops.OpLoad via op.Env (spec.StructuralKindLoadEnv.Standalone); (5)
 // folds the plugin's ECHO into acc.Deploy (deploy) or the typed template map acc.Pod/acc.VM/…
 // (template — the C2-substrate TEMPLATE fold arm extending F5's deploy-only fold). RDD proved
-// the canonical value round-trips through JSON byte-faithfully, so this is byte-equivalent to
-// the former in-proc standaloneKind decode (buildDeployNodeInto / buildStandaloneResource).
+// the canonical value round-trips through JSON byte-faithfully.
 func foldSubstrateKind(prov Provider, pn spec.ParsedNode, acc *spec.MaterializedProject) error {
 	if err := validateKindValueCUE(pn, prov); err != nil {
 		return fmt.Errorf("node %q: %w", pn.Name, err)
@@ -268,8 +267,8 @@ func foldSubstrateKind(prov Provider, pn spec.ParsedNode, acc *spec.Materialized
 	// agent_provisioned exemption (spec.ValidateDeploymentTree → ValidateDeployRequiresBox)
 	// exactly — the canonical imageless agent_provisioned iterate-entity (no image, no
 	// member sibling) classifies as a DEPLOY and folds into acc.Deploy (RCA 2026-09-07,
-	// substrate_imageless_deploy_test.go). The former host OR-composite over
-	// ResourceChildren + agentProvisionedBody is deleted.
+	// substrate_imageless_deploy_test.go). pl.IsDeployShape is the ONE predicate for the
+	// deploy-vs-member classification.
 	deployShape := pl.IsDeployShape(pn)
 	var env spec.StructuralKindLoadEnv
 	if deployShape {
@@ -324,8 +323,7 @@ func foldSubstrateKind(prov Provider, pn spec.ParsedNode, acc *spec.Materialized
 // (3) threads the canonical spec.Box (image) / spec.Candy (layer) to the plugin's ops.OpLoad via
 // op.Env; (4) folds the plugin's ECHO into acc.Box / acc.Candy via the SHARED spec set-body folds
 // (spec.SetBoxInto/SetCandyInto — the SAME folds spec.UnifiedFile.SetBox/SetCandy perform,
-// F2.4). RDD proved a canonical spec.Box / spec.Candy round-trips through JSON byte-faithfully,
-// so this is byte-equivalent to the former in-proc candyKind decode.
+// F2.4). RDD proved a canonical spec.Box / spec.Candy round-trips through JSON byte-faithfully.
 func foldCandyKind(prov Provider, pn spec.ParsedNode, acc *spec.MaterializedProject) error {
 	if err := validateKindValueCUE(pn, prov); err != nil {
 		return fmt.Errorf("node %q: %w", pn.Name, err)
@@ -368,7 +366,7 @@ func foldCandyKind(prov Provider, pn spec.ParsedNode, acc *spec.MaterializedProj
 			return fmt.Errorf("node %q: candy image reply decode: %w", pn.Name, err)
 		}
 		// The SHARED set-body fold (parser consolidation F2.4) — the SAME fold spec.UnifiedFile.SetBox
-		// performs; the former inline EncodeBox write is deleted.
+		// performs.
 		acc.Box = spec.SetBoxInto(acc.Box, pn.Name, b)
 		return nil
 	}
@@ -377,7 +375,7 @@ func foldCandyKind(prov Provider, pn spec.ParsedNode, acc *spec.MaterializedProj
 		return fmt.Errorf("node %q: candy layer reply decode: %w", pn.Name, err)
 	}
 	// The SHARED set-body fold (parser consolidation F2.4) — the SAME fold spec.UnifiedFile.SetCandy
-	// performs; the former inline EncodeInlineCandy write is deleted.
+	// performs.
 	acc.Candy = spec.SetCandyInto(acc.Candy, pn.Name, &spec.InlineCandy{CandyYAML: c})
 	return nil
 }

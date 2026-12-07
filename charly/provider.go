@@ -181,19 +181,10 @@ type PluginUnit struct {
 // (ops.OpRun/ops.OpLoad/ops.OpValidate/ops.OpEmit/ops.OpExecute/ops.OpResolve/ops.OpBuild/
 // ops.OpCollectContext/ops.OpReverse) — the SINGLE SOURCE shared with compiled-in / out-of-tree
 // plugin candies, so a kind candy's Invoke can compare req.GetOp() against the same value (R3).
-// K5 seam-death (W0-registered IOU, now FULLY closed): this file used to re-export EVERY
-// constant as a package-level `const OpRun = ops.OpRun` alias — the exact `var y = spec.Y` shape
-// ZERO-ALIASES forbids, just spelled with `const` instead of `var` (which is why
-// TestNoAliasForms_ZeroPackageLevelReexports never caught it — the AST gate only matched
-// var-form re-exports; extended to also catch this const-form + any top-level re-export of
-// spec/ops or spec/schema). ALL 258 call sites in charly/ are repointed to `ops.Op*` directly,
-// including the 3 that needed a narrow, team-lead-granted fence exception (substrate_template_resolve.go,
-// preempt.go, check_kit_adapter.go — the token substitution +
-// import line ONLY, zero other edits in those files, per the exception's exact scope;
-// service_render.go, the fourth, was deleted in K-wave 2 cone R2).
-// OpConfigWrite had zero real callers anywhere in charly/ even before the repoint (deploy:pod's
-// own `sdk.OpConfigWrite` copy is what its actual consumer, candy/plugin-deploy-pod, uses) and
-// is not reintroduced.
+// This file re-exports NO op constant: every call site in charly/ reads `ops.Op*` directly (the
+// ZERO-ALIASES rule, which TestNoAliasForms_ZeroPackageLevelReexports enforces for both the `var`
+// and `const` re-export forms). OpConfigWrite is not declared here: its consumer,
+// candy/plugin-deploy-pod, uses `sdk.OpConfigWrite`.
 
 // marshalParams / unmarshalResult are the small helpers the in-proc adapters and
 // the gRPC stubs share so the envelope is built one way (R3).
