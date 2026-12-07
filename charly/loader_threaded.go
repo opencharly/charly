@@ -108,10 +108,10 @@ func RegisterBuildVocabulary(dc *spec.DistroConfig) { candyVocab = spec.NewCandy
 // kind-recognition snapshot and the build vocabulary above.
 //
 // Clause B is NOT what keeps this here: the node-form branch's pn->buildCandy->pn decode trip is an
-// IDENTITY (measured over the whole 324-manifest corpus: 321 node-form manifests plus all 3 error
-// paths, byte-identical), so the bootstrap-critical factory is never on this path.
-// buildCandy/candyIsImage are the loaderkit parsed-node routing (parser consolidation F2.1), reached
-// through this seam; GENUINE clause-B consumers — the discovered-candy pre-check and foldCandyKind.
+// identity across the whole 324-manifest corpus — 321 node-form manifests plus all 3 error paths,
+// byte-identical — so the bootstrap-critical factory is never on this path.
+// buildCandy/candyIsImage are the loaderkit parsed-node routing, reached through this seam;
+// GENUINE clause-B consumers — the discovered-candy pre-check and foldCandyKind.
 func parseCandyYAML(path string) (*spec.CandyYAML, error) {
 	return requireCandyScanner().ParseCandyManifest(path, loaderThreaded(), candyVocab)
 }
