@@ -50,10 +50,6 @@ the embed flows through the identical loader core.
 `ghcr.io/opencharly/charly-fedora-2-dbus-nodejs`) that aggregate the `charly` layer plus
 common layers for cache reuse across many downstream images. They are aggressively
 podman-cached: updating `bin/charly` invalidates the COPY step inside the intermediate, but an
-existing local tag can be reused without re-running the build chain. To force fresh binary
-propagation after a rebuild:
-
-```bash
-charly clean --invalidate 'charly-fedora-2*'
-charly box build <image>
-```
+existing local tag can be reused without re-running the build chain. The ONE action that forces
+fresh binary propagation after a rebuild is the entry file's error-table row; this file carries
+only the mechanism.
