@@ -5,18 +5,15 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// gpu_allocate.go — the core-side GPU-resource PREREQ helpers that survive the P10 VM-CLI move.
-// The create-time auto-allocation pipeline (autoAllocateExclusiveGPUs + vfioGpuToHostdevs + the
-// instance-override persistence) moved into candy/plugin-vm with the `charly vm create` handler;
-// what stays is bedGPUPrereqMissing/gpuPrereqMissing, the pure resource-vocabulary predicate
-// reached now via the narrow host_build_check_bed_gpu_prereq.go seam (#55 W3 B2-full — the ONE
-// piece of check-bed's former full session that survived, GPU host-DETECTION being the project's
-// explicitly keeper-dropped exception, fenced from every K-wave cutover per gpu_shim.go's own
-// header — which K-wave 2 cone R3 thinned to exactly this DetectVFIO leg, relocating the
-// detect-host-devices/ensure-cdi shims to candy/plugin-deploy-pod). requiredGPUResource (the
-// former preempt validator's helper) was deleted as dead code
-// (A1, K-wave W3): its cited caller (validate_preempt.go) was already deleted in 54657305, and
-// candy/plugin-vm/gpu_allocate.go carries the live copy the arbiter uses.
+// gpu_allocate.go — the core-side GPU-resource PREREQ helpers. The create-time auto-allocation
+// pipeline (autoAllocateExclusiveGPUs + vfioGpuToHostdevs + the instance-override persistence)
+// is candy/plugin-vm's, with the `charly vm create` handler; this file holds
+// bedGPUPrereqMissing/gpuPrereqMissing, the pure resource-vocabulary predicate reached via the
+// narrow host_build_check_bed_gpu_prereq.go seam — the ONE piece of check-bed's session that
+// stays host-side, GPU host-DETECTION being the project's explicitly keeper-dropped exception,
+// fenced from relocation per gpu_shim.go's header (its DetectVFIO leg is the only GPU shim; the
+// detect-host-devices/ensure-cdi shims are candy/plugin-deploy-pod's). The live GPU-allocation
+// copy the arbiter uses is candy/plugin-vm/gpu_allocate.go.
 
 // bedGPUPrereqMissing reports whether a bed claims a host GPU resource — via
 // requires_exclusive OR requires_shared — whose vendor has NO matching card on
@@ -76,8 +73,7 @@ func gpuPrereqMissing(tokens []string, resources map[string]*spec.ResolvedResour
 
 // gatherResources loads the token -> ResourceDef map (the gpu selector that drives the mode
 // flip) via the SAME generic InvokeProvider("build","project") envelope every other
-// resolved-project consumer uses (K-wave W3a A2 rewire) — folded here from the deleted
-// preempt.go (K-wave 2 cone CONTESTED), whose sole remaining caller this is. It MUST thread an
+// resolved-project consumer uses — its sole remaining caller is this one. It MUST thread an
 // in-proc reverse-channel executor: the plugin's resolve (candy/plugin-build's
 // resolveProjectEnvelope) loads the project through loaderkit.LoadUnifiedViaExecutor, so with a
 // bare context.Background() it has no executor to reach the host's loader legs and returns an
