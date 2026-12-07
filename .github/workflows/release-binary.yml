@@ -76,14 +76,13 @@ jobs:
     # not a red PR check (only `ci.yml`, which runs on pull_request, can gate a PR). The
     # hosted runner remains the fallback.
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
-    # THE FLEET'S EGRESS CANNOT SERVE proxy.golang.org's SIGNED REDIRECT. Measured
-    # 2026-12-07: proxy.golang.org answers 302, its storage.googleapis.com redirect
-    # answers 403 from hosts `no` and `qo` (host and guest), while the same URL from
-    # the workstation follows to 200. Go's COMMA list advances past an entry only on
-    # HTTP 404/410, so the default `https://proxy.golang.org,direct` aborts on the
-    # 403; the PIPE form falls through on ANY error and hands the module to its own
-    # VCS — github.com, which this job already reaches for the plugin clones. This is
-    # the mechanism image-build.yml already carries, applied to the release path (C4).
+    # THE FLEET'S EGRESS REFUSES proxy.golang.org's SIGNED REDIRECT. Go's COMMA
+    # GOPROXY list advances past an entry only on HTTP 404/410 — every other status
+    # is terminal — so the default `https://proxy.golang.org,direct` aborts on the
+    # refusal and `direct` is never tried. The PIPE form falls through on ANY error
+    # and hands the module to its own VCS, github.com, which this job already reaches
+    # for the plugin clones. This is the mechanism image-build.yml carries, applied
+    # to the release path (C4); the measurement is in the PR body.
     env:
       GOPROXY: https://proxy.golang.org|direct
     steps:
