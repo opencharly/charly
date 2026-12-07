@@ -234,9 +234,9 @@ module's former `plugin/builtins/<name>/` subtree and registered from `package m
 `RegisterBuiltinPluginUnit`. It was retired as each builtin relocated into a candy: that
 subtree is GONE, and the last unit, `examplerunverb`, is now the compiled-in
 kit candy `candy/plugin-examplerunverb/` (guarded by `charly/plugin_examplerunverb_relocated_test.go`).
-The retired thing is the in-module PATH, not the manifest spelling: `source: builtin` survives as the
-LEGACY linkage form for a candy whose provider is compiled into the charly binary (`compiled_plugins:`
-generation falls back to it); new candies declare the external github-ref `source:` form.
+The in-module `plugin/builtins/<name>/` path is gone; `source: builtin` is the LEGACY linkage form
+for a candy whose provider is compiled into the charly binary (`compiled_plugins:` generation falls
+back to it). New candies declare the external github-ref `source:` form.
 
 Every builtin today is ONE of the two CANDY forms below — a candy COMPILED IN via `compiled_plugins:`
 ("Authoring a COMPILED-IN plugin candy") or a HOST-COUPLED check-verb KIT candy ("Authoring a
