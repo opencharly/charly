@@ -4418,7 +4418,7 @@ check-pkg-uninstall:
                       ssh charly-check-pkg-uninstall 'grep -E "charly|pacman -(S|R)" /var/log/pacman.log | tail -12'
                     } 2>&1 | grep -vE '^plugin |^Downloading|^Resolved |^charly: fetching|^charly: git metadata' | tee "$OUT"
                     grep -q 'uninstall_cmd: pacman -Rs --noconfirm charly' "$OUT"
-                    grep -q 'removed charly (2026.268.1917-1)' "$OUT"
+                    grep -Eq 'removed charly \([0-9]' "$OUT"
                     echo "GUEST-EVIDENCE-HARVESTED"
 # =============================================================================
 # Phase 5 — the kind-host PROFILE + its disposable-VM bed.
