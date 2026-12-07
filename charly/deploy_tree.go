@@ -45,9 +45,8 @@ func deployTraitsFor(word string) *spec.DeployTraits {
 // deployTraitDescent resolves a substrate word's DECLARED traits from the registry and returns
 // the derived descent descriptor (P9), for the consult sites that hold only a substrate word (not
 // a node — every node-holding consult site reads node.Descent directly, already stamped by the
-// loader; nodeTraits, the former on-the-fly per-node resolver, DIED with its last core caller,
-// #55 W3 B2-full — a plugin-side node is always Descent-stamped, per candy/plugin-check/
-// venue.go's own registry-free twin). Never nil.
+// loader; a plugin-side node is always Descent-stamped, per candy/plugin-check/venue.go's own
+// registry-free twin). Never nil.
 func deployTraitDescent(word string) *spec.DescentDescriptor {
 	return spec.DescentFromTraits(deployTraitsFor(word))
 }
@@ -57,7 +56,6 @@ func deployTraitDescent(word string) *spec.DescentDescriptor {
 // joined with underscores so the result is a legal podman name.
 // Called by the walker when it knows the full dotted path.
 //
-// The host-side merged-tree read (project charly.yml + per-host overlay) that
-// formerly lived here moved to plugin_loader.go's resolveMergedDeployTree (#55 LOADER
-// cone; relocated again within charly/ at #55 W3 B3) so this file — pure kind-blind
-// trait/descent loader reads (clause M/D) — no longer imports sdk/deploykit.
+// The host-side merged-tree read (project charly.yml + per-host overlay) is
+// plugin_loader.go's resolveMergedDeployTree, so this file — pure kind-blind
+// trait/descent loader reads (clause M/D) — does not import sdk/deploykit.
