@@ -47,7 +47,7 @@ before the first build or test run of the binary under change.
 |---|---|
 | Build | `scripts/bootstrap-charly.sh` (compiles to `bin/charly`, CalVer-stamped; no install) |
 | Install for solo use | `scripts/bootstrap-charly.sh --install` (copies to `$HOME/.local/bin/charly`) |
-| Package a release | `charly generate-packages` (nFPM; `packaging/charly.yml` is its source) |
+| Package a release | `charly generate-packages` (nFPM; `packaging/charly.yml` is its source; publishes to the per-distro package repos, which you install from with your own package manager) |
 | Run all tests | `cd charly && go test ./...` |
 | Run one test | `cd charly && go test -run TestName ./...` |
 | Vet | `cd charly && go vet ./...` |
