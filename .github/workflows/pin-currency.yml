@@ -54,6 +54,10 @@ jobs:
         with:
           go-version-file: charly/go.mod
           cache-dependency-path: charly/go.sum
+          # The runner's module cache is persistent; setup-go's restore extracts a saved
+          # archive over existing files and tar aborts. The cache already serves modules
+          # (opencharly/.github#333, #324).
+          cache: false
 
       # R9: the control runs the worktree-local, CalVer-stamped binary built from this
       # tree — never a shared install, and never a released binary that could carry a

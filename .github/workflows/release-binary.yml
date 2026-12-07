@@ -76,6 +76,16 @@ jobs:
     # not a red PR check (only `ci.yml`, which runs on pull_request, can gate a PR). The
     # hosted runner remains the fallback.
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    # THE FLEET'S EGRESS CANNOT SERVE proxy.golang.org's SIGNED REDIRECT. Measured
+    # 2026-12-07: proxy.golang.org answers 302, its storage.googleapis.com redirect
+    # answers 403 from hosts `no` and `qo` (host and guest), while the same URL from
+    # the workstation follows to 200. Go's COMMA list advances past an entry only on
+    # HTTP 404/410, so the default `https://proxy.golang.org,direct` aborts on the
+    # 403; the PIPE form falls through on ANY error and hands the module to its own
+    # VCS — github.com, which this job already reaches for the plugin clones. This is
+    # the mechanism image-build.yml already carries, applied to the release path (C4).
+    env:
+      GOPROXY: https://proxy.golang.org|direct
     steps:
       - uses: actions/checkout@v5
         with:
@@ -95,6 +105,11 @@ jobs:
         with:
           go-version-file: charly/go.mod
           cache-dependency-path: charly/go.sum
+          # The runner's module cache is persistent, so setup-go's restore extracts a
+          # saved archive over files that already exist and tar aborts ("Cannot open:
+          # File exists"). The persistent cache already serves modules; a cold runner
+          # fetches from the declared GOPROXY (opencharly/.github#333, #324).
+          cache: false
       - name: Resolve the release tag + CalVer (tag push, tag-on-merge completion, or manual dispatch)
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
