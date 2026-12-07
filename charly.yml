@@ -53,7 +53,7 @@ import:
     # project". Imports walk in recursively, so this composes the substrate for
     # the umbrella too. The release reads a VM's ssh port from its deployment's
     # recorded `ssh` publication (D-PUB-3).
-    - vmdeploy: '@github.com/opencharly/plugin-deploy-vm:v2026.336.2345'
+    - vmdeploy: '@github.com/opencharly/plugin-deploy-vm:v2026.341.1728'
 # Main owns NO boxes after the 2026-06 box inversion — only the shared candy
 # library + the inline check/vm/local/kubernetes orchestration. Discover candies only.
 discover:
