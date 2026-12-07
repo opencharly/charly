@@ -28,17 +28,15 @@ func TestExternalCommandExecPlan_PassthroughArgs(t *testing.T) {
 // SAME fork/exec seam: a dynamic Kong holder built for the `udev` word parses `udev generate`,
 // externalCommandExecPlan resolves the (baked) plugin-udev binary by word and builds the exec
 // argv `<bin> generate` + the CLI-mode env (handshake cookie stripped, CHARLY_BIN stamped).
-// This is the externalization gate — `charly udev` no longer resolves to a builtin
-// CommandProvider; it resolves to candy/plugin-udev over this path.
+// This is the externalization gate: `charly udev` resolves to candy/plugin-udev over this path.
 func TestExternalCommandExecPlan_Udev(t *testing.T) {
 	const word = "udev"
 	assertExternalCommandExecPlan(t, word, "/fake/plugins/plugin-"+word,
 		[]string{word, "generate"}, []string{"generate"})
 }
 
-// (The former TestExternalCommandExecPlan_Vm was removed with the P10 VM-CLI move: `charly vm`
-// is now a COMPILED-IN command served by candy/plugin-vm (command:vm), dispatched IN-PROC — it
-// no longer rides the external fork/exec seam, so it is not an example word for this suite. The
+// (TestExternalCommandExecPlan_Vm does not exist: `charly vm` is a COMPILED-IN command served by
+// candy/plugin-vm (command:vm), dispatched IN-PROC, so it is not an example word for this suite. The
 // generic external exec-plan mechanism stays covered by the passthrough/udev/tmux/nested cases.)
 
 // assertExternalCommandExecPlan proves an externalized top-level command rides the fork/exec

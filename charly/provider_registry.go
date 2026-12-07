@@ -201,10 +201,9 @@ func (r *Registry) RegisterPluginProviders(ps []Provider, origin string, conn io
 		// gp.preresolve, set from its Describe capability in buildUnit) need NO separate
 		// registration here anymore — pluginDeployTarget (unified_targets.go) reads them directly
 		// off the resolved *grpcProvider in ResolveTarget, and candy/plugin-fleet reaches the
-		// substrate's OpPrepareVenue/OpPreresolve itself via specexec.Executor.InvokeProvider. The
-		// former wire-backed per-substrate lifecycle/preresolve registries (this loop used to
-		// populate them here) are deleted — nothing reads them
-		// anymore.
+		// substrate's OpPrepareVenue/OpPreresolve itself via specexec.Executor.InvokeProvider. This
+		// loop populates no per-substrate lifecycle/preresolve registry: pluginDeployTarget reads the
+		// flags off the resolved provider.
 	}
 	if conn != nil {
 		r.mu.Lock()
@@ -239,8 +238,6 @@ func (r *Registry) resolveIdentity(class ProviderClass, word, parent string) (Pr
 // resolveCommand returns the COMMAND provider for (word, parent) by its declared
 // IDENTITY: providerKey(ClassCommand, word, parent). A nested invocation looks up
 // `command:<word>:<parent>`; a top-level one (parent=="") looks up `command:<word>`.
-// The former order-dependent parking heuristic is deleted with the incomplete
-// declaration it worked around.
 func (r *Registry) resolveCommand(word, parent string) (Provider, bool) {
 	return r.resolveIdentity(ClassCommand, word, parent)
 }

@@ -12,8 +12,8 @@ import (
 // validateKindValueCUE's comment for the architecture-review history); its FOCUSED unit tests
 // now live beside the implementation in candy/plugin-substrate/validate_vm_test.go. These
 // fixtures prove the WIRING — the host actually dispatches ops.OpValidate for "vm" and surfaces the
-// plugin's error-severity Diagnostics as a load failure — using the exact fixture shapes the
-// former host-side unit tests used, so no coverage was lost in the move.
+// plugin's error-severity Diagnostics as a load failure — using the fixture shapes the host-side
+// unit tests use.
 
 // TestValidate_VmPCIHostdev_MissingSlotFunction_Rejected: a `vm:` libvirt PCI hostdev whose
 // slot/function were never authored MUST fail `charly box validate` (the real production load

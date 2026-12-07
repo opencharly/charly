@@ -15,9 +15,8 @@ package main
 // canonical substrate (deploy:pod/vm/kubernetes/kubevirt/kindcluster/local), a
 // plugin-only example target (deploy:exampledeploy), and a third party's own word
 // (declared by its project) are all the same kind of fact — a plugin serves the word.
-// This is why the former `checkDeployProviderBijection` is gone: there is no closed deploy
-// vocabulary to check a plugin-declared word against, so a plugin can add a deploy target
-// with ZERO core edits.
+// There is no closed deploy vocabulary to check a plugin-declared word against, so a plugin can
+// add a deploy target with ZERO core edits.
 //
 // Per-substrate behaviour is DECLARED, never a branch here: each plugin reports its own
 // #DeployTraits (P9), so deployTraitsFor reads the traits off the resolved provider; a

@@ -20,10 +20,8 @@ import (
 // CUE-sourced (K1-unblock W3 Unit B, spec/schema/checkresult.cue's #CheckEnv) — the SAME
 // generated shape sdk/checkverb.go's out-of-process decode, candy/plugin-check's
 // InvokeProvider-backed VerbResolver marshal, and this file's own InvokeProvider detached-
-// CheckContext construction (plugin_dispatch_reverse.go) all share, replacing what were three
-// independently hand-maintained mirrors of the same wire contract with one CUE def + one
-// generated struct (R3/SDD). (W0 deleted the former in-core CheckEnv alias — every consumer
-// reads spec.CheckEnv directly.)
+// CheckContext construction (plugin_dispatch_reverse.go) all share — one CUE def + one
+// generated struct (R3/SDD). Every consumer reads spec.CheckEnv directly.
 
 func runModeName(m spec.CheckRunMode) string {
 	switch m {
