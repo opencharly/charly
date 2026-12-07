@@ -17,7 +17,7 @@ import (
 // host-side Runner internals (http/port-reachable/kill) stay in-process and are
 // never routed to an out-of-proc provider.
 //
-// CUE-sourced (K1-unblock W3 Unit B, sdk/schema/checkresult.cue's #CheckEnv) — the SAME
+// CUE-sourced (K1-unblock W3 Unit B, spec/schema/checkresult.cue's #CheckEnv) — the SAME
 // generated shape sdk/checkverb.go's out-of-process decode, candy/plugin-check's
 // InvokeProvider-backed VerbResolver marshal, and this file's own InvokeProvider detached-
 // CheckContext construction (plugin_dispatch_reverse.go) all share, replacing what were three

@@ -170,7 +170,7 @@ func (a kitVerbActStepAdapter) ConstructStep(op *spec.Op, ctx stepConstructCtx) 
 // plugins_generated.go for a kit-shape candy named in charly.yml compiled_plugins.
 // Distinct from registerCompiledPlugin (the pb/dual-placement path) because a kit verb
 // is in-proc-only. The candy passes its RAW schema embed.FS + InputDefs; charly
-// concatenates here via the public sdk/schemaconcat over the conventional "schema"
+// concatenates here via the public spec/schemaconcat over the conventional "schema"
 // subdir — the SAME concat contract a builtin/external schema goes through (R3). A
 // read/concat failure is a build-time invariant violation (panic, like
 // loadBuiltinPluginUnits).
