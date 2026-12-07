@@ -91,10 +91,9 @@ func requireCandyScanner() spec.CandyScanner {
 // candyVocab is the build VOCABULARY the candy-manifest shape guard consults — the distro/format
 // name sets DERIVED at load time from the embedded build vocabulary (plus any project override),
 // never a Go constant, so adding a distro or package format stays a vocabulary edit. It is the ONE
-// piece of host state parseCandyYAML supplies to the relocated parse mechanism; the mechanism itself
-// (and the sets' own membership rule) live in sdk/loaderkit + spec.CandyVocab since K-wave 2 cone R1
-// (A2 unit 2). The zero value fails the guard OPEN — no false positives — matching the pre-move
-// contract where an unregistered vocabulary cleared the caches.
+// piece of host state parseCandyYAML supplies to the parse mechanism, which lives in
+// sdk/loaderkit + spec.CandyVocab (with the sets' own membership rule). The zero value fails the
+// guard OPEN — no false positives — and an unregistered vocabulary clears the caches.
 var candyVocab spec.CandyVocab
 
 // RegisterBuildVocabulary derives the distro/format vocabulary from a DistroConfig and caches it for
@@ -102,19 +101,17 @@ var candyVocab spec.CandyVocab
 func RegisterBuildVocabulary(dc *spec.DistroConfig) { candyVocab = spec.NewCandyVocab(dc) }
 
 // parseCandyYAML is the candy-MANIFEST parse the two CandyScanner scan methods take as their
-// parseManifest seam. It is a bare forward into the seam THIS file declares: the mechanism relocated
-// to sdk/loaderkit in K-wave 2 cone R1 (A2 unit 2) so a plugin driving its own scan can parse
-// manifests itself, and charly/ may not import sdk/loaderkit (import purity), so core reaches it
-// through the registered scanner. All core supplies is the two host-side values the mechanism takes
-// as parameters — the registry-derived kind-recognition snapshot and the build vocabulary above.
+// parseManifest seam. It is a bare forward into the seam THIS file declares: the mechanism lives in
+// sdk/loaderkit so a plugin driving its own scan can parse manifests itself, and charly/ may not
+// import sdk/loaderkit (import purity), so core reaches it through the registered scanner. All core
+// supplies is the two host-side values the mechanism takes as parameters — the registry-derived
+// kind-recognition snapshot and the build vocabulary above.
 //
-// Clause B is NOT what keeps this here, and the distinction matters: an RDD spike over the whole
-// 324-manifest corpus proved the pre-move node-form branch's pn->buildCandy->pn decode
-// trip was an IDENTITY (321 node-form manifests plus all 3 error paths, byte-identical), so the
-// bootstrap-critical factory was never on this path. buildCandy/candyIsImage are the loaderkit
-// parsed-node routing now (parser consolidation F2.1), reached through this seam; their former
-// genericNode reconstructions in the dispatch are deleted.
-// GENUINE clause-B consumers — the discovered-candy pre-check and foldCandyKind.
+// Clause B is NOT what keeps this here: the node-form branch's pn->buildCandy->pn decode trip is an
+// IDENTITY (measured over the whole 324-manifest corpus: 321 node-form manifests plus all 3 error
+// paths, byte-identical), so the bootstrap-critical factory is never on this path.
+// buildCandy/candyIsImage are the loaderkit parsed-node routing (parser consolidation F2.1), reached
+// through this seam; GENUINE clause-B consumers — the discovered-candy pre-check and foldCandyKind.
 func parseCandyYAML(path string) (*spec.CandyYAML, error) {
 	return requireCandyScanner().ParseCandyManifest(path, loaderThreaded(), candyVocab)
 }
@@ -156,9 +153,8 @@ func hostWalkProject(dir string, rootData []byte) (spec.LoadedProject, error) {
 //
 // Only Boundary and Threaded are genuinely host-side (they touch the provider registry). The other
 // three are one-line forwards into seams this file declares: ResolveRef's import-ref resolution
-// mechanism relocated to sdk/loaderkit alongside the fetch it drives (K-wave 2 cone R1 unit 3 —
-// charly/unified.go's canonicalRef, deleted), reached here through the loader plugin exactly like
-// ResolveProjectRepo below.
+// mechanism lives in sdk/loaderkit alongside the fetch it drives, reached here through the loader
+// plugin exactly like ResolveProjectRepo below.
 func hostWalkSeams() spec.WalkSeams {
 	return spec.WalkSeams{
 		Parser: requireLoaderParser(),
@@ -459,13 +455,12 @@ func hostMaterializeSeams() spec.MaterializeSeams {
 
 // decodeEntityViaRegistry implements spec.MaterializeSeams.DecodeEntity: resolves pn's
 // discriminator against the provider registry and, if found, dispatches via the SAME runPluginKind
-// the former in-core materialize dispatch called directly (provider_kind_invoke.go — the TRUE
-// clause-M mechanism, unchanged). Threads pn straight into the dispatch (K1 unit 3b) — the former
-// genericNode reconstruction is gone from this path entirely; runPluginKind's own tree-assembly
-// calls (buildDeployNode/assembleEntityBody/…) now route through the ProjectLoader seam on pn
-// directly, and genericNode survives ONLY where foldCandyKind needs it for the bootstrap-critical
-// candyIsImage/buildCandy routing. found=false (no error) means no provider resolves pn.Disc; the
-// registered Materializer plugin applies its own not-found policy from there.
+// the in-core materialize dispatch uses (provider_kind_invoke.go — the TRUE clause-M mechanism).
+// Threads pn straight into the dispatch: no genericNode reconstruction on this path; runPluginKind's
+// own tree-assembly calls (buildDeployNode/assembleEntityBody/…) route through the ProjectLoader
+// seam on pn directly, and genericNode survives ONLY where foldCandyKind needs it for the
+// bootstrap-critical candyIsImage/buildCandy routing. found=false (no error) means no provider
+// resolves pn.Disc; the registered Materializer plugin applies its own not-found policy from there.
 func decodeEntityViaRegistry(pn spec.ParsedNode, acc *spec.MaterializedProject) (bool, error) {
 	prov, ok := providerRegistry.ResolveKind(pn.Disc)
 	if !ok {
@@ -475,10 +470,9 @@ func decodeEntityViaRegistry(pn spec.ParsedNode, acc *spec.MaterializedProject) 
 }
 
 // buildDeployEntityViaRegistry implements spec.MaterializeSeams.BuildDeployEntity: the fallback for
-// a recognized-but-not-yet-connected external deploy substrate word, mirroring the former in-core
-// the materialize dispatch's recognizedDeploySubstrate branch — now the relocated
-// sdk/loaderkit.BuildDeployNodeInto (K1 unit 3b), reached through the ProjectLoader seam with pn
-// threaded straight through (no genericNode reconstruction).
+// a recognized-but-not-yet-connected external deploy substrate word — the materialize dispatch's
+// recognizedDeploySubstrate branch, served by sdk/loaderkit.BuildDeployNodeInto, reached through the
+// ProjectLoader seam with pn threaded straight through (no genericNode reconstruction).
 func buildDeployEntityViaRegistry(pn spec.ParsedNode, acc *spec.MaterializedProject) error {
 	return requireProjectLoader().BuildDeployNodeInto(pn, loaderThreaded(), acc)
 }
@@ -486,13 +480,11 @@ func buildDeployEntityViaRegistry(pn spec.ParsedNode, acc *spec.MaterializedProj
 // -----------------------------------------------------------------------------
 // The project LOAD-ENTRY forwards.
 //
-// K-wave 2 cone R1 COLOCATED these here from charly/config.go, charly/format_config.go and
-// charly/unified.go, all three deleted. Each was a file whose entire remaining content was a
-// one-or-two-line forward into the ProjectLoader seam declared above — the seam is the owner, so the
-// forwards live with it. They are deliberately NOT inlined into their ~40 call sites: that would
-// have GROWN the kernel to make three files disappear, which is the cosmetic-gaming pattern the
-// residue ledger forbids. What genuinely carried LOGIC left instead: ResolveProjectRepo (the --repo
-// clone-and-cache) and the candy-scan projection both moved into candy/plugin-loader.
+// These forwards live here because the ProjectLoader seam declared above is their owner: each is a
+// one-or-two-line forward into it. They are deliberately NOT inlined into their ~40 call sites —
+// that would GROW the kernel to make files disappear, the cosmetic-gaming pattern the residue
+// ledger forbids. The parts that genuinely carry LOGIC live elsewhere: ResolveProjectRepo (the
+// --repo clone-and-cache) and the candy-scan projection in candy/plugin-loader.
 // -----------------------------------------------------------------------------
 
 // ErrNoCharlyYml is the sentinel wrapped by every "no charly.yml found in the project dir" load
