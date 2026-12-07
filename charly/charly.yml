@@ -475,7 +475,7 @@ alpine:
                         apk add --no-cache --allow-untrusted {{.PkgFile}}
                     probe: command -v apk
                 uninstall_template: |
-                    apk del{{range .Packages}} {{pkgName .}}{{end}}
+                    apk del{{range .Packages}} {{.}}{{end}}
                 phase:
                     install:
                         # A host venue (target: local) runs the package install on the machine itself, so it needs its own
@@ -615,9 +615,9 @@ arch:
                             (pacman-key --populate 2>/dev/null || true) && \
                             {{if .Packages}}pacman -Syu --noconfirm --needed{{range .Options}} {{.}}{{end}}{{range .Packages}} {{.}}{{end}}{{else}}pacman -Sy --noconfirm{{end}}
                 present_template: |
-                    for p in{{range .Packages}} {{pkgName .}}{{end}}; do if pacman -Q "$p" >/dev/null 2>&1; then echo "$p"; fi; done
+                    for p in{{range .Packages}} {{.}}{{end}}; do if pacman -Q "$p" >/dev/null 2>&1; then echo "$p"; fi; done
                 uninstall_template: |
-                    pacman -Rs --noconfirm{{range .Packages}} {{pkgName .}}{{end}}
+                    pacman -Rs --noconfirm{{range .Packages}} {{.}}{{end}}
                 local_pkg:
                     # Refresh the sync DB (+ reseed the keyring from the installed keyring
                     # packages) BEFORE installing the local pkg — `pacman -U` resolves the
@@ -889,9 +889,9 @@ debian:
                                   {{.}}{{end}}
                             {{- end}}
                 present_template: |
-                    for p in{{range .Packages}} {{pkgName .}}{{end}}; do if dpkg -s "$p" 2>/dev/null | grep -q '^Status: install ok installed'; then echo "$p"; fi; done
+                    for p in{{range .Packages}} {{.}}{{end}}; do if dpkg -s "$p" 2>/dev/null | grep -q '^Status: install ok installed'; then echo "$p"; fi; done
                 uninstall_template: |
-                    DEBIAN_FRONTEND=noninteractive apt-get purge -y{{range .Packages}} {{pkgName .}}{{end}}
+                    DEBIAN_FRONTEND=noninteractive apt-get purge -y{{range .Packages}} {{.}}{{end}}
         debootstrap:
             suite: trixie
             mirror: http://deb.debian.org/debian
@@ -1202,9 +1202,9 @@ fedora:
                                 dnf5 config-manager setopt "copr:copr.fedorainfracloud.org:{{replace . "/" ":"}}.enabled=0"
                             {{- end}}
                 present_template: |
-                    for p in{{range .Packages}} {{pkgName .}}{{end}}; do if rpm -q "$p" >/dev/null 2>&1; then echo "$p"; fi; done
+                    for p in{{range .Packages}} {{.}}{{end}}; do if rpm -q "$p" >/dev/null 2>&1; then echo "$p"; fi; done
                 uninstall_template: |
-                    dnf remove -y{{range .Packages}} {{pkgName .}}{{end}}
+                    dnf remove -y{{range .Packages}} {{.}}{{end}}
         # The VM bootstrap's boot content (`charly vm build` of a `source.kind: bootstrap`
         # VM, the dnf-bootstrap builder of opencharly/distro-fedora). The builder installs the
         # rootfs with kernel-install bypassed (a container has no root device and no boot

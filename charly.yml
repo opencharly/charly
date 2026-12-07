@@ -4322,15 +4322,14 @@ check-kindcluster-lock:
                     - contains: "member"
                   command: sh -c 'KIND_EXPERIMENTAL_PROVIDER=podman kind get clusters'
 # =============================================================================
-# check-pkg-uninstall — R10 witness for the `{{pkgName .}}` uninstall render
-# (opencharly/charly#667). A candy may pin an EXACT package version in
-# `distro: <d>. package:` (`charly=2026.268.1917` on pac/apt/apk,
-# `charly-<ver>-<rel>` on rpm) so a rebuilt upstream package invalidates exactly
-# the install layer. The SAME `.Packages` list feeds each format's
-# `uninstall_template`, and pacman/apk REJECT a versioned spec for removal
-# (`pacman -Rs charly=2026.268.1917` → "target not found"). The four install
-# formats' uninstall templates therefore render `{{pkgName .}}` to strip the pin
-# back to the bare name.
+# check-pkg-uninstall — R10 witness for the package-remove render and the
+# declared-minus-installed subtraction. A candy declares package NAMES in
+# `distro: <d>. package:` (a versioned entry is refused by the validator, D-CANDY-2),
+# and the SAME `.Packages` list feeds each format's `uninstall_template`. The bed
+# proves the production render path (`buildkit.RenderTemplate`) writes the bare name
+# into the ledger's `uninstall_cmd`, and that a package the venue ALREADY provides
+# (`curl`) is never recorded for removal while a genuinely installed one (`charly`)
+# is.
 #
 # SHAPE (RDD-proven): an OUTER `vm: {from: eval-host-vm}` bed delivers a pruned
 # guest project (check/eval-host-project-pkg-uninstall/) into the disposable
@@ -4364,7 +4363,7 @@ check-pkg-uninstall:
         ram: 2G
         lifecycle: dev
         description: >-
-            R10 witness for the `{{pkgName .}}` uninstall render (opencharly/charly#667), run INSIDE the disposable eval-host-vm guest. Boots the guest, delivers the pruned check/eval-host-project-pkg-uninstall project, then runs `charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`: the GUEST's charly runs the inner local bed, whose deploy-level member composes a candy pinning charly=2026.268.1917 from the published charly-arch repo. At bring-up-members the member's SystemPackagesStep emits ReverseOpPackageRemove and the production path (candy/plugin-fleet recordDeploy → buildkit.RenderTemplate with TemplateFuncs' `pkgName`) records `pacman -Rs --noconfirm charly` into the ledger's `uninstall_cmd`; at cleanup-members `deploy del <member>` replays it ON THE GUEST. The inner bed's root plan asserts (1) the RENDER — the recorded uninstall_cmd is the BARE `pacman -Rs --noconfirm charly`, NOT `charly=2026.268.1917` (fails on the pre-#667 template) — and (2) the INSTALL — `pacman -Q charly` reports the pinned version. Every side effect (the pinned install, its rendered removal) is confined to the disposable guest; the outer bed's cleanup is `vm destroy`.
+            R10 witness for the package-remove render and the declared-minus-installed subtraction, run INSIDE the disposable eval-host-vm guest. Boots the guest, delivers the pruned check/eval-host-project-pkg-uninstall project, then runs `charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`: the GUEST's charly runs the inner local bed, whose deploy-level member composes a candy installing charly from the published charly-arch repo. At bring-up-members the member's SystemPackagesStep emits ReverseOpPackageRemove and the production path (candy/plugin-fleet recordDeploy → buildkit.RenderTemplate) records `pacman -Rs --noconfirm charly` into the ledger's `uninstall_cmd`; at cleanup-members `deploy del <member>` replays it ON THE GUEST. The inner bed's root plan asserts (1) the RENDER — the recorded uninstall_cmd is exactly `pacman -Rs --noconfirm charly` — and (2) the INSTALL — `pacman -Q charly` reports it installed, while `curl`, which the guest base already provides, is never recorded for removal. Every side effect is confined to the disposable guest; the outer bed's cleanup is `vm destroy`.
         plan:
             - check: deliver the pruned guest project into the guest project dir (host-side scp over the managed charly-check-pkg-uninstall ssh alias — the domain is named after this DEPLOY, not the eval-host-vm entity)
               id: guest-project-delivered

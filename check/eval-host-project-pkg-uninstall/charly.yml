@@ -52,16 +52,16 @@ check-pkg-uninstall-root-candy:
 check-pkg-uninstall-fixture:
     candy:
         description: |-
-            Fixture: installs an EXACT-VERSION-PINNED charly from the published charly-arch
-            repo via the `distro: arch. package:/repo:` path, so the deploy's teardown
-            renders the pac `uninstall_template` ({{pkgName .}}) and executes it. It also
-            declares `curl`, which the guest base ALREADY provides, so the same teardown
-            proves the declared-minus-installed subtraction (charly#771): `curl` must never
-            appear in a recorded removal op, while the genuinely-installed `charly` must.
+            Fixture: installs charly from the published charly-arch repo via the
+            `distro: arch. package:/repo:` path, so the deploy's teardown renders the pac
+            `uninstall_template` and executes it. It also declares `curl`, which the guest
+            base ALREADY provides, so the same teardown proves the declared-minus-installed
+            subtraction (charly#771): `curl` must never appear in a recorded removal op,
+            while the genuinely-installed `charly` must.
         distro:
             arch:
                 package:
-                    - charly=2026.268.1917
+                    - charly
                     - curl
                 repo:
                     - name: charly
@@ -85,9 +85,9 @@ check-pkg-uninstall-root-app:
 check-pkg-uninstall-fixture-app:
     local:
         description: |-
-            Minimal kind:local template composing check-pkg-uninstall-fixture (pins
-            charly=2026.268.1917 from the published charly-arch repo) so the deploy has a
-            deterministic package-remove deploy effect whose teardown executes the rendered
+            Minimal kind:local template composing check-pkg-uninstall-fixture (installs
+            charly from the published charly-arch repo) so the deploy has a deterministic
+            package-remove deploy effect whose teardown executes the rendered
             uninstall_template.
         candy:
             - check-pkg-uninstall-fixture
@@ -116,14 +116,14 @@ check-pkg-uninstall-inner:
             # builds it in-guest from the proxy-resolved sdk (mirrors check-local's add_candy).
             - '@github.com/opencharly/plugin-deploy-local/candy/plugin-deploy-local:v2026.275.1254'
         plan:
-            - check: the recorded uninstall_cmd is the BARE package name (pkgName stripped the pin) — the production render path
-              id: pkg-uninstall-render-bare-name
+            - check: the recorded uninstall_cmd is the bare package name — the production render path
+              id: pkg-uninstall-render
               description: >-
                 recordDeploy rendered the pac uninstall_template via
-                buildkit.RenderTemplate("pac-uninstall", fd.UninstallTemplate, ictx) with
-                TemplateFuncs' pkgName, so the persisted op's uninstall_cmd is
-                `pacman -Rs --noconfirm charly` — NOT `charly=2026.268.1917`. This fails on
-                the pre-#667 template, which rendered the pinned spec verbatim into the ledger.
+                buildkit.RenderTemplate("pac-uninstall", fd.UninstallTemplate, ictx), so the
+                persisted op's uninstall_cmd is `pacman -Rs --noconfirm charly` — the entry as
+                authored, which holds a NAME and never a version (D-CANDY-2; a versioned entry
+                is refused by plugin-box's rule before it can reach this render).
                 Read from the per-bed isolated ledger (CHARLY_DEPLOY_CONFIG) on the GUEST; the
                 member's candy-remove op is what carries the charly uninstall command.
               timeout: 10m
@@ -146,10 +146,6 @@ check-pkg-uninstall-inner:
                     test -n "$LED" && test -f "$LED" || { echo "no per-bed ledger found on the guest" >&2; ls -la /tmp 2>/dev/null | grep charly-bed-cfg >&2 || true; exit 1; }
                     echo "--- uninstall_cmd lines recorded ---"
                     grep -n 'uninstall_cmd:' "$LED" >&2 || true
-                    if grep -q 'uninstall_cmd:.*charly=2026.268.1917' "$LED"; then
-                      echo "uninstall_cmd still carries the version pin" >&2
-                      exit 1
-                    fi
                     cmd=$( { grep -m1 'uninstall_cmd:.*pacman -Rs --noconfirm charly' "$LED" \
                              | sed -e 's/^[[:space:]]*uninstall_cmd:[[:space:]]*//'; } || true )
                     echo "uninstall_cmd=[$cmd]"
@@ -171,12 +167,13 @@ check-pkg-uninstall-inner:
                     grep -h 'uninstall_cmd:' "$LED" >> /home/arch/pr667-render-cmd.txt 2>/dev/null || true
                     echo "PKG-UNINSTALL-RENDER-OK"
                 in_container: false
-            - check: the pinned charly package is installed at the exact pinned version
-              id: pkg-uninstall-installed-pinned
+            - check: the charly package is installed from the published repository
+              id: pkg-uninstall-installed
               description: >-
-                The `distro: arch. package: [charly=2026.268.1917]` + `repo:` path installed
-                the EXACT pinned version from the published charly-arch repo — the precondition
-                the uninstall render strips.
+                The `distro: arch. package: [charly]` + `repo:` path installed charly from the
+                published charly-arch repo — the package the teardown's reverse op removes, and
+                the half of the declared-minus-installed subtraction (charly#771) that proves a
+                genuinely installed package IS recorded for removal.
               timeout: 10m
               exit_status: 0
               stdout:
@@ -188,7 +185,7 @@ check-pkg-uninstall-inner:
                     set -euo pipefail
                     got=$(pacman -Q charly | awk '{print $2}')
                     echo "installed=[$got]"
-                    test "$got" = "2026.268.1917-1" || { echo "pinned version mismatch: $got" >&2; exit 1; }
+                    test -n "$got" || { echo "charly is not installed" >&2; exit 1; }
                     echo "PKG-UNINSTALL-INSTALLED-OK"
                 in_container: false
     check-pkg-uninstall-member:
