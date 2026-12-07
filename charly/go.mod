@@ -22,7 +22,7 @@ require (
 	github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026341.1243
 	github.com/opencharly/plugin-cmd/candy/plugin-cmd v0.2026341.1238
 	github.com/opencharly/plugin-command/candy/plugin-command v0.2026341.1420
-	github.com/opencharly/plugin-distro/candy/plugin-distro v0.2026341.1205-0.20261207152124-6995bcd6983b
+	github.com/opencharly/plugin-distro/candy/plugin-distro v0.2026341.1747
 	github.com/opencharly/plugin-dns/candy/plugin-dns v0.2026341.1353
 	github.com/opencharly/plugin-doctor/candy/plugin-doctor v0.2026341.1449
 	github.com/opencharly/plugin-dsh/candy/plugin-dsh v0.2026338.1125
