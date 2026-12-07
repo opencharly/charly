@@ -180,6 +180,13 @@ func main() {
 	proc.RegisterShutdownHook(reapPlugins)
 	proc.InstallSignalHandler()
 
+	// This process IS the charly CLI of the build it was stamped with. The check-instance path
+	// (D-CHK-4) reads the running charly's release through kit.CharlyVersionOf, which answers for
+	// THIS executable from this registration and refuses a process that registered none — a
+	// `go test` binary must never re-execute itself. Registered before any plugin connects or
+	// command dispatches.
+	defer proc.RegisterCharlyCLI(BuildCalVer)()
+
 	// Load project .env into process environment before any config resolution.
 	// Real env vars take precedence over .env values.
 	if dir, err := os.Getwd(); err == nil {

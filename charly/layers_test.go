@@ -419,19 +419,19 @@ func TestCandyVolumes(t *testing.T) {
 		t.Fatal("webservice candy not found")
 	}
 
-	if !ws.HasVolumes() {
-		t.Error("webservice should have volumes")
+	if !ws.HasMounts() {
+		t.Error("webservice should have mounts")
 	}
 
-	vols := ws.Volume()
-	if len(vols) != 1 {
-		t.Fatalf("Volumes() returned %d volumes, want 1", len(vols))
+	mounts := ws.Mounts()
+	if len(mounts) != 1 {
+		t.Fatalf("Mounts() returned %d mounts, want 1", len(mounts))
 	}
-	if vols[0].Name != "data" {
-		t.Errorf("Volumes()[0].Name = %q, want %q", vols[0].Name, "data")
+	if mounts[0].Name != "data" {
+		t.Errorf("Mounts()[0].Name = %q, want %q", mounts[0].Name, "data")
 	}
-	if vols[0].Path != "~/.webservice" {
-		t.Errorf("Volumes()[0].Path = %q, want %q", vols[0].Path, "~/.webservice")
+	if mounts[0].Path != "/var/lib/webservice" {
+		t.Errorf("Mounts()[0].Path = %q, want %q", mounts[0].Path, "/var/lib/webservice")
 	}
 }
 
@@ -442,11 +442,11 @@ func TestCandyVolumesNone(t *testing.T) {
 	}
 
 	pixi := layers["pixi"]
-	if pixi.HasVolumes() {
-		t.Error("pixi should not have volumes")
+	if pixi.HasMounts() {
+		t.Error("pixi should not have mounts")
 	}
-	if len(pixi.Volume()) != 0 {
-		t.Errorf("Volumes() = %v, want nil/empty", pixi.Volume())
+	if len(pixi.Mounts()) != 0 {
+		t.Errorf("Mounts() = %v, want nil/empty", pixi.Mounts())
 	}
 }
 

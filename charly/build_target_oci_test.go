@@ -294,34 +294,33 @@ func TestOCITargetEmitBuilderMultiStageViaPlugin(t *testing.T) {
 	}
 }
 
-// TestOCITargetEmitLocalPkgInstallViaPlugin drives the FULL real chain for a PRODUCTION localpkg
-// install: LocalPkgInstallStep → deploykit.OCITarget.Emit → ociEmitStep → dispatchOCIStep →
-// candy/plugin-installstep's "oci-dispatch" → pluginEmitStepWords[LocalPkgInstall]="local-pkg-install"
-// → InvokeProvider("step","local-pkg-install") → the compiled-in candy/plugin-installstep ops.OpEmit →
-// deploykit.RenderLocalPkgImageInstall, called
-// DIRECTLY (a pure function of the step + the BuildEnv scalars — no resolved-project envelope
-// needed at all for this word). It asserts the release-download RUN the former in-proc
-// overlay-walker localpkg build-emit produced. This is the exact chain a pod overlay with a
-// localpkg add_candy runs.
-func TestOCITargetEmitLocalPkgInstallViaPlugin(t *testing.T) {
+// TestOCITargetEmitLocalPkgInstallRequiresBuildUnderTest drives the FULL real chain for a check
+// instance's image-build localpkg install (D-CHK-4): LocalPkgInstallStep → deploykit.OCITarget.Emit
+// → ociEmitStep → dispatchOCIStep → candy/plugin-installstep's "oci-dispatch" →
+// pluginEmitStepWords[LocalPkgInstall]="local-pkg-install" → InvokeProvider("step","local-pkg-install")
+// → the compiled-in candy/plugin-installstep ops.OpEmit → deploykit.RenderLocalPkgImageInstall,
+// called DIRECTLY (a pure function of the step + the BuildEnv scalars — no resolved-project envelope
+// needed at all for this word). The step means "build the package from the running charly", so this
+// `go test` process (never registered as a charly CLI) gets the build-under-test refusal: asserting
+// it proves the whole chain dispatches AND the guard against self-re-exec is in place.
+func TestOCITargetEmitLocalPkgInstallRequiresBuildUnderTest(t *testing.T) {
 	lp := testPacLocalPkgDef()
 	lp.DownloadTemplate = "https://opencharly.github.io/charly-arch/${ARCH}/charly-${ARCH}.pkg.tar.zst"
 	tgt := ociTestTarget(buildEngineContext{Box: &spec.ResolvedBox{Name: "charly-arch"}})
 	plan := &spec.InstallPlan{Candy: "charly", Steps: []spec.InstallStep{
 		&spec.LocalPkgInstallStep{CandyName: "charly", Format: "pac", LocalPkg: lp},
 	}}
-	if err := tgt.Emit([]*spec.InstallPlan{plan}, spec.EmitOpts{}); err != nil {
-		t.Fatalf("Emit: %v", err)
+	// The image-build localpkg leg builds the package from the RUNNING charly (D-CHK-4), so the
+	// plugin chain (step:local-pkg-install → deploykit.RenderLocalPkgImageInstall →
+	// generateLocalPkg) refuses a process that never registered as a charly CLI: this `go test`
+	// binary is not a build under test. Asserting the refusal proves the whole dispatch chain
+	// reaches the build-under-test leg AND that the guard against self-re-exec is in place.
+	err := tgt.Emit([]*spec.InstallPlan{plan}, spec.EmitOpts{})
+	if err == nil {
+		t.Fatalf("Emit: want the not-a-registered-charly-CLI refusal, got nil (emitted:\n%s)", tgt.String())
 	}
-	got := tgt.String()
-	if !strings.Contains(got, "curl -fsSL") || !strings.Contains(got, "opencharly.github.io/charly-arch/${ARCH}/charly-${ARCH}.pkg.tar.zst") {
-		t.Errorf("production localpkg build-emit must DOWNLOAD the published package from the distro repo via the step:local-pkg-install plugin chain; got:\n%s", got)
-	}
-	if !strings.Contains(got, "pacman -U --noconfirm") {
-		t.Errorf("production localpkg build-emit must install via the format install template via the plugin chain; got:\n%s", got)
-	}
-	if strings.Contains(got, "COPY ") {
-		t.Errorf("production mode must NOT COPY a locally-built package; got:\n%s", got)
+	if !strings.Contains(err.Error(), "not a registered charly CLI") {
+		t.Fatalf("Emit: want the build-under-test guard, got: %v", err)
 	}
 }
 

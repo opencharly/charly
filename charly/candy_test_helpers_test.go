@@ -71,6 +71,16 @@ func decodeRawSlice[T any](raw spec.RawBody) []T {
 	return out
 }
 
+func decodeRawMap[T any](raw spec.RawBody) map[string]T {
+	if len(raw) == 0 {
+		return nil
+	}
+	var out map[string]T
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil
+	}
+	return out
+}
 func decodeRawPtr[T any](raw spec.RawBody) *T {
 	if len(raw) == 0 {
 		return nil
@@ -194,11 +204,17 @@ func (a *testCandyReader) Alias() []spec.ResolvedCandyAlias {
 func (a *testCandyReader) HasAliases() bool {
 	return len(decodeRawSlice[spec.ResolvedCandyAlias](a.v.Aliases)) > 0
 }
-func (a *testCandyReader) Volume() []spec.ResolvedCandyVolume {
-	return decodeRawSlice[spec.ResolvedCandyVolume](a.v.Volumes)
+func (a *testCandyReader) Mounts() []spec.ResolvedCandyMount {
+	m := decodeRawMap[spec.ResolvedCandyMount](a.v.Volumes)
+	out := make([]spec.ResolvedCandyMount, 0, len(m))
+	for name, mp := range m {
+		mp.Name = name
+		out = append(out, mp)
+	}
+	return out
 }
-func (a *testCandyReader) HasVolumes() bool {
-	return len(decodeRawSlice[spec.ResolvedCandyVolume](a.v.Volumes)) > 0
+func (a *testCandyReader) HasMounts() bool {
+	return len(decodeRawMap[spec.ResolvedCandyMount](a.v.Volumes)) > 0
 }
 func (a *testCandyReader) EnvProvides() map[string]string     { return a.v.EnvProvides }
 func (a *testCandyReader) MCPProvide() []spec.CandyMCPProvide { return a.v.MCPProvide }
