@@ -3,10 +3,8 @@ package main
 // Core RDD loop: validate every candy charly.yml this repo still owns against the embedded
 // #CandyFile CUE schema. Iterate the schema (schema/candy.cue) until all pass.
 //
-// The corpus used to be `../candy`, which the candy de-submodule cutover emptied and
-// removed: every deployable candy now lives in its own kind-prefixed repo and is validated
-// by that repo's own CI. Two candy manifests remain in charly, for reasons that are not
-// "not migrated yet":
+// The corpus is this repo's own candy manifests: every deployable candy lives in its own
+// kind-prefixed repo and is validated by that repo's own CI. Two manifests remain here:
 //
 //   - packaging/charly.yml        — charly's OWN native-package metadata, published as the
 //                                   `charly-candy-charly.yml` release asset the six
@@ -36,8 +34,7 @@ import (
 // and is validated by `charly box validate`, not by #CandyFile.
 func candyManifests(t *testing.T) []string {
 	t.Helper()
-	// The roots that hold the candy manifests this repo ships. `../candy` was the only
-	// one until the de-submodule cutover removed it.
+	// The roots that hold the candy manifests this repo ships.
 	roots := []string{"../packaging", "../tools"}
 	var out []string
 	for _, root := range roots {

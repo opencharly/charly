@@ -8,13 +8,9 @@ package main
 // threading it to the plugin). Both are clause-M kernel mechanisms — plugin loading and
 // prescan-dispatch — so the schema they consume stays here with them.
 //
-// Everything ELSE this file used to hold left in K-wave 2, cone R1 (ruling 1): the kind→def table
-// (registerCueKind / cueKindDefs / cueKindDef, fed by nine per-kind cue_kind_<name>.go init()
-// files), the coreCueSchema() handle constructor, and the six same-named wrappers that threaded
-// that handle through the ProjectLoader seam. The loader owns its own compiled schema now
-// (sdk/loaderkit/cue_schema.go) and its CUE-validate entry points take no schema parameter, so
-// core neither builds a handle nor forwards one — the remaining call sites reach the loader
-// through requireProjectLoader() directly.
+// This file holds no kind→def table and no handle constructor: the loader owns its own compiled
+// schema (sdk/loaderkit/cue_schema.go), its CUE-validate entry points take no schema parameter, and
+// call sites reach the loader through requireProjectLoader() directly.
 //
 // The two copies never interoperate: a cue.Value is valid only within the cue.Context that built
 // it, and no call path mixes a value from one with a definition from the other.

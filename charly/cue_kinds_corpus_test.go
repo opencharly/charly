@@ -86,9 +86,9 @@ func TestCueBox_Corpus(t *testing.T) {
 		if err != nil {
 			continue
 		}
-		// Unified node-form after EDGE-INHERIT cutover D: the `box:` kind merged
-		// INTO `candy:`. A discovered box/<distro>/box/<name>/charly.yml entity is a
-		// `<name>: {candy: {base|from: …}}` IMAGE (the former box:) — parse (which
+		// Unified node-form: `box:` is not a kind. A discovered
+		// box/<distro>/box/<name>/charly.yml entity is a
+		// `<name>: {candy: {base|from: …}}` IMAGE — parse (which
 		// desugars the inline plan) and validate each node's `candy` discriminator
 		// value against #Box (still the image def; `box`→#Box is registered as an
 		// internal validation key). A candy carrying neither base: nor from: is a
