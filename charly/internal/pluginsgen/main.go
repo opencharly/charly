@@ -19,7 +19,7 @@
 //
 // STANDALONE SHAPE (the candy de-submodule cutover, Phase 4): the compiled-in plugin
 // candies live in their own repos (opencharly/<name>), read at the go.mod-pinned
-// version from the Go module graph (go list -m -json) — the same source the build
+// version from the Go module graph (go mod download -json) — the same source the build
 // compiles, so every valid module version resolves. The plugin-block check and the
 // kit/pb shape detection read that module's candy/<name>/charly.yml + Go source (the
 // in-repo candy/ dirs are deleted).
@@ -411,7 +411,7 @@ func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, g
 			candyDir = filepath.Join(local, "candy", name)
 		} else {
 			// The module root IS candy/<name>; read it from the Go module graph at the exact
-			// version the build compiles (go list -m -json). The graph names EVERY valid
+			// version the build compiles (go mod download -json). The graph names EVERY valid
 			// module version — a release tag and a commit-pinned pseudo-version alike — because
 			// the module proxy is the source the build consumes.
 			dir, err := moduleSourceDir(root, mod, version)
@@ -895,27 +895,34 @@ func readPluginSource(path, name string) (string, error) {
 }
 
 // moduleSourceDir returns a module's SOURCE directory as the Go toolchain resolves it, for the
-// exact version the build uses. `go list -m -json` accepts every valid module version — a release
-// tag and a commit-pinned pseudo-version alike — where a git-ref fetch cannot: a pseudo-version
-// names a commit, not a ref. The returned Dir is the module root (candy/<name>), the same source
-// the build compiles, so the generator reads what the binary will actually contain.
+// exact version the build uses. `go mod download -json` accepts every valid module version — a
+// release tag and a commit-pinned pseudo-version alike — where a git-ref fetch cannot: a
+// pseudo-version names a commit, not a ref. It also DOWNLOADS the module source, so the returned
+// Dir is present on a COLD cache too; `go list -m -json` reports the version but leaves Dir empty
+// until something else downloads the source, which is why a release build in CI must use this.
+// The Dir is the module root (candy/<name>), the same source the build compiles, so the generator
+// reads what the binary will actually contain.
 func moduleSourceDir(root, module, version string) (string, error) {
-	cmd := exec.Command("go", "list", "-m", "-json", module+"@"+version)
+	cmd := exec.Command("go", "mod", "download", "-json", module+"@"+version)
 	cmd.Dir = filepath.Join(root, "charly")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("go list -m %s@%s: %w: %s", module, version, err, strings.TrimSpace(stderr.String()))
+		return "", fmt.Errorf("go mod download %s@%s: %w: %s", module, version, err, strings.TrimSpace(stderr.String()))
 	}
 	var m struct {
-		Dir string
+		Dir   string
+		Error string
 	}
 	if err := json.Unmarshal(out, &m); err != nil {
-		return "", fmt.Errorf("decoding go list -m %s@%s: %w", module, version, err)
+		return "", fmt.Errorf("decoding go mod download %s@%s: %w", module, version, err)
+	}
+	if strings.TrimSpace(m.Error) != "" {
+		return "", fmt.Errorf("go mod download %s@%s: %s", module, version, m.Error)
 	}
 	if strings.TrimSpace(m.Dir) == "" {
-		return "", fmt.Errorf("go list -m %s@%s: no source directory (module not downloaded?)", module, version)
+		return "", fmt.Errorf("go mod download %s@%s: no source directory", module, version)
 	}
 	return m.Dir, nil
 }
