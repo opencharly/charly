@@ -83,7 +83,6 @@
   "charly/provider.go": 2,
   "charly/provider_checkenv.go": 1,
   "charly/provider_command_external_test.go": 1,
-  "charly/provider_command_test.go": 11,
   "charly/provider_dedicated_test.go": 1,
   "charly/provider_deploy.go": 1,
   "charly/provider_kind_invoke.go": 5,
