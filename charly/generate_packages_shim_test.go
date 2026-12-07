@@ -62,7 +62,7 @@ func TestGeneratePackagesShim_DeclaresTheCommandWord(t *testing.T) {
 	}
 	entry, ok := doc["generate-packages"]
 	if !ok {
-		t.Fatalf("%s: no top-level `generate-packages:` entity (the candy name is the CLI-facing identity)", shimCandyYML)
+		t.Fatalf("%s: no top-level `generate-packages:` entity (the shim candy name is its manifest identity)", shimCandyYML)
 	}
 	got := entry.Candy.Plugin.Providers
 	if len(got) != 1 || got[0] != shimWord {
