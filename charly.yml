@@ -60,8 +60,8 @@ discover:
     # Runtime candies live in their own kind-prefixed repos and are referenced by
     # @github pin. candy/docs-sources is documentation-only wiring, read by the
     # documentation walk rather than runtime discovery. Discover tools/ — the
-    # generate-packages shim, which is not a deployable candy but the
-    # dev-path re-export that makes `charly generate-packages` resolvable from a
+    # release-package shim, which is not a deployable candy but the
+    # dev-path re-export that makes `charly release-package` resolvable from a
     # CHECKOUT. It has to be discovered because the project fall-through
     # (ScanAllCandy -> findCommandPluginCandy) is the only resolution path it serves.
     - path: tools
@@ -1624,7 +1624,7 @@ check-group:
 # the layer's `copy: bin/charly` run step places the in-development binary at
 # /usr/bin/charly. The
 # OS-tracked package install (the former localpkg: map) is GONE — the sdk's
-# localpkg machinery now builds via the `charly generate-packages` plugin
+# localpkg machinery now builds via the `charly release-package` plugin
 # (sdk/packagekit) from the `charly` candy's `packaging:` section. The copy step
 # survives ONLY in the charly-dev candy (the local-source install for charly check
 # beds); this bed proves the in-development binary lands on a fresh Arch VM (the

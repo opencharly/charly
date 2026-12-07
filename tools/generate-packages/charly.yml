@@ -1,15 +1,15 @@
 generate-packages:
     candy:
         description: |-
-            Superproject declaration of the OUT-OF-TREE `charly generate-packages` command
+            Superproject declaration of the OUT-OF-TREE `charly release-package` command
             plugin — the nFPM packaging engine that builds charly's own native packages
             (deb/rpm/archlinux) from the charly candy's `packaging:` section. The
             plugin itself lives in opencharly/plugin-generate-packages; this candy is a THIN
             RE-EXPORT SHIM whose only Go content is a `cmd/serve` main that hands the
             external module's provider to `sdk.Main`. Declaring it here is what puts
-            `generate-packages` into charly's CLI grammar: the prescan walks the project's
+            `release-package` into charly's CLI grammar: the prescan walks the project's
             `discover:` paths, finds this candy's `plugin.providers`, and registers the word;
-            a `charly generate-packages …` invocation then host-builds this shim directory
+            a `charly release-package …` invocation then host-builds this shim directory
             (resolved through its OWN go.mod `require` — `source:` is identity
             metadata, never a fetch) and fork/execs the result in CLI mode. The distro-repo
             workflows do NOT use this path — they drop a prebuilt plugin binary into
@@ -17,7 +17,7 @@ generate-packages:
             This shim is the DEV path: it makes the verb resolvable from a charly checkout.
         plugin:
             providers:
-                - command:generate-packages
+                - command:release-package
             source: github.com/opencharly/plugin-generate-packages/candy/generate-packages
         plan:
             - # ADE check: build-context, and deliberately trivial — mirroring
@@ -26,10 +26,10 @@ generate-packages:
               # declares needs a project context a build-context check does not have. What
               # this step actually asserts is upstream of itself: the candy loads, the
               # `plugin.providers` word parses, and the module the host will build is
-              # present. The verb's real proof is the R10 bed — `charly generate-packages
+              # present. The verb's real proof is the R10 bed — `charly release-package
               # --help` resolving through the host-built shim — not this step.
-              check: the generate-packages shim ships a buildable Go module (go.mod + the cmd/serve main) that re-exports the out-of-tree provider; the resolvable-verb end-to-end is exercised by the R10 bed
-              id: generate-packages-module-present
+              check: the release-package shim ships a buildable Go module (go.mod + the cmd/serve main) that re-exports the out-of-tree provider; the resolvable-verb end-to-end is exercised by the R10 bed
+              id: release-package-module-present
               context:
                 - build
               command: "true"

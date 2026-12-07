@@ -1,7 +1,7 @@
 package main
 
 // generate_packages_shim_test.go — tools/generate-packages is the superproject's THIN
-// RE-EXPORT SHIM for the out-of-tree `charly generate-packages` command plugin
+// RE-EXPORT SHIM for the out-of-tree `charly release-package` command plugin
 // (opencharly/plugin-generate-packages). It is what makes the verb resolvable from a
 // charly CHECKOUT: resolveCommandPluginBinary consults the baked plugin map FIRST and
 // returns immediately on a hit, so on a machine with the charly package installed the
@@ -34,7 +34,7 @@ const (
 	// shimWord is the CLI verb. The distro-repo workflows drop a prebuilt plugin whose
 	// committed .providers manifest carries exactly this string, so the shim's declared
 	// provider and the baked manifest MUST agree or the two resolution paths diverge.
-	shimWord = "command:generate-packages"
+	shimWord = "command:release-package"
 
 	// shimUpstreamModule is the external module the shim re-exports. `source:` in the
 	// candy is identity metadata that is never fetched, so this go.mod require is the
@@ -44,7 +44,7 @@ const (
 
 // TestGeneratePackagesShim_DeclaresTheCommandWord proves the shim declares the command the
 // CLI dispatches. findCommandPluginCandy matches on this exact provider string; a drift here
-// makes `charly generate-packages` fail to resolve from a checkout with no other symptom.
+// makes `charly release-package` fail to resolve from a checkout with no other symptom.
 func TestGeneratePackagesShim_DeclaresTheCommandWord(t *testing.T) {
 	data, err := os.ReadFile(shimCandyYML)
 	if err != nil {

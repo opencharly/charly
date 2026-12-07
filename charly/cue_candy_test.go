@@ -10,7 +10,7 @@ package main
 //                                   `charly-candy-charly.yml` release asset the six
 //                                   per-distro package repos consume as `--candy`.
 //   - tools/generate-packages/    — the command-plugin re-export shim, the dev path that
-//     charly.yml                    makes `charly generate-packages` resolvable from a
+//     charly.yml                    makes `charly release-package` resolvable from a
 //                                   checkout.
 //
 // The manifests are DISCOVERED under the roots that hold them, not hand-listed: a new candy
