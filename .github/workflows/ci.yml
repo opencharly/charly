@@ -72,8 +72,8 @@ jobs:
           # spawn, handshake and readiness legs of a real child process, and a caller cancellation
           # that one leg ignores only shows when that leg is slow: the race-instrumented binary
           # takes seconds to exec, so -race is what makes the leg slow on every run instead of
-          # only on a loaded runner (opencharly/charly#1028). The run is scoped to those tests
-          # because the full suite under -race costs several times the budget above.
+          # only on a loaded runner. The run is scoped to those tests because the full suite
+          # under -race costs several times the suite's own 20-minute budget.
           go test -race -count=1 -timeout 10m -run 'TestConnectPluginReady|TestConnectDeadline|TestBoundedTeardown|TestLocalTransport_ReadyTimeout|TestPluginConnectCallSites' ./charly/
 
       # The in-repo modules BESIDE charly/ — the `tools/*` sweep. They are separate
