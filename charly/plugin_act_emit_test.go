@@ -10,18 +10,16 @@ import (
 
 // The act-emit enabler renders a run: step whose verb is a state-provision plugin
 // (plugin: <verb> + plugin_input, the provider implementing ProvisionActor) into shell at
-// install emit — the gap that opened once unix_group left #Op. Both install-emit paths
-// (the reverse-channel RunHostStep for the local/vm/pod deploy targets — every deploy
-// target is out-of-process now, driven through kit.WalkPlans — and the OCI pod-overlay Op
-// build-emit via the step:op ops.OpEmit → step-emit seam → emitTasks `case "plugin"`) reach
-// the provider's RenderProvisionScript via the shared resolveProvisionScript seam (R3).
+// install emit. Both install-emit paths (the reverse-channel RunHostStep for the local/vm/pod
+// deploy targets — every deploy target is out-of-process, driven through kit.WalkPlans — and the
+// OCI pod-overlay Op build-emit via the step:op ops.OpEmit → step-emit seam → emitTasks `case
+// "plugin"`) reach the provider's RenderProvisionScript via the shared resolveProvisionScript seam.
 //
-// testRenderOpCommand replicates the former renderOpCommand wrapper's exact behavior
-// (dead-code-radical-removal-batch deletion — its "in-proc deploy path" caller class no
-// longer exists, since every deploy target is out-of-process; RunHostStep reaches this
-// identical resolveProvisionScript seam live in production) — kept test-local since the
-// tests below still want to exercise the SAME structured-verb-first, act-plugin-fallback
-// resolution renderOpCommand did, not just resolveProvisionScript in isolation. This
+// testRenderOpCommand performs the SAME structured-verb-first, act-plugin-fallback resolution the
+// production seam performs, so the tests below exercise that resolution rather than
+// resolveProvisionScript in isolation. It is test-local because the tests are its only caller:
+// every deploy target is out-of-process, and RunHostStep reaches the identical
+// resolveProvisionScript seam live in production. This
 // function is SHARED with heredoc_balance_test.go (the write: heredoc case) — grep-confirmed
 // the only two op shapes exercised package-wide are op.Write and a state-provision op.Plugin;
 // sdk/kit.RenderOpCommand's OTHER cases (op.Command/Mkdir/Link/Setcap/Download/"plugin:command")
@@ -108,15 +106,14 @@ func rawUnixGroupOp() spec.Op {
 }
 
 // The extracted state-provision verbs (user / kernel-param / mount) reach the SAME
-// resolveProvisionScript seam through renderOpCommand — each renders its act shell from
-// plugin_input via its provider's ProvisionActor. One renderOpCommand assertion per verb
+// resolveProvisionScript seam through testRenderOpCommand — each renders its act shell from
+// plugin_input via its provider's ProvisionActor. One testRenderOpCommand assertion per verb
 // proves the act half emits at the local/vm deploy seam. The box-build emitTasks seam is
 // verb-agnostic (it dispatches every non-command plugin verb through the EmitPluginOp seam);
 // that dispatch is proven generically in sdk/deploykit (TestEmitTasks_PluginVerb_DispatchesToSeam_Verbatim
-// + _ActScriptWrappedInRun) — the former charly toDeploykit()-based box-build assertions were
-// relocated there in #55 cone-render Unit A (the charly EmitPluginOp bridge was production-dead).
+// + _ActScriptWrappedInRun).
 
-// renderOpCommand turns a plugin: user run-Op into the idempotent useradd shell.
+// testRenderOpCommand turns a plugin: user run-Op into the idempotent useradd shell.
 func TestRenderOpCommand_PluginAct_User(t *testing.T) {
 	s := &spec.OpStep{
 		Op:        &spec.Op{Plugin: "user", PluginInput: map[string]any{"user": "svc", "uid": 1500, "home": "/home/svc"}},
@@ -186,10 +183,8 @@ func TestEmitOp_PluginAct_UnixGroup_OCI(t *testing.T) {
 		CandyModels: map[string]spec.CandyModel{"lyr": {Name: "lyr"}},
 		Candies:     map[string]spec.CandyView{"lyr": {}},
 	})
-	// The op is a `run: plugin: unix_group` act. Its render used to also need the render-seam's
-	// own per-dir Generator cache seeded; that seam (and the cache) are gone — EmitPluginOp went
-	// plugin-side in P8b and the last two methods in K-wave 2 cone R1 — so the resolved-project
-	// stub above is now the whole fixture.
+	// The op is a `run: plugin: unix_group` act. Its render needs only the resolved-project stub
+	// above: no render-seam Generator cache exists, and EmitPluginOp runs plugin-side.
 	tgt := ociTestTarget(buildEngineContext{Box: &box.ResolvedBox, ImageBuildDir: cwd, ContextRelPrefix: ".build/test-img"})
 	op := rawUnixGroupOp()
 	plan := &spec.InstallPlan{Candy: "lyr", Steps: []spec.InstallStep{&spec.OpStep{Op: &op, CandyName: "lyr"}}}

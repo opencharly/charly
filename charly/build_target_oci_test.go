@@ -63,15 +63,13 @@ func (t *testOCITarget) Emit(plans []*spec.InstallPlan, _ spec.EmitOpts) error {
 func (t *testOCITarget) String() string { return t.buf.String() }
 
 // Tests for the pod-overlay step-emit dispatch (charly/oci_step_emit.go's ociEmitStep — the
-// Go-object-typed test entry point after the P11c overlay-walker relocation to sdk/deploykit; the
-// dispatch DECISION itself relocated further, into candy/plugin-installstep's "oci-dispatch" word,
-// K5-A item 2). The former core overlay walker struct is GONE (the kind-blind walker now lives in
-// sdk/deploykit/oci_target.go as deploykit.OCITarget); these tests exercise the REAL dispatch
+// Go-object-typed test entry point over sdk/deploykit's walker; the dispatch DECISION itself lives
+// in candy/plugin-installstep's "oci-dispatch" word). The kind-blind overlay walker is
+// deploykit.OCITarget in sdk/deploykit/oci_target.go; these tests exercise the REAL dispatch
 // through the SAME seam the candy uses in production: a deploykit.OCITarget whose EmitStepOp
-// delegates to ociEmitStep → dispatchOCIStep → the plugin's "oci-dispatch". The walker's
-// `# Layer:` headers + home resolution are preserved (mirrors the former in-core overlay walker
-// Emit); the per-step fragment is byte-identical to the pre-relocation render (the dispatch's
-// OBSERVABLE behavior is unchanged; only its placement moved).
+// delegates to ociEmitStep → dispatchOCIStep → the plugin's "oci-dispatch". The walker writes the
+// `# Layer:` headers and resolves home paths; the per-step fragment is whatever the dispatch
+// renders.
 
 // ociTestTarget constructs a deploykit.OCITarget wired to the ociEmitStep dispatch over the
 // given host buildEngineContext, so the tests exercise the real dispatch through the production
@@ -79,19 +77,18 @@ func (t *testOCITarget) String() string { return t.buf.String() }
 // Home/Distros are empty (the tests that need home resolution or per-step distros are rare; add a
 // dedicated constructor if one arises).
 // stubResolvedProject swaps the compiled-in "build:project" PROVIDER (candy/plugin-build's
-// InvokeProvider("build","project",sdk.OpResolve,...) — the relocated home of the former
-// resolved-project host seam, #55 step3 unit 3b) for one whose Invoke returns rp verbatim,
-// restoring the original registration on test cleanup. The 4 former HOST-COUPLED step-emit words
-// (system-packages/builder/local-pkg-install/op, K5-Unit-6b) no longer read the synthetic
-// buildEngineContext's Generator/Box/BuilderConfig/DistroCfg fields directly — candy/plugin-installstep
-// fetches a real resolved-project envelope (now via InvokeProvider, not HostBuild) and renders
-// against it instead, so a test that needs to feed it project structure (a resolved box, its
-// distro/builder vocab, a candy) does so by stubbing the PROVIDER the registry resolves "build:project"
-// to, exactly like a real project load would populate it. providerRegistry.register() fail-fasts on a
-// duplicate (class, word), so the swap manipulates providerRegistry.byKey/origins directly (same
-// pattern registry_testsupport_test.go's snapshotProviderState already uses for the same map) rather
-// than going through register(). The per-invocation scalars (Image/DevLocalPkg/ImageBuildDir/
-// ContextRelPrefix) still ride the buildEngineContext passed to ociTestTarget, unchanged.
+// InvokeProvider("build","project",sdk.OpResolve,...) — the resolved-project source) for one whose
+// Invoke returns rp verbatim, restoring the original registration on test cleanup. The four
+// HOST-COUPLED step-emit words (system-packages/builder/local-pkg-install/op) do not read the
+// synthetic buildEngineContext's Generator/Box/BuilderConfig/DistroCfg fields: candy/plugin-installstep
+// fetches a real resolved-project envelope via InvokeProvider and renders against it, so a test
+// that needs to feed it project structure (a resolved box, its distro/builder vocab, a candy) does
+// so by stubbing the PROVIDER the registry resolves "build:project" to, exactly like a real
+// project load would populate it. providerRegistry.register() fail-fasts on a duplicate (class,
+// word), so the swap manipulates providerRegistry.byKey/origins directly (same pattern
+// registry_testsupport_test.go's snapshotProviderState uses for the same map) rather than going
+// through register(). The per-invocation scalars (Image/DevLocalPkg/ImageBuildDir/ContextRelPrefix)
+// ride the buildEngineContext passed to ociTestTarget.
 func stubResolvedProject(t *testing.T, rp spec.ResolvedProject) {
 	t.Helper()
 	out, err := json.Marshal(rp)
@@ -119,8 +116,7 @@ func stubResolvedProject(t *testing.T, rp spec.ResolvedProject) {
 }
 
 // stubBuildProjectProvider is the fake "build:project" Provider stubResolvedProject installs: its
-// Invoke ignores the request entirely and returns the fixed marshaled spec.ResolvedProject, mirroring
-// the former hostBuilders["resolved-project"] stub func's unconditional return.
+// Invoke ignores the request entirely and returns the fixed marshaled spec.ResolvedProject.
 type stubBuildProjectProvider struct{ json json.RawMessage }
 
 func (stubBuildProjectProvider) Reserved() string     { return "project" }
@@ -147,10 +143,6 @@ func chdirTemp(t *testing.T) string {
 	t.Cleanup(func() { _ = os.Chdir(old) })
 	return dir
 }
-
-// stubRenderGen is GONE (K-wave 2 cone R1): it seeded the render-seam host-builder's per-dir
-// Generator cache, and both that builder and the cache are deleted — no render seam calls back to
-// the host any more.
 
 func ociTestTarget(build buildEngineContext) *testOCITarget {
 	return &testOCITarget{
@@ -188,8 +180,7 @@ func TestOCITargetEmitShellHook(t *testing.T) {
 
 // TestOCITargetEmitSystemPackagesPhases proves the SystemPackagesStep's (install,
 // container) emission reads the format's `phase.install.container` cell — the
-// single source of truth since the format/builder-level `install_template` fallback
-// was removed (spec strict-cleanup, Unit 3b).
+// single source of truth; no format/builder-level `install_template` fallback exists.
 func TestOCITargetEmitSystemPackagesPhases(t *testing.T) {
 	chdirTemp(t)
 	distro := &spec.ResolvedDistro{
@@ -268,9 +259,10 @@ func TestOCITargetEmitBuilderInlineViaPlugin(t *testing.T) {
 // (pixi/npm/mise/aur) builder step through the compiled-in step:builder plugin. The step must NOT
 // open a stage: the image (box build or pod overlay) hoists the builder's stage before its main
 // FROM and copies its payload (the Generator's EmitBuilderStages/EmitBuilderArtifacts — D-IR-1,
-// opencharly/sdk#608). A stage rendered here landed mid-overlay, after the main FROM, so the
-// builder stage became the overlay image and nothing was copied back (measured: a pod overlay
-// whose add_candy carried an npm candy). With no declared package output, the step renders nothing.
+// opencharly/sdk#608). A stage rendered here lands mid-overlay, after the main FROM, so the
+// builder stage becomes the overlay image and nothing is copied back (a pod overlay whose
+// add_candy carries an npm candy is the case this guards). With no declared package output, the
+// step renders nothing.
 func TestOCITargetEmitBuilderMultiStageViaPlugin(t *testing.T) {
 	chdirTemp(t)
 	stubResolvedProject(t, spec.ResolvedProject{
@@ -300,9 +292,8 @@ func TestOCITargetEmitBuilderMultiStageViaPlugin(t *testing.T) {
 // → InvokeProvider("step","local-pkg-install") → the compiled-in candy/plugin-installstep ops.OpEmit →
 // deploykit.RenderLocalPkgImageInstall, called
 // DIRECTLY (a pure function of the step + the BuildEnv scalars — no resolved-project envelope
-// needed at all for this word). It asserts the release-download RUN the former in-proc
-// overlay-walker localpkg build-emit produced. This is the exact chain a pod overlay with a
-// localpkg add_candy runs.
+// needed for this word). It asserts the release-download RUN this word's build-emit produces. This
+// is the exact chain a pod overlay with a localpkg add_candy runs.
 func TestOCITargetEmitLocalPkgInstallViaPlugin(t *testing.T) {
 	lp := testPacLocalPkgDef()
 	lp.DownloadTemplate = "https://opencharly.github.io/charly-arch/${ARCH}/charly-${ARCH}.pkg.tar.zst"
@@ -333,7 +324,7 @@ func TestOCITargetEmitLocalPkgInstallViaPlugin(t *testing.T) {
 // (stubResolvedProject feeds the synthetic box+candy) → dg.EmitTasks → the per-verb emitters. It
 // asserts both a RUN (mkdir) and a COPY (from the layer scratch stage). ImageBuildDir/
 // ContextRelPrefix (the inline-content staging anchor) ride the BuildEnv scalars from the
-// buildEngineContext passed to ociTestTarget, unchanged from before this cutover.
+// buildEngineContext passed to ociTestTarget.
 func TestOCITargetEmitOpViaPlugin(t *testing.T) {
 	// testResolvedBox() reads fixtures relative to the package's testdata dir — capture it BEFORE
 	// chdirTemp changes the process cwd for the plugin's resolved-project cache-key isolation.
@@ -364,12 +355,9 @@ func TestOCITargetEmitOpViaPlugin(t *testing.T) {
 	}
 }
 
-// TestOCITargetSkipsVenueSkip was removed as a duplicate (K3 cone2 test closure):
-// VenueSkip elision is walker-level behavior (deploykit.OCITarget.Emit), already
-// proven in isolation by sdk/deploykit/oci_target_test.go's
-// TestOCITarget_EmitElidesVenueSkipAndEmptyFragments — same assertion (a
-// VenueSkip step never reaches the rendered output), verified live before
-// deletion.
+// VenueSkip elision is walker-level behavior (deploykit.OCITarget.Emit), proven in isolation by
+// sdk/deploykit/oci_target_test.go's TestOCITarget_EmitElidesVenueSkipAndEmptyFragments: a
+// VenueSkip step never reaches the rendered output.
 
 func TestOCITargetEmitRepoChange(t *testing.T) {
 	tgt := ociTestTarget(buildEngineContext{})
@@ -392,7 +380,5 @@ func TestOCITargetEmitRepoChange(t *testing.T) {
 	}
 }
 
-// TestGeneratorCandyByNameRemoteQualifiedKey MOVED to candy/plugin-deploy-pod
-// (candy_by_name_test.go, K-wave 2 cone R1) with the function it guards: charly's
-// Generator.candyByName had been production-dead since the overlay render relocated, and the live
-// twin in candy/plugin-deploy-pod/overlay.go carried no test of its own until the move.
+// Generator.candyByName renders the pod overlay in candy/plugin-deploy-pod/overlay.go, and its
+// test is that repo's candy_by_name_test.go.
