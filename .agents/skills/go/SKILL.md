@@ -23,6 +23,8 @@ before the first build or test run of the binary under change.
    never run bare module-wide Go commands from the superproject.
 4. **All logic lives in Go.** The ONE non-charly entrypoint is `scripts/bootstrap-charly.sh`;
    repository maintenance is the `kind: task` entities in `charly.yml`, run via `charly task`.
+   A few umbrella-only helper scripts (PR-body generation, dispatcher splicing) are invoked BY
+   those tasks.
 5. **Core is a plugin host.** No per-kind branch, no kind-word switch, no per-kind map, no
    charly-side re-export alias: authored param types are referenced as `spec.X` directly, and
    the compiler is the field-parity check. A concrete-kind need creates a plugin
@@ -32,8 +34,10 @@ before the first build or test run of the binary under change.
    `TestGenReproducible` fails when the committed generated files differ from a fresh run (SDD;
    `references/sdd.md`).
 7. **A new runtime OS dependency goes into the charly candy's `packaging:` section**
-   (`packaging/charly.yml`), the single source the `charly generate-packages` plugin reads. A
-   manual install on one host does not survive a fresh install on a synced host.
+   (`packaging/charly.yml` `packaging.formats.*.depends`, e.g. `nc`, `socat`, `xorriso`,
+   `qemu-guest-agent`), the single source the `charly generate-packages` plugin reads
+   (`sdk/packagekit`). A manual install on one host does not survive a fresh install on a synced
+   host.
 8. **Keep `TMPDIR`/`GOTMPDIR` short, on disk, one per lane.** The system temp dir is often a
    capped or RAM-backed tmpfs, and the failures it produces read as tool bugs
    (`references/environment.md`).
@@ -88,7 +92,21 @@ bin/charly box validate                 # validate the configuration
 bin/charly box inspect <image>          # inspect the resolved image config
 ```
 
-Live verification of the deployed binary is `/charly-check:check`.
+Live verification of the deployed binary is `/charly-check:check` (Standards 7–9); the binary
+inside a container is `/charly-tools:charly`, and rebuildable targets are
+`/charly-internals:disposable`.
+
+### Where a topic lives elsewhere
+
+- Containerfile generation and the task-emission pipeline — `/charly-build:generate`,
+  `/charly-internals:generate-source`.
+- The author-facing task verb catalog — `/charly-image:layer`.
+- Validation rules and schema errors — `/charly-build:validate`.
+- The MCP server and the declarative `mcp:` verb — `/charly-build:charly-mcp-cmd`,
+  `/charly-coder:charly-mcp`.
+- The out-of-process live-container verbs — `/charly-check:wl`, `/charly-check:cdp`,
+  `/charly-check:vnc`, `/charly-check:dbus` (served by the `plugin-wl` / `plugin-cdp` /
+  `plugin-vnc` / `plugin-dbus` candies).
 
 ## When it goes wrong
 
