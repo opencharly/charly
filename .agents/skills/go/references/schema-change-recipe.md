@@ -42,12 +42,11 @@ source of truth"). The recipe:
 5. **The drift gates (keep them all green).** There is no `spec_parity_test.go`;
    field parity is enforced three ways. (a) The **compile-time alias surface** —
    most authored param types are used fully-qualified as `spec.X` directly (no
-   charly-core alias at all); a shrinking residual subset still routes through
-   charly's OWN dissolving `charly/*_aliases.go` files (K4/K5 migration
-   inventory — see "The alias surface" above; do not rely on this skill for
-   which symbols currently route through which file, grep the actual file
-   instead) — either way, a hand-referenced field that no longer has a
-   matching spec field (name + wire-key + type) FAILS the build at that surface.
+   charly-core alias at all); a shrinking residual subset still routes through charly's own
+   `charly/*_aliases.go` files (see "The alias surface" above; do not rely on
+   this skill for which symbols route through which file, grep the actual file
+   instead) — either way, a hand-referenced field without a matching spec field
+   (name + wire-key + type) FAILS the build at that surface.
    (b) `TestGenReproducible` proves the generated files match a fresh `charly task cue-gen`. (c) The reserved-word bijection gate proves the kind/verb/method
    wiring matches CUE. New kind also needs its `spec/schema/<kind>.cue` `#<Kind>` def
    (reusing the shared defs in `_common.cue`) + a one-line `cue_kind_<kind>.go`

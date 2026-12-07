@@ -82,7 +82,7 @@ go.mod. Clone with `--recurse-submodules` (no sdk checkout exists to fetch) or r
 
 ### Add a New Validation Rule
 
-A host-natural check that needs the raw loader goes in `candy/plugin-box/validate_schema_rules.go` (the former `charly/validate.go` is DELETED, K-wave 2); the
+A host-natural check that needs the raw loader goes in `candy/plugin-box/validate_schema_rules.go`; the
 per-kind/op/candy/graph rule engine lives in the compiled-in `command:box` plugin
 (`candy/plugin-box`) over the resolved-project envelope — add per-entity/op rules
 there.
@@ -114,7 +114,7 @@ charly clean --invalidate 'charly-fedora-2*'
 charly box build <image>
 ```
 
-There is no longer a dual-path gotcha here. `bin/charly` at the repo root is the ONE path: host-side invocations use it, and the charly-dev candy's `copy: bin/charly` resolves against the repo root and reads the same file. It used to be two paths kept in step by `scripts/bootstrap-charly.sh`, and forgetting the sync baked the previous binary into every check bed — silently, because nothing failed. Declaring the candy where the path already resolves removed the second path and that whole class of mistake.
+`bin/charly` at the repo root is the ONE path: host-side invocations use it, and the charly-dev candy's `copy: bin/charly` resolves against the repo root and reads the same file. There is no second copy to fall out of step, so a stale binary cannot be baked into a check bed by a forgotten sync.
 
 ## Environment constraints — sandboxed /tmp + Go temp dirs
 
