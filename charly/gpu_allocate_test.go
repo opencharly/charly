@@ -12,8 +12,8 @@ import (
 // 0x10de) whose IOMMU group has two functions (the canonical RTX 4080 shape:
 // VGA + audio), plus an AMD display GPU that must NOT be selected.
 func nvidiaReport() spec.VFIOReport {
-	// VFIOGpu is flattened (SDD conversion) — spread via the shared
-	// spec.NewVFIOGpu constructor instead of the former embedded-field literal.
+	// VFIOGpu is flattened (SDD conversion): spread via the shared
+	// spec.NewVFIOGpu constructor.
 	nvidia := spec.NewVFIOGpu(spec.VFIOPCIDevice{Addr: "0000:01:00.0", VendorID: "0x10de", DeviceID: "0x2702", IOMMUGroup: 13, Driver: "vfio-pci"})
 	nvidia.GroupMembers = []spec.VFIOPCIDevice{
 		{Addr: "0000:01:00.0", VendorID: "0x10de", IOMMUGroup: 13},
@@ -56,16 +56,14 @@ func TestSelectGPUByVendor(t *testing.T) {
 	}
 }
 
-// TestRequiredGPUResource relocated implicitly: requiredGPUResource was deleted from
-// charly/gpu_allocate.go as dead code (A1, K-wave W3) — its cited caller (validate_preempt.go)
-// was already deleted in 54657305, and candy/plugin-vm/gpu_allocate.go's identical live copy
-// carries its own coverage.
+// The requiredGPUResource selection logic, and its coverage, live in
+// candy/plugin-vm/gpu_allocate.go.
 
 // TestResourceKind_Loads verifies a node-form resource: kind loads through the plugin
 // path (runPluginKind → uf.PluginKinds["resource"], validated against the served
 // #ResourceInput) and is read back into the typed map[string]*ResolvedResource by the
-// Resources() accessor — resource is a plugin kind now (candy/plugin-resource), no longer a
-// typed core map (the former uf.Resource).
+// Resources() accessor — resource is a plugin kind (candy/plugin-resource), not a typed
+// core map.
 func TestResourceKind_Loads(t *testing.T) {
 	dir := t.TempDir()
 	doc := `
@@ -96,13 +94,12 @@ some-lock:
 	}
 }
 
-// (The former TestMergeResourceMap_RootWins was removed with mergeResourceMap: resource
-// is a plugin kind now, so the root-wins name-keyed merge is mergePluginKindsMap —
-// covered by TestMergePluginKindsMap_NameKeyedOverride + the resource arm of
-// TestEmbeddedDefaults_AllVocabKindsOverridable.)
+// The root-wins name-keyed merge is mergePluginKindsMap — covered by
+// TestMergePluginKindsMap_NameKeyedOverride + the resource arm of
+// TestEmbeddedDefaults_AllVocabKindsOverridable.
 
-// The GPU auto-allocation tests (TestVfioGpuToHostdevs / TestAutoAllocate_* /
-// TestWriteInstanceOverride_PreservesClassification) moved to candy/plugin-vm
+// The GPU auto-allocation coverage (TestVfioGpuToHostdevs / TestAutoAllocate_* /
+// TestWriteInstanceOverride_PreservesClassification) lives in candy/plugin-vm
 // with the `charly vm create` create pipeline (autoAllocateExclusiveGPUs +
 // vfioGpuToHostdevs + the instance-override persistence). Core keeps only the
 // resource-vocabulary predicates tested above.
