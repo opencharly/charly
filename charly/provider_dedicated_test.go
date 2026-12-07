@@ -41,8 +41,8 @@ func TestExternalizedBuilders_NoInProcProvider(t *testing.T) {
 // TestDedicatedProviders_BulkStepResolveAndAbsent proves how every InstallStep kind is SERVED:
 // the 12 kinds in pluginEmitStepWords have NO in-proc StepProvider — their build-emit is served
 // by the compiled-in class:step plugin candy/plugin-installstep, resolved by its lowercase word
-// with a declared StepContract. The ONE remaining kind (ExternalPlugin) has NO ClassStep registry entry
-// at all anymore — its build-emit is an unconditional Go-level type-switch arm in
+// with a declared StepContract. The ExternalPlugin kind has NO ClassStep registry entry
+// — its build-emit is an unconditional Go-level type-switch arm in
 // candy/plugin-installstep's "oci-dispatch" word (dispatchExternalPluginVerb), which resolves its
 // OWN class:verb target directly via InvokeProvider, with no externalPluginStepProvider/ClassStep
 // "ExternalPlugin" registration. The bijection gate
@@ -56,7 +56,7 @@ func TestDedicatedProviders_BulkStepResolveAndAbsent(t *testing.T) {
 			// No ClassStep registry entry exists (or is needed) for this kind — verified structurally
 			// by the bijection gate + the plugin-side Go-level switch, not a runtime registry lookup.
 			if _, ok := providerRegistry.resolve(ClassStep, string(kind)); ok {
-				t.Fatalf("step:%s unexpectedly resolves a ClassStep provider — there is no in-proc StepProvider category (K5-A item 2)", kind)
+				t.Fatalf("step:%s unexpectedly resolves a ClassStep provider — the in-proc StepProvider category was deleted (K5-A item 2)", kind)
 			}
 			continue
 		}

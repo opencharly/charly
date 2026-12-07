@@ -118,8 +118,8 @@ func checkVerbProviderBijection(verbs []string) error {
 		// Pure-install verbs (mkdir/copy/write/link/download/setcap/build) render
 		// ONLY to install steps — runOne never check-dispatches them (it skips an
 		// install verb authored as a check), so they need no CheckVerbProvider.
-		// (`command` is not a check-dispatched installVerb: it left spec.OpVerbs in
-		// the command→plugin extraction, so this loop does not see it.)
+		// (`command` is not a check-dispatched installVerb: it is not in spec.OpVerbs, so
+		// this loop does not see it.)
 		if spec.InstallVerbs[v] {
 			continue
 		}

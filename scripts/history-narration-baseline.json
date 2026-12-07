@@ -77,6 +77,7 @@
   "charly/plugin_structkind_e2e_test.go": 2,
   "charly/plugin_substrate_e2e_test.go": 2,
   "charly/pod_lifecycle_verb.go": 1,
+  "charly/provider_dedicated_test.go": 1,
   "charly/refs_fresh_test.go": 2,
   "charly/registry_bootstrap.go": 3,
   "charly/registry_testsupport_test.go": 1,
