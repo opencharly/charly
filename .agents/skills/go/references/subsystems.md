@@ -10,7 +10,7 @@
 
 The VM venue lifecycle (boot the domain, build the guest SSH executor, nested pod-in-guest, teardown, the `charly vm` Start/Stop/Status/Logs/Shell/Rebuild) is IMPLEMENTED IN THE PLUGIN `plugin-deploy-vm/candy/plugin-deploy-vm/lifecycle.go` (`Lifecycle:true`) over generic seams — `sdk/kit` (ssh-config stanza, guest waits, charly delivery), `HostBuild("cli")` (the `charly vm`/`charly box build` family), self-loading the project directly for its OWN `spec.LifecyclePrepareInput` (`sdk/loaderkit.ResolveVmEntityViaExecutor`), and the served guest executor reverse channel (nested pod-in-guest). Core keeps no cleanup of its own for the vm substrate: `plugin-deploy-vm/candy/plugin-deploy-vm/lifecycle.go`'s `vmAttach` derives the attach script from `lifecycleParams.Cmd`, and `charly/unified_targets.go`'s Attach threads the raw cmd for hookless lifecycle substrates; the post-teardown step is the plugin's `vmPostTeardown`. The lifecycle Ops are reached through `pluginDeployTarget` → `candy/plugin-fleet`'s `Invoke(OpDeployDispatch)` → the plugin's own `sdk.Executor.InvokeProvider` call into the vm substrate provider (S3b), which persists the returned `VmDeployState`. Both pod and vm own a real venue lifecycle, each in its plugin.
 
-`charly deploy add vm:<name>` dispatches through `deploy_add_cmd.go::dispatchNode` → `ResolveTarget` → `pluginDeployTarget` (no per-kind dispatch function); the host-side VM-only helpers that REMAIN live in `sdk/deploykit/vm_deploy_state.go` + `plugin-vm/candy/plugin-vm/vm_util_copies.go`. Full architecture + preflight flow lives in `/charly-internals:vm-deploy-target`.
+`charly deploy add vm:<name>` dispatches through `deploy_add_cmd.go::dispatchNode` → `ResolveTarget` → `pluginDeployTarget` (no per-kind dispatch function); the host-side VM-only helpers live in `sdk/deploykit/vm_deploy_state.go` + `candy/plugin-vm/vm_util_copies.go`. Full architecture + preflight flow lives in `/charly-internals:vm-deploy-target`.
 
 ### YAML surface ↔ Go identifier convention
 
@@ -23,17 +23,17 @@ Kong normally treats a struct as either a branch (has child `cmd:""` subcommands
 One use in the codebase:
 - `candy/plugin-pod/pod_cmd.go` — `ConfigSetupCmd` is the default (`default:"withargs"`); `charly config <image>` routes through the setup cmd while `charly config mount|status|…` dispatch explicitly.
 
-`charly check` — now the compiled-in `command:check` plugin (`candy/plugin-check`) — needs no such pattern: every live-container verb (`wl`/`cdp`/`vnc`/`dbus`/… and `libvirt`) is an out-of-process declarative verb, NOT a `charly check` subcommand, so no subcommand name can shadow the `charly check live <image>` positional.
+`charly check` — the compiled-in `command:check` plugin (`candy/plugin-check`) — needs no such pattern: every live-container verb (`wl`/`cdp`/`vnc`/`dbus`/… and `libvirt`) is an out-of-process declarative verb, NOT a `charly check` subcommand, so no subcommand name can shadow the `charly check live <image>` positional.
 
 ### Mode purity: `LoadConfig` must NOT read `charly.yml`
 
 OCI labels are written exclusively from `charly.yml` at `charly box build` / `charly box generate` time. `charly.yml` is deploy-mode state and must never bleed into the baked image. The key guarantee lives in `charly/loader_threaded.go:LoadConfig` — it reads the PROJECT `charly.yml` only, never merging the per-host `charly.yml` overlay (there is no `MergeDeployOverlay`).
 
-**The rule**: every build-mode command (anything under `charly box …`) calls `LoadConfig`. If you ever re-introduce `MergeDeployOverlay` inside `LoadConfig`, you will silently contaminate OCI labels with whatever is in the user's local `charly.yml` — exactly the bug that made images bake `ports: ["5900:5900","9250:9222"]` from a stale `charly.yml` entry instead of the `charly.yml`-declared `["5900:5900","9222:9222","9224:9224"]`.
+**The rule**: every build-mode command (anything under `charly box …`) calls `LoadConfig`. If you ever re-introduce `MergeDeployOverlay` inside `LoadConfig`, you will silently contaminate OCI labels with whatever is in the user's local `charly.yml` — baking `ports: ["5900:5900","9250:9222"]` from a stale entry instead of the declared `["5900:5900","9222:9222","9224:9224"]`.
 
 Deploy-mode commands (`charly config`, `charly start`, `charly stop`, `charly update`, `charly deploy add`, `charly deploy del`, `charly shell`, `charly cmd`, `charly service`, `charly vm create`, …) read labels via `ExtractMetadata` and then apply the deploy overlay explicitly via `MergeDeployOntoMetadata(meta, dc, instance)`. This split is load-bearing — never collapse it.
 
-**Host-deploy specifics**: `charly deploy add host` is deploy mode (reads both charly.yml and charly.yml), not build mode — despite looking like "install on host, not into an image". The compiler (`BuildDeployPlan` in `install_build.go`) is pure and shared with build mode, but the invocation path reads charly.yml for `add_candy:` and `install_opts:` like every other deploy-mode command.
+**Host-deploy specifics**: `charly deploy add host` is deploy mode (reads the project `charly.yml` and the per-host overlay `charly.yml`), not build mode — despite looking like "install on host, not into an image". The compiler (`BuildDeployPlan` in `install_build.go`) is pure and shared with build mode, but the invocation path reads charly.yml for `add_candy:` and `install_opts:` like every other deploy-mode command.
 
 ### InstallPlan IR — the shared intermediate representation
 
@@ -67,7 +67,7 @@ The VM path spans the following module topology:
 |---|---|
 | `spec/spec/cue_types_gen.go` (generated) | `VmSpec` (= `Vm`) + `VmSource` discriminated union (cloud_image / bootc) + `VmChecksum` + `VmNetwork` + `VmSsh` + `VmKeyInjection` |
 | `spec/spec/cue_types_gen.go` (generated) | `VmCloudInit` + `VmCloudInitUser/File/Network/Mirrors` + `VmCharlyInstall` (auto/scp/skip state machine) |
-| `sdk/vmshared/libvirt_yaml.go` | a stub: the per-device structs are `#LibvirtDomain` in `spec/schema/vm.cue` (generated `LibvirtDomain` into `spec/spec/cue_types_gen.go`); the opencharly YAML-facing shape of the `libvirt:` stanza is now CUE, its renderers `plugin-vm/candy/plugin-vm/libvirt_yaml_bridge.go` |
+| `sdk/vmshared/libvirt_yaml.go` | a stub: the per-device structs are `#LibvirtDomain` in `spec/schema/vm.cue` (generated `LibvirtDomain` into `spec/spec/cue_types_gen.go`); the opencharly YAML-facing shape of the `libvirt:` stanza is CUE, rendered by `candy/plugin-vm/libvirt_yaml_bridge.go` |
 | `plugin-vm/candy/plugin-vm/libvirt_yaml_bridge.go` | `RenderDomainXML`/`BuildLibvirtDomainXML` pure functions (build a `libvirtxml.Domain` tree, marshal to XML) + `buildDomainDevices` device emission (passt backend, portForward attribute order, virtio-gpu default, SMBIOS credentials, `XMLPassthrough` merge) |
 | `sdk/vmshared/qemu_render.go` | `RenderQemuArgv` for direct-QEMU backend |
 | `sdk/vmshared/cloud_init_render.go` + `cloud_init_iso.go` | `RenderCloudInit` + `ResolveKeyInjectionChannels` + `composeUsers` (adopt-merge) + `WriteSeedISO` via xorriso/genisoimage/mkisofs |

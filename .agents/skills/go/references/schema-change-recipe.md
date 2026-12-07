@@ -1,6 +1,6 @@
 ### How to change the charly.yml schema (CUE is the single source of truth)
 
-CUE (`spec/schema/*.cue` — the sdk contract module) is the SOLE author-of-record
+CUE (`spec/schema/*.cue` — the spec contract module, `github.com/opencharly/spec`) is the SOLE author-of-record
 for the `charly.yml` ingress schema; the Go param structs in `spec/spec` and the
 reserved-word vocabulary are GENERATED / DERIVED from it (see "CUE is the single
 source of truth"). The recipe:
@@ -42,16 +42,14 @@ source of truth"). The recipe:
 5. **The drift gates (keep them all green).** There is no `spec_parity_test.go`;
    field parity is enforced three ways. (a) The **compile-time alias surface** —
    most authored param types are used fully-qualified as `spec.X` directly (no
-   charly-core alias at all); a shrinking residual subset still routes through charly's own
-   `charly/*_aliases.go` files (see "The alias surface" above; do not rely on
-   this skill for which symbols route through which file, grep the actual file
-   instead) — either way, a hand-referenced field without a matching spec field
-   (name + wire-key + type) FAILS the build at that surface.
+   charly-core alias at all, and no `charly/*_aliases.go` file exists — see
+   "The alias surface" above) — a hand-referenced field without a matching spec
+   field (name + wire-key + type) FAILS the build at that surface.
    (b) `TestGenReproducible` proves the generated files match a fresh `charly task cue-gen`. (c) The reserved-word bijection gate proves the kind/verb/method
-   wiring matches CUE. New kind also needs its `spec/schema/<kind>.cue` `#<Kind>` def
-   (reusing the shared defs in `_common.cue`) + a one-line `cue_kind_<kind>.go`
-   `registerCueKind` registration + a corpus-test entry
-   (`cue_kinds_corpus_test.go`).
+   wiring matches CUE. A new kind's `#<Kind>Value` def lives in the plugin's own CUE
+   unit (reusing the shared defs in `_common.cue` where the base package owns them);
+   the corpus test (`cue_kinds_corpus_test.go`) then proves the composed schema
+   accepts the authored entity.
 6. **A schema change ships its migration-table entry.** Only if the change alters an authored
    WIRE key (the YAML users write) is it a FORMAT change: then it is CROSS-REPO — land + tag
    the spec repo, then in the superproject bump the `github.com/opencharly/spec` require
