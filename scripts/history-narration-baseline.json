@@ -125,7 +125,6 @@
   "charly/substrate_template_resolve.go": 3,
   "charly/tasks.go": 1,
   "charly/tasks_test.go": 1,
-  "charly/unified_targets.go": 8,
   "charly/unified_test.go": 2,
   "charly/update_deploy_dispatch.go": 2,
   "charly/validate_check_test.go": 2,

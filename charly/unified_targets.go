@@ -20,8 +20,8 @@ package main
 //     process-env mutex that only behaves correctly in the SAME OS process as the host
 //     (arbiter_bracket.go).
 //   - The pod Start/Stop/Attach/Logs plan-hook read (pod_lifecycle_dispatch.go) — pure ctx-opts
-//     marshals with zero core-only dependency of their own; reused unchanged, just called from
-//     here instead of from the former core-resident substrate lifecycle proxy (deleted, S3b).
+//     marshals with zero core-only dependency of their own; reused unchanged and called from
+//     here.
 //
 // There is no per-kind dispatch switch in the cmd files — the kind lives behind the adapter
 // method.
@@ -276,12 +276,10 @@ func (t *pluginDeployTarget) Add(ctx context.Context, dctx *spec.DeployContext, 
 	if opts.DryRun {
 		return nil
 	}
-	// --verify runs PLUGIN-SIDE now, INSIDE the dispatch call above (#55 W3 B3, candy/plugin-fleet's
+	// --verify runs PLUGIN-SIDE inside the dispatch call above (candy/plugin-fleet's
 	// handleDeployApply/verifyLocalDeployScope) — reusing the SAME venue that dispatch already
-	// resolved, in the SAME RPC round-trip, rather than re-materializing a core-side executor here
-	// after the fact (the former venueExecutor() helper this comment used to name is deleted, #55
-	// W3 B3 remainder — Test() was its only other caller). A dispatch error already returned above
-	// if verify failed.
+	// resolved, in the SAME RPC round-trip. A dispatch error already returned above if verify
+	// failed.
 	return nil
 }
 
@@ -297,9 +295,7 @@ func (t *pluginDeployTarget) Update(ctx context.Context, plans []*spec.InstallPl
 		return fmt.Errorf("external deploy %q: marshal plans: %w", t.name, err)
 	}
 	// Marshals the SAME spec.LifecycleOpts shape Add() does (R3 — one wire shape for the shared
-	// handleDeployApply body both dispatch through, mirroring the pre-move former core-resident
-	// deploy target's Update, which built a plain spec.EmitOpts from these exact 5 fields and passed it into
-	// the SAME shared apply() body Add used, rather than a separate wire shape).
+	// handleDeployApply body both dispatch through).
 	// RebuildImage is NEVER read by the apply body — it belongs to Rebuild's own
 	// spec.DeployTargetRebuildOpts — so it is deliberately NOT threaded here.
 	optsJSON, err := json.Marshal(spec.LifecycleOpts{
@@ -309,11 +305,10 @@ func (t *pluginDeployTarget) Update(ctx context.Context, plans []*spec.InstallPl
 	if err != nil {
 		return err
 	}
-	// The k3s-post-provision re-establishment on update (R1 fix, K1-alpha regression) now runs
-	// PLUGIN-SIDE inside command:deploy's handleDeployApply, gated on kube ALREADY being connected
+	// The k3s-post-provision re-establishment on update runs PLUGIN-SIDE inside command:deploy's
+	// handleDeployApply, gated on kube ALREADY being connected
 	// (candy/plugin-fleet/secrets_artifacts.go's kubeAlreadyConnected — a pure DescribeProvider
-	// query, no connect attempt, no side effect) — see that file's header for the full rationale
-	// this comment used to carry.
+	// query, no connect attempt, no side effect); that file's header carries the rationale.
 	if _, err := t.dispatch(ctx, spec.DeployTargetDispatchRequest{Op: "update", PlansJSON: plansJSON, OptsJSON: optsJSON, DistroCfgJSON: t.distroCfgJSON()}); err != nil {
 		return err
 	}
@@ -381,8 +376,8 @@ func (t *pluginDeployTarget) bracketedLifecycle() bool {
 // Start dispatches OpStart. When the substrate's DECLARED trait says its lifecycle is bracketed
 // (today only pod) the request carries HasPlan=true, so command:deploy's handleLifecycleSimple
 // brackets its OWN dispatch with the Q1 resource-arbiter claim by InvokeProvider("verb","arbiter")
-// (there is no "arbiter-bracket-*" HostBuild seam) — FLOOR-SLIM-proper
-// Unit-8's K4-exit: core does not bracket the dispatch call itself.
+// (there is no "arbiter-bracket-*" HostBuild seam); core does not bracket the dispatch call
+// itself.
 // The opts
 // marshal itself is inherently CLI-invocation-context-bound (podStartOptsFromCtx reads a ctx value
 // only `charly start`'s Kong Run() sets — an out-of-process plugin has no access to it), so the
@@ -481,12 +476,11 @@ func (t *pluginDeployTarget) Shell(ctx context.Context, cmd []string) error {
 	return nil
 }
 
-// Attach mirrors the pre-S3b former core-resident substrate lifecycle proxy's Attach exactly: a substrate
-// with a registered attachPlanResolver (today only "pod", via pod_lifecycle_dispatch.go) has the host
-// resolve its raw attach opts into OptsJSON; a HOOKLESS lifecycle substrate (vm) self-resolves its
-// in-venue command plugin-side from the raw cmd already threaded on the dispatch request (the former
-// vmAttachResolver in vm_lifecycle_preresolve.go was deleted — its body, strings.Join(cmd, " "), is
-// derivable from that wire cmd, K-wave 2 cone CONTESTED). The plugin threads the resolved plan under
+// Attach: a substrate with a registered attachPlanResolver (only the pod substrate registers one,
+// via pod_lifecycle_dispatch.go) has the host resolve its raw attach opts into OptsJSON; a HOOKLESS
+// lifecycle substrate (vm) self-resolves its in-venue command plugin-side from the raw cmd already
+// threaded on the dispatch request (its body, strings.Join(cmd, " "), is derivable from that wire
+// cmd). The plugin threads the resolved plan under
 // the substrate's OWN expected "plan" key (handleDeployExec, candy/plugin-fleet/deploy_target.go).
 func (t *pluginDeployTarget) Attach(ctx context.Context, cmd []string, tty bool) error {
 	if !t.hasLifecycle {
@@ -572,9 +566,9 @@ func ResolveTarget(node *spec.DeployNode, name string) (spec.UnifiedDeployTarget
 // genuinely UNKNOWN target word (a typo — not a known substrate word at all), versus a KNOWN
 // substrate word whose deploy provider is merely NOT CONNECTED (the deploy-substrate plugins are
 // out-of-process and connected on demand via ensureDeployProviderConnected — a plugin that failed
-// to load, or a target no connectable candy serves, leaves the registry entry absent). The former
-// is a user error; the latter is a load/connect gap. Conflating them (the former "unknown target" text for both)
-// misdirected the user during the check-k3s-vm RCA.
+// to load, or a target no connectable candy serves, leaves the registry entry absent). An unknown
+// word is a user error; an absent provider is a load/connect gap. Conflating them misdirects the
+// user.
 //
 // "Known" is the UNION of the CUE resource-kind vocabulary (the canonical pod/vm/… words) and the
 // generated deploy-provider index (a plugin-declared word, e.g. exampledeploy) — both are real
