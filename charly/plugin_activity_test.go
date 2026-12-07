@@ -220,10 +220,16 @@ func TestIdleGuardStarvedProducerArm(t *testing.T) {
 	// The guard is asserted against timer scheduling: the heartbeat's first attempt must land
 	// inside the window, so the window is floored at its semantic 60ms and widened to the
 	// timer overshoot this host actually shows. A loaded runner must not read an ATTEMPTED
-	// touch as silence.
-	window := 60 * time.Millisecond
-	if over := measureTimerOvershoot(time.Millisecond, 5); over > 0 && 8*over > window {
-		window = 8 * over
+	// touch as silence. The factor leaves two full beats of headroom: the heartbeat ticks
+	// every window/4, so one scheduling delay of `over` consumes a quarter-window and 8×over
+	// keeps two whole beats inside the widened window.
+	const (
+		floorWindow    = 60 * time.Millisecond
+		overshootScale = 8
+	)
+	window := floorWindow
+	if over := measureTimerOvershoot(time.Millisecond, 5); over > 0 && overshootScale*over > window {
+		window = overshootScale * over
 	}
 	oldWindow, oldGate := pluginInvokeNoProgressOverride, pluginActivityTouchGate
 	pluginInvokeNoProgressOverride = window
