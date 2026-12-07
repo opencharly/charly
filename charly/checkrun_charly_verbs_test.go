@@ -199,6 +199,6 @@ func TestCheckKind_NewVerbsDispatched(t *testing.T) {
 // sdk/kit/local_image_test.go.
 
 // TestPosKubeRaw_JsonFlagThreaded does not exist: posKubeRaw (the `charly check kube raw` argv
-// builder) is candy/plugin-kube's, with the rest of the kube verb. The `json: true` step modifier is now read
+// builder) is candy/plugin-kube's, with the rest of the kube verb. The `json: true` step modifier is read
 // directly off the Op by candy/plugin-kube's runRaw (op.JSON → the full JSON List
 // document vs the `<namespace>/<name>` line form).

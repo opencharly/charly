@@ -28,10 +28,9 @@ import (
 // wrapper semantics, or a specific verb's OWN RunVerb logic, live in sdk/kit's own test suite /
 // each verb's own candy module respectively.
 //
-// dispatchVerifyChecks below is test-only code: the production callers it served
-// (runUnifiedTargetChecks/Test) had zero real callers of their own, so it exercises the production
-// seam from the unit tests and wraps each Op as a single-step Plan. RunOne (sdk/kit/planrun.go) is the per-step
-// primitive kit.RunPlan(plan) dispatches through, so
+// dispatchVerifyChecks below is test-only code: runUnifiedTargetChecks/Test have zero real callers,
+// so it exercises the production seam from the unit tests and wraps each Op as a single-step Plan.
+// RunOne (sdk/kit/planrun.go) is the per-step primitive kit.RunPlan(plan) dispatches through, so
 // the context-vs-mode gate (opInContext) this helper's tests assert is identically exercised either
 // way — no coverage depends on the shape.
 
