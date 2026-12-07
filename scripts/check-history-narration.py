@@ -43,6 +43,9 @@ PATTERNS = [
     (r"\bused to\b", "used to"),
     (r"\bwas (deleted|removed|retired)\b", "was deleted/removed/retired"),
     (r"\bwere (deleted|removed|retired)\b", "were deleted/removed/retired"),
+    (r"#\d+ W\d", "#<n> W<n> (a wave label)"),
+    (r"\bFLOOR-[A-Z]\b", "FLOOR-<letter>"),
+    (r"\bCone [A-Z]\b", "Cone <letter>"),
 ]
 COMPILED = [(re.compile(p), label) for p, label in PATTERNS]
 SKIP_DIRS = ("vendor/", "testdata/", ".build/", "node_modules/")
@@ -104,8 +107,11 @@ def self_test():
         fh.write("The loader classifies every mapping as node-form.\n")
     with open(os.path.join(root, "red.md"), "w", encoding="utf-8") as fh:
         fh.write("The seam K-wave 2 removed is gone.\n")
+        fh.write("Landed in #55 W3 B3.\n")
     with open(os.path.join(root, "red.go"), "w", encoding="utf-8") as fh:
         fh.write("// the former loader lived here\n")
+        fh.write("// FLOOR-M residue\n")
+        fh.write("// Cone A unit\n")
     subprocess.run(["git", "-C", root, "init", "-q"], check=True)
     subprocess.run(["git", "-C", root, "add", "-A"], check=True)
 
@@ -121,11 +127,11 @@ def self_test():
     fails = run({})
     ok &= len(fails) == 2 and any("red.md" in f[0] for f in fails) and any("red.go" in f[0] for f in fails)
     # Matching baseline: green.
-    ok &= run({"red.md": 1, "red.go": 1}) == []
+    ok &= run({"red.md": 2, "red.go": 3}) == []
     # Growth in a known file: red.
-    ok &= len(run({"red.md": 0, "red.go": 1})) == 1
+    ok &= len(run({"red.md": 1, "red.go": 3})) == 1
     # Stale baseline (fewer hits than recorded): red.
-    ok &= len(run({"red.md": 1, "red.go": 2})) == 1
+    ok &= len(run({"red.md": 2, "red.go": 4})) == 1
     shutil.rmtree(tmp)
     print("PASS  self-test" if ok else "FAIL  self-test")
     return 0 if ok else 1
