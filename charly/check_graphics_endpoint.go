@@ -15,14 +15,11 @@ import (
 
 // check_graphics_endpoint.go — the VM-graphics host-endpoint reverse-leg (resolveVerbGraphics), a
 // hostVerbResolver method served over the CheckContext reverse channel (resolveGfx) that registers
-// its live forward's teardown on the host check Runner (h.endpointCleanups). Formerly framed as the
-// "IDENTICAL SIBLING" of check_endpoint_resolve.go's resolveVerbEndpoint (both were hostVerbResolver
-// methods doing their own venue-resolve + endpoint-open + h.endpointCleanups append in-core) — that
-// symmetry is GONE (#55 W3 B7): resolveVerbEndpoint's resolution WORK relocated to
-// candy/plugin-check/resolve_endpoint.go (compiled-in-REQUIRED placement class), since its
-// downstream calls (checkhost.EndpointForVenue, the venue-classify leg) had zero core-private
-// dependency of their own — this file's DOES: it imports spec/sshx (golang.org/x/crypto/ssh)
-// DIRECTLY (see below), a dependency B7 explicitly did NOT need to relocate and did not touch. The
+// its live forward's teardown on the host check Runner (h.endpointCleanups). resolveVerbEndpoint's
+// resolution work is candy/plugin-check/resolve_endpoint.go's (compiled-in-REQUIRED placement
+// class): its downstream calls (checkhost.EndpointForVenue, the venue-classify leg) have no
+// core-private dependency. This file's DOES: it imports spec/sshx (golang.org/x/crypto/ssh)
+// DIRECTLY (see below), so it stays host-side. The
 // SSH tunnel here is RUNNER-LIFECYCLE-BOUND — the RFB/spice client connects THROUGH it for the whole
 // check — so a plugin Invoke could never hold it (it would close before the client connects). It is
 // genuine HOST FABRIC (FLOOR), not a plugin capability — B7's OWN relocation confirmed this
@@ -34,12 +31,11 @@ import (
 // a violation: relocating the tunnel to any plugin-shared kit (e.g. kit) spreads x/crypto/ssh to every
 // plugin — RCA-proven, ~18 plugin builds break on the missing go.sum entry — so keeping it here confines
 // x/crypto/ssh to this ONE host-fabric file, the analogue of the GPU host-legs using hardware libs. This is
-// the SINGLE contained x/crypto/ssh boundary in charly core (once coneA moves vm_backend_lifecycle out).
+// the SINGLE contained x/crypto/ssh boundary in charly core.
 // The libvirt-URI parse rides the floor-legal spec.ParseLibvirtURI (no charly alias).
 
 // resolveVerbGraphics resolves a deployment's <kind> display (kind = "vnc" | "spice") to a
-// dialable endpoint. It is venue-aware and REPLACES the former per-verb vnc + spice host
-// preresolvers (R3):
+// dialable endpoint. It is venue-aware:
 //   - vnc + a NON-VM venue → the container/host's published RFB port 5900 + the credential-
 //     store VNC password (spice has no container leg);
 //   - vnc/spice + a VM venue → the VM's <graphics type='kind'> via the vm plugin (resolve-

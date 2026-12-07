@@ -11,9 +11,9 @@ import (
 // --- §F resolveLocalImageRef tests ---
 
 // withLocalImages swaps container.ListLocalImages for the duration of the test.
-// #55 coneB: the resolution family relocated to spec/container; container.ResolveLocalImageRef
-// reads container's OWN ListLocalImages var (the kit re-export is a value-copy that no longer
-// affects the body) — swap the one the callee reads.
+// The resolution family lives in spec/container; container.ResolveLocalImageRef reads
+// container's OWN ListLocalImages var (the kit re-export is a value-copy, not the var the body
+// reads) — swap the one the callee reads.
 func withLocalImages(t *testing.T, images []container.LocalImageInfo) {
 	t.Helper()
 	orig := container.ListLocalImages
@@ -24,7 +24,7 @@ func withLocalImages(t *testing.T, images []container.LocalImageInfo) {
 }
 
 // withLocalImageExists swaps container.LocalImageExists for the duration of the test.
-// #55 coneB: container.ResolveLocalImageRef reads container's OWN LocalImageExists var —
+// container.ResolveLocalImageRef reads container's OWN LocalImageExists var —
 // swap the one the callee reads.
 func withLocalImageExists(t *testing.T, match func(engine, ref string) bool) {
 	t.Helper()
@@ -132,14 +132,11 @@ func TestResolveLocalImageRef_ShortNameNoMatch(t *testing.T) {
 
 // --- live-container verb box-mode skip ---
 
-// TestLiveVerb_SkipsUnderBoxMode: relocated from its own newFakeRunner-based construction to
-// drive the PRODUCTION seam (command:check's OpVerifyChecks, dispatchCheckOpsMode →
-// dispatchVerifyChecks) — this test asserts CHARLY's OWN dispatch (the context-vs-mode skip
-// gate, opInContext), not a kit-only semantic, so it stays in charly (#55
-// decoupling cone, Batch D). dispatchVerifyChecks itself relocated to test-only code
-// (checkrun_helpers_test.go, #55 W3 B3 remainder) once its production callers died, and now
-// drives a single-step Plan instead of a raw Ops list (the surviving wire shape) — RunOne is the
-// shared per-step primitive either way, so this assertion is unaffected.
+// TestLiveVerb_SkipsUnderBoxMode drives the PRODUCTION seam (command:check's OpVerifyChecks,
+// dispatchCheckOpsMode → dispatchVerifyChecks): it asserts CHARLY's OWN dispatch (the
+// context-vs-mode skip gate, opInContext), not a kit-only semantic. dispatchVerifyChecks is
+// test-only code (checkrun_helpers_test.go) and drives a single-step Plan; RunOne is the per-step
+// primitive either way, so this assertion is unaffected.
 func TestLiveVerb_SkipsUnderBoxMode(t *testing.T) {
 	// A live verb's runtime-context legality rides the AUTHORED `context:` since
 	// the live-verb externalization (the generic `plugin` verb itself is
@@ -161,9 +158,8 @@ func TestLiveVerb_SkipsUnderBoxMode(t *testing.T) {
 
 // --- §D validation tests ---
 
-// The former in-proc live-verb validation tests were removed when every live verb
-// externalized into its candy/plugin-* and the compiled-in live-verb runtime was
-// deleted: unknown-method + build-context rejection are CUE concerns (the per-verb
+// The in-proc live-verb validation tests do not exist: unknown-method + build-context
+// rejection are CUE concerns (the per-verb
 // #*Method enums + the #Op context rules — see TestCueTightening_RejectsAndAccepts
 // "candy cdp bogus method rejected" and the mcp/spice/libvirt bogus-method cases),
 // and the required-modifier check lives in the plugin (candy/plugin-wl/methods_test.go's
@@ -199,11 +195,10 @@ func TestCheckKind_NewVerbsDispatched(t *testing.T) {
 	}
 }
 
-// TestShortNameMatchesRef moved to sdk/kit/local_image_test.go (P12a) — it tests
-// kit's unexported shortNameMatchesRef, relocated with the rest of local_image.go.
+// TestShortNameMatchesRef tests kit's unexported shortNameMatchesRef in
+// sdk/kit/local_image_test.go.
 
-// TestPosKubeRaw_JsonFlagThreaded was removed in the kube → external-plugin
-// dep-shed: posKubeRaw (the `charly check kube raw` argv builder) left charly's core
-// with the rest of the kube verb. The `json: true` step modifier is now read
+// TestPosKubeRaw_JsonFlagThreaded does not exist: posKubeRaw (the `charly check kube raw` argv
+// builder) is candy/plugin-kube's, with the rest of the kube verb. The `json: true` step modifier is now read
 // directly off the Op by candy/plugin-kube's runRaw (op.JSON → the full JSON List
 // document vs the `<namespace>/<name>` line form).
