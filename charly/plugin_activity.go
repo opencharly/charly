@@ -17,9 +17,9 @@ import (
 // (InvokeProvider) fails when it makes no progress within the idle window, never at a fixed
 // total duration.
 //
-// WHY: `defaultPluginInvokeTimeout` (10m) is the HUNG-PLUGIN guard (#474): a plugin
-// deadlock (plugins waiting on a peer that waits on them, 0% CPU) must fail fast rather than
-// wedge the host forever. A TOTAL-duration bound also cuts calls that are long BY DESIGN and
+// WHY: `defaultPluginInvokeTimeout` (10m) is the HUNG-PLUGIN guard: a plugin deadlock (plugins
+// waiting on a peer that waits on them, 0% CPU) must fail fast rather than wedge the host
+// forever. A TOTAL-duration bound also cuts calls that are long BY DESIGN and
 // actively progressing — a full unattended OS reinstall (`charly update` → deploy-dispatch
 // op=rebuild → plugin-deploy-vm) legitimately runs well past 10m — so the bound is IDLE time.
 //
@@ -103,7 +103,7 @@ var (
 //
 //     The reader sums the whole live tree (procTree), not the peer process's own
 //     counters: /proc/<pid>/stat's utime+stime+cutime+cstime folds in a descendant's CPU
-//     only AFTER that descendant has been REAPED (#699), so a peer parked in wait() on a
+//     only AFTER that descendant has been REAPED, so a peer parked in wait() on a
 //     live CPU-active child reads as frozen for the child's entire life — the shape of a
 //     deploy plugin while its overlay/engine children run. The tree sum is monotone for
 //     CPU: a reaped descendant's ticks move into its parent's cutime, itself summed. (I/O bytes have no reap accounting, so the sum can DIP when a descendant

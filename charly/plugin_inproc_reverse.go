@@ -28,10 +28,9 @@ type inprocExecutorClient struct{ srv *executorReverseServer }
 // hostInProcCtx returns a context carrying a FRESH in-proc reverse channel — the ONE construction of
 // the compiled-in-plugin dispatch context (R3). Every host out-call to a compiled-in plugin that may
 // itself call back (HostBuild, InvokeProvider, RunHostStep) needs one. Each call builds its own
-// server + executor through this ONE constructor (the literal was copy-pasted at ten production
-// sites across the check / preempt / validate / loader / command dispatch) — the value is
-// stateless, so sharing the constructor changes nothing about lifetime or isolation, it only
-// stops the shape drifting per call site.
+// server + executor through this ONE constructor — every dispatch site (check, preempt,
+// validate, loader, command) uses it. The value is stateless, so sharing the constructor changes
+// nothing about lifetime or isolation, it only stops the shape drifting per call site.
 func hostInProcCtx() context.Context {
 	return specexec.ContextWithExecutor(context.Background(),
 		specexec.NewInProcExecutor(&inprocExecutorClient{srv: &executorReverseServer{}}))
