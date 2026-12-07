@@ -234,8 +234,7 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 		{"candy extract absolute accepted", "candy",
 			candy(candyHead + candyPlan + "  extract:\n  - source: img:tag\n    path: /usr/bin/x\n    dest: /opt/x\n"), false},
 
-		// --- Part A: VM/libvirt validator deletion — coverage migrated from the
-		//     Go VM/libvirt validators, whose coverage this part carries. ---
+		// --- Part A: coverage of the Go VM/libvirt validators. ---
 		// hostdev pci: hex source domain/bus/slot/function + managed enum
 		{"vm hostdev pci full hex accepted", "vm",
 			"source:\n  kind: cloud_image\n  url: http://x\nlibvirt:\n  devices:\n    hostdevs:\n    - type: pci\n      managed: \"yes\"\n      source:\n        domain: \"0x0000\"\n        bus: \"0x01\"\n        slot: \"0x00\"\n        function: \"0x0\"\n", false},
