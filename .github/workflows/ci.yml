@@ -104,6 +104,14 @@ jobs:
             exit 1
           fi
 
+      # The history-narration ratchet: guidance and comments state what IS; history lives in
+      # the squash commit (D-CODE-4). The baseline records the current debt, so new narration,
+      # growth in a known file, or a stale (over-)baseline fails.
+      - name: History narration ratchet
+        run: |
+          python3 scripts/check-history-narration.py --self-test
+          python3 scripts/check-history-narration.py
+
       # golangci-lint in CI. The committed local git gate (carried ONLY by the
       # umbrella `opencharly/opencharly` and installed per clone by `charly task
       # hooks`) runs it too, so `main` does not accumulate lint debt between
