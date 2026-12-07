@@ -98,15 +98,15 @@ inside a container is `/charly-tools:charly`, and rebuildable targets are
 
 ### Where a topic lives elsewhere
 
-- Containerfile generation and the task-emission pipeline — `/charly-build:generate`,
-  `/charly-internals:generate-source`.
+- Containerfile generation and the task-emission pipeline (`sdk/deploykit/tasks_emit.go`) —
+  `/charly-build:generate`, `/charly-internals:generate-source`.
 - The author-facing task verb catalog — `/charly-image:layer`.
 - Validation rules and schema errors — `/charly-build:validate`.
 - The MCP server and the declarative `mcp:` verb — `/charly-build:charly-mcp-cmd`,
   `/charly-coder:charly-mcp`.
 - The out-of-process live-container verbs — `/charly-check:wl`, `/charly-check:cdp`,
-  `/charly-check:vnc`, `/charly-check:dbus` (served by the `plugin-wl` / `plugin-cdp` /
-  `plugin-vnc` / `plugin-dbus` candies).
+  `/charly-check:vnc`, `/charly-check:dbus` (served by `candy/plugin-wl`, `candy/plugin-cdp`,
+  `candy/plugin-vnc`, `candy/plugin-dbus`).
 
 ## When it goes wrong
 
