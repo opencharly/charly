@@ -2,12 +2,14 @@
 
 [![Docs](https://img.shields.io/badge/docs-opencharly.ai-blue)](https://opencharly.ai)
 
-**The Agentic DevOps Factory for you and your agents.**
+**The Agentic DevOps Factory for you and your hive.**
 
 Describe a machine once, as a list of **candies** — one concern each. `charly` runs it as a
 container, a VM, a Kubernetes workload or a host install, and proves it on a throwaway copy before
 anything real sees it. Only a deploy marked `disposable: true` is ever destroyed and rebuilt
-unattended. The same CLI serves a person and an agent alike.
+unattended. The same CLI serves a person and an agent alike, and a **hive** — several
+independent sessions, yours and your agents', working one backlog as one record, with one owner
+per work item.
 
 Four words to start with. A **candy** is the unit you write: one concern — a tool, a service, a
 runtime. A **box** is a candy that stacks other candies on a base; it builds into a machine image. A
