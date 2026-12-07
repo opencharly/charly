@@ -151,11 +151,11 @@ func registerPluginUnitSchema(name string, s PluginSchema) error {
 	// the def. A replay (the exact same source string spliced before — the builtin gate
 	// re-run from a cleared state, or the embedded-defaults path re-registering a unit) is
 	// not a new declaration and is idempotent. A plugin re-declaring a def the BASE already
-	// declares is deliberately NOT gated here: a plugin schema must be self-contained (it
-	// may reference no base def), so a host-side WIRE twin is a structural necessity of that
-	// contract, and spec/schema/tunnel.cue documents the live instance (#TunnelConfig /
-	// #TunnelPort, deliberately twinned in candy/plugin-tunnel/schema/tunnel.cue). A
-	// value-based "is the merge a no-op?" allowance would be UNSOUND there — MEASURED:
+	// declares is deliberately NOT gated here: the plugin's served schema composes ALONE (as
+	// its own offline module instance) and unifies onto the base, and a schema that needs a
+	// base-owned shape IMPORTS it from the contract module (`github.com/opencharly/spec/schema`
+	// — plugin-tunnel does exactly that for #TunnelConfig / #TunnelPort). A value-based "is
+	// the merge a no-op?" allowance would be UNSOUND there — MEASURED:
 	// unifying plugin-matching's own disjunctive defs with themselves is already not
 	// Equals-equal and yields a strictly LOOSER value.
 	if !replay {
