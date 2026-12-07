@@ -67,7 +67,7 @@ flowchart LR
 | **Packaging** | Signed native packages for four distro families; turn any candy's `packaging:` into deb/rpm/pacman | `generate-packages` |
 
 The reference pages on [opencharly.ai](https://opencharly.ai/reference/providers/) are generated from
-the same sources, so they cannot drift from the code.
+the same sources, at the charly commit the site pins.
 
 ---
 
@@ -126,13 +126,20 @@ charly doctor
 ## Your first run in 60 seconds
 
 `--repo` reads any published project without cloning it. This is `box/tutorial-shell/charly.yml`
-from [`opencharly/distro-fedora`](https://github.com/opencharly/distro-fedora) (its description omitted):
+from [`opencharly/distro-fedora`](https://github.com/opencharly/distro-fedora) (its description and
+comments omitted):
 
 ```yaml
 tutorial-shell:
     candy:
         base: fedora
+        platform:
+            - linux/amd64
+        merge:
+            auto: false
+            max_mb: 128
         candy:
+            - fedora-skills
             - '@github.com/opencharly/layer-supervisord:v2026.271.1817'
             - '@github.com/opencharly/layer-ripgrep:v2026.235.1653'
             - '@github.com/opencharly/pod-sshd:v2026.272.0324'
@@ -141,7 +148,8 @@ tutorial-shell:
               id: tutorial-shell-service-wired-into-init
               file:
                 file: /etc/supervisord.conf
-                contains: "[program:sshd]"
+                contains:
+                    - contains: "[program:sshd]"
 ```
 
 ```sh
@@ -159,7 +167,8 @@ candies onto a systemd machine and they meet as a systemd unit instead.
 ### Same box, different destination
 
 These are real **check beds** — throwaway deploys, built to be tested and destroyed — from
-`opencharly/distro-fedora`: this box as a container, and a Fedora VM:
+`opencharly/distro-fedora`, trimmed to the lines that place them: this box as a container, and a
+Fedora VM:
 
 ```yaml
 # a CONTAINER
@@ -173,8 +182,6 @@ check-fedora-vm:
     vm:
         from: fedora-vm
         disposable: true
-        add_candy:
-            - '@github.com/opencharly/layer-charly:v2026.274.0345'
 ```
 
 The substrate is the keyword. Under it, both go through the same **install plan** — the one
@@ -354,13 +361,8 @@ The full glossary: [the words](https://opencharly.ai/drawing-office/the-words/).
 
 **All charly development happens in the umbrella repo,
 [opencharly/opencharly](https://github.com/opencharly/opencharly)** — one clone of the whole org,
-with every repo (charly, the plugins, the distros, the docs) pinned as a submodule:
-
-```sh
-git clone --recurse-submodules https://github.com/opencharly/opencharly.git
-cd opencharly
-./charly/scripts/bootstrap-charly.sh     # builds ./charly/bin/charly, CalVer-stamped
-```
+with every repo (charly, the plugins, the distros, the docs) pinned as a submodule. Its README sets
+up a development environment, from the clone to the built binary.
 
 Never edit a submodule in place: each session works in its own git worktree under
 `.worktrees/<slug>/<repo>/`, branched off `origin/main`, and every change lands by pull request
