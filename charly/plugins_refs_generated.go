@@ -43,7 +43,7 @@ var pluginProviderRefs = map[string]string{
 	"command:feature:box":       "github.com/opencharly/plugin-box/candy/plugin-box",
 	"command:fetch:box":         "github.com/opencharly/plugin-authoring/candy/plugin-authoring",
 	"command:firecracker":       "github.com/opencharly/plugin-firecracker/candy/plugin-firecracker",
-	"command:generate-packages": "github.com/opencharly/plugin-generate-packages/candy/generate-packages",
+	"command:release-package": "github.com/opencharly/plugin-generate-packages/candy/generate-packages",
 	"command:generate:box":      "github.com/opencharly/plugin-box/candy/plugin-box",
 	"command:herdr":             "github.com/opencharly/plugin-herdr/candy/plugin-herdr",
 	"command:inspect:box":       "github.com/opencharly/plugin-box/candy/plugin-box",
