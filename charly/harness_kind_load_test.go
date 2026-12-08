@@ -66,77 +66,63 @@ postgresql-skill:
 	}
 }
 
-// TestDocsKind_CompiledInStackedNodes proves the `docs` kind — the 4th harness-surface corpus
-// kind — is admitted exactly like skill/hook/marketplace (R3, no special-casing): a `docs:`
+// TestDocKind_CompiledInStackedNodes proves the `doc` kind — the 4th harness-surface corpus
+// kind — is admitted exactly like skill/hook/marketplace (R3, no special-casing): a `doc:`
 // entity whose serving plugin (candy/plugin-harness-kind, the SAME compiled-in unit) is
 // recognized at parse (the init() registration feeds the Threaded.Kinds snapshot →
-// loaderkit.classifyKind admits `docs` top-level), validated at load against the served
-// #DocsInput schema (validateAuthoredPluginInput), and decoded by runPluginKind into
-// uf.PluginKinds["docs"]. A SINGLE charly.yml stacks a `candy:` node and a sibling `docs:`
+// loaderkit.classifyKind admits `doc` top-level), validated at load against the served
+// #DocInput schema (validateAuthoredPluginInput), and decoded by runPluginKind into
+// uf.PluginKinds["doc"]. A SINGLE charly.yml stacks a `candy:` node and a sibling `doc:`
 // node (ParseDoc iterates every top-level node, each with its own single discriminator).
-func TestDocsKind_CompiledInStackedNodes(t *testing.T) {
+func TestDocKind_CompiledInStackedNodes(t *testing.T) {
 	t.Cleanup(snapshotProviderState())
 	dir := t.TempDir()
-	// The docs body mirrors the repo's TOP-LEVEL project charly.yml docs node (the
-	// #DocsConfig contract exercised by the spec round-trip tests).
+	// The doc body mirrors the repo's TOP-LEVEL project charly.yml docs node (the
+	// #Doc contract exercised by the spec round-trip tests).
 	rootYAML := `discover:
     - path: candy
       recursive: true
 docs:
-    docs:
-        sources:
-            compiled:
-                enabled: true
-                compiled_plugins_path: charly/charly.yml
-                go_mod_path: charly/go.mod
-            release_repos: [plugin-review, plugin-pipeline]
-            extra_repos: [plugin-gh]
-        marketplace:
-            path: marketplace
-        projections:
-            recipes: true
-            cli: true
-            candy: true
-        output:
-            hand_authored: [start, concepts, guides]
+    doc:
+        description: The generated half of the documentation site.
+        projection: [recipe, cli, registry, candy, box, plugin, landing]
+        hand_authored: [start, concepts, guides]
 `
 	if err := os.WriteFile(filepath.Join(dir, "charly.yml"), []byte(rootYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	uf, _, err := LoadUnified(dir)
 	if err != nil {
-		t.Fatalf("LoadUnified must parse a docs node: %v", err)
+		t.Fatalf("LoadUnified must parse a doc node: %v", err)
 	}
-	byName, ok := uf.PluginKinds["docs"]
+	byName, ok := uf.PluginKinds["doc"]
 	if !ok {
-		t.Fatalf("no uf.PluginKinds[docs] (the docs kind did not decode); have kinds %v", pluginKindKeys(uf))
+		t.Fatalf("no uf.PluginKinds[doc] (the doc kind did not decode); have kinds %v", pluginKindKeys(uf))
 	}
 	got, ok := byName["docs"]
 	if !ok {
-		t.Fatalf("docs entity not decoded; have %v", byName)
+		t.Fatalf("doc entity not decoded; have %v", byName)
 	}
 	body := string(got)
-	for _, want := range []string{"compiled_plugins_path", "plugin-review", "hand_authored"} {
+	for _, want := range []string{"description", "hand_authored", "start", "concepts", "guides"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("decoded docs body missing %q:\n%s", want, body)
+			t.Fatalf("decoded doc body missing %q:\n%s", want, body)
 		}
 	}
 }
 
-// TestDocsKind_RejectsInvalidBody proves the served-schema load gate mirrors
-// skill/hook/marketplace: a docs body violating #DocsInput (here: an unknown top-level
+// TestDocKind_RejectsInvalidBody proves the served-schema load gate mirrors
+// skill/hook/marketplace: a doc body violating #DocInput (here: an unknown top-level
 // field against the closed def) is rejected at load, not silently accepted.
-func TestDocsKind_RejectsInvalidBody(t *testing.T) {
+func TestDocKind_RejectsInvalidBody(t *testing.T) {
 	t.Cleanup(snapshotProviderState())
 	dir := t.TempDir()
 	rootYAML := `discover:
     - path: candy
       recursive: true
 docs:
-    docs:
-        sources:
-            compiled:
-                enabled: true
+    doc:
+        description: The generated half of the documentation site.
         bogus_field: true
 `
 	if err := os.WriteFile(filepath.Join(dir, "charly.yml"), []byte(rootYAML), 0o644); err != nil {
@@ -144,10 +130,10 @@ docs:
 	}
 	_, _, err := LoadUnified(dir)
 	if err == nil {
-		t.Fatal("LoadUnified must FAIL when a docs body violates #DocsInput (unknown field)")
+		t.Fatal("LoadUnified must FAIL when a doc body violates #DocInput (unknown field)")
 	}
-	if !strings.Contains(err.Error(), "docs") {
-		t.Fatalf("error %q must name the failing docs entity", err)
+	if !strings.Contains(err.Error(), "doc") {
+		t.Fatalf("error %q must name the failing doc entity", err)
 	}
 }
 
