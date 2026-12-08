@@ -1,0 +1,13 @@
+name: spike-concurrency
+on: push
+permissions: {}
+concurrency:
+  group: spike-concurrency-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Hold the group
+        run: sleep 60
