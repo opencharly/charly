@@ -65,15 +65,13 @@ func testRenderRuntimePacmanConf(p *spec.Pacstrap) (string, error) {
 }
 
 // TestFilterImages / TestFilterImagesUnknown / TestFilterImagesIncludesBuilder /
-// TestFilterImagesIncludesBootstrapBuilder relocated to candy/plugin-fleet (#55 decoupling,
-// Batch A) — they asserted deploykit.FilterBox directly, zero charly coupling.
+// TestFilterImagesIncludesBootstrapBuilder live in candy/plugin-fleet: they assert
+// deploykit.FilterBox directly, with zero charly coupling.
 
-// TestHostPlatform / TestRenderPacstrapExtraConf were removed as duplicates (K3
-// cone2 test closure): both asserted buildkit.HostPlatform / buildkit.RenderPacstrapExtraConf
-// directly against literal fixtures — zero charly coupling — and sdk/buildkit/build_helpers_test.go
-// already carries the same (and, for RenderPacstrapExtraConf, a strictly more thorough:
-// sorted multi-token dedup, table-driven nil/empty/plain/microarch cases) coverage against
-// the same buildkit functions, verified live before deletion.
+// TestHostPlatform / TestRenderPacstrapExtraConf live in sdk/buildkit/build_helpers_test.go:
+// both assert buildkit.HostPlatform / buildkit.RenderPacstrapExtraConf against literal
+// fixtures (for RenderPacstrapExtraConf with sorted multi-token dedup and table-driven
+// nil/empty/plain/microarch cases), with zero charly coupling.
 
 // TestCachyosRuntimePacmanConf locks in the booted-guest /etc/pacman.conf the
 // cachyos pacstrap writes into the rootfs. Single-source guard: runtime_pacman_conf

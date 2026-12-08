@@ -1,15 +1,13 @@
 package main
 
 // check_bed_persist_testhelper_test.go — the shared test-local READ helper for the
-// deploy-state seam-driven tests (deploy_save_test.go). testBedMarshalNode/testSaveDeployConfig
-// (the WRITE-side callbacks) were deleted here (#55 final-tail split-by-assertion round,
-// team-lead directive 2026-08-03): every caller that used them to write via
-// deploykit.SaveDeployConfig/PersistBedDeployOverrides directly either moved to
-// candy/plugin-fleet's own test suite (the writer-behavior half) or converted to drive the real
-// production seam (deploy_dispatch_seam_test_helpers_test.go's testDispatchLifecycleAdd/Del).
-// testLoadDeployConfig (the READ half) survives — it is charly's own LoadUnified, the genuine
-// charly-loader concern these seam-driven tests verify against, now built on the local
-// testProjectDeployConfig port (plugin_sidecar_test.go) instead of sdk/deploykit.ProjectDeployConfig
+// deploy-state seam-driven tests (deploy_save_test.go). The WRITE-side callbacks live in
+// candy/plugin-fleet's own test suite (the writer-behavior half) or are driven through the
+// real production seam (deploy_dispatch_seam_test_helpers_test.go's
+// testDispatchLifecycleAdd/Del).
+// testLoadDeployConfig is charly's own LoadUnified, the genuine
+// charly-loader concern these seam-driven tests verify against, built on the local
+// testProjectDeployConfig port (plugin_sidecar_test.go) rather than sdk/deploykit.ProjectDeployConfig
 // — no sdk import needed.
 
 import (
