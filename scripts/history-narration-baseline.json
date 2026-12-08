@@ -72,11 +72,8 @@
   "charly/reverse_channel_three_legs_test.go": 1,
   "charly/tasks.go": 1,
   "charly/tasks_test.go": 1,
-  "charly/unified_test.go": 2,
   "charly/update_deploy_dispatch.go": 2,
-  "charly/validate_check_test.go": 2,
   "charly/validate_dispatch_test.go": 1,
-  "charly/validate_project_host.go": 2,
   "packaging/.agents/skills/charly/SKILL.md": 1,
   "tools/ledger-validate/main.go": 4
 }
