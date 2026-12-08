@@ -190,6 +190,7 @@ check-pkg-uninstall-inner:
                 in_container: false
     check-pkg-uninstall-member:
         local:
+            host: local
             from: check-pkg-uninstall-fixture-app
             install_opts:
                 allow_repo_changes: true

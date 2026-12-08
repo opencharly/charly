@@ -4358,9 +4358,10 @@ check-pkg-uninstall:
     vm:
         from: eval-host-vm
         disposable: true
-        # Cap every check-bed VM: 2 vCPU / 2G RAM is sufficient for all beds.
+        # 2 vCPU and 4G: this bed builds a plugin INSIDE the guest, and an OOM there takes the
+        # ssh session with it — the host then sees ssh's own 255, not the remote status.
         cpu: 2
-        ram: 2G
+        ram: 4G
         lifecycle: dev
         description: >-
             R10 witness for the package-remove render and the declared-minus-installed subtraction, run INSIDE the disposable eval-host-vm guest. Boots the guest, delivers the pruned check/eval-host-project-pkg-uninstall project, then runs `charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`: the GUEST's charly runs the inner local bed, whose deploy-level member composes a candy installing charly from the published charly-arch repo. At bring-up-members the member's SystemPackagesStep emits ReverseOpPackageRemove and the production path (candy/plugin-fleet recordDeploy → buildkit.RenderTemplate) records `pacman -Rs --noconfirm charly` into the ledger's `uninstall_cmd`; at cleanup-members `deploy del <member>` replays it ON THE GUEST. The inner bed's root plan asserts (1) the RENDER — the recorded uninstall_cmd is exactly `pacman -Rs --noconfirm charly` — and (2) the INSTALL — `pacman -Q charly` reports it installed, while `curl`, which the guest base already provides, is never recorded for removal. Every side effect is confined to the disposable guest; the outer bed's cleanup is `vm destroy`.
@@ -4388,7 +4389,18 @@ check-pkg-uninstall:
               exit_status: 0
               command:
                 in_container: false
-                command: ${CHARLY_BIN} --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner
+                # The inner run's OWN record is the evidence when it fails: tee its stderr, then
+                # copy the guest's inner .check log and summary while the guest is still alive —
+                # the teardown destroys them before the harvest step could read them.
+                # `st=$?` PRESERVES the inner status (the step still fails when the bed fails).
+                command: |
+                    set -o pipefail
+                    LOG=/tmp/pr667-inner-leg.log
+                    st=0
+                    ${CHARLY_BIN} --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner 2>&1 | tee -a "$LOG" || st=$?
+                    ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ 2>/dev/null | tail -1); if [ -n "$D" ]; then echo "===INNER DIR: $D"; for f in "$D"*.log "$D"summary.yml; do [ -f "$f" ] && { echo "=== $f"; cat "$f"; }; done; else echo "(no inner .check dir in the guest)"; fi' >> "$LOG" 2>&1
+                    echo "===inner exit status: $st" >> "$LOG"
+                    exit $st
             - check: harvest the guest-side evidence (rendered uninstall_cmd + inner check-live log + pacman.log) into the retained run log — the GUEST's records are the RENDER/EXECUTE proof, and the guest is destroyed by the outer teardown
               id: guest-evidence-harvested
               context:
@@ -4414,6 +4426,8 @@ check-pkg-uninstall:
                       ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ | tail -1); cat "$D"check-live.log'
                       echo "===== inner summary.yml (ok:) ====="
                       ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ | tail -1); grep -E "^(bed|ok|total_seconds):|^  - name:|    ok:" "$D"summary.yml'
+                      echo "===== inner cleanup.log (the step that fails) ====="
+                      ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ | tail -1); cat "$D"cleanup.log'
                       echo "===== guest pacman.log (INSTALL then REMOVE EXECUTION) ====="
                       ssh charly-check-pkg-uninstall 'grep -E "charly|pacman -(S|R)" /var/log/pacman.log | tail -12'
                     } 2>&1 | grep -vE '^plugin |^Downloading|^Resolved |^charly: fetching|^charly: git metadata' | tee "$OUT"
