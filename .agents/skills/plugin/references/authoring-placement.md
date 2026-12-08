@@ -7,9 +7,8 @@ import, no `compiled_plugins:` entry, no go.mod require — the boundary-law def
 a plugin reaches the kernel by resolving into an envelope a mechanism consumes).
 `compiled_plugins:` (in-proc baking INTO the charly binary) is a per-charly-build choice for
 CURATED kernel-adjacent builtins only; every existing entry is migration inventory toward
-external, so author placement-agnostic (F8) and ship external first. The `source: builtin`
-linkage form on a candy manifest is LEGACY (it asserts the provider is compiled into the
-binary that loads it); new candies declare the external github-ref `source:` form.
+external, so author placement-agnostic (F8) and ship external first. The `source:` linkage form has one home:
+`authoring-builtin-linkage.md`.
 
 ## One Provider, transport-invisible
 
