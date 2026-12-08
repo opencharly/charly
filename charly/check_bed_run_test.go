@@ -24,9 +24,8 @@ import (
 // this split question).
 
 // TestBeds_DerivesFromDisposableDeploys asserts the R10 bed set is derived
-// from the `disposable: true` deploys in the Deploy map (the separate kind:check
-// block was removed — a bed IS a disposable deploy); a non-disposable deploy is
-// NOT a bed.
+// from the `disposable: true` deploys in the Deploy map — a bed IS a disposable
+// deploy; a non-disposable deploy is NOT a bed.
 func TestBeds_DerivesFromDisposableDeploys(t *testing.T) {
 	uf := &spec.UnifiedFile{
 		Deploy: map[string]spec.DeployNode{

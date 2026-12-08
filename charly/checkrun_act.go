@@ -38,10 +38,8 @@ import (
 // "resolved-project"-built deploykit.Generator's EmitTasks) AND the reverse-channel
 // RunHostStep handler (plugin_executor_reverse.go) that every out-of-process deploy
 // plugin's kit.WalkPlans drives an act-`plugin:` OpStep through — the local/vm/pod
-// deploy targets' actual act-emit path today (the former in-proc renderOpCommand
-// wrapper calling this same seam directly was a dead-code-radical-removal-batch
-// deletion — every deploy target is out-of-process now, so there is no more in-proc
-// deploy caller; RunHostStep's case *spec.OpStep below reaches this identical
+// deploy targets' actual act-emit path (every deploy target is out-of-process;
+// RunHostStep's case *spec.OpStep below reaches this identical
 // seam) — so a state-provision verb provisions identically whether run live, baked
 // into an image, or applied at deploy (R3).
 //
