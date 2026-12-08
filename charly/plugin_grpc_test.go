@@ -17,7 +17,7 @@ import (
 	"github.com/opencharly/spec/transport"
 )
 
-// testVerbProvider is an in-proc Provider used to exercise the gRPC contract.
+// testVerbProvider is an in-proc Provider that exercises the gRPC contract.
 type testVerbProvider struct{ word string }
 
 func (p testVerbProvider) Reserved() string     { return p.word }

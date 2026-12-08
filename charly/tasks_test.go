@@ -53,8 +53,7 @@ func TestTaskKind_Valid(t *testing.T) {
 // exercise deploykit.* directly now, no core Generator/Config needed. The
 // EmitTasks ORCHESTRATOR tests (TestEmitTasks_UserCoalescing / _CommandEmitsRun /
 // _UserSwitches / _OrderPreserved / _ParentDirAutoInsert / _ParentDirSuppressedWhenDeclared
-// / _WriteStagesContent) + the plugin-verb DISPATCH tests moved there too in
-// #55 cone-render Unit A (the production-dead charly toDeploykit() wrapper was deleted).
+// / _WriteStagesContent) + the plugin-verb dispatch tests live there too.
 
 // --- Validator ---
 //

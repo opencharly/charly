@@ -2,11 +2,10 @@ package main
 
 // retired_build_selector_test.go — the retired BUILDER SELECTOR (opencharly/charly#1087).
 //
-// `CHARLY_BUILD_ENGINE` was retired from the contract when the image builder became
-// BuildKit: `EngineConfig.Build`, `ResolvedRuntime.BuildEngine` and the
-// `CHARLY_BUILD_ENGINE` key are gone from `spec/hostenv`, and a leftover `engine.build`
-// is INERT (spec/hostenv/retired_build_selector_test.go pins that). Setting the variable
-// now changes nothing.
+// `CHARLY_BUILD_ENGINE` is not part of the contract: the image builder is BuildKit, so
+// `EngineConfig.Build`, the resolved runtime's build-engine field and the `CHARLY_BUILD_ENGINE`
+// key are absent from `spec/hostenv`, and a leftover `engine.build` is inert
+// (spec/hostenv/retired_build_selector_test.go pins that). The variable changes nothing on its own.
 //
 // The Go-level arms pin the CONTRACT. This file pins the SURFACE: the retired knob's NAME
 // must not survive in this repo's own example/config surfaces, where a user copies it into
@@ -21,7 +20,7 @@ package main
 //
 // The sweep reads the repo's TRACKED files, and it derives that set from the INDEX.
 // The modes that are EXEMPT from that set live in ONE committed file —
-// `scripts/tracked-files.txt` — so the exemptions have ONE home (R2). A copy of the
+// `scripts/tracked-files.txt` — so the exemptions have ONE home. A copy of the
 // LIST here would be a second list, and two lists drift. The rule file's own header
 // specifies its grammar; read it there, never copy it here. The
 // sweep reads each tracked path's CONTENT from disk, so a change that is
@@ -61,7 +60,7 @@ func repoRootFromModule(t *testing.T) string {
 
 // trackedFilesRule returns the index modes that are EXEMPT from this repository's
 // tracked-file set. They come from ONE committed file — `scripts/tracked-files.txt` —
-// so the exemptions have ONE home (R2). Each reader parses the file in its own language; the rule file's own
+// so the exemptions have ONE home. Each reader parses the file in its own language; the rule file's own
 // header specifies its grammar.
 func trackedFilesRule(t *testing.T, root string) map[string]bool {
 	t.Helper()
