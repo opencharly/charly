@@ -15,8 +15,8 @@ func TestGPUPrereqMissing(t *testing.T) {
 		"nvidia-gpu": {Gpu: &spec.ResolvedGpuSelector{Vendor: "0x10de"}},
 		"test-lock":  {}, // a non-GPU arbitration token
 	}
-	// VFIOGpu is flattened (SDD conversion) — spread via the shared
-	// spec.NewVFIOGpu constructor instead of the former embedded-field literal.
+	// VFIOGpu is flattened (SDD conversion): spread via the shared
+	// spec.NewVFIOGpu constructor.
 	nvidiaHost := func() spec.VFIOReport {
 		return spec.VFIOReport{GPUs: []spec.VFIOGpu{spec.NewVFIOGpu(spec.VFIOPCIDevice{VendorID: "0x10de"})}}
 	}

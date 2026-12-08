@@ -221,10 +221,6 @@ func TestEmbeddedBuildersAuthorNoInstallBehaviour(t *testing.T) {
 	}
 }
 
-// ResolveFormatConfigData tests removed — the helper was deleted as part of
-// the unified-cutover (format_config: field replaced by charly.yml's
-// includes: mechanism).
-
 func TestLoadBuildConfigForImageFallback(t *testing.T) {
 	// Post-unified-cutover there is no per-image / per-default fallback — the
 	// unified loader reads charly.yml in the project directory. This test
