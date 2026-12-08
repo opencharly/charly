@@ -12,19 +12,15 @@ import (
 //
 // The validate ENGINE lives in the compiled-in candy/plugin-box, which fetches the error-tolerant
 // resolved-project envelope from candy/plugin-build's `build:project` word (ops.OpValidate) and runs
-// every rule over it. Until K-wave 2 cone R1 unit B this file ALSO served a fat
-// `validate-project-checks` HostBuild seam that RE-LOADED the project host-side (LoadConfig +
-// projectLoad.scanCandies + LoadUnified + ApplyDiscover) purely so the host could run three
-// validators — the CUE-schema conformance pair and the remote-candy check — over data the plugin
-// already held. That was the boundary law's named RE-DERIVATION pattern: the host re-deriving
-// project data the plugin owns.
+// every rule over it. This file serves no `validate-project-checks` HostBuild seam:
+// re-loading the project host-side (LoadConfig +
+// projectLoad.scanCandies + LoadUnified + ApplyDiscover) would be the boundary law's named
+// RE-DERIVATION pattern — the host re-deriving project data the plugin owns.
 //
-// The justification for it ("those validators need the HOST's spliced cross-plugin CUE schema, a
-// live non-marshalable cue.Value graph") was REFUTED — every CUE entry point they call is a FREE
-// FUNCTION in sdk/loaderkit, which has owned its own compiled schema since cone R1 ruling 1, and
-// the ProjectLoader methods the host called were bare forwards to exactly those functions. So all
-// three validators live in candy/plugin-box (validate_schema_rules.go), which already imports
-// loaderkit; there is no charly/validate.go.
+// Every CUE entry point those validators call is a FREE FUNCTION in sdk/loaderkit, which owns its
+// own compiled schema, and the ProjectLoader methods are bare forwards to exactly those functions —
+// so all three validators live in candy/plugin-box (validate_schema_rules.go), which already
+// imports loaderkit; there is no charly/validate.go.
 //
 // What genuinely cannot follow them is the provider REGISTRY — a kernel M-mechanism. So this file
 // keeps one seam whose entire job is to answer registry questions: the plugin enumerates the words
