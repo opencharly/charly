@@ -7,11 +7,11 @@ import (
 )
 
 // TestUnresolvedDeployTargetError distinguishes an UNKNOWN target word (a typo) from a KNOWN
-// substrate whose out-of-process provider is merely not connected — the conflation that misdirected
-// the check-k3s-vm RCA (both used to read "unknown target %q").
+// substrate whose out-of-process provider is merely not connected — the two states read
+// different texts, never one shared "unknown target %q".
 //
-// The ref-based-del discriminator tests (TestPodDeploymentArtifactExists / TestResolveDelNode)
-// moved to candy/plugin-fleet/del_resolve_test.go with the del resolution (K-wave 2 cone R2 bank C).
+// The ref-based-del discriminator tests live in candy/plugin-fleet/del_resolve_test.go with the
+// del resolution.
 func TestUnresolvedDeployTargetError(t *testing.T) {
 	// A known substrate word whose provider isn't connected → the not-connected text.
 	known := unresolvedDeployTargetError("my-vm", "vm").Error()
