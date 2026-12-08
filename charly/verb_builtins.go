@@ -19,25 +19,24 @@ import (
 //     via the candy's own StepProvider.MaterializeStep — package main keeps the
 //     load-bearing Reverse()); file/user/unix_group/
 //     kernel-param/mount are ProvisionActors; `command` is the install-task emitCmd branch.
-//   - NO compiled-in live-container verb remains: `wl` (the last one) externalized into
-//     candy/plugin-wl, an out-of-process plugin (below). After it externalized, the
-//     compiled-in live-verb seam was deleted (the live-verb externalization orphaned it);
-//     every live-container verb now dispatches out-of-process via invokeVerbProvider.
+//   - NO compiled-in live-container verb is in this set: `wl` is served out-of-process by
+//     candy/plugin-wl (below); every live-container verb dispatches out-of-process via
+//     invokeVerbProvider, and no in-core live-verb seam exists.
 // All relocated verbs are absent from builtinProviderInstances + the `providers:` manifest;
 // they dispatch identically through providerRegistry. kube/spice are the two
 // out-of-process external-charly-verbs (below).
 
 // kube is NOT a built-in verb — it is an EXTERNAL-CHARLY-VERB served out-of-process by
 // candy/plugin-kube (the third dep-shed: the client-go + apimachinery stack
-// left charly's core go.mod). It keeps its `kube:` discriminator + modifiers on core #Op
+// lives outside charly's core go.mod). It keeps its `kube:` discriminator + modifiers on core #Op
 // (authoring unchanged) but is NOT a CheckVerbProvider, so it dispatches via
 // invokeVerbProvider (the else-branch in runOne) once the loader registers its grpcProvider
 // — never through this in-proc set. The plugin self-resolves any --cluster profile to a
-// concrete kubeconfig context itself now (K-wave W3a A3-phase-2, self-loading the project via
+// concrete kubeconfig context itself (self-loading the project via
 // sdk/loaderkit.ResolveKubernetesEntityViaExecutor); the same plugin's clientcmd-backed k3s
-// post-provision finalization (kubeconfig rewrite + merge) is reached PEER-TO-PEER now too —
+// post-provision finalization (kubeconfig rewrite + merge) is reached PEER-TO-PEER too —
 // candy/plugin-fleet's k3sPostProvision (secrets_artifacts.go) InvokeProviders verb:kube
-// directly, replacing the former core registry-dance seam this comment used to name.
+// directly.
 
 // spice is NOT a built-in verb — it is an EXTERNAL-CHARLY-VERB served out-of-process by
 // candy/plugin-spice (the fourth dep-shed: the upstream SPICE wire client library + its
