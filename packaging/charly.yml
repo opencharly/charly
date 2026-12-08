@@ -94,7 +94,7 @@ charly:
                       key: "https://opencharly.github.io/charly-arch/charly.gpg"
                       siglevel: Required DatabaseOptional
         # The `packaging:` section is the native-package metadata source for
-        # `charly generate-packages` (sdk/packagekit): the per-distro package repos
+        # `charly release-package` (sdk/packagekit): the per-distro package repos
         # (charly-arch/fedora/ubuntu/debian) download this candy's
         # charly.yml from the release and pass it to the plugin as --candy. The deps
         # were transcribed from the three legacy pkg/* files (arch PKGBUILD, fedora
@@ -103,7 +103,7 @@ charly:
         # is a plain package name. The charly binary is installed from the published
         # per-distro package repos (charly-{arch,fedora,ubuntu,debian})
         # via the distro: repo: + package: entries above — the same repos the
-        # generate-packages plugin (sdk/packagekit) builds from this section.
+        # release-package plugin (sdk/packagekit) builds from this section.
         packaging:
             name: charly
             description: The OpenCharly CLI — The Agentic DevOps Factory for you and your hive.

@@ -2,7 +2,7 @@ package main
 
 // packaging_test.go — the charly candy's `packaging:` section
 // (packaging/charly.yml) is the single source of truth for native-package
-// metadata: `charly generate-packages` (sdk/packagekit) reads ONLY it, and the
+// metadata: `charly release-package` (sdk/packagekit) reads ONLY it, and the
 // per-distro package repos pass it to the plugin as --candy. The three legacy
 // pkg/* files (arch PKGBUILD, fedora spec, debian control) were removed with the
 // nFPM cutover, so this file asserts (a) the section parses into the

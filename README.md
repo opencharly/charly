@@ -64,7 +64,7 @@ flowchart LR
 | **Test & verify** | More than 60 check verbs for files, ports, HTTP, browsers, Wayland/VNC desktops, clusters and more; agent-graded steps for what a regex can't judge | `check box` `check live` `check run` · `cdp` `wl` `vnc` `kube` |
 | **Agents** | MCP server, daemon-free agent sessions over local/SSH/gRPC, TUI, tmux terminals, pipelines, PR review, a skill marketplace | `mcp serve` `agent` `tui` `pipeline` `review` |
 | **Desktops & devices** | Desktop themes and sessions, streaming hosts, GPU udev rules, eBPF readiness | `theme` `session` · `udev` `bpf` |
-| **Packaging** | Signed native packages for four distro families; turn any candy's `packaging:` into deb/rpm/pacman | `generate-packages` |
+| **Packaging** | Signed native packages for four distro families; turn any candy's `packaging:` into deb/rpm/pacman | `release-package` |
 
 The reference pages on [opencharly.ai](https://opencharly.ai/reference/providers/) are generated from
 the same sources, at the charly commit the site pins.

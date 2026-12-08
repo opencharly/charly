@@ -13,7 +13,7 @@
 # `GOWORK=off go build` and generates its `.providers` manifest via
 # `charly __plugin-providers <candy-dir>`, then publishes the tarball the distro
 # repos' packaging workflows bake into /usr/lib/charly/plugins. The `charly
-# generate-packages` plugin (sdk/packagekit) reads the `packaging:` section of
+# release-package` plugin (sdk/packagekit) reads the `packaging:` section of
 # charly's packaging metadata (`packaging/charly.yml`) to select each variant's plugin
 # set, and `charly/packaging_test.go` asserts the variant sets cover exactly
 # these plugins.

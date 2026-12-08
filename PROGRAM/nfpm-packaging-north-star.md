@@ -12,7 +12,7 @@ task-vs-north-star conflict a teammate stops and asks, never resolves locally.
 Replace the `pkg/` packaging workflow (three `pkg/*` git submodules + the containerized
 `charly box pkg` verb + the localpkg source-build machinery) with:
 
-1. An **external `charly generate-packages` plugin** (nFPM-based) — the single packaging
+1. An **external `charly release-package` plugin** (nFPM-based) — the single packaging
    engine for all nFPM formats, driven by the `packaging:` section of the charly candy's
    `charly.yml`. The plugin is the command surface only; every nFPM/parsing/variant/
    optdepends function lives in `sdk/packagekit` (shared with the sdk's localpkg
@@ -58,7 +58,7 @@ Replace the `pkg/` packaging workflow (three `pkg/*` git submodules + the contai
 - [x] **The `packaging:` section** — the charly candy's `packaging/charly.yml` (this repo)
       / `layer-charly/charly.yml` (its standalone repo) now declares it (the `--candy`
       metadata input the distro workflows pass to the plugin); the localpkg machinery
-      builds from it via the `charly generate-packages` plugin (sdk/packagekit).
+      builds from it via the `charly release-package` plugin (sdk/packagekit).
 - [x] **Phase 2 — the 6 distro repos** (each independently; consume the released binary +
       baked plugin + the `packaging:` section). All 6 published their first release
       (`v2026.227.1426`) and their install-tests pass from the live Pages repos; the arch
@@ -84,7 +84,7 @@ Replace the `pkg/` packaging workflow (three `pkg/*` git submodules + the contai
       C6 sweep is clean — every surviving mention of a removed identifier is prose
       describing the removal, which C6 permits.
 - [x] **Phase 3 remainder — the superproject shim.** `tools/generate-packages/` declares the
-      external `charly generate-packages` plugin to the superproject: a thin re-export module
+      external `charly release-package` plugin to the superproject: a thin re-export module
       (charly.yml + `cmd/serve` + `go.mod` `require`) under a discovered candy.
 
       The prescan walks `discover:` paths only, so the word enters the CLI grammar without any
@@ -106,7 +106,7 @@ Replace the `pkg/` packaging workflow (three `pkg/*` git submodules + the contai
    no other metadata resource.
 4. **Baked plugin in the distro workflows.** Each distro workflow installs the released
    charly binary + the prebuilt plugin (binary + `.providers` in
-   `/usr/lib/charly/plugins/`), then runs `charly generate-packages` project-less via
+   `/usr/lib/charly/plugins/`), then runs `charly release-package` project-less via
    `discoverBakedPluginWords` — no charly.yml, no Go toolchain, no network fetch of
    plugin source, deterministic.
 5. **A variant naming a plugin absent from the `--plugins` dir fails loudly** (C5 — never

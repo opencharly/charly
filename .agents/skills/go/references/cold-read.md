@@ -43,7 +43,7 @@ the run.
 
 ## The image needs a runtime OS tool (e.g. `socat`)
 **Must:** add it to the charly candy's `packaging:` section (`packaging/charly.yml`
-`packaging.formats.*.depends`), the source the `charly generate-packages` plugin reads
+`packaging.formats.*.depends`), the source the `charly release-package` plugin reads
 (`sdk/packagekit`), so a fresh install on any host gets it.
 **Must not:** install it by hand on one host; add a per-host step to compensate.
 
