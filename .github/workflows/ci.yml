@@ -22,10 +22,10 @@ permissions:
   contents: read
 
 # A newer push to the same ref supersedes the older suite. The fleet is EIGHT fixed
-# slots shared by every repository; without this, four pushes to one PR branch ran four
-# full suites within 18 minutes (measured 2026-12-08), each holding a slot for ~10
-# minutes. `github.ref` is stable across pushes to one PR (refs/pull/<n>/merge) and is
-# the branch itself on `push`, so a newer tree always supersedes the older one.
+# slots shared by every repository, and a superseded head's run is not the current
+# head's gate: cancelling it keeps the fleet for the head a reader is waiting on.
+# `github.ref` is stable across pushes to one PR (refs/pull/<n>/merge) and is the branch
+# itself on `push`, so a newer tree always supersedes the older one.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

@@ -72,7 +72,7 @@ permissions:
 # every release; with `cancel-in-progress: false` a newly queued run cancels the one
 # already PENDING, which would leave that tag without a release. The merge-burst overlap
 # is removed by making each build fast instead: the plugin clones and builds below run in
-# parallel (the serial step measured 264 s on its own).
+# parallel.
 
 jobs:
   build:
@@ -153,8 +153,8 @@ jobs:
           set -euo pipefail
           mkdir -p bin/plugins .plugin-src
           grep -vE '^[[:space:]]*(#|$)' scripts/host-command-plugins.txt > "$RUNNER_TEMP/plugins.txt"
-          # Each welded plugin lives in its OWN repo since the candy de-submodule
-          # cutover; clone it at its pinned tag and build the candy from there.
+          # Each welded plugin lives in its OWN repo; clone it at its pinned tag and
+          # build the candy from there.
           cat > "$RUNNER_TEMP/clone-plugin.sh" <<'SH'
           set -eu
           spec="$1"; p="${spec%@*}"; ref="${spec#*@}"
@@ -176,8 +176,9 @@ jobs:
           ./bin/charly-linux-amd64 __plugin-providers ".plugin-src/$p/candy/$p" > "bin/plugins/$p.providers"
           SH
           # FOUR AT A TIME, not twelve in series: the clones are network-bound and the
-          # builds are the step's 264 s. Four keeps each `go build`'s own parallelism
-          # within the VM's shared 16 vCPU while co-tenant runners still have room.
+          # builds dominate the step's wall clock. Four keeps each `go build`'s own
+          # parallelism within the VM's shared 16 vCPU while co-tenant runners still
+          # have room.
           xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/clone-plugin.sh" < "$RUNNER_TEMP/plugins.txt"
           xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/build-plugin.sh" < "$RUNNER_TEMP/plugins.txt"
           xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/providers-plugin.sh" < "$RUNNER_TEMP/plugins.txt"
