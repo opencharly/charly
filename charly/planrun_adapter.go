@@ -81,8 +81,8 @@ func (c *hostCheckCarrier) MCPProvide() []spec.CandyMCPProvide { return c.mcpPro
 
 // opEffectiveContexts returns the op's resolved execution contexts: an explicit
 // Context wins, else the verb's VerbCatalog default, else nil. The do-mode/context
-// grammar the plan walk consults — relocated from checkspec.go (K-wave 2 cone R4) to
-// sit beside hostVerbResolver, the other half of this grammar seam (see below).
+// grammar the plan walk consults sits beside hostVerbResolver, the other half of this
+// grammar seam (see below).
 func opEffectiveContexts(c *spec.Op) []spec.ExecContext {
 	if len(c.Context) > 0 {
 		out := make([]spec.ExecContext, 0, len(c.Context))
@@ -171,5 +171,4 @@ func (h *hostVerbResolver) RunProvisionAct(ctx context.Context, op *spec.Op, ver
 // plan drive: the deploy-scope check DRIVE runs
 // PLUGIN-SIDE (command:check OpVerifyChecks), where candy/plugin-check's pluginVenueResolver +
 // members.go rebuild the cross-deployment resolution over the check reverse channel. The core
-// liveTargetResolver/resolveHostVars cluster it wrapped (charly/check_members.go) went dead with it
-// and was removed in the same cutover.
+// venue-resolution cluster lives nowhere in charly.

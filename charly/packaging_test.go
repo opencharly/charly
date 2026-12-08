@@ -3,12 +3,11 @@ package main
 // packaging_test.go — the charly candy's `packaging:` section
 // (packaging/charly.yml) is the single source of truth for native-package
 // metadata: `charly release-package` (sdk/packagekit) reads ONLY it, and the
-// per-distro package repos pass it to the plugin as --candy. The three legacy
-// pkg/* files (arch PKGBUILD, fedora spec, debian control) were removed with the
-// nFPM cutover, so this file asserts (a) the section parses into the
+// per-distro package repos pass it to the plugin as --candy. There are no pkg/*
+// PKGBUILD/spec/control files; this file asserts (a) the section parses into the
 // spec.Packaging type with every entry a plain package name, (b) the variant
 // plugin sets are exactly the welded plugins the release workflow publishes
-// (now 12, incl. plugin-review + plugin-pipeline), and (c) the systemd: unit
+// (12, incl. plugin-review + plugin-pipeline), and (c) the systemd: unit
 // section the package ships (the systemd-started charly MCP server's units) while
 // asserting the retired config: section is NOT reintroduced — spec#183 dropped the
 // system-wide /etc/charly/charly.yml project from the package config).
@@ -397,8 +396,7 @@ func readWeldedPlugins(t *testing.T) map[string]bool {
 // declare the charly package + a signed repo entry for every distro the
 // release workflow publishes (debian, ubuntu, fedora, arch). The
 // distro repo install is the canonical binary source for box compositions
-// (the baked `copy: bin/charly` step was removed with the repo-install
-// cutover); a box composing the candy without these entries would have no
+// (there is no baked `copy: bin/charly` step); a box composing the candy without these entries would have no
 // charly binary. Fails without the distro-repo change.
 func TestDistroRepoInstallDeclared(t *testing.T) {
 	data, err := os.ReadFile(candyCharlyYML)
