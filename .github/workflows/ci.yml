@@ -21,8 +21,8 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same ref supersedes the older suite. The fleet is EIGHT fixed
-# slots shared by every repository, and a superseded head's run is not the current
+# A newer push to the same ref supersedes the older suite. The fleet is sixteen fixed
+# slots (four hosts, four listeners each) shared by every repository, and a superseded head's run is not the current
 # head's gate: cancelling it keeps the fleet for the head a reader is waiting on.
 # `github.ref` is stable across pushes to one PR (refs/pull/<n>/merge) and is the branch
 # itself on `push`, so a newer tree always supersedes the older one.

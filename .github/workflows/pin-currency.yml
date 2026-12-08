@@ -38,9 +38,9 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same PR supersedes the older check. The fleet is EIGHT fixed slots
-# shared by every repository; a superseded pin check is pure duplicate work and holds a
-# slot that a PR's real checks are queued behind.
+# A newer push to the same PR supersedes the older check. The fleet is sixteen fixed slots
+# (four hosts, four listeners each) shared by every repository; a superseded pin check is pure
+# duplicate work and holds a slot that a PR's real checks are queued behind.
 concurrency:
   group: pin-currency-${{ github.ref }}
   cancel-in-progress: true
