@@ -5,22 +5,22 @@ import (
 )
 
 // load_executor_host.go — Unit C of the K1-LOADER RELOCATION: the COMPILED-IN, TYPED placement of
-// loaderkit.LoaderExecutor. charly.LoadUnified no longer hand-builds a loaderkit.LoadSeams from its
-// host functions; instead it drives loaderkit.LoadUnified through loaderkit.LoadSeamsFromExecutor
+// loaderkit.LoaderExecutor. charly.LoadUnified does not hand-build a loaderkit.LoadSeams from its
+// host functions; it drives loaderkit.LoadUnified through loaderkit.LoadSeamsFromExecutor
 // over this hostLoaderExecutor — the SAME seam constructor a genuine out-of-module PLUGIN uses
-// (candy/plugin-fleet's execLoaderExecutor, the Unit D witness), but reaching each registry-/
+// (candy/plugin-fleet's resolveTreeViaLoader — the out-of-module witness), but reaching each registry-/
 // host-coupled step by calling the host function DIRECTLY (zero marshal, U3). The typed
 // LoaderExecutor interface is what makes that free: a compiled-in placement pays no envelope tax,
 // exactly like the ProjectWalker / Materializer typed seams (spec/loader_seam.go).
 //
 // FLOOR (#118 P15): this is the HOST'S OWN loader-entry seam — the permanent typed LoaderExecutor the
-// floored LoadUnified entry (loader_threaded.go, since config.go/unified.go were deleted) drives loaderkit through so the HOST can load its own
+// floored LoadUnified entry (loader_threaded.go) drives loaderkit through so the HOST can load its own
 // charly.yml (a plugin host must read its own config to bootstrap; that never leaves core). It is the
 // host half of the loader-seam M-mechanism, the same class as the floored host_build_loader_floor.go
 // permanent legs. The loaderkit
 // import is the SAME shared P16b import-purity concern that load entry carries, tracked separately;
-// it does not make this file transitional (the earlier "deleted at GREEN" framing predated the
-// config/unified floor decision that keeps the host's own loader entry permanent).
+// it does not make this file transitional: the config/unified floor decision keeps the host's own
+// loader entry permanent.
 type hostLoaderExecutor struct{}
 
 // LoaderThreaded returns the CURRENT registry-derived snapshot — called FRESH at each DATA-seam
