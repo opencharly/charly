@@ -37,7 +37,7 @@ deploy/check exactly like a builtin (the folded member goes through the SAME `va
 channel that externalizes the structural kind decoders: **the deploy-substrate kinds
 pod/vm/kubernetes/local (C2-substrate, candy/plugin-substrate — one provider serving all of them)** and
 **the LAST one, the `candy` box⊻layer factory (C2-candy, candy/plugin-candy-kind)** — both COMPILED-IN. The
-targetless `group:` kind is removed (`spec/schema/deploy.cue`); its members unroll onto the substrate node. The substrate consumer's TEMPLATE-map fold
+`group:` kind has no target (`spec/schema/deploy.cue`); its members unroll onto the substrate node. The substrate consumer's TEMPLATE-map fold
 arm: a substrate node in standalone-TEMPLATE shape (a bare `vm:`/`pod:` — no from:/image:, no members) folds
 into the typed map `uf.Pod`/`uf.VM`/`uf.Kubernetes`/`uf.Local`, alongside the deploy-shape fold into
 `uf.Deploy`; candy folds into `uf.Box` (image) / `uf.Candy` (layer). So EVERY authoring kind is plugin-served:
@@ -65,8 +65,8 @@ Reference (out-of-process-only): `candy/plugin-example-structkind` (decodes depl
 `op.Params`, attaches host-threaded members); the host fold is `runPluginKind` (`/charly-internals:go`); the
 byte-equivalence witness is `TestExternalStructKind_StructuralDecode`. A structural kind with no deploy traits is
 targetless by construction (the loader sets a node's target from its kind's deploy traits), so it can be loaded and
-folded but never deployed: DESIGN admits no targetless node (spec#105). Its former runtime bed `check-structkind` was
-retired for that reason (opencharly/charly#1348).
+folded but never deployed: DESIGN admits no targetless node. A targetless kind has no
+runtime bed.
 
 **Rich-value variant (C2-substrate + C2-candy — the HOST-pre-decode+ECHO case).** The `op.Params`-decode above
 works for a kind whose value is SCALAR-simple (group's `#GroupInput`). The substrate kinds
@@ -109,7 +109,7 @@ See "Authoring an external COMMAND plugin" below.
   the peer in the registry and Invokes it on the caller's behalf (threading the SAME venue executor into an
   out-of-process target over a nested broker — the host is the dispatch broker, since it owns the registry);
   and `HostBuild(kind, spec)` — the host runs the registered host-builder for `kind` — registered kinds
-  today (the count drifts per cone; `git grep 'registerHostBuilder(' charly/*.go` resolving the registered builder-kind constants is the authoritative list). The build/render-relevant ones: the `buildengine-*` kinds (`buildengine-prep` et al. — the thin host shards the candy's plugin-side build-engine resolve reaches: the local scan, the registry plugin connect, and the render-seam-floor cache populate; there is no fat `build-prep`/`build_resolve_host.go` seam: its loader+prep+envelope+drive-model resolve all live plugin-side), `render-seam` (the #67 render's host-coupled seams: RenderService,
+  (each `registerHostBuilder` call registers one; `/charly-internals:go` maps them to their constants). The build/render-relevant ones: the `buildengine-*` kinds (`buildengine-prep` et al. — the thin host shards the candy's plugin-side build-engine resolve reaches: the local scan, the registry plugin connect, and the render-seam-floor cache populate; there is no fat `build-prep`/`build_resolve_host.go` seam: its loader+prep+envelope+drive-model resolve all live plugin-side), `render-seam` (the #67 render's host-coupled seams: RenderService,
   builder resolves, ValidateEgress, EmitPluginOp, localpkg). `bake_plugin:` baking is INLINE via `deploykit.EmitBakedPlugins` (no `bake-plugins` host-builder exists: no HostBuild is used). The rest: `overlay`
   (the pod overlay build), `step-emit` (host-coupled step fragments), `plugin-binary`
   (the F10 plugin host build), `cli` (run-any-charly-command

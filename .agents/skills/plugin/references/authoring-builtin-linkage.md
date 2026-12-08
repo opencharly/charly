@@ -1,9 +1,8 @@
 ## The builtin linkage form
 
-A provider's Go lives in its candy's module; the charly module carries none. `source: builtin` is the
-legacy linkage form for a candy whose provider is compiled into the charly binary
-(`compiled_plugins:` generation falls back to it); a new candy declares the external github-ref
-`source:` form. Every builtin is such a candy: `examplerunverb` is
+A provider's Go lives in its candy's module; the charly module carries none. `source: builtin` is the linkage form for a candy whose provider is compiled into the binary that
+loads it (`compiled_plugins:` generation falls back to it); a new candy declares the external
+github-ref `source:` form. Every builtin is such a candy: `examplerunverb` is
 `candy/plugin-examplerunverb/`, guarded by `charly/plugin_examplerunverb_relocated_test.go`.
 
 Every builtin today is ONE of the two CANDY forms below — a candy COMPILED IN via `compiled_plugins:`
