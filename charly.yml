@@ -3480,48 +3480,20 @@ check-r10-stage-race:
                     command: "echo marker-from-A > /home/fedora/stage-marker"
                   context: [runtime]
 
-# docs — the docs-site generation CONFIG entity for this repo (the #DocsConfig
-# contract, spec/schema/docs.cue): everything `charly docs generate` needs,
-# declared in the repo's charly.yml. The docs kind word routes on the generic
-# #Node spine — a non-directive top-level key (NO spec.DocDirectives entry,
-# asserted by the spec round-trip tests), surfaced by the candywalk projection
-# exactly like skill:/hook:/marketplace: entities and decoded into the generated
-# spec.DocsConfig type. The compiled corpus resolves from its go.mod pins;
-# candy/docs-sources supplies explicitly pinned additional documentation sources.
-# The output.hand_authored roots are the trees the generated reference pages splice into.
+# docs — the documentation-site node for this repo (the #Doc contract,
+# spec/schema/doc.cue): what `charly docs generate` reads from the repo's
+# charly.yml. The doc kind word routes on the generic #Node spine — a
+# non-directive top-level key, surfaced by the candywalk projection exactly like
+# skill:/hook:/marketplace: entities and decoded into the generated spec.Doc type.
+# Every field is at its schema default except the projections this site emits and
+# the hand-authored trees the generated reference pages sit beside.
 docs:
-    docs:
-        # sources — where the reference documentation is GENERATED from.
-        sources:
-            # compiled — the plugins compiled INTO this charly binary. The paths
-            # are the schema defaults (this repo's own charly.yml + go.mod).
-            compiled:
-                enabled: true
-                compiled_plugins_path: charly/charly.yml
-                go_mod_path: charly/go.mod
-            # Bare names resolve newest tags independently of walked candy pins.
-            # Keep these empty: additional sources have one pin of record in
-            # candy/docs-sources/charly.yml, discovered by the documentation walk.
-            release_repos: []
-            extra_repos: []
-        # marketplace — the marketplace repo layout the reference pages link to
-        # (default path).
-        marketplace:
-            path: marketplace
-        # projections — the reference projections the generator emits (schema
-        # defaults on; a page set is generated only when its toggle is set).
-        projections:
-            recipes: true
-            cli: true
-            providers: true
-            candy: true
-            box: true
-            plugin: true
-            landing: true
-        # output — the hand-authored doc tree the generated pages are spliced
-        # into (the generator leaves non-owned trees untouched).
-        output:
-            hand_authored: [dock, drawing-office, forge, inspection, perimeter, shipping, operator, machine-shop, media-room]
+    doc:
+        description: |-
+            The generated half of the opencharly.ai documentation site, projected from this
+            repository's skills, commands, reserved words, candies, boxes and plugins.
+        projection: [recipe, cli, registry, candy, box, plugin, landing]
+        hand_authored: [dock, drawing-office, forge, inspection, perimeter, shipping, operator, machine-shop, media-room]
 
 # This bed exercises documentation discovery, not host installation. Its only
 # writes are retained generation inputs, caches and output below .check/.

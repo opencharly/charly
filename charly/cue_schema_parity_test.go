@@ -118,10 +118,10 @@ func TestBaseSchemaImportMatchesConcatenation(t *testing.T) {
 
 // TestBaseSchemaParityDetectsAMissingFile proves the comparison above can FAIL, and does so on the
 // failure this cutover is most exposed to: the package loader silently excluding a file. The
-// module instance is composed with `docs.cue` removed from the overlay and compared against the
+// module instance is composed with `doc.cue` removed from the overlay and compared against the
 // full concatenation; the difference must be reported.
 func TestBaseSchemaParityDetectsAMissingFile(t *testing.T) {
-	const dropped = "docs.cue"
+	const dropped = "doc.cue"
 
 	overlay, err := specModuleOverlay()
 	if err != nil {

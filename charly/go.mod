@@ -37,7 +37,7 @@ require (
 	github.com/opencharly/plugin-file/candy/plugin-file v0.2026341.1345
 	github.com/opencharly/plugin-fleet/candy/plugin-fleet v0.2026341.1246
 	github.com/opencharly/plugin-gpu/candy/plugin-gpu v0.2026341.1418
-	github.com/opencharly/plugin-harness-kind/candy/plugin-harness-kind v0.2026341.1247
+	github.com/opencharly/plugin-harness-kind/candy/plugin-harness-kind v0.2026341.1753
 	github.com/opencharly/plugin-http/candy/plugin-http v0.2026341.1247
 	github.com/opencharly/plugin-init/candy/plugin-init v0.2026341.1247
 	github.com/opencharly/plugin-installstep/candy/plugin-installstep v0.2026341.1220
@@ -68,7 +68,7 @@ require (
 	github.com/opencharly/plugin-unix-group/candy/plugin-unix-group v0.2026341.1408
 	github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1330
 	github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026341.1434
-	github.com/opencharly/sdk v0.2026341.2322
+	github.com/opencharly/sdk v0.2026342.243
 	golang.org/x/term v0.45.0
 	google.golang.org/grpc v1.83.2
 	gopkg.in/yaml.v3 v3.0.1
@@ -142,7 +142,7 @@ require (
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect
 	github.com/oklog/run v1.1.0 // indirect
 	github.com/opencharly/plugin-task/candy/plugin-task v0.2026340.613-0.20261207113238-3893d60c4d18
-	github.com/opencharly/spec v0.2026341.918
+	github.com/opencharly/spec v0.2026342.143
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/protocolbuffers/txtpbfmt v0.0.0-20260217160748-a481f6a22f94 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
