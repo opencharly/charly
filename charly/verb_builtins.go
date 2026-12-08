@@ -27,7 +27,7 @@ import (
 // out-of-process external-charly-verbs (below).
 
 // kube is NOT a built-in verb — it is an EXTERNAL-CHARLY-VERB served out-of-process by
-// candy/plugin-kube (the third dep-shed: the client-go + apimachinery stack
+// candy/plugin-kube (the client-go + apimachinery stack
 // lives outside charly's core go.mod). It keeps its `kube:` discriminator + modifiers on core #Op
 // (authoring unchanged) but is NOT a CheckVerbProvider, so it dispatches via
 // invokeVerbProvider (the else-branch in runOne) once the loader registers its grpcProvider

@@ -1,7 +1,7 @@
 package main
 
 // substrate_template_resolve.go — the HOST side of the local + vm substrate
-// TEMPLATES (the substrate-template de-type, Cutover I): resolveLocalViaPlugin and
+// TEMPLATES: resolveLocalViaPlugin and
 // resolveVmViaPlugin hand a template body to candy/plugin-substrate's ops.OpResolve
 // and return its projection (spec.ResolvedLocal / spec.ResolvedVm). The kernel stores
 // local:/vm: template bodies opaquely (uf.Local / uf.Vm are map[string]json.RawMessage),
