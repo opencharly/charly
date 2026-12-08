@@ -34,19 +34,17 @@ func cliModelLeafPaths(t *testing.T) map[string]bool {
 // TestCommandProviders_ExtractedReachMCP. `version` stays a CORE command — the distro repos'
 // packaging workflows stamp the package version via it — so it remains present here).
 //
-// `box.build` is DELIBERATELY not asserted here (FINAL/K5 unit 6a M4d): it used to reach this
-// model as a static BoxCmd Kong field; externalizing it (mirroring `pull`'s M4c move) drops it
-// from BOTH model-building paths — the static-struct walk (no longer a field) AND
+// `box.build` is DELIBERATELY not asserted here: as an externalized command it is absent
+// from BOTH model-building paths — the static-struct walk (no Kong field) AND
 // declaringCommandHolders' dynamic walk, which folds in ONLY command-class capabilities that
-// declared a Subcommands catalog (F-CLI-NEST, `list`'s `boxListSubcommands` is the working
+// declared a Subcommands catalog (the `list` command's declared subcommands are the working
 // precedent) — a FLAT command with no declared children is excluded BY DESIGN
-// (TestBuildCLIModel_CheckAndBoxList's own comment documents this for `vm`). Verified LIVE
-// (2026-07, unit 6a) that this is NOT a regression unique to `build`: box.pkg/box.pull/
+// (TestBuildCLIModel_CheckAndBoxList's own comment documents this for `vm`).
+// box.pkg/box.pull/
 // box.generate/box.validate/box.merge/box.reconcile/box.new/box.labels/box.inspect — every
-// OTHER already-externalized flat box verb — are ALSO absent from this model today, on `main`,
-// unasserted anywhere. `box.build` simply had a stale assertion nobody revisited across the nine
-// prior externalizations. Ten box verbs now share this same MCP-tool-discoverability gap —
-// registered as its own thematic batch item (a generic bare-leaf mechanism for a
+// other externalized flat box verb — are ALSO absent from this model, on `main`,
+// unasserted anywhere. Ten box verbs share this same MCP-tool-discoverability gap, which is
+// tracked as its own thematic batch item (a generic bare-leaf mechanism for a
 // flat command, not a per-command declared-catalog workaround), not fixed speculatively here.
 func TestCLIModel_CoversCommands(t *testing.T) {
 	paths := cliModelLeafPaths(t)
