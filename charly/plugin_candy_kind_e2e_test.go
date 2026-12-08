@@ -11,15 +11,13 @@ import (
 // ECHO → fold) produces a result BYTE-EQUIVALENT to a DIRECT core decode of the same node, for
 // BOTH candy shapes:
 //
-//   - a full IMAGE (base:) folds into uf.Box, byte-identical to pl.DecodeNodeValue(pn, &BoxConfig)
-//     (the former in-proc candyKind image path); and
-//   - a LAYER fragment folds into uf.Candy, byte-identical to pl.BuildCandy(pn) (the former
-//     in-proc candyKind layer path).
+//   - a full IMAGE (base:) folds into uf.Box, byte-identical to pl.DecodeNodeValue(pn, &BoxConfig); and
+//   - a LAYER fragment folds into uf.Candy, byte-identical to pl.BuildCandy(pn).
 //
-// Both baselines run on the PARSED node through the loader seam (parser consolidation F2.1: the
-// genericNode bridge + its yaml-scan baselines are gone). RDD proved a canonical spec.Box /
-// spec.Candy round-trips through JSON byte-faithfully; this locks it through the REAL compiled-in
-// plugin provider (providerRegistry.ResolveKind). candy is THE core entity, so this + box validate
+// Both baselines run on the PARSED node through the loader seam (there is no genericNode bridge).
+// RDD proved a canonical spec.Box / spec.Candy round-trips through JSON byte-faithfully; this
+// locks it through the REAL compiled-in plugin provider (providerRegistry.ResolveKind). candy is
+// THE core entity, so this + box validate
 // across all repos are the acceptance gate. Compiled-in, so NOT -short-gated (no external build).
 func TestCandyKind_BothShapesByteEquivalent(t *testing.T) {
 	prov, ok := providerRegistry.ResolveKind("candy")
