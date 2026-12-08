@@ -43,9 +43,8 @@ import (
 // dispatchByDeployTarget invokes the target-specific update helper for the deploy node the
 // command:update plugin resolved PLUGIN-SIDE and threaded in (c.Node). Errors explicitly when:
 //
-//   - the name didn't resolve to a deploy entry (resolveUpdateDeployNode, now plugin-side, has
-//     already reported "no deploy named %q" before dispatch; an absent node here is the same
-//     signal)
+//   - the name didn't resolve to a deploy entry (candy/plugin-pod has already reported "no deploy
+//     named %q" before dispatch; an absent node here is the same signal)
 //   - target is unknown / unsupported (kubernetes)
 //
 // No silent fallbacks. The user gets a clear error pointing at the right alternative or the
