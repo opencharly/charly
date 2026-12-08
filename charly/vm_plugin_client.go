@@ -9,13 +9,12 @@ import (
 )
 
 // vm_plugin_client.go is the HOST→plugin client for the internal VM-resolution ops. The go-libvirt
-// impl moved OUT of charly's core into the out-of-process candy/plugin-vm; the spice/vnc/ssh/status
-// consumers that used to connectLibvirt / ResolveVmTarget directly now call invokeVmPlugin, which
+// impl lives in the out-of-process candy/plugin-vm; the spice/vnc/ssh/status
+// consumers call invokeVmPlugin, which
 // RPCs the vm plugin (the verb:libvirt provider) and decodes the structured result. Graceful
 // degrade (ok=false) when the plugin is absent — the dependent core path then falls back / no-ops,
 // rather than failing to compile (the plan's "core reaches the plugin through the registry"). The
-// FORMER preempt consumer (charly/preempt.go's holderStop/holderStart/vmIsRunning) moved into
-// candy/plugin-preempt (FLOOR-SLIM-proper Unit-8) — it now dispatches verb:libvirt directly via
+// preempt consumer lives in candy/plugin-preempt: it dispatches verb:libvirt directly via
 // sdk.Executor.InvokeProvider with the canonical ref from the generated index, never through this
 // core-only client (connectPluginByWordRef + Operation are core-private, a kernel Mechanism a
 // plugin cannot call).
