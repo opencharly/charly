@@ -158,14 +158,13 @@ func TestExternalDeployPlugin_ReverseChannelEndToEnd(t *testing.T) {
 	}
 
 	// 3. A real lifecycle target: a unique deploy name (so the /tmp scratch dir is private to
-	//    this run) and a TEMP ledger (never the user's). K-wave W3a A9 deleted
-	//    pluginDeployTarget's ledgerRoot field + its dispatch()-time req.LedgerRoot threading (it
-	//    had zero production callers — test-only scaffolding). candy/plugin-fleet's
+	//    this run) and a temp ledger (never the user's). pluginDeployTarget carries no ledger
+	//    override field, and its dispatch() threads no req.LedgerRoot; candy/plugin-fleet's
 	//    ledgerPathsFor falls back to kit.DefaultLedgerPaths() — os.UserHomeDir()-anchored — for
 	//    ANY req.LedgerRoot=="" call, exactly what Add/Update/Del's own internal dispatch()
-	//    requests always carry (no method threads a ledger override), so redirecting HOME for the
-	//    test's duration achieves the SAME temp-ledger isolation through the plugin's EXISTING
-	//    default-resolution path, with no wire field needed.
+	//    requests always carry, so redirecting HOME for the test's duration achieves the SAME
+	//    temp-ledger isolation through the plugin's existing default-resolution path, with no
+	//    wire field involved.
 	name := fmt.Sprintf("e3deploy-%d", time.Now().UnixNano())
 	home := t.TempDir()
 	t.Setenv("HOME", home)

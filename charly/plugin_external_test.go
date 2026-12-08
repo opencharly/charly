@@ -79,18 +79,16 @@ func TestExternalPluginEndToEnd(t *testing.T) {
 	}
 }
 
-// TestPluginSchemaEmptyRejectedUnconditionally pins the cutover's uniform rule at
-// the HOST gate: an EMPTY served schema is rejected no matter what — including the
-// former carve-out case (a plugin declaring NO InputDef on any capability). Before
-// the carve-out was deleted, a PluginSchema with an empty CueSource and nil
-// InputDefs returned nil (the "stub-gate relaxation"); it now hard-fails, so
-// this test FAILS without the change. A non-empty DOC schema that declares no
-// InputDef — the shape every pass-through command / substrate kind / deploy target
-// now ships — is ACCEPTED (the one allowance: the schema is present, the input def
-// is optional), proving the rule rejects emptiness, not inputlessness.
+// TestPluginSchemaEmptyRejectedUnconditionally pins the HOST gate's uniform rule: an
+// EMPTY served schema is rejected no matter what, including a plugin declaring NO
+// InputDef on any capability — a PluginSchema with an empty CueSource and nil
+// InputDefs hard-fails. A non-empty DOC schema that declares no InputDef — the shape
+// every pass-through command / substrate kind / deploy target ships — is ACCEPTED
+// (the one allowance: the schema is present, the input def is optional), proving the
+// rule rejects emptiness, not inputlessness.
 func TestPluginSchemaEmptyRejectedUnconditionally(t *testing.T) {
 	t.Cleanup(snapshotProviderState())
-	// Negative control: empty schema, no input defs → REJECT (was nil pre-cutover).
+	// A negative control: empty schema, no input defs → REJECT (an empty schema is never accepted).
 	if err := registerPluginUnitSchema("empty-schema-negative-control", PluginSchema{}); err == nil {
 		t.Fatal("an EMPTY served schema must be rejected unconditionally (no schema-less plugin), got nil")
 	}
