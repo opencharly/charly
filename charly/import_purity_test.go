@@ -119,7 +119,7 @@ var residualSDKImportSites = map[string]struct {
 			"resolvePluginBinary — the host-build arm (was buildPluginBinary)",
 			"overridePluginBinary — the LOCAL-OVERRIDE arm, shared with resolveCommandPluginBinary",
 		},
-		Exit: "until-K6: dissolve when the plugin CACHE/LOADING itself moves into a plugin — the boundary law's own kernel floor names \"plugin cache/loading (~1k)\" as the remaining core, and this cutover is the first step of that exit (the build half has gone; the resolve/connect half remains). Tracked with the other K-wave residues.",
+		Exit: "until-K6: dissolve when the plugin CACHE/LOADING itself moves into a plugin — the boundary law's own kernel floor names \"plugin cache/loading (~1k)\" as the remaining core. The build half is plugin-side; the resolve/connect half remains here.",
 	},
 	"plugin_dispatch_reverse.go": {
 		Kit: "github.com/opencharly/sdk/buildcache",

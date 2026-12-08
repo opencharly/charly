@@ -8,17 +8,16 @@ import (
 )
 
 // pod_lifecycle_verb.go — dispatchLifecycleTarget, the shared core (M) Mechanism behind every pod
-// lifecycle VERB (`charly start`/`stop`/`shell`/`logs`/`cmd`/`service`, the K4 deep-body move): a
+// lifecycle VERB (`charly start`/`stop`/`shell`/`logs`/`cmd`/`service`): a
 // pod deploy reaches the plugin's OpStart/OpStop/… body (via the F6 dispatch + arbiter bracket,
 // pod_lifecycle_dispatch.go); no inline runDirect/runQuadlet/StopCmd body exists here.
 // This mirrors `charly update`'s dispatchByDeployTarget (update_deploy_dispatch.go) — one verb, one
-// substrate-agnostic dispatch, no per-kind code. #55 W3 A10 folded the former thin
-// startViaLifecycle/stopViaLifecycle wrappers (each had exactly ONE caller) directly into
-// host_build_pod_lifecycle_dispatch.go's shared dispatchAndRunLifecycle helper — this file now
+// substrate-agnostic dispatch, no per-kind code. The start and stop entries are
+// host_build_pod_lifecycle_dispatch.go's shared dispatchAndRunLifecycle helper — this file
 // keeps only the mechanism dispatchLifecycleTarget itself, which every one of the six lifecycle-
 // target-shaped HostBuild handlers (start/stop/shell/logs/service/cmd) calls through that helper.
 //
-// #55 K4 seam-completion: the per-host deploy NODE arrives as DATA (spec.Deploy). The command:pod /
+// The per-host deploy node arrives as data (spec.Deploy). The command:pod /
 // command:cmd plugin ALREADY resolves it plugin-side (loaderkit.ResolveLifecycleDeployNodeViaExecutor,
 // the cycle-free plugin-side overlay read — the dc.Deploy[key] lookup + the container/""→pod Target
 // normalization + the {Target:pod} fallback for a bare image with no deploy entry) and threads it into
