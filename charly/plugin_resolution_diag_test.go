@@ -7,14 +7,12 @@ import (
 	"testing"
 )
 
-// A plugin word that resolves to no provider has FOUR distinct causes, and the message used to
-// name none of them: it reported only "no provider registered for plugin verb %q", which reads
-// as "the plugin is broken" when the usual cause is "charly never looked where it is" or
-// "charly chose not to load it".
+// A plugin word that resolves to no provider has four distinct causes, and a message that
+// names none of them reads as "the plugin is broken" when the usual cause is "charly never
+// looked where it is" or "charly chose not to load it".
 //
-// Each case below produces the SAME string without the diagnostic, so each fails on the old
-// behaviour. Diagnosing exactly this on a live bed previously cost an eight-step RCA and four
-// wrong hypotheses.
+// Each case below produces the SAME string without the diagnostic, so each fails if the
+// diagnostic regresses.
 func TestExplainUnresolvedPluginWordNamesTheCause(t *testing.T) {
 	for _, tc := range []struct {
 		name string
