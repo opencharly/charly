@@ -92,7 +92,7 @@ func engineDescribeFor(engine string) (spec.EngineCapability, bool) {
 // -> provider.Invoke -> container.InvokeEngineOp), never the data table. The
 // host's local-storage probes (the overlay base-image resolution) call it, so the
 // class drives a production path. Falls back to "podman" if the class is somehow
-// unwired, preserving the former behavior.
+// unwired.
 func hostEngineBinary() string {
 	if cap, ok := engineDescribeFor("podman"); ok && cap.Binary != "" {
 		return cap.Binary
