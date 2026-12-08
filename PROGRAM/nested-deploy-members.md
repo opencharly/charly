@@ -242,7 +242,7 @@ indent 4 to 8 — which is the position their own comments always claimed.
    remediation hint (`author it inside the parent body to deploy INTO the guest, or
    set host: local to deploy beside it on the host`). The host-deploying shape can
    never arise silently again. **`host: local` is a MARKER, not a placement:**
-   the deleted spelling was `host:` used to CHOOSE a venue — a second placement path; the
+   `host:` is not a venue choice — that would be a second placement path; the
    marker chooses nothing. Position is still tree position, and the marker only declares the
    host landing that the guard requires, instead of leaving it silent.
    It **lands as its own chain** (landing order step 5),
