@@ -35,7 +35,7 @@ before the first build or test run of the binary under change.
    `references/sdd.md`).
 7. **A new runtime OS dependency goes into the charly candy's `packaging:` section**
    (`packaging/charly.yml` `packaging.formats.*.depends`, e.g. `nc`, `socat`, `xorriso`,
-   `qemu-guest-agent`), the single source the `charly generate-packages` plugin reads
+   `qemu-guest-agent`), the single source the `charly release-package` plugin reads
    (`sdk/packagekit`). A manual install on one host does not survive a fresh install on a synced
    host.
 8. **Keep `TMPDIR`/`GOTMPDIR` short, on disk, one per lane.** The system temp dir is often a
@@ -51,7 +51,7 @@ before the first build or test run of the binary under change.
 |---|---|
 | Build | `scripts/bootstrap-charly.sh` (compiles to `bin/charly`, CalVer-stamped; no install) |
 | Install for solo use | `scripts/bootstrap-charly.sh --install` (copies to `$HOME/.local/bin/charly`) |
-| Package a release | `charly generate-packages` (nFPM; `packaging/charly.yml` is its source; publishes to the per-distro package repos, which you install from with your own package manager) |
+| Package a release | `charly release-package` (nFPM; `packaging/charly.yml` is its source; publishes to the per-distro package repos, which you install from with your own package manager) |
 | Run all tests | `cd charly && go test ./...` |
 | Run one test | `cd charly && go test -run TestName ./...` |
 | Vet | `cd charly && go vet ./...` |
@@ -118,6 +118,7 @@ inside a container is `/charly-tools:charly`, and rebuildable targets are
 | Bash output capture exits 1 with no output, `python3` exits 120 | cumulative `/tmp` cap reached | Remove your own temp dirs; keep `TMPDIR` on disk |
 | An intermediate image reuses a stale binary | podman cache on an existing intermediate tag | `charly clean --invalidate '<name>*'`, then rebuild |
 | A baked plugin answers instead of the project candy | a baked word short-circuits the project scan | Prove the project loaded (`references/environment.md`) |
+| A timing test reds only on a loaded self-hosted runner | its window measures more than the mechanism bounds — a composite spawn+handshake, or a fixed window asserted against scheduler delay | Size the window to the mechanism and the host: a NAMED margin above the longest measured value, or a window scaled by a measured scheduling overshoot, never a constant raised until green (`charly/plugin_connect_deadline_test.go`, `charly/plugin_activity_test.go`) |
 
 ## References
 

@@ -217,7 +217,20 @@ func TestPluginActivity_ConfirmationAcceptsAnAttemptedTouch(t *testing.T) {
 // directions by re-running this same test against the mutated tree, so a bed that still
 // passed with the mechanism removed would be caught rather than quoted.
 func TestIdleGuardStarvedProducerArm(t *testing.T) {
-	const window = 60 * time.Millisecond
+	// The guard is asserted against timer scheduling: the heartbeat's first attempt must land
+	// inside the window, so the window is floored at its semantic 60ms and widened to the
+	// timer overshoot this host actually shows. A loaded runner must not read an ATTEMPTED
+	// touch as silence. The factor leaves two full beats of headroom: the heartbeat ticks
+	// every window/4, so one scheduling delay of `over` consumes a quarter-window and 8×over
+	// keeps two whole beats inside the widened window.
+	const (
+		floorWindow    = 60 * time.Millisecond
+		overshootScale = 8
+	)
+	window := floorWindow
+	if over := measureTimerOvershoot(time.Millisecond, 5); over > 0 && overshootScale*over > window {
+		window = overshootScale * over
+	}
 	oldWindow, oldGate := pluginInvokeNoProgressOverride, pluginActivityTouchGate
 	pluginInvokeNoProgressOverride = window
 	pluginActivityTouchGate = 2 * window
@@ -240,6 +253,21 @@ func TestIdleGuardStarvedProducerArm(t *testing.T) {
 		stopBeat()
 		stop()
 	}
+}
+
+// measureTimerOvershoot returns the largest overshoot a short sleep shows on this host, so a
+// timing assertion can scale its window to real scheduling delay instead of assuming an idle
+// machine.
+func measureTimerOvershoot(d time.Duration, rounds int) time.Duration {
+	var worst time.Duration
+	for i := 0; i < rounds; i++ {
+		start := time.Now()
+		time.Sleep(d)
+		if over := time.Since(start) - d; over > worst {
+			worst = over
+		}
+	}
+	return worst
 }
 
 // TestPluginActivity_TouchGateIsInertByDefault pins the SAFETY property of the instrument:

@@ -290,32 +290,23 @@ func TestValidate_CargoWithoutSrc(t *testing.T) {
 // rejection of a LEFTOVER `version:` is covered by cue_candy_reject_test.go.
 
 // ---------------------------------------------------------------------------
-// Volume / alias rules (validateVolume / validateAliases — plugin-box)
+// Mount / alias rules (validateMount / validateAliases — plugin-box)
 // ---------------------------------------------------------------------------
 
-// TestValidate_VolumesValid ← TestValidateVolumesValid.
-func TestValidate_VolumesValid(t *testing.T) {
+// TestValidate_MountsValid — a candy declaring named mount points validates clean (D-VOL-1).
+func TestValidate_MountsValid(t *testing.T) {
 	mustValidateOK(t, fx(t, `mycandy:
   candy:
     description: |-
       c.
     package: [curl]
-    volume:
-      - {name: data, path: ~/.myapp}
+    mount:
+      data: {path: /opt/myapp}
     plan: [{check: x, command: "true", context: [build]}]`))
 }
 
-// TestValidate_VolumesDuplicate ← TestValidateVolumesDuplicate.
-func TestValidate_VolumesDuplicate(t *testing.T) {
-	mustValidateErr(t, fx(t, `mycandy:
-  candy:
-    description: |-
-      c.
-    volume:
-      - {name: data, path: /d1}
-      - {name: data, path: /d2}
-    plan: [{check: x, command: "true", context: [build]}]`), `duplicate volume name "data"`)
-}
+// A duplicate mount name is impossible: `mount:` is a map keyed by the mount name (D-VOL-1), so
+// uniqueness is structural and no duplicate-name check exists.
 
 // TestValidate_AliasesValid ← TestValidateAliasesValid (candy + box aliases both valid).
 func TestValidate_AliasesValid(t *testing.T) {
@@ -585,7 +576,7 @@ mybox:
 // ---------------------------------------------------------------------------
 
 // TestValidate_MultipleErrors ← TestValidateMultipleErrors. Validation collects errors, not
-// fail-first: two missing candies + one duplicate volume all surface together.
+// fail-first: two missing candies surface together.
 func TestValidate_MultipleErrors(t *testing.T) {
 	dir := writeValidateFixture(t, map[string]string{
 		"charly.yml": `discover: [{path: candy, recursive: true}]
@@ -601,12 +592,11 @@ mybox:
   candy:
     description: |-
       c.
-    volume:
-      - {name: data, path: /d1}
-      - {name: data, path: /d2}
+    mount:
+      data: {path: /d1}
     plan: [{check: x, command: "true", context: [build]}]`,
 	})
-	mustValidateErr(t, dir, "validation errors", "missing1", "missing2", `duplicate volume name "data"`)
+	mustValidateErr(t, dir, "validation errors", "missing1", "missing2")
 }
 
 // TestValidate_SkipsDisabledImages ← TestValidateSkipsDisabledImages. A disabled box's rule-level
@@ -814,8 +804,8 @@ jupyter:
     description: |-
       jup.
     package: [curl]
-    volume:
-      - {name: workspace, path: ~/workspace}
+    mount:
+      workspace: {path: /workspace}
     plan: [{check: x, command: "true", context: [build]}]`,
 		"candy/tmpl/charly.yml": `tmpl:
   candy:
@@ -847,8 +837,8 @@ jupyter:
     description: |-
       jup.
     package: [curl]
-    volume:
-      - {name: workspace, path: ~/workspace}
+    mount:
+      workspace: {path: /workspace}
     plan: [{check: x, command: "true", context: [build]}]`,
 		"candy/tmpl/charly.yml": `tmpl:
   candy:
@@ -1065,16 +1055,17 @@ func TestValidate_TaskHappyPath(t *testing.T) {
 // ADE plan-completeness (validateCandyContents — plugin-box) ← plan_unify_test.go
 // ---------------------------------------------------------------------------
 
-// TestValidate_RejectsNoCheckStep ← TestPlanUnify_ValidateRejectsNoCheckStep. A candy plan with a
-// run: but no check: step fails the ADE gate.
-func TestValidate_RejectsNoCheckStep(t *testing.T) {
-	mustValidateErr(t, fx(t, `mycandy:
+// TestValidate_AcceptsNoCheckStep — a candy plan with a run: but no check: step is valid: check
+// steps are optional (D-VAL-1), and a candy without one is proven by the checks of the stacks
+// that compose it.
+func TestValidate_AcceptsNoCheckStep(t *testing.T) {
+	mustValidateOK(t, fx(t, `mycandy:
   candy:
     description: |-
       a candy with run: but no check:
     plan:
       - run: install
-        command: "true"`), "at least one `check:` step")
+        command: "true"`))
 }
 
 // ---------------------------------------------------------------------------

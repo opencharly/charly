@@ -9,9 +9,9 @@ webservice:
         route:
             host: webservice.localhost
             port: 8080
-        volume:
-            - name: data
-              path: "~/.webservice"
+        mount:
+            data:
+                path: "/var/lib/webservice"
         alias:
             - name: websvc
               command: websvc-server

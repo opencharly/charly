@@ -35,7 +35,7 @@ repos** (charly-{arch,fedora,ubuntu,debian}) via the `distro:`
 `package:` + `repo:` entries above — the native package manager
 (pacman -S / dnf install / apt install) pulls the release binary + its OS deps.
 The `packaging:` section is the single metadata source those repos build from
-(`charly generate-packages`, sdk/packagekit).
+(`charly release-package`, sdk/packagekit).
 
 **The two lists match what is published and built, exactly.** The `distro:` entries
 are the repos that serve a package, and the `packaging.formats` keys are the formats
