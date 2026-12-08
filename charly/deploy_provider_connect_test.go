@@ -204,7 +204,7 @@ func TestResolveTarget_AlreadyConnectedSubstrateStillResolves(t *testing.T) {
 	}
 }
 
-// copyDirAll copies a directory tree, used to vendor the fetched plugin candy into the fixture
+// copyDirAll copies a directory tree, used for vendoring the fetched plugin candy into the fixture
 // project. Files keep their mode (the plugin source may carry shell fixtures).
 func copyDirAll(src, dst string) error {
 	entries, err := os.ReadDir(src)

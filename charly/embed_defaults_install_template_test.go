@@ -13,13 +13,8 @@ import (
 // its container install recipe in `phase.install.container`, the phase: block's single
 // source of truth, never in the retired top-level `install_template:` field.
 //
-// It lives HERE, in the repo that owns these files. It used to live in
-// candy/plugin-migrate as "the reshaper applied to charly's vocabulary is a no-op",
-// reading `../../charly/charly.yml` — a path that resolved only while that plugin was a
-// directory INSIDE this repo. The de-submodule left the path dangling, and nothing noticed,
-// because that repo's CI runs `charly box validate` and never `go test`: the guard was not
-// failing, it was never executing. Asserting the invariant directly, where the data is,
-// needs neither the reshaper nor a cross-repo checkout.
+// It lives HERE, in the repo that owns these files: asserting the invariant directly,
+// where the data is, needs neither a reshaper nor a cross-repo checkout.
 //
 // The check is deliberately SHAPE-scoped, not a text search: `install_template:` also
 // appears legitimately at `format.<fmt>.local_pkg.install_template` and

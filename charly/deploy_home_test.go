@@ -106,8 +106,7 @@ func TestResolveHomeSubstitutesAcrossSteps(t *testing.T) {
 // the ported test (same behavior, same guard).
 
 // The env.d-sourcing managed block (written to the DESTINATION user's home) and the
-// guest login-shell detection moved into the out-of-process kit.WalkPlans finalizer
-// (kit.ensureVenueManagedBlock + kit.DetectShellFromPath) when target:vm externalized —
-// the former in-proc managed-block writer + the in-proc VM-target guest-shell detection are gone, so
-// their unit tests retired here; kit's render_test + the check-arch-vm bed cover the
-// replacement (env.d sourced from the guest home on a live VM deploy).
+// guest login-shell detection live in the out-of-process kit.WalkPlans finalizer
+// (kit.ensureVenueManagedBlock + kit.DetectShellFromPath). Their unit tests are not here;
+// kit's render_test + the check-arch-vm bed cover them
+// (env.d sourced from the guest home on a live VM deploy).

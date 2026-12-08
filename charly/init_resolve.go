@@ -1,7 +1,6 @@
 package main
 
-// init_resolve.go — the HOST side of the `init` kind's config-resolve leg, colocated here from
-// the deleted charly/service_render.go (K-wave 2 cone R2). candy/plugin-init's ops.OpResolve
+// init_resolve.go — the HOST side of the `init` kind's config-resolve leg. candy/plugin-init's ops.OpResolve
 // projects one opaque init body into a *spec.ResolvedInit (legs 2–4 value envelope); the build
 // engine consumes it, never the raw body. Same kind-dispatch callback wrapper class as
 // resource_resolve.go/distro_resolve.go — the SAME hostInvoke/registry kind-dispatch mechanism

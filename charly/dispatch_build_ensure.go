@@ -18,10 +18,9 @@ import (
 )
 
 // dispatchBuildEnsure ensures image is present in local podman storage, falling back to a local
-// (or remote-cached) build when the identifier maps to a project charly.yml entry — the SAME
-// contract the former core ensure-image helper offered, now served by the compiled-in
-// build:ensure plugin word. dir "" lets the seam resolve the project from cwd (mirroring the
-// former opportunistic cwd-based project load). runEngine "" lets the plugin self-resolve the
+// (or remote-cached) build when the identifier maps to a project charly.yml entry — the
+// compiled-in build:ensure plugin word. dir "" lets the seam resolve the project from cwd. runEngine ""
+// lets the plugin self-resolve the
 // runtime (kit.ResolveRuntime) instead of using a caller-supplied hint — pass an explicit value
 // only when the caller already has a resolved *kit.ResolvedRuntime to honor (the transfer.go
 // pod-config-ensure-image case). buildEngine is GONE: the contract's build-tunable migration

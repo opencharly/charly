@@ -100,8 +100,7 @@ func TestCandyUnknownKeyRejected(t *testing.T) {
 	}
 
 	// The SINGULAR forms must parse cleanly AND populate their fields. The
-	// operational list is now `plan:` (the former `task:` key is retired — install
-	// ops are `run:` steps in the unified plan).
+	// operational list is `plan:` (install ops are `run:` steps in the unified plan).
 	good := "name: t\nplan:\n  - run: install\n    command: echo hi\nvar:\n  FOO: bar\ncandy:\n  - supervisord\nsecret_accept:\n  - name: X\n"
 	var ly spec.CandyYAML
 	if err := yaml.Unmarshal([]byte(good), &ly); err != nil {

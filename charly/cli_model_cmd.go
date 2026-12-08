@@ -37,8 +37,8 @@ func (CliModelCmd) Run() error {
 
 // buildCLIModel reflects the CLI struct (+ the builtin command-provider grammar, so an
 // extracted command like `ssh` is described identically to a hardcoded field) into an
-// spec.CLIModel — the same model walk the MCP server formerly did in-process, now implemented
-// ONCE in clireflect.BuildCLIModel (R3) so every command plugin and the host emit the same CUE-generated
+// spec.CLIModel — the model walk implemented ONCE in clireflect.BuildCLIModel (R3), so every
+// command plugin and the host emit the same CUE-generated
 // contract. EXTERNAL and COMPILED-IN command CANDIES with NO declared subcommand catalog (mcp /
 // secrets / udev / vm / alias — dynamic opaque pass-through Args holders) are NOT reflected here —
 // they dispatch via syscall.Exec or an in-proc Invoke(ops.OpRun), carrying no per-subcommand shape the

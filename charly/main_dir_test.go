@@ -101,9 +101,7 @@ func TestCharlyDir_Errors(t *testing.T) {
 // passes -buildvcs=false unconditionally; the VCS stamp has zero consumers
 // (verified: no debug.ReadBuildInfo / vcs.revision / vcs.modified / vcs.time
 // reader anywhere in this tree). The out-of-process PLUGIN build follows the
-// same rule through sdk/buildcache.Build, which hardcodes the flag — the
-// loader's own pluginBuildVCSFlagForContext, which this comment used to cite,
-// is deleted with the loader's cache cluster.
+// same rule through sdk/buildcache.Build, which hardcodes the flag.
 func buildCharlyBinary(t *testing.T) string {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "charly")
