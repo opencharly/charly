@@ -1,5 +1,28 @@
 # audit-and-fixes — running the audit, the gates it misses, auto-fix safety, and repoint sweeps
 
+## Toolchain (all declared in the `dev-tools` candy)
+
+| Tool | Role | Invocation (from `charly/`, where `go.mod` lives) |
+|---|---|---|
+| `golangci-lint` v2 | the deterministic backbone — bundles staticcheck/unused/errcheck/ineffassign/dupl/gocritic/misspell/revive/gocyclo/… | `golangci-lint run ./...` |
+| `gopls` | references / call-sites / rename — confirm a symbol is truly unused before deleting | `gopls references`, `gopls call_hierarchy` |
+| `go vet` | compiler-adjacent correctness | `go vet ./...` |
+| `gofmt` | formatting drift | `gofmt -l .` |
+| `go test ./...` | unit smoke (NOT the C11 gate) | `go test ./...` |
+
+`golangci-lint` is **v2** — the config schema is `version: "2"` (not v1). `dupl` is a BUNDLED
+linter, NOT a standalone tool (it is absent from the AUR — do not try to install it). There is
+no `deadcode`/`staticcheck`/`misspell` standalone install either; all are bundled. No
+`go install` of any linter (that would be a C5 workaround).
+
+## The config — `charly/.golangci.yml`
+
+Lives next to `charly/go.mod` (the module root), NOT the repo root. It enables the standard
+set + the broadest curated quality/idiom/duplication linters, uncapped (`max-issues-per-linter:
+0`) so an audit sees EVERY issue. **`gosec` is deliberately excluded**: on a subprocess-
+orchestrating CLI its findings are dominated by the legitimate `exec.Command` pattern (the exact
+false-positive class in `checklists.md`); vulnerability scanning is `govulncheck`'s separate job.
+
 ## Running the audit
 
 ```bash
