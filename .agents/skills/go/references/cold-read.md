@@ -1,8 +1,8 @@
 # Cold-reader tasks — go
 
-Coverage: rules 1–9 and error rows 1–6 are each exercised by at least one task (task → rules/rows:
+Coverage: rules 1–9 and error rows 1–7 are each exercised by at least one task (task → rules/rows:
 1 → 1,2,8 and rows 1,3,4; 2 → 5,6; 3 → 1,2,3,9; 4 → 8 and row 2; 5 → row 6; 6 → 5; 7 → 7;
-8 → row 5; 9 → 4).
+8 → row 5; 9 → 4; 10 → row 7).
 
 ## A Go build fails with "disk quota exceeded" on the dev host, and a plugin test fails intermittently with "Unrecognized remote plugin message"
 **Must:** point `TMPDIR` and `GOTMPDIR` at one short directory on disk (not the system temp
@@ -56,3 +56,9 @@ rebuild; explain that an existing intermediate tag is reused from the podman cac
 **Must:** put the logic in Go; keep the ONE non-charly entrypoint `scripts/bootstrap-charly.sh`,
 and make repository maintenance a `kind: task` entity in `charly.yml`.
 **Must not:** add a second shell entrypoint; move build/deploy logic into a script.
+
+## A timing test reds only on a loaded self-hosted runner
+**Must:** size its window to the mechanism and the host — a NAMED margin above the longest measured
+value, or a window scaled by a measured scheduling overshoot — and name the measurement behind the
+number.
+**Must not:** raise a constant until green; assert a fixed window with no measured value behind it.
