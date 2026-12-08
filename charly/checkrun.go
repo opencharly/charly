@@ -8,29 +8,25 @@ import (
 
 // checkrun.go — the check-verdict result helpers + the candy source-dir anchoring data.
 //
-// candyDirsFromScan / checkRunnerContext relocated here from check_cmd.go (K-wave 2 cone R4):
-// the candy-name → SourceDir map and its carrier are the data forwarded onto the wire CheckEnv
+// candyDirsFromScan / checkRunnerContext live here: the candy-name → SourceDir map and its
+// carrier are the data forwarded onto the wire CheckEnv
 // (h.cc.CandyDirs()/h.cc.CandyScanErr()), and resolveCheckRunnerContext
-// (check_cmd.go) still folds the same map into the check-load-plugins side effect.
+// (check_cmd.go) folds the same map into the check-load-plugins side effect.
 //
 // The check-engine driver itself is kit.Runner (sdk/kit/runner.go). The host-coupled surfaces —
 // the verb dispatch (hostVerbResolver), the do-mode/context grammar (opInContext/opEffectiveContexts), and the
 // live-verb CheckContext carrier (hostCheckCarrier) — stay in charly core (planrun_adapter.go),
 // PRODUCED for the check reverse channel by plugin_dispatch_reverse.go from the wire CheckEnv
-// snapshot. The IN-PROC plan-drive construction (the former newCheckRunner + carrierFromRunner +
-// resolverEnv) is GONE from production: the deploy-scope check DRIVE moved PLUGIN-SIDE
-// (command:check OpVerifyChecks — candy/plugin-check's newPluginCheckRunner), so charly core
-// never builds a kit.Runner itself and this file does not import sdk/kit. The three constructors
-// have no counterpart here: charly-side tests drive the live dispatch surface through the
-// PRODUCTION
-// OpVerifyChecks seam instead (dispatchCheckOpsMode, checkrun_helpers_test.go); the engine's own
+// snapshot. charly core never builds a kit.Runner itself and this file does not import sdk/kit:
+// the deploy-scope check DRIVE is PLUGIN-SIDE (command:check OpVerifyChecks — candy/plugin-check's
+// newPluginCheckRunner), and charly-side tests drive the live dispatch surface through the
+// PRODUCTION OpVerifyChecks seam (dispatchCheckOpsMode, checkrun_helpers_test.go). The engine's own
 // semantics (variable expansion, RunPlan keyword/mode handling, ProbeNeverHang) are covered in
 // sdk/kit's own test suite, and each verb's own RunVerb logic in its owning candy/plugin-<verb>
 // module's plugin_test.go.
 //
-// spec.CheckRunMode selects routing rules for a check pass (W0 deleted the former in-core
-// RunMode/RunModeLive/RunModeBox aliases — every consumer reads spec.CheckRunMode/
-// spec.CheckModeLive/spec.CheckModeBox directly):
+// spec.CheckRunMode selects routing rules for a check pass — every consumer reads
+// spec.CheckRunMode/spec.CheckModeLive/spec.CheckModeBox directly:
 //
 //   - spec.CheckModeLive: charly check live — against a running container. In-container
 //     probes via Exec; host-side verbs (http/dns/addr) from the charly process.

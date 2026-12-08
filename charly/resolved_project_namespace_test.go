@@ -4,18 +4,13 @@ import (
 	"testing"
 )
 
-// resolved_project_namespace_test.go — K1-unblock wave 2: proves the namespace-qualified
-// flattening added to spec.UnifiedFile.ProjectTemplates (and the namespaced-box resolve the deleted
-// resolved_project_host.go's namespaced-box fill used to drive) — the SAME LoadUnified walk/
-// materialize algorithm every kind:<word> template lookup relies on, whether reached in-proc
-// (this test, and the deleted "deploy-entity-resolve" HostBuild seam that used to wrap it) or
-// PLUGIN-SIDE over the reverse channel (sdk/loaderkit.LoadUnifiedViaExecutor, K-wave W3a
-// A3-phase-2's Resolve{Kubernetes,Vm}EntityViaExecutor — LoadUnifiedViaExecutor's own doc
-// comment: "Returns the fully-merged, validated project the SAME way the compiled-in host loader
-// does"). The former "deploy-entity-resolve" seam + its
-// TestHostBuildDeployEntityResolve_KubernetesNamespaceQualified functional-proof test are BOTH deleted
-// (the seam has zero callers left); this test's own coverage of the underlying
-// ProjectTemplates()/namespace-qualification claim is unaffected — it never depended on the seam.
+// resolved_project_namespace_test.go — proves the namespace-qualified flattening in
+// spec.UnifiedFile.ProjectTemplates — the SAME LoadUnified walk/materialize algorithm every
+// kind:<word> template lookup relies on, whether reached in-proc (this test) or PLUGIN-SIDE over
+// the reverse channel (sdk/loaderkit.LoadUnifiedViaExecutor's
+// Resolve{Kubernetes,Vm}EntityViaExecutor; its own doc comment: "Returns the fully-merged,
+// validated project the SAME way the compiled-in host loader does"). This test's coverage of the
+// ProjectTemplates()/namespace-qualification claim is self-contained.
 
 // writeNamespaceImportFixture builds a minimal 2-repo-style namespace import: the root imports
 // "fedora.yml" under the "fedora" alias, which declares one resolvable box (jupyter) and one
@@ -72,9 +67,9 @@ func TestProjectTemplates_NamespaceQualified(t *testing.T) {
 // production code whose home is
 // candy/plugin-build (resolveBuildEngine → projectResolvedProjectLeg). The test exercises
 // that PRODUCTION function directly over a fake executor (the same pattern
-// candy/plugin-deploy-vm/lifecycle_test.go already uses) instead of reproducing charly-core-only
-// loader internals a plugin cannot import. Since K-wave 2 cone R1 A2 unit 3b it stubs NO namespace
-// host leg at all — the whole namespace walk runs plugin-side, and the fake now PANICS on any
+// candy/plugin-deploy-vm/lifecycle_test.go uses) instead of reproducing charly-core-only
+// loader internals a plugin cannot import. It stubs NO namespace
+// host leg: the whole namespace walk runs plugin-side, and the fake PANICS on any
 // HostBuild kind other than the generic `loader-threaded` snapshot.
 
 // There is no TestHostBuildDeployEntityResolve_KubernetesNamespaceQualified: its
