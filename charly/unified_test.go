@@ -165,9 +165,8 @@ browsers:
 // TestLoadUnified_LegacyKindKeyedRejected — node-form is the ONLY authoring
 // surface. A legacy kind-keyed document (a top-level `candy:`/`box:`/… map of
 // entities, or a single `<kind>: {name: …}`) is hard-rejected with a `charly
-// migrate` hint. This replaced the former "ambiguous (root+kind) doc" classifier,
-// now gone: the bilingual reader was deleted, so EVERY kind-keyed shape — the old
-// "ambiguous" case (here, a doc carrying both `candy:` and `box:`) included —
+// migrate` hint. There is no separate "ambiguous (root+kind) doc" classifier: EVERY
+// kind-keyed shape — a doc carrying both `candy:` and `box:` included —
 // routes through this one rejection.
 func TestLoadUnified_LegacyKindKeyedRejected(t *testing.T) {
 	root := t.TempDir()
