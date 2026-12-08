@@ -34,9 +34,8 @@ func TestReservedWordRegistry_VerbBijection(t *testing.T) {
 // TestReservedWordRegistry_KindsDispatchable proves every registered ClassKind provider is
 // ACTUALLY handled by the loader's materializeNodeInto dispatch — so the registry can never
 // claim a handler that the kind-blind dispatch lacks (the anti-drift link between the registry
-// and the real code path; rewritten from the former spec.KindWords loop + genericNode probes —
-// spec.KindWords is EMPTY and the KindProvider interface died with the genericNode bridge,
-// parser consolidation F2.1).
+// and the real code path). spec.KindWords is EMPTY and every kind resolves through its
+// ClassKind provider.
 func TestReservedWordRegistry_KindsDispatchable(t *testing.T) {
 	words := make([]string, 0, 8)
 	for _, p := range providerRegistry.allProviders() {
@@ -66,9 +65,8 @@ func TestReservedWordRegistry_KindsDispatchable(t *testing.T) {
 // / candy/plugin-deploy-vm, whose providers register at plugin-load time; a plugin-ONLY word
 // (exampledeploy / examplelifecycle, declared by the example plugins and NOT in
 // spec.ResourceKinds) is a first-class deploy substrate too — that is what "anyone can create
-// any kind of plugin with zero core changes" means, and why the former
-// checkDeployProviderBijection (which validated against the closed spec.ResourceKinds
-// vocabulary) is GONE.
+// any kind of plugin with zero core changes" means: no bijection gate validates deploy
+// providers against the closed spec.ResourceKinds vocabulary.
 //
 // `kubevirt` IS in the asserted set: plugin-kubevirt joined `charly/plugin_corpus.txt` (its
 // by-design `kind:kubevirt` overlap with the compiled-in candy/plugin-substrate is retired by
