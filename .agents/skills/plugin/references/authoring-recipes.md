@@ -25,21 +25,21 @@ out-of-process. A verb plugin declares its scalar-sugar `primary:` field both in
 in its candy manifest's `plugin:` block (`primary: {<word>: <field>}`).
 
 **The `build` class (BUILD-ENGINE DISPATCH).** `ClassBuild` serves `build:box` + `build:generate`
-(candy/plugin-build, COMPILED-IN): `charly box build` / `charly box generate` route through it instead of
-constructing a generator host-side (the former `NewGenerator` is DELETED). The plugin's Invoke (op `sdk.OpBuild`) **OWNS the podman DRIVE** (the
+(candy/plugin-build, COMPILED-IN): `charly box build` / `charly box generate` route through it; the host
+constructs no generator. The plugin's Invoke (op `sdk.OpBuild`) **owns the podman drive** (the
 build-order loop, per-image build lock via `kit.AcquireImageBuildLock`, `podman build`, push, and the
 inline-merge gate) IN the candy — it imports only the sdk module. It reaches the host for what a sdk-only
-candy cannot hold — `buildengine-scan-local` (local candy scan), `buildengine-connect-plugins` (registry plugin connect), and `buildengine-prep` (the render-seam-floor `renderGenCache` populate, which returns an EMPTY map; the host-fs PREP itself moved plugin-side — `runHostFSPrep` in candy/plugin-build/host_prep.go). The resolved-project envelope + drive-model come from the plugin's `resolveBuildEngine` reply (candy/plugin-build/resolve.go), NOT from `buildengine-prep`. The Containerfile
+candy cannot hold — `buildengine-scan-local` (local candy scan), `buildengine-connect-plugins` (registry plugin connect), and `buildengine-prep` (the render-seam-floor cache populate, which returns an EMPTY map; the host-fs prep itself lives plugin-side in candy/plugin-build). The resolved-project envelope + drive-model come from the plugin's own build-engine resolve reply (candy/plugin-build/resolve.go), NOT from `buildengine-prep`. The Containerfile
 RENDER's host-coupled seams (RenderService, the builder resolves, ValidateEgress, EmitPluginOp, localpkg) via `HostBuild("render-seam", …)`, and `bake_plugin:` binary baking INLINE via `deploykit.EmitBakedPlugins` (no HostBuild). The layer merge is externalized to `verb:oci`
 (candy/plugin-oci — no `HostBuild("merge")` seam). `build:box` runs the full drive; `build:generate` calls the SAME
-`resolveBuildEngine` with `generateOnly=true` (a PLUGIN-SIDE parameter, NOT a `HostBuild("buildengine-prep")` argument
-— that host leg takes `spec.ResolvedProjectRequest`, which has no `GenerateOnly` field), returns after the envelope
+plugin-side build-engine resolve with a generate-only parameter (NOT a `HostBuild("buildengine-prep")` argument
+— that host leg takes `spec.ResolvedProjectRequest`, which has no generate-only field), and returns after the envelope
 projection (no drive-model), renders the Containerfiles itself via `sdk/deploykit.Generator`
-(#67 render-DRIVE move — the host no longer renders), and returns the written paths (no podman).
+(the host renders nothing), and returns the written paths (no podman).
 The host-builder KINDS (`buildengine-prep`, `render-seam`) are class-generic action nouns, never the provider
 WORDS (the F11 uniform-API gate `TestNoSinglePluginAPISurface` forbids a provider word on that surface); `bake_plugin:` baking is inline (`deploykit.EmitBakedPlugins`), so it has NO host-builder kind. The
 Containerfile RENDER DRIVE (`Generate` / `generateContainerfile`) is in `sdk/deploykit` (#67 — driven by
-plugin-build over the envelope + the `render-seam` reverse legs); the host keeps ONLY the thin `buildengine-*` shards + `render-seam` (the loader + resolve + envelope projection + drive-model moved plugin-side — K3 build-engine migration, the host render-leg is DELETED). See `/charly-build:build` +
+plugin-build over the envelope + the `render-seam` reverse legs); the host keeps ONLY the thin `buildengine-*` shards + `render-seam` (the loader, resolve, envelope projection and drive-model live plugin-side; the host renders no Containerfile). See `/charly-build:build` +
 `/charly-build:generate`.
 
 **In-proc reverse channel (compiled-in placement of HostBuild / the reverse channel).** A COMPILED-IN plugin
@@ -165,16 +165,16 @@ See "Authoring an external COMMAND plugin" below.
   the peer in the registry and Invokes it on the caller's behalf (threading the SAME venue executor into an
   out-of-process target over a nested broker — the host is the dispatch broker, since it owns the registry);
   and `HostBuild(kind, spec)` — the host runs the registered host-builder for `kind` — registered kinds
-  today (the count drifts per cone; `git grep 'registerHostBuilder(' charly/*.go` resolving the `*BuilderKind` constants is the authoritative list). The build/render-relevant ones: the `buildengine-*` kinds (`buildengine-prep` et al. — the thin host shards the candy's plugin-side `resolveBuildEngine` reaches: the local scan, the registry plugin connect, and the render-seam-floor `renderGenCache` populate; REPLACING the former fat `build-prep`/`build_resolve_host.go` seam, DELETED, whose loader+prep+envelope+drive-model resolve all moved plugin-side), `render-seam` (the #67 render's host-coupled seams: RenderService,
-  builder resolves, ValidateEgress, EmitPluginOp, localpkg). `bake_plugin:` baking is INLINE via `deploykit.EmitBakedPlugins` (the former `bake-plugins` host-builder is DELETED — no HostBuild). The rest: `overlay`
+  today (the count drifts per cone; `git grep 'registerHostBuilder(' charly/*.go` resolving the registered builder-kind constants is the authoritative list). The build/render-relevant ones: the `buildengine-*` kinds (`buildengine-prep` et al. — the thin host shards the candy's plugin-side build-engine resolve reaches: the local scan, the registry plugin connect, and the render-seam-floor cache populate; there is no fat `build-prep`/`build_resolve_host.go` seam: its loader+prep+envelope+drive-model resolve all live plugin-side), `render-seam` (the #67 render's host-coupled seams: RenderService,
+  builder resolves, ValidateEgress, EmitPluginOp, localpkg). `bake_plugin:` baking is INLINE via `deploykit.EmitBakedPlugins` (no `bake-plugins` host-builder exists: no HostBuild is used). The rest: `overlay`
   (the pod overlay build), `step-emit` (host-coupled step fragments), `plugin-binary`
   (the F10 plugin host build), `cli` (run-any-charly-command
-  reentry), `validate-project-checks`, `remote-image-resolve`, `box-fetch-resolve` (`hostprobe` DIED with doctor's plugin-side hostfacts.go — peer InvokeProvider to verb:gpu/verb:credential; `retention-defaults` DIED at K-wave 2 cone R6 — the defaults resolve plugin-side via loaderkit.ResolveRetentionDefaultsViaExecutor; `feature` DIED at K-wave 2 cone R6 — the enumeration loads the project plugin-side via loaderkit; `render-service` DIED in the W3 B4 InvokeProvider move; `config-resolve` DIED at K-wave 2 cone R2 bank D — the consumers self-serve via loaderkit)
-  (config-persist is DELETED — persist moved plugin-side to candy/plugin-vm/vm_host_persist.go), the `deploy-*-resolve` / `resolve-target-add` / `deploy-node-del-dispatch` / `deploy-plugins-connect` / `deploy-from-box` family (`deploy-members-*` DIED, K-wave W3a A4 — candy/plugin-fleet calls sdk/deploykit.BringUpMembers/TearDownMembers directly), the `loader-*` and `pod-*` (lifecycle verbs) and `pod-config-*` families, `arbiter-bracket-acquire` + `-release`, `construct-step`, `check-load-plugins`,
-  `check-bed-gpu-prereq` (the ONE narrow seam surviving `check-bed`'s full dissolution, K-wave W3 B2-full — every other former responsibility moved into candy/plugin-check/bed_session.go), `check-run`. The build engine is in core TODAY — K3 build-engine
-  migration inventory, not permanent core — the box-build podman DRIVE moved to candy/plugin-build in
-  P8b, and the Containerfile RENDER DRIVE moved to `sdk/deploykit` (#67, driven by plugin-build over the
-  envelope + the `render-seam` reverse legs; the host render-leg is DELETED). This is the shared-capability
+  reentry), `validate-project-checks`, `remote-image-resolve`, `box-fetch-resolve` (`hostprobe` has no host-builder — doctor's hostfacts.go is plugin-side, reached by peer InvokeProvider to verb:gpu/verb:credential; `retention-defaults` resolves plugin-side via loaderkit; `feature` enumerates the project plugin-side via loaderkit; `render-service` is an InvokeProvider call; `config-resolve` self-serves via loaderkit)
+  (config-persist has no host-builder: persist lives in candy/plugin-vm/vm_host_persist.go), the `deploy-*-resolve` / `resolve-target-add` / `deploy-node-del-dispatch` / `deploy-plugins-connect` / `deploy-from-box` family (`deploy-members-*` has no host-builder — candy/plugin-fleet calls sdk/deploykit.BringUpMembers/TearDownMembers directly), the `loader-*` and `pod-*` (lifecycle verbs) and `pod-config-*` families, `arbiter-bracket-acquire` + `-release`, `construct-step`, `check-load-plugins`,
+  `check-bed-gpu-prereq` (the ONE narrow host seam the check-bed path needs; every other responsibility lives in candy/plugin-check/bed_session.go), `check-run`. The build engine in core is tracked migration
+  inventory, not permanent core: the box-build podman drive lives in candy/plugin-build, and the
+  Containerfile render drive lives in `sdk/deploykit` (driven by plugin-build over the envelope + the
+  `render-seam` reverse legs), so the host renders nothing. This is the shared-capability
   seam: a SHARED plugin (egress, k8s-gen, arbiter) is "a plugin others invoke", never "kept in core".
   Reference: `candy/plugin-example-dispatch`; mechanism: `/charly-internals:install-plan`
   (`plugin_dispatch_reverse.go`).
@@ -186,9 +186,8 @@ See "Authoring an external COMMAND plugin" below.
   host-side venue LIFECYCLE + PRERESOLVE (F6):** a `class:deploy` capability declaring `Lifecycle=true` /
   `Preresolve=true` is read at plugin-connect into plain `hasLifecycle`/`hasPreresolve` booleans threaded
   through `pluginDeployTarget` (`charly/unified_targets.go`, S3b) and `candy/plugin-fleet`'s generic
-  `Invoke(OpDeployDispatch)` — there is no longer a SEPARATE wire-backed `substrateLifecycle`/
-  `deployPreresolver` object registered at plugin-load (both interfaces, and the core files that implemented
-  them, `charly/substrate_lifecycle_grpc.go` + `charly/deploy_preresolve.go`, are DELETED). Instead
+  `Invoke(OpDeployDispatch)` — no separate wire-backed lifecycle/preresolve object is registered at
+  plugin-load (`charly/substrate_lifecycle_grpc.go` and `charly/deploy_preresolve.go` do not exist).
   `candy/plugin-fleet`'s `lifecycleInvoke`/`preresolveSubstrate` (`deploy_target.go`) reach the substrate's
   `OpPrepareVenue`/`OpStart`/`OpStop`/`OpStatus`/`OpRebuild`/`OpPreresolve` via its OWN
   `sdk.Executor.InvokeProvider(class:"deploy", word, op, …)` (S1) — the SAME PLUGIN↔PLUGIN dispatch every
@@ -317,8 +316,7 @@ OUT-OF-PROCESS in the default build); the remaining kit candies are compiled-in 
 their `cmd/serve` shim. Shape:
 
 - The candy's importable root package implements `kit.CheckVerbProvider` (`Reserved()` + `RunVerb(ctx,
-  cc kit.CheckContext, op *spec.Op) kit.Result`) — the verb's logic (formerly the `r.runX` *Runner
-  method) lives HERE, reaching the deployment through `cc.Exec().RunCapture` / `cc.Mode()` /
+  cc kit.CheckContext, op *spec.Op) kit.Result`) — the verb's logic lives here, reaching the deployment through `cc.Exec().RunCapture` / `cc.Mode()` /
   `cc.DialTimeout()` / `cc.HTTPDo(...)` / `cc.Distros()`. It exports `NewCheckVerb() kit.CheckVerbProvider`
   + the raw schema `embed.FS` (`SchemaFS` + `SchemaDir`) + `InputDefs`.
 - COMPILED-IN: charly's `registerCompiledCheckVerb` (generated into `plugins_generated.go` by pluginsgen,
