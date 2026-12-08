@@ -83,6 +83,11 @@ generator's own output, never by a build.
 - Runtime OS dependencies belong in the charly candy's `packaging:` section
   (`packaging/charly.yml`). Repository maintenance is the `kind: task` surface in
   `charly.yml`, run via `charly task <name>`.
+- A workflow that runs `go` on the fleet declares the fleet's `GOPROXY`. The fleet's egress
+  cannot reach `proxy.golang.org`, so a host with a cold module cache fails the build with
+  `403 Forbidden`; `ci.yml` and `pin-currency.yml` declare `GOPROXY: https://goproxy.io,direct`,
+  and `release-binary.yml` the pipe form, so `go.sum` and the checksum database verify every
+  module's content.
 
 *Detail:* `/charly-internals:go`.
 
