@@ -77,11 +77,11 @@ word falls through to the project scan normally. So `charly examplecommand hello
 `examplecommand` is not baked.
 
 To exercise a BAKED word's project declaration, drop the FHS path. Worked with
-`generate-packages`. **Check the two preconditions first** — the procedure is only meaningful
+`release-package`. **Check the two preconditions first** — the procedure is only meaningful
 for a word that is both baked and declared:
 
 ```
-$ cat /usr/lib/charly/plugins/*.providers | grep -c '^command:generate-packages$'
+$ cat /usr/lib/charly/plugins/*.providers | grep -c '^command:release-package$'
 1
 $ ls candy/generate-packages/charly.yml | wc -l
 1
@@ -93,11 +93,11 @@ predicate rather than by counting; the preamble is two identical lines per shado
 project loads twice); the set varies by host and the ordering varies from run to run:
 
 ```
-$ CHARLY_PLUGIN_ONLY=1 ./bin/charly generate-packages 2>&1 \
+$ CHARLY_PLUGIN_ONLY=1 ./bin/charly release-package 2>&1 \
     | grep -q '^Note: local candy' && echo "project loaded" || echo "baked short-circuit"
 project loaded
 
-$ ./bin/charly generate-packages 2>&1 \
+$ ./bin/charly release-package 2>&1 \
     | grep -q '^Note: local candy' && echo "project loaded" || echo "baked short-circuit"
 baked short-circuit
 ```
@@ -110,12 +110,12 @@ alone therefore cannot distinguish the two sources.
 With the control passing, the arms read the resolution itself:
 
 ```
-$ CHARLY_PLUGIN_ONLY=1 ./bin/charly generate-packages 2>&1 | tail -1
-generate-packages: missing flags: --arch=STRING, --binary=STRING, --candy=STRING, --out=STRING, --plugins=STRING, --version=STRING
+$ CHARLY_PLUGIN_ONLY=1 ./bin/charly release-package 2>&1 | tail -1
+release-package: missing flags: --arch=STRING, --binary=STRING, --candy=STRING, --out=STRING, --plugins=STRING, --version=STRING
 
 $ mv candy/generate-packages /tmp/gp-aside
-$ CHARLY_PLUGIN_ONLY=1 ./bin/charly generate-packages 2>&1 | tail -1
-charly: error: unexpected argument generate-packages
+$ CHARLY_PLUGIN_ONLY=1 ./bin/charly release-package 2>&1 | tail -1
+charly: error: unexpected argument release-package
 $ mv /tmp/gp-aside candy/generate-packages
 ```
 
