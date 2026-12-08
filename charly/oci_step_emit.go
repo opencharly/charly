@@ -19,15 +19,13 @@ import (
 // consult. What remains here is the THIN forwarding half every out-of-process caller
 // (candy/plugin-deploy-pod, via deploykit.OCITarget.EmitStepOp → HostBuild("step-emit",
 // "oci-emit-step")) still needs: resolve the compiled-in "oci-dispatch" provider, thread the SAME
-// in-proc reverse channel + host-side buildEngineContext the former host-only dispatch used to
-// thread (so a HOST-COUPLED peer's own ops.OpEmit can still call back HostBuild — the
-// "resolved-project" envelope seam, K5-Unit-6b), and Invoke.
+// in-proc reverse channel + host-side buildEngineContext (so a HOST-COUPLED peer's own ops.OpEmit
+// can still call back HostBuild — the "resolved-project" envelope seam), and Invoke.
 //
 // dispatchOCIStep is the single source of truth (R3) AND the production terminus:
 // charly/step_emit_hostbuild.go's stepEmitOCIEmitStep (the "step-emit"/"oci-emit-step" handler)
 // is its only production caller. The Go-object-typed convenience the unit tests drive lives in
-// oci_step_emit_helper_test.go — it is test scaffolding, not a production path, and used to sit
-// in this file where it read as one.
+// oci_step_emit_helper_test.go — test scaffolding, not a production path.
 
 // dispatchOCIStep forwards ONE pod-overlay step's rendering to candy/plugin-installstep's
 // "oci-dispatch" word: marshal the step/plan WIRE VIEWS + the caller's Distros/build-context
