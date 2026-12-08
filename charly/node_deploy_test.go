@@ -31,8 +31,7 @@ shop:
 
 // TestBuildDeployNode_Structure proves the deploy builder turns the unified
 // node-form into the correct DeployNode tree: a disposable pod PRIMARY (the
-// post-migrate member-tree spelling — the former group bed's first member
-// promoted, Cutover C task 1) with an inline cross-member check in its own
+// member-tree spelling — a group bed's first member promoted) with an inline cross-member check in its own
 // Plan, one deploy-level pod sibling (Peer), and a deeply-nested pod-in-pod
 // (Nested) with its own inline check.
 func TestBuildDeployNode_Structure(t *testing.T) {

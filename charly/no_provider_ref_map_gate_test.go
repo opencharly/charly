@@ -15,9 +15,7 @@ import (
 // `plugin.source:`) and reaches core only through the GENERATED provider-ref index
 // (pluginProviderRefs, emitted by pluginsgen into plugins_refs_generated.go). A hand-written
 // per-word/per-kind map or a candy-ref string literal in production code is BY DEFINITION an
-// R-item that leaked — the exact crutch this cutover removed (the former
-// externalDeploySubstratePlugins kernel map + the single-verb vmPluginCandyRef helper, both
-// deleted).
+// R-item that leaked: there is no hand-written kernel candy map and no single-verb candy-ref helper.
 //
 // The gate flags two shapes in production (.go, non-_test) source:
 //

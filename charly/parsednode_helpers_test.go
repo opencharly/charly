@@ -9,9 +9,8 @@ import (
 
 // parsedNodesFromDoc parses a node-form document into []spec.ParsedNode via the PRODUCTION
 // loader (the registered config front-end sdk/loaderkit) — the direct parsed-node fixture
-// builder for every node-form test (parser consolidation F2.1: the former genericNodesFromDoc
-// bridge helper + its genericToParsedNode round trip are deleted; a test that needs the parsed
-// node builds it here, never through a genericNode reconstruction).
+// builder for every node-form test; a test that needs the parsed
+// node builds it here, never through a bridge helper.
 func parsedNodesFromDoc(t *testing.T, doc *yaml.Node) []spec.ParsedNode {
 	t.Helper()
 	_, pp, err := activeLoaderParser.ParseDoc(doc, loaderThreaded())
