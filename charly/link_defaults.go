@@ -22,10 +22,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/opencharly/spec/spec"
 	"gopkg.in/yaml.v3"
@@ -67,16 +69,18 @@ func localDocumentDefault() (step any, present bool, err error) {
 // linkDocumentDefaults resolves the document steps of the defaults chain on the walk envelope:
 // each project's (root and every mounted namespace) effective `default:` is its own document
 // `default:` with the local document's merged over it. A project whose documents and the local
-// document carry no `default:` is left untouched.
-func linkDocumentDefaults(lp *spec.LoadedProject) error {
+// document carry no `default:` is left untouched. The returned bool reports whether a local
+// document supplied a step, so the per-node pass knows the root document now carries the
+// authoritative effective value.
+func linkDocumentDefaults(lp *spec.LoadedProject) (bool, error) {
 	local, present, err := localDocumentDefault()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !present {
-		return nil
+		return false, nil
 	}
-	return linkProjectDefaults(lp, local)
+	return true, linkProjectDefaults(lp, local)
 }
 
 // linkProjectDefaults writes the effective `default:` into lp's ROOT document and recurses into its
@@ -233,4 +237,530 @@ func setDirective(directives []byte, key string, value any) ([]byte, error) {
 		root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, &valueNode)
 	}
 	return yaml.Marshal(&doc)
+}
+
+// maxDefaultChainDepth bounds a `from:`/candy composition walk so a malformed cycle cannot
+// recurse forever; a real graph is a handful of boxes and candies deep.
+const maxDefaultChainDepth = 32
+
+// linkNodeDefaults resolves every node's fields along the per-node steps of the defaults chain
+// (DESIGN §14.5, D-DEF-3) before any plugin sees it: a node's own fields over its node-level
+// `default:` nearest first, over its `from:` origin (a box's `default:`, or an instance's origin
+// deployment), over the `default:` of the candies the box composes nearest first, over the
+// effective document `default:`, and last the schema's own default. It runs on the WALK ENVELOPE
+// (spec.LoadedProject), the leg both core's own loads and every plugin's executor-driven load pass
+// through (hostWalkProject), so the materialized-tree cache keys on the resolved bodies.
+//
+// The resolution targets every DEPLOY node (a resource kind or a deploy substrate — data-driven,
+// never a kind word) and recurses into its member children, passing the parent's own `default:`
+// down as the nearest node-level step. Candy and box sources are not resolved (D-DEF-2: a box's
+// own fields are never defaulted); their `default:` is consumed by the deploy that composes them,
+// and is stripped from the body so the closed per-kind value gate never sees it — the same way the
+// document `default:` is split out of the document before any entity decode.
+func linkNodeDefaults(lp *spec.LoadedProject, localPresent bool) error {
+	if lp == nil {
+		return nil
+	}
+	idx := buildDefaultsIndex(lp)
+	docStep := projectNodeDefaultStep(lp, localPresent)
+	for i := range lp.Docs {
+		d := &lp.Docs[i]
+		for j := range d.Project.Nodes {
+			if err := resolveNodeDefaults(&d.Project.Nodes[j], idx, docStep, nil, 0); err != nil {
+				return fmt.Errorf("%s: %w", d.SrcLabel, err)
+			}
+		}
+	}
+	// Candy and box bodies are SOURCES: every deploy that composes them has now consumed their
+	// `default:`, so strip it before materialize's closed value gate. This must run after the whole
+	// project is resolved — a source may be declared after the deploy that references it.
+	for i := range lp.Docs {
+		d := &lp.Docs[i]
+		for j := range d.Project.Nodes {
+			if err := stripCandySourceDefault(&d.Project.Nodes[j]); err != nil {
+				return fmt.Errorf("%s: %w", d.SrcLabel, err)
+			}
+		}
+	}
+	// Discovered manifests are candy/box sources too.
+	if err := stripDiscoveredCandyDefaults(lp.Discovered); err != nil {
+		return err
+	}
+	for _, nm := range lp.Namespaces {
+		if nm == nil || nm.Ref {
+			continue
+		}
+		if err := linkNodeDefaults(&nm.Project, localPresent); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// stripDiscoveredCandyDefaults strips the consumed `default:` from every candy/box node a discover
+// walk returned — the main load's discovered manifests (after every deploy has resolved) and the
+// discover-only ApplyDiscover path alike.
+func stripDiscoveredCandyDefaults(dms []spec.DiscoveredManifest) error {
+	for i := range dms {
+		dm := &dms[i]
+		for j := range dm.Docs {
+			for k := range dm.Docs[j].Nodes {
+				if err := stripCandySourceDefault(&dm.Docs[j].Nodes[k]); err != nil {
+					return fmt.Errorf("%s: %w", dm.Dir, err)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// stripCandySourceDefault removes a consumed `default:` from a candy/box body (recursively, so a
+// nested source is covered) and leaves every other kind's `default:` field untouched.
+func stripCandySourceDefault(pn *spec.ParsedNode) error {
+	if pn == nil {
+		return nil
+	}
+	if isCandySource(pn) {
+		if err := stripNodeDefault(pn); err != nil {
+			return err
+		}
+	}
+	for _, ch := range pn.Children {
+		if err := stripCandySourceDefault(ch); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// defaultsIndex maps a node name to its parsed source so a `from:`, `image:` or `candy:` reference
+// resolves its `default:`. Explicit document entries win over discovered ones (the loader's
+// explicit-entry-wins rule).
+type defaultsIndex map[string]*spec.ParsedNode
+
+func buildDefaultsIndex(lp *spec.LoadedProject) defaultsIndex {
+	idx := defaultsIndex{}
+	add := func(n *spec.ParsedNode) {
+		if n == nil || n.Name == "" {
+			return
+		}
+		if _, ok := idx[n.Name]; !ok {
+			idx[n.Name] = n
+		}
+	}
+	for i := range lp.Docs {
+		for j := range lp.Docs[i].Project.Nodes {
+			add(&lp.Docs[i].Project.Nodes[j])
+		}
+	}
+	for i := range lp.Discovered {
+		for j := range lp.Discovered[i].Docs {
+			for k := range lp.Discovered[i].Docs[j].Nodes {
+				add(&lp.Discovered[i].Docs[j].Nodes[k])
+			}
+		}
+	}
+	return idx
+}
+
+// projectNodeDefaultStep is the project's effective document `default:` as a NODE step: the
+// node-form partial (D-DEF-2) without the document-level `image_registry` (D-CANDY-10), which is
+// not a field a pod or vm writes. With a local document the root carries the authoritative
+// effective value (`linkProjectDefaults` wrote it); without one it is the first document in walk
+// order whose `default:` is not null — the value the root-wins document merge keeps.
+func projectNodeDefaultStep(lp *spec.LoadedProject, localPresent bool) map[string]any {
+	if len(lp.Docs) == 0 {
+		return nil
+	}
+	docs := lp.Docs
+	if localPresent {
+		docs = docs[:1]
+	}
+	for i := range docs {
+		v, ok, err := directiveValue(docs[i].Directives, defaultKey)
+		if err != nil || !ok || v == nil {
+			continue
+		}
+		m, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		delete(m, "image_registry")
+		if len(m) == 0 {
+			continue
+		}
+		return m
+	}
+	return nil
+}
+
+// resolveNodeDefaults resolves one parsed node and recurses into its member children.
+func resolveNodeDefaults(pn *spec.ParsedNode, idx defaultsIndex, docStep, ancestors any, depth int) error {
+	if pn == nil || depth > maxDefaultChainDepth {
+		return nil
+	}
+	body, ok, err := decodeRawObject(pn.Body)
+	if err != nil {
+		return fmt.Errorf("node %q: %w", pn.Name, err)
+	}
+	if !ok {
+		// A scalar cross-ref body (e.g. `vm: pg-vm`) carries no authored fields to resolve; its
+		// origin already supplies them, and member children still resolve below.
+		return resolveNodeChildren(pn, idx, docStep, ancestors, depth)
+	}
+	ownDefault, hasOwnDefault := body[defaultKey]
+	own := withoutKey(body, defaultKey)
+	venue := isDeployVenue(pn)
+	switch {
+	case venue && !isLeafOnlyVenue(pn):
+		var def any
+		if docStep != nil {
+			def = mergeDefaultStep(def, docStep)
+		}
+		if origin := nodeOriginName(own, idx, pn.Name); origin != "" {
+			for _, step := range originDefaultSteps(origin, idx, 0, map[string]bool{}) {
+				def = mergeDefaultStep(def, step)
+			}
+		}
+		if ancestors != nil {
+			def = mergeDefaultStep(def, ancestors)
+		}
+		resolved := mergeDefaultStep(def, own)
+		// The merge shares each step's nested maps, and the entry-default expansion below mutates
+		// its map in place — clone first so one node's resolution never rewrites the shared document
+		// or origin steps of the next.
+		resolved = cloneDefaultValue(resolved)
+		if m, ok := resolved.(map[string]any); ok {
+			expandEntryDefaults(m)
+			resolved = m
+		}
+		out, err := json.Marshal(resolved)
+		if err != nil {
+			return fmt.Errorf("node %q: to json: %w", pn.Name, err)
+		}
+		pn.Body = out
+	case isCandySource(pn):
+		// A candy/box body has no resolved fields of its own to write (D-DEF-2: a box's own fields
+		// are never defaulted); its `default:` is consumed by the deploys that compose it and is
+		// stripped after the whole project is resolved (stripCandySourceDefault).
+	}
+	childAncestors := ancestors
+	if venue && hasOwnDefault && ownDefault != nil {
+		// A node's own `default:` is the nearest node-level step for the nodes written in it
+		// (a cluster's `default:` for its workloads), so it layers over the inherited steps. It is
+		// passed down even for a leaf-only venue, which keeps its `default:` in its own body (its
+		// schema declares it) but does not receive the node-form chain itself.
+		childAncestors = mergeDefaultStep(ancestors, ownDefault)
+	}
+	return resolveNodeChildren(pn, idx, docStep, childAncestors, depth)
+}
+
+func resolveNodeChildren(pn *spec.ParsedNode, idx defaultsIndex, docStep, ancestors any, depth int) error {
+	for _, ch := range pn.Children {
+		if err := resolveNodeDefaults(ch, idx, docStep, ancestors, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// isDeployVenue reports whether pn is a deployment node (a resource kind or an external deploy
+// substrate whose body is a deploy shape) — data-driven from the registry-derived kind sets and
+// the loader's own classifier (D-CORE-2: no kind word). A same-kind template (`source:`, no
+// cross-ref, no members) is not a deployment.
+func isDeployVenue(pn *spec.ParsedNode) bool {
+	t := loaderThreaded()
+	if !t.DeploySubstrates[pn.Disc] && !spec.ResourceKindSet()[pn.Disc] {
+		return false
+	}
+	return requireProjectLoader().IsDeployShape(*pn)
+}
+
+// isLeafOnlyVenue reports whether pn's substrate is a LEAF venue (a cluster): it nests workloads
+// but does not itself write the node-form fields, so the chain is not folded into its own body
+// (D-DEF-2: a node `default:` is a partial of the fields a pod or vm writes). Its `default:` still
+// reaches its workloads as the nearest node-level step.
+func isLeafOnlyVenue(pn *spec.ParsedNode) bool {
+	traits := loaderThreaded().DeployTraits[pn.Disc]
+	return traits != nil && traits.LeafOnly
+}
+
+// isCandySource reports whether pn is a candy/box entity, asked of its provider (the same
+// data-driven IsCandyKind carrier materializeDiscoveredNode uses) rather than by kind word.
+func isCandySource(pn *spec.ParsedNode) bool {
+	prov, ok := providerRegistry.ResolveKind(pn.Disc)
+	if !ok {
+		return false
+	}
+	ck, ok := prov.(spec.CandyKindCarrier)
+	return ok && ck.IsCandyKind()
+}
+
+// nodeOriginName returns the node a deploy's `from:` (or `image:`) names inside this project, or
+// "" when it names no project node (an OCI image reference, an absent field).
+func nodeOriginName(body map[string]any, idx defaultsIndex, self string) string {
+	for _, key := range []string{"from", "image"} {
+		ref, ok := body[key].(string)
+		if !ok || ref == "" {
+			continue
+		}
+		for _, candidate := range []string{ref, strings.SplitN(ref, ":", 2)[0]} {
+			if candidate == self {
+				continue
+			}
+			if _, ok := idx[candidate]; ok {
+				return candidate
+			}
+		}
+	}
+	return ""
+}
+
+// originDefaultSteps returns the origin steps of name in least-specific-first order: for a box,
+// its base box's chain, then the defaults of the candies it composes (in composition order, so a
+// later candy is nearer), then its own `default:` (DESIGN §14.5: the box's own default is more
+// specific than its candies). A non-box origin (a same-kind `from:` template) contributes no step
+// here — the loader's instance-inheritance path already merges its fields.
+func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[string]bool) []any {
+	if depth > maxDefaultChainDepth || seen[name] {
+		return nil
+	}
+	node, ok := idx[name]
+	if !ok {
+		return nil
+	}
+	body, ok, err := decodeRawObject(node.Body)
+	if err != nil || !ok {
+		return nil
+	}
+	seen[name] = true
+	if !isCandySource(node) {
+		// A same-kind `from:` template (a vm/kubernetes/local deploy's origin) is inherited by the
+		// loader's own instance path, which already merges the origin's fields; adding them again
+		// through the defaults chain would double-apply them and can violate a source⊻from
+		// exclusivity. Only a BOX origin contributes a `default:` step here (DESIGN §14.5).
+		return nil
+	}
+	var steps []any
+	// The candies the box composes are the LEAST specific step of its origin (DESIGN §14.5 ranks
+	// the `from:` origin — the box's `default:`, walked through its base chain — above them).
+	for _, listKey := range []string{"candy", "require"} {
+		for _, ref := range stringList(body[listKey]) {
+			steps = append(steps, candyDefaultSteps(ref, idx, depth+1, seen)...)
+		}
+	}
+	// The base chain is part of the origin, so it outranks the composed candies; its own steps
+	// come back least-specific-first.
+	if base, ok := body["from"].(string); ok && base != "" {
+		for _, candidate := range []string{base, strings.SplitN(base, ":", 2)[0]} {
+			steps = append(steps, originDefaultSteps(candidate, idx, depth+1, seen)...)
+		}
+	}
+	// The box's own `default:` is the most specific step of its origin.
+	if d, ok := body[defaultKey]; ok && d != nil {
+		steps = append(steps, d)
+	}
+	return steps
+}
+
+// candyDefaultSteps returns one candy's chain: the candies it composes (less specific), then its
+// own `default:`.
+func candyDefaultSteps(ref string, idx defaultsIndex, depth int, seen map[string]bool) []any {
+	name := candyRefName(ref)
+	if name == "" {
+		return nil
+	}
+	if depth > maxDefaultChainDepth || seen[name] {
+		return nil
+	}
+	node, ok := idx[name]
+	if !ok || !isCandySource(node) {
+		return nil
+	}
+	body, ok, err := decodeRawObject(node.Body)
+	if err != nil || !ok {
+		return nil
+	}
+	seen[name] = true
+	var steps []any
+	for _, listKey := range []string{"candy", "require"} {
+		for _, r := range stringList(body[listKey]) {
+			steps = append(steps, candyDefaultSteps(r, idx, depth+1, seen)...)
+		}
+	}
+	if d, ok := body[defaultKey]; ok && d != nil {
+		steps = append(steps, d)
+	}
+	return steps
+}
+
+// candyRefName is a candy reference's local name: a plain name as written, and for a pinned
+// `@github`/`@oci` reference the last path segment with its version suffix removed.
+func candyRefName(ref string) string {
+	s := ref
+	if i := strings.LastIndex(s, ":"); i > strings.LastIndex(s, "/") {
+		s = s[:i]
+	}
+	if i := strings.LastIndex(s, "/"); i >= 0 {
+		s = s[i+1:]
+	}
+	return s
+}
+
+// stringList flattens a raw JSON value that is a list of strings.
+func stringList(v any) []string {
+	list, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	for _, e := range list {
+		if s, ok := e.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// expandEntryDefaults applies D-DEF-4 inside a resolved node: in a map of named entries (every
+// value a mapping), the reserved key `default` is the entry default — its fields apply to every
+// entry that does not name them — and is then removed, so a plugin never sees an entry named
+// `default`.
+func expandEntryDefaults(body map[string]any) {
+	for _, v := range body {
+		entries, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		entryDefault, ok := entries[defaultKey].(map[string]any)
+		if !ok || !isNamedEntryMap(entries) {
+			continue
+		}
+		for name, entry := range entries {
+			if name == defaultKey {
+				continue
+			}
+			entries[name] = mergeDefaultStep(entryDefault, entry)
+		}
+		delete(entries, defaultKey)
+	}
+}
+
+// isNamedEntryMap reports whether every entry (besides the reserved `default`) is a mapping — the
+// shape of a map of named entries (publish:, mount:), never a scalar map such as env:.
+func isNamedEntryMap(entries map[string]any) bool {
+	for name, v := range entries {
+		if name == defaultKey {
+			continue
+		}
+		if _, ok := v.(map[string]any); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// stripNodeDefault removes a consumed `default:` from a node body so the closed per-kind value
+// gate never sees the linker's input.
+func stripNodeDefault(pn *spec.ParsedNode) error {
+	body, ok, err := decodeRawObject(pn.Body)
+	if err != nil || !ok {
+		return err
+	}
+	if _, present := body[defaultKey]; !present {
+		return nil
+	}
+	out, err := json.Marshal(withoutKey(body, defaultKey))
+	if err != nil {
+		return fmt.Errorf("node %q: to json: %w", pn.Name, err)
+	}
+	pn.Body = out
+	return nil
+}
+
+func decodeRawObject(raw json.RawMessage) (map[string]any, bool, error) {
+	if len(raw) == 0 {
+		return nil, false, nil
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, false, fmt.Errorf("decode body: %w", err)
+	}
+	m, ok := v.(map[string]any)
+	if !ok || m == nil {
+		// A scalar cross-ref body (e.g. `vm: pg-vm`) is not a mapping to resolve.
+		return nil, false, nil
+	}
+	return m, true, nil
+}
+
+func withoutKey(m map[string]any, key string) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		if k == key {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// cloneDefaultValue deep-copies the generic decoded values the chain merges, so a resolution that
+// rewrites a nested map (the entry-default expansion) never mutates a step shared with another
+// node.
+func cloneDefaultValue(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, vv := range t {
+			out[k] = cloneDefaultValue(vv)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, vv := range t {
+			out[i] = cloneDefaultValue(vv)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+// checkReservedDefaultEntity refuses a document that declares a top-level ENTITY named `default`:
+// `default` is the document's document-default directive (D-DEF-2), so the entity would be read
+// as the directive and fail later with a confusing shape error. The value is recognised as an
+// entity when it carries a recognized kind word at its top level; a genuine document `default:`
+// (#NodeDefault: publish/mount/placement/need/use/update_gate/concurrency) never does.
+func checkReservedDefaultEntity(label string, raw []byte) error {
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc map[string]any
+		if err := dec.Decode(&doc); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return nil // the CUE gate reports the parse failure precisely
+		}
+		v, ok := doc[defaultKey]
+		if !ok {
+			continue
+		}
+		body, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		for key := range body {
+			if recognizedKindWord(key) {
+				return fmt.Errorf("%s: the top-level name %q is reserved for the document's %s: directive (D-DEF-2); rename the entity", label, defaultKey, defaultKey)
+			}
+		}
+	}
+}
+
+// recognizedKindWord reports whether word is a kind or deploy-substrate word this process
+// recognizes — registry-derived DATA, never a compiled-in kind name (D-CORE-2).
+func recognizedKindWord(word string) bool {
+	t := loaderThreaded()
+	return t.Kinds[word] || t.DeploySubstrates[word] || t.StructuralKinds[word] || spec.ResourceKindSet()[word]
 }

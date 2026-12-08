@@ -141,7 +141,14 @@ func hostWalkProject(dir string, rootData []byte) (spec.LoadedProject, error) {
 	lp.EmbeddedDefaultsDigest = embeddedDefaultsDigest()
 	// The document steps of the defaults chain (D-DEF-3): the local document's `default:` over each
 	// project document's, written into the envelope so the cache keys on it (link_defaults.go).
-	if err := linkDocumentDefaults(&lp); err != nil {
+	localPresent, err := linkDocumentDefaults(&lp)
+	if err != nil {
+		return lp, err
+	}
+	// The per-node steps of the defaults chain (D-DEF-3): every deploy node's fields resolved over
+	// its node-level, `from:` origin, composed-candy and document defaults before any plugin sees
+	// the node (link_defaults.go).
+	if err := linkNodeDefaults(&lp, localPresent); err != nil {
 		return lp, err
 	}
 	return lp, nil
@@ -170,7 +177,15 @@ func hostWalkSeams() spec.WalkSeams {
 		ResolveRef: func(ref, baseDir string) (string, string, error) {
 			return requireProjectLoader().CanonicalRef(hostInProcCtx(), ref, baseDir)
 		},
-		GateDoc: requireProjectLoader().ValidateNodeDocCUE,
+		GateDoc: func(label string, raw []byte) error {
+			// `default` is the document's default directive (D-DEF-2): a top-level entity of that
+			// name is read as the directive and fails later with a shape error. Refuse it here,
+			// naming the reserved word, before the CUE gate (link_defaults.go).
+			if err := checkReservedDefaultEntity(label, raw); err != nil {
+				return err
+			}
+			return requireProjectLoader().ValidateNodeDocCUE(label, raw)
+		},
 	}
 }
 
@@ -572,6 +587,11 @@ func ResolveProjectRepo(repoSpec string) (string, error) {
 func ApplyDiscover(uf *spec.UnifiedFile, rootDir string) error {
 	dms, err := requireProjectLoader().RunDiscover(rootDir, uf.Discover, hostWalkSeams())
 	if err != nil {
+		return err
+	}
+	// A discovered candy/box's `default:` is a linker input consumed by the deploys that compose it
+	// during the main load; strip it before the closed value gate (link_defaults.go).
+	if err := stripDiscoveredCandyDefaults(dms); err != nil {
 		return err
 	}
 	return foldDiscoveredManifests(dms, uf)
