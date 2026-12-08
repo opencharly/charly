@@ -52,9 +52,8 @@ var (
 	authoredOpFieldSet = setFromSlice(spec.AuthoringVerbs)
 )
 
-// docDirectiveSet (the reserved DOCUMENT directives, #NodeDoc) moved to
-// sdk/loaderkit.ValidateNodeDocCUE's own copy (K1 unit 2) — its last core reader
-// (the former core validateNodeDocCUE body) relocated with it. loaderkit builds its own set from the
+// docDirectiveSet (the reserved DOCUMENT directives, #NodeDoc) lives in
+// sdk/loaderkit.ValidateNodeDocCUE's own copy. loaderkit builds its own set from the
 // SAME spec.DocDirectives CUE-derived vocabulary slice (R3: one shared source, not a shared
 // variable, since core and loaderkit are separate modules).
 
@@ -62,9 +61,9 @@ var (
 // Reserved-word ⇄ handler registry + the bijection gate.
 // ---------------------------------------------------------------------------
 
-// The kind decode dispatch + the kind⇄def bijection now live on the KindProviders
-// (each in its own dedicated provider file) — folded onto the providers in C2 (R3),
-// replacing the former hand-maintained handler map + its bijection gate.
+// The kind decode dispatch + the kind⇄def bijection live on the ClassKind providers
+// (each in its own dedicated provider file), so there is no hand-maintained handler map
+// and no separate bijection gate.
 // checkKindProviderBijection runs in registry_bootstrap.go's init() (the ONE built-in
 // registration site), after all provider registration.
 

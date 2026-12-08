@@ -12,15 +12,14 @@ import (
 //
 // `charly update <name>` resolves a deploy name (VM/local/pod targets all dispatch from here) or
 // a bare image name; this file consolidates the per-target dispatch into podUpdateCmd (the
-// host-side reconstruction of the former UpdateCmd — now command:update in candy/plugin-pod) so
+// host-side half of command:update in candy/plugin-pod) so
 // the user-facing surface is just one verb.
 //
-// K-wave 2 cone CONTESTED THINned this file 178 → 104 (ledger row satisfied): the deploy-node
-// resolution + the disposability transparency note moved PLUGIN-SIDE to candy/plugin-pod
-// (resolveUpdateDeployNode + noteUpdateDisposability there now — the plugin resolves the merged
-// tree via loaderkit.ResolveMergedTreeViaExecutor, looks up the full deploy key, prints the
+// The deploy-node resolution and the disposability transparency note are PLUGIN-SIDE in
+// candy/plugin-pod: the plugin resolves the
+// merged tree via loaderkit.ResolveMergedTreeViaExecutor, looks up the full deploy key, prints the
 // note, and threads the resolved node on the shared #PodLifecycleRequest.node envelope; no
-// #PodUpdatePayload.tree_json whole-tree thread exists). What stays here is the
+// #PodUpdatePayload.tree_json whole-tree thread exists. What stays here is the
 // irreducible core-private dispatch body dispatchByDeployTarget, which CALLS two M-mechanisms a
 // plugin cannot reach:
 //   - loadDeployPlugins (plugin_loader.go) IS the plugin-loading mechanism — it mutates the
