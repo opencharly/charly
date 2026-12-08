@@ -94,7 +94,7 @@ dispatches `Invoke(OpValidate)` with the body, and the plugin returns `spec.Diag
 Message, Path}]}`) — any error-severity item FAILS the load with the messages. Use it for checks CUE cannot
 express (cross-field invariants, semantic rules). Reference: `candy/plugin-example-kind` (rejects the sentinel
 `marker: INVALID`); dispatch is `runPluginKind` (`/charly-internals:go`).
-See "Authoring an external COMMAND plugin" below.
+See `authoring-recipes.md`, "Authoring an external COMMAND plugin".
 
 - **The perf invariant that makes placement free.** A builtin dispatches through its typed in-proc fast path
   (`CheckVerbProvider.RunVerb` / `KindProvider.DecodeNode` / `DeployTargetProvider.ResolveTarget` /
