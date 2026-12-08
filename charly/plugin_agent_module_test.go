@@ -9,8 +9,8 @@ import (
 )
 
 // TestLoadUnified_AgentPluginKind proves the agent kind→plugin extraction end-to-end
-// through the REAL loader: the AI-CLI grader catalog (formerly the typed core map
-// uf.Agent) now lands in uf.PluginKinds["agent"], NAME-KEYED, and the Agents()
+// through the REAL loader: the AI-CLI grader catalog lands in uf.PluginKinds["agent"],
+// NAME-KEYED, and the Agents()
 // accessor reconstructs the same map[string]*AgentConfig the harness consumes. The
 // authored form (`agent:`) is UNCHANGED — these nodes mirror the root charly.yml
 // catalog (claude / codex), validated at load against the plugin's served #AgentInput.
@@ -35,8 +35,8 @@ codex:
 		t.Fatalf("LoadUnified agent plugin kind: %v", err)
 	}
 
-	// (1) The entities land in uf.PluginKinds["agent"], NAME-KEYED (not the former
-	// typed uf.Agent core map).
+	// (1) The entities land in uf.PluginKinds["agent"], NAME-KEYED (not a typed
+	// uf.Agent core map).
 	raw := uf.PluginKinds["agent"]
 	if len(raw) != 2 {
 		t.Fatalf("expected 2 agent entities in uf.PluginKinds, got %d (%v)", len(raw), raw)
@@ -62,12 +62,11 @@ codex:
 	}
 
 	// (3) The live compiled-in provider dispatch (ResolveKind → Invoke(ops.OpResolve),
-	// applying defaults like prompt_via → argv) — formerly proven here via a
-	// core-side catalog resolver — is now exercised ONLY plugin-side:
+	// applying defaults like prompt_via → argv) is exercised plugin-side:
 	// candy/plugin-check/agent.go's resolveAgentSpec reaches the SAME
 	// kind/"agent"/ops.OpResolve dispatch via Executor.InvokeProvider, which needs
 	// a live reverse-channel Executor a unit test cannot construct in isolation —
-	// proven instead by any live `charly check feature run` bed carrying an
+	// proven by any live `charly check feature run` bed carrying an
 	// `agent:` catalog + grader (R10, not a core unit test).
 }
 
