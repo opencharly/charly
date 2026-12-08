@@ -54,7 +54,7 @@ type reverseChannelKindClause struct {
 // it does not grow.
 var reverseChannelHostBuilderWhitelist = []reverseChannelKindClause{
 	// --- Rows with a direct seam-category descriptor ---
-	{"pod-lifecycle", "host_build_pod_lifecycle_dispatch.go", "M — the ONE op-discriminated pod-lifecycle dispatch (A10 consolidation of the former 8 per-verb kinds)"},
+	{"pod-lifecycle", "host_build_pod_lifecycle_dispatch.go", "M — the ONE op-discriminated pod-lifecycle dispatch (one word-keyed table, no per-verb kinds)"},
 	{"check-load-plugins", "host_build_check_load_plugins.go", "M — plugin-loading mechanism"},
 	{"construct-step", "host_build_construct_step.go", "M — THE kind/verb dispatch mechanism"},
 	{"box-fetch-resolve", "host_build_box_fetch_resolve.go", "B (K1 floor)"},

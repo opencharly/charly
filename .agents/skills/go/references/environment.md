@@ -6,8 +6,7 @@ Some dev hosts (a sandboxed runner, a small tmpfs `/tmp`) cap writes to the syst
 a few tens of MB per command, regardless of the free space `df` reports. Go builds and
 golangci-lint routinely exceed that, and the failures look like tool bugs ("disk quota
 exceeded", "parallel golangci-lint is running") — they are environmental, not code defects.
-Beyond the per-command cap, the sandbox also caps TOTAL `/tmp` usage (observed at ~80% of the
-tmpfs).
+Beyond the per-command cap, the sandbox also caps TOTAL `/tmp` usage at ~80% of the tmpfs.
 
 ## Point `TMPDIR` and `GOTMPDIR` at one short on-disk directory per lane
 

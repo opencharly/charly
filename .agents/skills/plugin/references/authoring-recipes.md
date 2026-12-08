@@ -227,16 +227,13 @@ See "Authoring an external COMMAND plugin" below.
   This is keeper-authorized build-time execution of host-built plugin code: a project's composed external
   plugins run as host code during its image builds. Detail → `/charly-build:generate` + `/charly-internals:generate-source`.
 
-## The retired in-charly-module builtin path
+## The builtin linkage form
 
-There is NO LONGER an "in-charly-module builtin" path — a Provider whose Go lived under the charly
-module's former `plugin/builtins/<name>/` subtree and registered from `package main`'s `init()` via
-`RegisterBuiltinPluginUnit`. It was retired as each builtin relocated into a candy: that
-subtree is GONE, and the last unit, `examplerunverb`, is now the compiled-in
-kit candy `candy/plugin-examplerunverb/` (guarded by `charly/plugin_examplerunverb_relocated_test.go`).
-The in-module `plugin/builtins/<name>/` path is gone; `source: builtin` is the LEGACY linkage form
-for a candy whose provider is compiled into the charly binary (`compiled_plugins:` generation falls
-back to it). New candies declare the external github-ref `source:` form.
+A provider's Go lives in its candy's module; the charly module carries none. `source: builtin` is the
+legacy linkage form for a candy whose provider is compiled into the charly binary
+(`compiled_plugins:` generation falls back to it); a new candy declares the external github-ref
+`source:` form. Every builtin is such a candy: `examplerunverb` is
+`candy/plugin-examplerunverb/`, guarded by `charly/plugin_examplerunverb_relocated_test.go`.
 
 Every builtin today is ONE of the two CANDY forms below — a candy COMPILED IN via `compiled_plugins:`
 ("Authoring a COMPILED-IN plugin candy") or a HOST-COUPLED check-verb KIT candy ("Authoring a

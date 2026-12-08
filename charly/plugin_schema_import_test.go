@@ -3,9 +3,9 @@ package main
 // plugin_schema_import_test.go — sdk#490's acceptance tests on the HOST side.
 //
 // The plugin half of the concat→package cutover: a plugin's served schema may now IMPORT
-// `github.com/opencharly/spec/schema`. Every host compile site used to be a text compile
-// with no CUE module in scope, so a consumer that added the import passed its own repo gate
-// and then failed at start-up. These tests pin the two host-side halves:
+// `github.com/opencharly/spec/schema`. A host compile site that treats a served schema as plain
+// text has no CUE module in scope, so a consumer that adds the import passes its own repo gate
+// and then fails at start-up. The tests below pin the two host-side halves:
 //
 //   - one unit that imports spec composes AND the imported definition is enforced, through
 //     the host's own gate (registerPluginUnitSchema) and the ONE input validator
