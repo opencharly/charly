@@ -63,9 +63,7 @@ scripts/bootstrap-charly.sh                            # Builds repo-root bin/ch
 ./bin/charly box build <image>               # Rebuild affected images.
 ```
 
-Building with `go build -o ../bin/charly .` directly is equivalent for this purpose — the candy reads whatever is at repo-root `bin/charly`. There is no second copy to keep in step.
-
-This used to be a two-path contract: charly-dev lived in `candy/charly-dev/`, so its `copy:` resolved against the candy directory and needed its own `bin/charly`, synced there by `scripts/bootstrap-charly.sh`. Forgetting that sync baked the PREVIOUS binary into every check bed — silently, because nothing failed. Declaring the candy where the path already resolves removed the second path, and the class of mistake with it.
+A direct `go build -o ../bin/charly .` is equivalent for this purpose — the candy reads whatever is at repo-root `bin/charly`. There is no second copy to keep in step, so no sync can bake a previous binary into a check bed.
 
 **Still worth knowing**: `charly box build` uses auto-generated intermediate images (e.g., `ghcr.io/opencharly/charly-fedora-2-dbus-nodejs`) that cache the `charly-dev` candy. If an intermediate serves stale content, `charly clean --invalidate 'charly-fedora-2*'` forces a clean rebuild.
 

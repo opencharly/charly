@@ -1,11 +1,9 @@
 {
-  ".agents/skills/plugin/SKILL.md": 1,
   ".agents/skills/plugin/references/authoring-recipes.md": 11,
   ".agents/skills/plugin/references/boundary-law.md": 12,
   "charly/import_purity_test.go": 1,
   "charly/internal/pluginsgen/main.go": 1,
   "charly/provider_dedicated_test.go": 1,
   "charly/reverse_channel_three_legs_test.go": 1,
-  "packaging/.agents/skills/charly/SKILL.md": 1,
-  "tools/ledger-validate/main.go": 4
+  "tools/ledger-validate/main.go": 1
 }
