@@ -22,10 +22,9 @@ import (
 // It restores ALL the state a plugin registration mutates: the registry (byKey/origins/closers)
 // AND the parse-time pluginPrimaries desugar table AND the process-wide plugin schema set
 // (pluginSchemas: sources/srcSeen/defOwners/inputDefs/unified) that a plugin serving an authored
-// input def fills via registerPluginUnitSchema. (S3b: the former per-substrate lifecycle/preresolve
-// sub-registries and their word-index are deleted;
-// pluginDeployTarget reads gp.lifecycle/gp.preresolve directly off the resolved *grpcProvider
-// instead, so there is nothing left to snapshot for them.) Only the registry itself
+// input def fills via registerPluginUnitSchema. There are no per-substrate lifecycle/preresolve
+// sub-registries to snapshot: pluginDeployTarget reads gp.lifecycle/gp.preresolve directly off the
+// resolved *grpcProvider. The registry itself is the only structure that
 // duplicate-ERRORS on re-register; the schema set replaces/appends idempotently — since charly#770
 // a REPLAY of an already-spliced source string is a no-op and is neither re-appended nor re-indexed,
 // so the `sources` slice no longer grows under `-count>N` — but restoring it still keeps one test's

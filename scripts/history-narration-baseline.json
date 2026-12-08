@@ -4,14 +4,8 @@
   ".agents/skills/plugin/references/boundary-law.md": 12,
   "charly/import_purity_test.go": 1,
   "charly/internal/pluginsgen/main.go": 1,
-  "charly/plugin_grpc_test.go": 1,
-  "charly/plugin_schema_import_test.go": 1,
   "charly/provider_dedicated_test.go": 1,
-  "charly/registry_testsupport_test.go": 1,
-  "charly/retired_build_selector_test.go": 1,
   "charly/reverse_channel_three_legs_test.go": 1,
-  "charly/tasks_test.go": 1,
-  "charly/validate_dispatch_test.go": 1,
   "packaging/.agents/skills/charly/SKILL.md": 1,
   "tools/ledger-validate/main.go": 4
 }
