@@ -23,7 +23,7 @@ four kind-AGNOSTIC things —
   OTHER kind-blind mechanism (parse, render, resolve, walk, engine) lives in an sdk KIT consumed by plugins:
   the config PARSE is `sdk/loaderkit` (plugin-served via the `DocParser` seam); the build engine, the
   deploy walk, the CUE-unify check, and the ledger currently in `charly/` are TRACKED MIGRATION
-  INVENTORY with named K-wave exits (K3/K4/K5), never permanent M-residue. Canonical illustration:
+  inventory: each carries a named, tracked exit, never permanent M-residue. One illustration:
   `loaderkit.ParseDoc` stays kind-blind by reading the `loaderkit.Threaded` kind-recognition snapshot
   — clause-D DATA threaded to a kind-blind mechanism, not a registry query. A kind-blind mechanism
   reached THROUGH a seam (a reshaper, the migration op-walker) is itself a PLUGIN/sdk-lib, NOT core.
@@ -58,10 +58,9 @@ parked as a "remaining candidate."** Those three tells are what you grep for.
 `map[string]string` keyed by reserved words (`deploy:<word>` / `verb:<word>` / `<class>:<word>`), or a
 helper returning a hardcoded `github.com/opencharly/*/candy/*` ref, IS that third tell: a hand-written
 word→provider table — clause-D kind-recognition Data encoded as kernel code, an R-item that leaked.
-The exact crutch this doctrine removed: `externalDeploySubstratePlugins` (a substrate-word→candy map)
-and `vmPluginCandyRef` (a single-verb candy-ref literal) both lived in `charly/`, both carried a
-stays-core header claiming they "do NOT need CUE-sourcing" — a CLAIM, overruled (the enforcement
-paragraph below) — and both are DELETED. The structural teeth that keep them from regrowing is
+A substrate-word→candy map and a single-verb candy-ref literal are exactly the tables a stays-core
+header cannot justify (the enforcement paragraph below). The structural teeth that keep such
+tables from existing is
 `charly/no_provider_ref_map_gate_test.go`'s `TestNoProviderRefMapInKernel`: it fails any production
 (non-`_test`) `.go` file carrying a candy-ref literal or a `map[string]string` keyed by a capability
 word, outside the one generated index file. Its exemption list is EXPECTED-EMPTY; an entry is a
@@ -77,9 +76,9 @@ class-agnostic lookup — `canonicalProviderRef` (→ `pluginProviderRef`): a `d
 `verb:libvirt` verb resolve through the same table, no per-class branch, no special case. Adding a
 word therefore costs a PLUGIN-REPO edit only — declare it in the plugin's own `plugin:` block, the
 regenerated index carries it, and charly core changes ZERO lines. The index is OPEN by construction
-(exactly the words plugins declare), so there is no closed vocabulary to keep in sync: the former
-`checkDeployProviderBijection`, which asserted the reverse direction (vocabulary→ref) and so forced a
-core edit the moment `spec` widened the vocabulary, is DELETED. The generator is the anti-drift
+(exactly the words plugins declare), so there is no closed vocabulary to keep in sync, and no
+reverse-direction (vocabulary→ref) check forces a core edit when `spec` widens the vocabulary. The
+generator is the anti-drift
 teeth — a second run is a byte-identical no-op (`charly/internal/pluginsgen/main_test.go`).
 
 **The named trap — "host-boundary object" is never a permanence reason.** Calling a construct a
@@ -96,11 +95,10 @@ piece LANDED (never a bare "moved" claim) and gives any REMAINDER its own E/M/B/
 inherited from the moved majority; a validator REJECTS a remainder whose only justification is a
 stays-core header, demanding call-chain evidence first; and the orchestrator audits every stays-claim
 against this boundary law with that evidence, never rubber-stamping the header. Precedent:
-the former `charly/host_build_deploy_add.go` (the `deploy-add` HostBuild seam, DELETED, K-wave 2)
-documented that the `charly deploy add` CLI moved to `command:deploy`
-(candy/plugin-fleet, P13) while the deploy KERNEL it drives "STAYS CORE" on exactly this "cannot cross
-the process boundary" claim — overruled as a boundary-law violation (the deploy-dispatch kernel is
-tracked K-wave residue, not permanent core). Three roles hold this line, so the trap never
+the `deploy-add` seam documented that the `charly deploy add` CLI lives in `command:deploy`
+(candy/plugin-fleet) while the deploy kernel it drives stays core on exactly this "cannot cross
+the process boundary" claim — a stays-core header cannot keep it there: the deploy-dispatch kernel is
+tracked residue under this law, not permanent core. The three roles hold this line, so the trap never
 survives a landing: **the mover** reports where each piece landed, per file or function —
 never a bare "moved" — and a remainder left in core carries its own E/M/B/D clause; **the
 validator** treats a `// … STAYS CORE` header as a claim and asks for call-chain evidence;
@@ -154,13 +152,13 @@ kernel the same way — a distro resolves to install/phase/localpkg fragments, a
 The kernel consumes the generic envelope; the plugin owns the schema, the validation (`OpValidate`), and
 the resolution. The build-time `OpEmit` (step/verb fragment), the F6 lifecycle/preresolve legs a substrate
 provider serves over its own `InvokeProvider(class:"deploy", word, OpPrepareVenue/OpPreresolve/…)`
-(`VenueDescriptor`; S3b generalized this off the former dedicated `grpcSubstrateLifecycle` proxy into the ONE
-generic `candy/plugin-fleet` `OpDeployDispatch` dispatch every substrate now shares), and the
+(`VenueDescriptor`; the ONE generic `candy/plugin-fleet` `OpDeployDispatch` dispatch every substrate
+shares), and the
 `HostArbiter`/`HostBuild`/`InvokeProvider`/`RunHostStep` reverse legs are the
 existing seams a de-typing rides — no new seam is usually needed, only the consumer stops re-typing.
 
-**Every K-wave move is a generalization, not a mechanical relocation.** Moving a capability's call site
-into its owning plugin is C4 ("no duplication; generic, reusable solutions over ad-hoc patches") and
+**Every move under this law is a generalization, not a mechanical move.** A capability's call site
+belongs in its owning plugin: the move is C4 ("no duplication; generic, reusable solutions over ad-hoc patches") and
 Prioritize Clean Architecture applied to the migration itself (see the project rulebook — not restated here). In
 practice: reach for an EXISTING generic seam first (`HostBuild`, `InvokeProvider`, `OpResolve`/`OpEmit`,
 the substrate lifecycle/preresolve `InvokeProvider` legs, `OpDeployDispatch`) or build ONE generic, F11-reviewed, class-generic action noun — never a
@@ -174,8 +172,8 @@ or delete the duplicate — rarely invent a new one; most seams the boundary law
 every verb / kind / step / builder / command, all four deploy substrates (local/pod/vm/kubernetes) with
 their pod + vm venue lifecycles, and egress / k8sgen / gpu / arbiter / secrets / enc / tunnel are plugin
 candies over the generic seams (`HostBuild("overlay"/"cli"/"step-emit")`, the `candy/plugin-fleet`
-`OpDeployDispatch` orchestration + each substrate's own `InvokeProvider` lifecycle/preresolve legs (S3b,
-replacing the former dedicated `grpcSubstrateLifecycle` proxy), the
+`OpDeployDispatch` orchestration + each substrate's own `InvokeProvider` lifecycle/preresolve legs over
+that ONE generic dispatch, the
 `ExecutorService` reverse legs, the opaque `Substrate`/`DeployVenue.Substrate` payloads). Where a concrete
 kind's TYPED shape is still consumed in core — a `spec.<Kind>` field-read, a `kindValueDef`-style per-kind
 map, a substrate-word `switch` — that is a known **incomplete seam** being closed one cutover at a time
@@ -187,7 +185,7 @@ M-mechanisms (plugin loading / prescan-dispatch / the wire broker); every other
 kind-blind mechanism is an sdk kit consumed by plugins. The subsystems still carrying non-trivial core
 weight — the build engine, the deploy walk, the OCI `registry.go`+`merge.go` (go-containerregistry), the
 status subsystem, the LoadUnified orchestration, every `*_aliases.go` — are v2 migration INVENTORY, each
-with a named K-wave exit (K1/K3/K4/K5), never permanent residue: where the boundary test says plugin, it
+with a named, tracked exit, never permanent residue: where the boundary test says plugin, it
 is an incomplete seam fixed as its own cutover with a named exit, never an indefinite candidate.
 
 ## Target architecture (v2) — the direction the boundary law drives toward
@@ -214,8 +212,7 @@ it does not consume the sdk mechanism libraries, and it contains zero aliases/sh
    mid-cutover crutch that keeps a capability call site in core; the fix is never an alias — it is moving
    the call site into its owning plugin. → P16 gate (c): the `charly/*_aliases.go` glob is empty.
 
-**Why the seams die.** Today's oci-inspect seam (the config-resolve / config-persist seams are
-ALREADY DELETED — the consumers self-serve via `sdk/loaderkit`, K-wave 2 cone R2 bank D) exists
+**Why the seams die.** The oci-inspect seam exists
 only because plugins could not load the project or touch the store. Once the loader is
 `sdk/loaderkit` (the kind-blind parse) and state is the flock'd,
 any-process-safe `sdk/kit` state family (`filelock.go` + `install_ledger.go` + `deployconfig.go`), a
@@ -236,4 +233,4 @@ the deploy-substrate plugins, the command plugins).
 The active migration-wave sequencing and each wave's tracked residue exit live in the cutover plan and
 each repo's `git log`, never as a snapshot here — a wave-by-wave ledger drifts the moment a wave lands.
 P16 lands last, with all three gates green. GPU host-detection legs are the keeper-dropped exception
-(revisitable on hardware), not a K-wave item.
+(revisitable on hardware), not tracked residue.
