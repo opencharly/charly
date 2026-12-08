@@ -19,6 +19,13 @@ package main
 // per key, lists of named entries (every element a map with a `name`) merge per name, any other
 // value is replaced, and an explicit `null` clears what a less specific step supplied (D-DEF-5).
 // It names no kind, verb or capability word (D-CORE-2).
+//
+// expandEntryDefaults applies the entry default of a named-entry map (D-DEF-4) and, for a map the
+// schema marks with @covers, expands it over the declarations the map covers (D-DEF-6): a declared
+// name the map does not itself name becomes an entry carrying the default's fields alone. The
+// declared set comes from the composed stack (the `from:`/`image:` origin and the candies it
+// composes) and the marking comes from spec.FieldCovers, so the words stay in the schema
+// (D-CORE-2).
 
 import (
 	"bytes"
@@ -410,6 +417,7 @@ func resolveNodeDefaults(pn *spec.ParsedNode, idx defaultsIndex, docStep, ancest
 	}
 	ownDefault, hasOwnDefault := body[defaultKey]
 	own := withoutKey(body, defaultKey)
+	origin := nodeOriginName(own, idx, pn.Name)
 	venue := isDeployVenue(pn)
 	switch {
 	case venue && !isLeafOnlyVenue(pn):
@@ -417,7 +425,7 @@ func resolveNodeDefaults(pn *spec.ParsedNode, idx defaultsIndex, docStep, ancest
 		if docStep != nil {
 			def = mergeDefaultStep(def, docStep)
 		}
-		if origin := nodeOriginName(own, idx, pn.Name); origin != "" {
+		if origin != "" {
 			for _, step := range originDefaultSteps(origin, idx, 0, map[string]bool{}) {
 				def = mergeDefaultStep(def, step)
 			}
@@ -431,7 +439,11 @@ func resolveNodeDefaults(pn *spec.ParsedNode, idx defaultsIndex, docStep, ancest
 		// or origin steps of the next.
 		resolved = cloneDefaultValue(resolved)
 		if m, ok := resolved.(map[string]any); ok {
-			expandEntryDefaults(m)
+			var declared map[string]map[string]bool
+			if markedEntryDefaultPresent(m) {
+				declared = declaredEntryNames(m, origin, idx)
+			}
+			expandEntryDefaults(m, declared)
 			resolved = m
 		}
 		out, err := json.Marshal(resolved)
@@ -622,12 +634,15 @@ func stringList(v any) []string {
 	return out
 }
 
-// expandEntryDefaults applies D-DEF-4 inside a resolved node: in a map of named entries (every
-// value a mapping), the reserved key `default` is the entry default — its fields apply to every
-// entry that does not name them — and is then removed, so a plugin never sees an entry named
-// `default`.
-func expandEntryDefaults(body map[string]any) {
-	for _, v := range body {
+// expandEntryDefaults applies D-DEF-4 and D-DEF-6 inside a resolved node: in a map of named
+// entries (every value a mapping), the reserved key `default` is the entry default — its
+// fields apply to every entry that does not name them — and is then removed, so a plugin
+// never sees an entry named `default`. In a map the schema marks as covering a declaration
+// (spec.FieldCovers, D-DEF-6), a declared name the map does not itself name becomes an
+// entry carrying the default's fields alone; an explicitly authored entry still wins,
+// because the default is merged UNDER it.
+func expandEntryDefaults(body map[string]any, declared map[string]map[string]bool) {
+	for field, v := range body {
 		entries, ok := v.(map[string]any)
 		if !ok {
 			continue
@@ -635,6 +650,16 @@ func expandEntryDefaults(body map[string]any) {
 		entryDefault, ok := entries[defaultKey].(map[string]any)
 		if !ok || !isNamedEntryMap(entries) {
 			continue
+		}
+		// D-DEF-6: a marked map covers its declarations; an unmarked map covers nothing.
+		for name := range declared[field] {
+			if name == defaultKey {
+				continue
+			}
+			if _, present := entries[name]; present {
+				continue // an explicitly authored entry wins
+			}
+			entries[name] = cloneDefaultValue(entryDefault)
 		}
 		for name, entry := range entries {
 			if name == defaultKey {
@@ -644,6 +669,137 @@ func expandEntryDefaults(body map[string]any) {
 		}
 		delete(entries, defaultKey)
 	}
+}
+
+// markedEntryDefaultPresent reports whether the resolved body carries an entry default on a
+// map the schema marks (D-DEF-6). When none does, the expansion has nothing to add and the
+// composition walk is skipped.
+func markedEntryDefaultPresent(body map[string]any) bool {
+	for field := range spec.FieldCovers {
+		entries, ok := body[field].(map[string]any)
+		if !ok {
+			continue
+		}
+		if _, ok := entries[defaultKey]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// declaredEntryNames returns the declarations each marked named-entry map covers for this
+// node (D-DEF-6). spec.FieldCovers is the schema's cover table, so core names no kind,
+// verb or capability word (D-CORE-2): the capability-set field, the declaration name and
+// the declaration kind all come from the table.
+func declaredEntryNames(body map[string]any, origin string, idx defaultsIndex) map[string]map[string]bool {
+	if len(spec.FieldCovers) == 0 {
+		return nil
+	}
+	out := make(map[string]map[string]bool, len(spec.FieldCovers))
+	for field, cover := range spec.FieldCovers {
+		names := map[string]bool{}
+		switch cover.Kind {
+		case spec.CoverProvide:
+			// The effective provides of the capability type visible to the node: its own
+			// provide surface and every provide on the composed stack.
+			collectProvideNames(body, cover, names)
+			walkComposition(origin, idx, func(b map[string]any) { collectProvideNames(b, cover, names) })
+		case spec.CoverDeclare:
+			// The entries the composed candies declare under the named map.
+			walkComposition(origin, idx, func(b map[string]any) { collectDeclaredNames(b, cover.Name, names) })
+		default:
+			continue
+		}
+		if len(names) > 0 {
+			out[field] = names
+		}
+	}
+	return out
+}
+
+// collectProvideNames adds the names one node provides for one capability type. The
+// cover's Kind is the capability-set field (the `@covers(provide=…)` surface) and its
+// Name is the capability type's row.
+func collectProvideNames(body map[string]any, cover spec.FieldCover, names map[string]bool) {
+	provides, ok := body[cover.Kind].(map[string]any)
+	if !ok {
+		return
+	}
+	entries, ok := provides[cover.Name].(map[string]any)
+	if !ok {
+		return
+	}
+	addDeclaredNames(entries, names)
+}
+
+// collectDeclaredNames adds the entries one node declares under the map the cover names.
+func collectDeclaredNames(body map[string]any, mapField string, names map[string]bool) {
+	entries, ok := body[mapField].(map[string]any)
+	if !ok {
+		return
+	}
+	addDeclaredNames(entries, names)
+}
+
+func addDeclaredNames(entries map[string]any, names map[string]bool) {
+	for name := range entries {
+		if name != defaultKey {
+			names[name] = true
+		}
+	}
+}
+
+// walkComposition visits every node reachable from a deploy's composition edges — its
+// `from:`/`image:` origin and the candies a box composes (`candy:`, `require:`) — so a
+// cover marking sees the whole composed stack (DESIGN §14.5: the box and its candies). A
+// reference that names no project node (an OCI image ref) contributes nothing.
+func walkComposition(ref string, idx defaultsIndex, visit func(map[string]any)) {
+	walkCompositionNode(ref, idx, visit, map[string]bool{}, 0)
+}
+
+func walkCompositionNode(ref string, idx defaultsIndex, visit func(map[string]any), seen map[string]bool, depth int) {
+	if ref == "" || depth > maxDefaultChainDepth {
+		return
+	}
+	name := compositionNodeName(ref, idx)
+	if name == "" || seen[name] {
+		return
+	}
+	node, ok := idx[name]
+	if !ok {
+		return
+	}
+	seen[name] = true
+	body, ok, err := decodeRawObject(node.Body)
+	if err != nil || !ok {
+		return
+	}
+	visit(body)
+	for _, key := range []string{"from", "image"} {
+		if next, ok := body[key].(string); ok {
+			walkCompositionNode(next, idx, visit, seen, depth+1)
+		}
+	}
+	for _, listKey := range []string{"candy", "require"} {
+		for _, next := range stringList(body[listKey]) {
+			walkCompositionNode(next, idx, visit, seen, depth+1)
+		}
+	}
+}
+
+// compositionNodeName resolves a composition reference to the project node it names, using
+// the same candidates the defaults chain uses: the ref as written, its colon-free prefix (a
+// VM NAME:TAG origin) and the local name of a pinned `@github`/`@oci` candy ref.
+func compositionNodeName(ref string, idx defaultsIndex) string {
+	for _, candidate := range []string{ref, strings.SplitN(ref, ":", 2)[0], candyRefName(ref)} {
+		if candidate == "" {
+			continue
+		}
+		if _, ok := idx[candidate]; ok {
+			return candidate
+		}
+	}
+	return ""
 }
 
 // isNamedEntryMap reports whether every entry (besides the reserved `default`) is a mapping — the
