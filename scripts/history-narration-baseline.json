@@ -1,7 +1,5 @@
 {
   ".agents/skills/plugin/references/authoring-recipes.md": 11,
   "charly/import_purity_test.go": 1,
-  "charly/provider_dedicated_test.go": 1,
-  "charly/reverse_channel_three_legs_test.go": 1,
   "tools/ledger-validate/main.go": 1
 }
