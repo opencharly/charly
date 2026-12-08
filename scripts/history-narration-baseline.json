@@ -1,6 +1,5 @@
 {
   ".agents/skills/plugin/references/authoring-recipes.md": 11,
-  ".agents/skills/plugin/references/boundary-law.md": 12,
   "charly/import_purity_test.go": 1,
   "charly/internal/pluginsgen/main.go": 1,
   "charly/provider_dedicated_test.go": 1,
