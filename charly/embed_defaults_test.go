@@ -114,21 +114,19 @@ func TestEmbeddedDefaults_SameLoaderPath(t *testing.T) {
 	if resolveResources(def)["nvidia-gpu"] == nil {
 		t.Error("embedded resource nvidia-gpu missing from unified parse")
 	}
-	// Sidecar-template view — the embedded tailscale template is NO LONGER part of the
-	// charly-binary defaults: it MOVED into candy/plugin-deploy-pod's own go:embed
-	// (sidecar_embedded.go), K-wave 2 cone R3, since the embedded sidecar library's only
-	// consumers (the deleted list-sidecars seam + embeddedSidecarBodies) were plugin-side.
-	// A project's own `sidecar:` nodes still land in def.PluginKinds["sidecar"] via the
-	// normal kind resolution.
+	// Sidecar-template view — the embedded tailscale template is NOT part of the
+	// charly-binary defaults: it lives in candy/plugin-deploy-pod's own go:embed
+	// (sidecar_embedded.go). A project's own `sidecar:` nodes still land in
+	// def.PluginKinds["sidecar"] via the normal kind resolution.
 }
 
 // TestEmbeddedDefaults_SidecarProjectWins proves a project may declare a root
 // `sidecar:` template that lands in uf.PluginKinds["sidecar"] routed through
 // LoadUnified. This is the load-bearing behavior the sidecar→plugin extraction relies
-// on: sidecar is a plugin kind now, so the project's `tailscale` lands in
+// on: sidecar is a plugin kind, so the project's `tailscale` lands in
 // uf.PluginKinds["sidecar"]["tailscale"] as an opaque body — ONE entry (the embedded
-// tailscale default is no longer merged here: it moved into candy/plugin-deploy-pod's
-// own go:embed, K-wave 2 cone R3, so a project's own sidecar is the sole source).
+// tailscale default is not merged here: it lives in candy/plugin-deploy-pod's
+// own go:embed, so a project's own sidecar is the sole source).
 func TestEmbeddedDefaults_SidecarProjectWins(t *testing.T) {
 	dir := t.TempDir()
 	writeFixture(t, dir, "charly.yml", `tailscale:
@@ -228,13 +226,9 @@ amd-gpu:
 // charly.yml — and exactly as the live `plugin kind:builder: plugin_input fails
 // #BuilderInput` load-time gate rejects it for a real `charly box validate` run
 // (RDD-verified live: a scratch project with this exact fixture fails to load).
-// validateVocabularyCollections (the former direct-call subject here) was a
-// dead-code-radical-removal-batch deletion — its own production caller
-// (validateProjectCUESchemas, which itself now lives in candy/plugin-box) had
-// already cut it in c9befd83 (the legacy root-shape collection format it
-// validated is now HARD-REJECTED before reaching validation), and this test now
-// exercises the same closed-schema rejection via the loader seam's
-// ValidateEntityClosedCUE directly, the still-live sibling.
+// This test exercises the closed-schema rejection via the loader seam's
+// ValidateEntityClosedCUE directly; its production caller (validateProjectCUESchemas)
+// lives in candy/plugin-box.
 func TestProjectVocabOverride_IsSchemaValidated(t *testing.T) {
 	proj := []byte(`builder:
   badbuilder:
