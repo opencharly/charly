@@ -171,7 +171,7 @@ See "Authoring an external COMMAND plugin" below.
   (the F10 plugin host build), `cli` (run-any-charly-command
   reentry), `validate-project-checks`, `remote-image-resolve`, `box-fetch-resolve` (`hostprobe` has no host-builder — doctor's hostfacts.go is plugin-side, reached by peer InvokeProvider to verb:gpu/verb:credential; `retention-defaults` resolves plugin-side via loaderkit; `feature` enumerates the project plugin-side via loaderkit; `render-service` is an InvokeProvider call; `config-resolve` self-serves via loaderkit)
   (config-persist has no host-builder: persist lives in candy/plugin-vm/vm_host_persist.go), the `deploy-*-resolve` / `resolve-target-add` / `deploy-node-del-dispatch` / `deploy-plugins-connect` / `deploy-from-box` family (`deploy-members-*` has no host-builder — candy/plugin-fleet calls sdk/deploykit.BringUpMembers/TearDownMembers directly), the `loader-*` and `pod-*` (lifecycle verbs) and `pod-config-*` families, `arbiter-bracket-acquire` + `-release`, `construct-step`, `check-load-plugins`,
-  `check-bed-gpu-prereq` (the ONE narrow seam left by `check-bed`'s dissolution; every other responsibility lives in candy/plugin-check/bed_session.go), `check-run`. The build engine in core is tracked migration
+  `check-bed-gpu-prereq` (the ONE narrow host seam the check-bed path needs; every other responsibility lives in candy/plugin-check/bed_session.go), `check-run`. The build engine in core is tracked migration
   inventory, not permanent core: the box-build podman drive lives in candy/plugin-build, and the
   Containerfile render drive lives in `sdk/deploykit` (driven by plugin-build over the envelope + the
   `render-seam` reverse legs), so the host renders nothing. This is the shared-capability
