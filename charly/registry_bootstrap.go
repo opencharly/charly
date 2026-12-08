@@ -14,7 +14,7 @@ import (
 // this list's membership: the manifest is the registry authority, this list supplies
 // the instances it names, and init() gates the two into bijection. Adding a built-in
 // is a charly.yml manifest entry PLUS its instance here; the gate fails loudly if
-// either side is missing. (Replaces the five per-class init() registration loops.)
+// either side is missing.
 //
 // EXCEPTION — the externalizable dedicated-provider pattern: a provider carrying NO served
 // plugin schema may live in its OWN dedicated plugin_<class>_<name>.go file and self-register
@@ -35,18 +35,18 @@ var builtinProviderInstances = []Provider{
 	// UNIT that self-registers via RegisterBuiltinPluginUnit, absent from both this slice and
 	// the providers: manifest. The goss-tier + state-provision verbs (process/port/dns/http/
 	// interface/addr/matching/file/user/unix_group/kernel-param/mount/command/package/service)
-	// are ALL relocated to compiled-in candies (candy/plugin-*), each registering the same way.
+	// live in compiled-in candies (candy/plugin-*), each registering the same way.
 	// `command` is the install-task-act member and `package`/`service` are the TWO typed-step
 	// members of that set (their typed step is built by the candy's own
 	// StepProvider.MaterializeStep; package main keeps the load-bearing Reverse()).
 	// wl is NOT here either — it is an EXTERNAL-CHARLY-VERB served OUT-OF-PROCESS
 	// (candy/plugin-wl), like dbus/record/cdp/vnc/mcp. ZERO check verbs are in-core;
 	// every live-container verb dispatches out-of-process.
-	// `kube` and `spice` are dep-shedders already EXTRACTED: each is
+	// `kube` and `spice` are dep-shedders: each is
 	// an external-charly-verb (candy/plugin-kube,
 	// candy/plugin-spice, source github.com/…) served out-of-process — NOT a compiled-in
 	// instance, absent from this slice AND the providers: manifest; its grpcProvider
-	// registers at loadProjectPlugins time. NO dep-shedder remains here.
+	// registers at loadProjectPlugins time. No dep-shedder is here.
 	pluginVerb{},
 	// kinds (ClassKind) — NONE remain here, and NONE are dedicated-builtin providers:
 	// EVERY authoring kind is an externalized plugin candy routed through runPluginKind. The tier-1
@@ -65,12 +65,12 @@ var builtinProviderInstances = []Provider{
 	// dispatch is served by the compiled-in class:step plugin. EVERY builtin step kind's BUILD-emit
 	// dispatch DECISION
 	// lives in the compiled-in class:step plugin candy/plugin-installstep's "oci-dispatch" word,
-	// routed by pluginEmitStepWords for 12 kinds (the PURE C1.1 file/shell-hook/shell-snippet/
-	// service-packaged/service-custom/repo-change/apk-install + C1.6 reboot — apk-install & reboot are
+	// routed by pluginEmitStepWords for 12 kinds (the PURE file/shell-hook/shell-snippet/
+	// service-packaged/service-custom/repo-change/apk-install plus reboot — apk-install & reboot are
 	// no-op-emit, Emits=false — format their fragment directly from the step VIEW; the HOST-COUPLED
-	// SystemPackages (C1.2) + Builder (C1.3) + LocalPkgInstall (C1.4) + Op (C1.5) render directly
-	// against the plugin's OWN "resolved-project"-built deploykit.Generator, no host round-trip,
-	// K5-Unit-6b) and by an unconditional Go-level type-switch arm for the 13th kind (ExternalPlugin —
+	// SystemPackages, Builder, LocalPkgInstall and Op render directly
+	// against the plugin's OWN "resolved-project"-built deploykit.Generator, no host round-trip)
+	// and by an unconditional Go-level type-switch arm for the 13th kind (ExternalPlugin —
 	// dispatched to its class:verb provider via InvokeProvider, no registry entry needed). Their
 	// deploy leg stays sdk/kit.WalkPlans (reboot's is the host-side guest reboot over RunHostStep →
 	// rebootVenueAndWait).
