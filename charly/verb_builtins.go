@@ -39,8 +39,8 @@ import (
 // directly.
 
 // spice is NOT a built-in verb — it is an EXTERNAL-CHARLY-VERB served out-of-process by
-// candy/plugin-spice (the fourth dep-shed: the upstream SPICE wire client library + its
-// cgo opus/portaudio audio transitives left charly's core go.mod). It keeps its `spice:`
+// candy/plugin-spice (the upstream SPICE wire client library + its
+// cgo opus/portaudio audio transitives live outside charly's core go.mod). It keeps its `spice:`
 // discriminator + modifiers on core #Op (authoring unchanged) but is NOT a
 // CheckVerbProvider, so it dispatches via invokeVerbProvider (the else-branch in runOne)
 // once the loader registers its grpcProvider — never through this in-proc set. The plugin
