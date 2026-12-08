@@ -1,20 +1,16 @@
 package main
 
-// The IMPORT-PURITY + ZERO-ALIASES gate (P16, step 7 of #55's import-purity
-// program) — the mechanical enforcement of AGENTS.md's "Core is a PLUGIN HOST"
-// standing rules, REPLACING the former file-allowlist gate
-// (the former file-allowlist gate, since removed): rather than
+// The IMPORT-PURITY + ZERO-ALIASES gate — the mechanical enforcement of AGENTS.md's
+// "Core is a PLUGIN HOST" standing rules: rather than
 // pinning charly/'s file SET, this gate asserts every file's IMPORT SURFACE
 // directly. charly/ is the plugin HOST — it loads plugins, dispatches to
 // plugins, and brokers the wire; it must never import an sdk MECHANISM KIT
 // (kit/buildkit/deploykit/loaderkit/vmshared, nor the sdk root plugin-authoring
 // package — those are for PLUGINS to import, never the host) and must carry no
-// re-export alias file OR re-export alias FORM (W0: the ZERO-ALIASES gate was
-// filename-glob-only — `*_aliases.go`/`*_alias.go` — which a re-export hiding in an
-// innocuously-named file, or an inline `type X = spec.Y`/`var x = spec.Y`/`const x =
-// spec.Y` top-level declaration anywhere in charly/, evaded entirely; gpu_shim.go and 8
-// inline forms across 6 files did exactly that. TestNoAliasForms_ZeroPackageLevelReexports
-// below closes the gap by matching the SHAPE, not the filename).
+// re-export alias file OR re-export alias FORM: a filename glob cannot see a re-export
+// hiding in an innocuously-named file, or an inline `type X = spec.Y`/`var x = spec.Y`/
+// `const x = spec.Y` top-level declaration anywhere in charly/.
+// TestNoAliasForms_ZeroPackageLevelReexports below matches the SHAPE, not the filename.
 //
 // The allowlist is DERIVED from the current, reviewed import set — not
 // invented — and is a hard-fail floor: an import outside it, or ANY
@@ -84,10 +80,8 @@ var allowedThirdPartyPrefixes = []string{
 // permitted to import its declared kit, keyed per file, and the inventory is the permission.
 //
 // That is not a loosening: it is the accounting a relocated mechanism's residual call sites must
-// carry — the legitimate intermediate the K-waves recorded as TRACKED until-K<n> DEBT with a NAMED
-// EXIT (charly `v2026.206.1147`: "charly/ → sdk/loaderkit import-site inventory: 6 → 42 (+36) …
-// a legitimate intermediate, not a boundary-law violation"). What keeps it from being a hole is that
-// the widenable thing is a FILE + its exit, never a path prefix: an entry must name a kit, at least
+// carry — tracked until-K<n> debt with a NAMED EXIT. What keeps it from being a hole is that the
+// widenable thing is a FILE + its exit, never a path prefix: an entry must name a kit, at least
 // one call site and an until-K<n> exit, and it is validated against the tree in both directions.
 var allowedOpencharlyPrefixes = []string{
 	"github.com/opencharly/spec",

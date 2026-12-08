@@ -26,7 +26,7 @@
   "charly/format_config_test.go": 1,
   "charly/gpu_prereq_test.go": 1,
   "charly/gpu_shim.go": 2,
-  "charly/import_purity_test.go": 5,
+  "charly/import_purity_test.go": 2,
   "charly/init_def_label_test.go": 1,
   "charly/init_resolve.go": 1,
   "charly/install_act_test.go": 2,
@@ -77,8 +77,6 @@
   "charly/validate_check_test.go": 2,
   "charly/validate_dispatch_test.go": 1,
   "charly/validate_project_host.go": 2,
-  "charly/version.go": 2,
-  "charly/vm_plugin_client.go": 2,
   "packaging/.agents/skills/charly/SKILL.md": 1,
   "tools/ledger-validate/main.go": 4
 }
