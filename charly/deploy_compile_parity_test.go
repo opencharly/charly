@@ -185,28 +185,24 @@ func isolateProviderRegistry(t *testing.T) {
 }
 
 // deploy_compile_parity_test.go — the K4-B compile-parity golden. Proves the deploy COMPILE slice
-// moved out of charly/ core into candy/plugin-fleet (the command:deploy plugin's OpCompile leg)
-// is byte-faithful to the former in-proc host compile, OVER the FULL plugin seam: the host computes
+// in candy/plugin-fleet (the command:deploy plugin's OpCompile leg)
+// is byte-faithful to the in-proc host compile, over the full plugin seam: the host computes
 // the per-node selection (a hand-built ResolvedBoxView + the candy order + HostContext), Invokes
 // the deploy plugin's OpCompile, the plugin re-hydrates the resolved-project envelope via
 // InvokeProvider("build","project") + loops deploykit.BuildDeployPlan + projects []InstallPlanView,
 // and the host re-materializes []*InstallPlan via spec.PlanFromView.
 //
-// THE GOLDEN (#55 K3 cone 1 redesign): the OLD side used to call deploykit.BuildDeployPlan
-// directly, in-process — an sdk mechanism-kit dependency the import-purity gate forbids in
-// charly/ (this file was its last holder; the value-type leg had already dropped its
-// buildkit import). BuildDeployPlan is a pure function (candy/plugin-fleet's own
-// TestBuildDeployPlan_BuilderPurity_NoPluginRPC proves it never dials a plugin itself) computed
-// from data that is ITSELF deterministic and reproducible offline: the fedora/rpm distro
-// vocabulary is a documented PURE field-copy of the checked-in charly/charly.yml (candy/
+// The golden: the OLD side is deploykit.BuildDeployPlan, computed offline by tools/golden-compile
+// (its own standalone module, mirroring the tools/gomod-canonical precedent) and written to the
+// checked-in charly/testdata/deploy_compile_parity_golden.json; this file loads that golden
+// via plain encoding/json, so it needs no sdk import at all. BuildDeployPlan is a pure function
+// (candy/plugin-fleet's own TestBuildDeployPlan_BuilderPurity_NoPluginRPC proves it never dials a
+// plugin itself), computed from data that is deterministic and reproducible offline: the fedora/rpm
+// distro vocabulary is a documented pure field-copy of the checked-in charly/charly.yml (candy/
 // plugin-distro's ops.OpResolve, see its resolve.go), and the pixi builder's deploy-time context/
 // reverse ops are thin dispatches to the PUBLIC, pure sdk/kit.BuilderCollectContext/BuilderReverse
-// (candy/plugin-builder-pixi/plugin.go). tools/golden-compile (its own standalone module, mirroring
-// the tools/gomod-canonical precedent) computes this OLD-side ground truth offline and writes it to
-// the checked-in charly/testdata/deploy_compile_parity_golden.json — this file now loads that golden
-// via plain encoding/json instead of computing it live, so it needs no sdk import at all. The NEW
-// side (invokeOpCompile) is UNCHANGED: it was always charly-internal registry/dispatch machinery,
-// never an sdk import.
+// (candy/plugin-builder-pixi/plugin.go). The NEW side (invokeOpCompile) is charly-internal
+// registry/dispatch machinery, never an sdk import.
 //
 // Regenerate the golden with `cd tools/golden-compile && GOWORK=off go run .` whenever the
 // compiler (sdk/deploykit's BuildDeployPlan or its sub-compilers) or one of the three fixture
@@ -215,8 +211,8 @@ func isolateProviderRegistry(t *testing.T) {
 //
 // For each fixture candy (across 3 classes — pkg/op/builder) the golden asserts BOTH:
 //  (1) WireView parity: the golden's frozen OLD wire view byte-equals spec.WireView(newPlan) — the
-//      plugin-compiled + re-materialized plan projects to the SAME wire form as the former live
-//      host-compile (the spike's byte-identity check).
+//      plugin-compiled + re-materialized plan projects to the same wire form as the live
+//      host-compile (the byte-identity check).
 //  (2) PlanFromView fidelity: spec.PlanFromView(spec.WireView(newPlan)) DeepEqual newPlan —
 //      the WireView→PlanFromView round-trip is the identity on a re-materialized plan, proving the
 //      re-materialization step the host now performs loses nothing.
@@ -310,7 +306,7 @@ func TestDeployCompileParity_PluginRoundTrip(t *testing.T) {
 		}
 		newPlan := plans[0]
 
-		// (1) WireView parity — the plugin-compiled plan projects to the SAME wire form the frozen
+		// (1) WireView parity — the plugin-compiled plan projects to the same wire form the frozen
 		// golden captured. The wire form (JSON) is what crosses the plugin boundary, so
 		// byte-identity against the golden is the honest parity test.
 		newView := spec.WireView(newPlan)
