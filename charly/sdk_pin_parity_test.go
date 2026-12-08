@@ -3,14 +3,12 @@ package main
 // sdk_pin_parity_test.go — the control that keeps the compiled plugin set on ONE sdk line.
 //
 // Every plugin charly compiles in is a Go module with its own `require github.com/opencharly/sdk`,
-// and Go's minimal version selection builds the whole binary against the HIGHEST of them. So a
-// single plugin lifted onto a newer sdk silently raises the sdk the binary is built against, and a
-// plugin still on an older API line then stops compiling — the failure charly#1569 measured as
-// `sdk.NewMeta` argument-type errors in plugin-vm while charly's own tree looked untouched.
+// and Go's minimal version selection builds the whole binary against the HIGHEST of them. A plugin
+// whose requirement outruns charly's own pin therefore raises the sdk the binary is built against,
+// while the plugins still on the older API line stop compiling against it.
 //
-// The invariant that prevents it: whatever `go list -m` resolves for sdk is the version charly's
-// own go.mod declares. If a plugin requires something newer, the two disagree and this test names
-// the plugins that outran the pin.
+// The invariant: whatever `go list -m` resolves for sdk is the version charly's own go.mod
+// declares. When the two disagree, this test names every module that outran the pin.
 
 import (
 	"os"
@@ -34,7 +32,7 @@ func TestPluginSDKPinsDoNotOutrunCharlysRequire(t *testing.T) {
 		offenders = append(offenders, fields[0]+" requires "+fields[1])
 	}
 	t.Fatalf("the build resolves sdk %s but charly requires %s — a module requires a newer sdk than "+
-		"charly's pin, which rebuilds the whole plugin set against a different API line (charly#1569):\n  %s",
+		"charly's pin, which rebuilds the whole plugin set against a different API line:\n  %s",
 		resolved, declared, strings.Join(offenders, "\n  "))
 }
 
