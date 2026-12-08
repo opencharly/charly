@@ -29,13 +29,13 @@ in its candy manifest's `plugin:` block (`primary: {<word>: <field>}`).
 constructs no generator. The plugin's Invoke (op `sdk.OpBuild`) **owns the podman drive** (the
 build-order loop, per-image build lock via `kit.AcquireImageBuildLock`, `podman build`, push, and the
 inline-merge gate) IN the candy — it imports only the sdk module. It reaches the host for what a sdk-only
-candy cannot hold — `buildengine-scan-local` (local candy scan), `buildengine-connect-plugins` (registry plugin connect), and `buildengine-prep` (the render-seam-floor `renderGenCache` populate, which returns an EMPTY map; the host-fs PREP itself moved plugin-side — `runHostFSPrep` in candy/plugin-build/host_prep.go). The resolved-project envelope + drive-model come from the plugin's `resolveBuildEngine` reply (candy/plugin-build/resolve.go), NOT from `buildengine-prep`. The Containerfile
+candy cannot hold — `buildengine-scan-local` (local candy scan), `buildengine-connect-plugins` (registry plugin connect), and `buildengine-prep` (the render-seam-floor cache populate, which returns an EMPTY map; the host-fs prep itself lives plugin-side in candy/plugin-build). The resolved-project envelope + drive-model come from the plugin's own build-engine resolve reply (candy/plugin-build/resolve.go), NOT from `buildengine-prep`. The Containerfile
 RENDER's host-coupled seams (RenderService, the builder resolves, ValidateEgress, EmitPluginOp, localpkg) via `HostBuild("render-seam", …)`, and `bake_plugin:` binary baking INLINE via `deploykit.EmitBakedPlugins` (no HostBuild). The layer merge is externalized to `verb:oci`
 (candy/plugin-oci — no `HostBuild("merge")` seam). `build:box` runs the full drive; `build:generate` calls the SAME
-`resolveBuildEngine` with `generateOnly=true` (a PLUGIN-SIDE parameter, NOT a `HostBuild("buildengine-prep")` argument
-— that host leg takes `spec.ResolvedProjectRequest`, which has no `GenerateOnly` field), returns after the envelope
+plugin-side build-engine resolve with a generate-only parameter (NOT a `HostBuild("buildengine-prep")` argument
+— that host leg takes `spec.ResolvedProjectRequest`, which has no generate-only field), and returns after the envelope
 projection (no drive-model), renders the Containerfiles itself via `sdk/deploykit.Generator`
-(#67 render-DRIVE move — the host no longer renders), and returns the written paths (no podman).
+(the host renders nothing), and returns the written paths (no podman).
 The host-builder KINDS (`buildengine-prep`, `render-seam`) are class-generic action nouns, never the provider
 WORDS (the F11 uniform-API gate `TestNoSinglePluginAPISurface` forbids a provider word on that surface); `bake_plugin:` baking is inline (`deploykit.EmitBakedPlugins`), so it has NO host-builder kind. The
 Containerfile RENDER DRIVE (`Generate` / `generateContainerfile`) is in `sdk/deploykit` (#67 — driven by
