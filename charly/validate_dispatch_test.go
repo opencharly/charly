@@ -2,13 +2,11 @@ package main
 
 // validate_dispatch_test.go — the TEST-ONLY reproduction of the pre-build validation GATE.
 //
-// The gate itself is not core code any more. `charly box build` / `charly box generate` run their
+// The gate itself is not core code. `charly box build` / `charly box generate` run their
 // pre-build validate PLUGIN-SIDE, as a genuine plugin↔plugin dispatch: candy/plugin-build's
 // validateProjectLeg calls InvokeProvider(command:validate, ops.OpValidate) and reads back
-// spec.Diagnostics. Core's own copy of that dispatch (validate_project_host.go's
-// validateProjectForBuild) lost its last production caller when #55 step3 3-II deleted the host-side
-// NewGenerator, and survived only because the fixture tests below drove it; K-wave 2 cone R1 unit B
-// moved it here, so the production file carries none of it.
+// spec.Diagnostics. The core keeps no production copy of that dispatch; the helper below is it,
+// expressed against the compiled-in registry, for the fixture tests.
 //
 // This helper IS candy/plugin-build's validateProjectLeg, expressed against the same compiled-in
 // registry the plugin reaches over its in-proc reverse channel — so the fixture tests keep exercising

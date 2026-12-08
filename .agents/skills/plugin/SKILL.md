@@ -82,8 +82,7 @@ reach a repo it does not have, so its author publishes from the identical surfac
   `TestBuiltinPluginSchemasSplice` is the CI gate that every builtin schema splices).
 - `charly task cue-gen` — regenerates the spec module's own types in the spec repo; each plugin's `params` package is regenerated in its OWN repo by the same pipeline. Both are reproducible (a second run is a no-op).
 - `charly box validate` — the candy + `plugin:` block (`candy/plugin-box/validate_rules.go`'s
-  `IsPlugin` check — an explicit, documented 1:1 port of the former core `validatePluginCandy`, deleted
-  as dead code in the dead-code-radical-removal batch once its call site moved here —
+  `IsPlugin` check — an explicit, documented 1:1 port of the candy-validation rule —
   verifies each capability is well-formed and, for the LEGACY `source: builtin` linkage form, that
   the provider is actually compiled in; an external `source: github.com/...` candy needs no
   compiled-in wiring at all).

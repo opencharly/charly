@@ -442,8 +442,8 @@ func TestInvokeProvider_LazyConnectFallback_DuringNestedKindConnectPass_NoDeadlo
 	}
 }
 
-// TestCanonicalProviderRef — the class-agnostic word→ref lookup that replaced the former
-// class-special-cased substrateFallbackRef (plan §4: no special case for a substrate vs a verb).
+// TestCanonicalProviderRef — the class-agnostic word→ref lookup: no special case for a
+// substrate vs a verb (plan §4).
 // A deploy:pod substrate AND a verb:libvirt verb both resolve from the SAME generated index; the
 // caller's own ref wins when set; an unknown identity keeps "" (nothing to connect). The
 // identity's PARENT is part of the key, so a nested command resolves its own candy, not a bare-word

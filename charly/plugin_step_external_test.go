@@ -76,10 +76,9 @@ func TestExternalPluginStep_Derivations(t *testing.T) {
 		t.Fatalf("Scope(1000:1000) = %v, want ScopeUser", userStep.Scope())
 	}
 	// StepKindExternalPlugin's pod-overlay build-emit is an unconditional Go-level type-switch arm
-	// in candy/plugin-installstep's "oci-dispatch" word (K5-A item 2) — it has no ClassStep registry
-	// entry to check anymore (the former externalPluginStepProvider/EmitOCI is deleted, C1: zero live
-	// callers after the relocation). checkStepProviderBijection (provider_step.go) is the compile-time
-	// bijection proof for this kind now; see TestDedicatedProviders_BulkStepResolveAndAbsent.
+	// in candy/plugin-installstep's "oci-dispatch" word — it has no ClassStep registry entry to
+	// check. checkStepProviderBijection (provider_step.go) is the compile-time bijection proof for
+	// this kind; see TestDedicatedProviders_BulkStepResolveAndAbsent.
 }
 
 // TestExternalPluginStep_ReverseChannelEndToEnd proves the STEP DEPLOY-EXECUTE leg

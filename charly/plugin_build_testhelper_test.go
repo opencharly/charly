@@ -1,17 +1,13 @@
 package main
 
 // plugin_build_testhelper_test.go — the ONE host-build entry point the out-of-process plugin e2e
-// suites use now that the loader no longer owns a build-cache cluster.
+// suites use; the loader owns no build-cache cluster.
 //
-// BACKGROUND. Those suites used to call the loader's package-main buildPluginBinary directly. The
-// phase-1 store cutover (charly#896) deleted that function along with the rest of the cluster —
-// pluginBuildCacheDir / pluginSourceTag / the `bin+".lock"` inside the cache / the `.stamp` sidecar
-// in plugin_build_stamp.go — so the suites must be repointed at the ONE remaining implementation,
-// sdk/buildcache.Build. Going through this helper rather than naming buildcache in eight files keeps
-// the STORE ISOLATION in one place: the build cache root is $XDG_CACHE_HOME/charly, relocated by
-// its own overrides — $CHARLY_CACHE_HOME, or $CHARLY_CACHE_DIR (storekit.CacheDir) — and a test
-// that built into the
-// user's real cache would be a write outside the temp dir (D-STORE-8).
+// The suites build through the ONE implementation, sdk/buildcache.Build, and this helper — used by
+// every suite instead of naming buildcache in each one — keeps the store isolation in one place: the
+// build cache root is $XDG_CACHE_HOME/charly, overridden by $CHARLY_CACHE_HOME or
+// $CHARLY_CACHE_DIR (storekit.CacheDir) — and a test that built into the user's real cache would
+// be a write outside the temp dir (D-STORE-8).
 //
 // The returned path is the store's hardlink VIEW — the same thing the loader hands to
 // LocalTransport — so a suite asserting "the host-built binary connects" still exercises exactly the
