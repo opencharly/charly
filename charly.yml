@@ -4938,3 +4938,28 @@ check-nested-overlay:
                   ${CHARLY_BIN} -C "$d" box build nested-child-box
                   ${CHARLY_BIN} -C "$d" deploy add nested-parent
                 in_container: false
+
+release-package-verb-bed-base:
+    local:
+        description: |-
+            Minimal kind:local template for the release-package verb bed: installs nothing
+            and carries no plan; the check lives on the deploy that composes it.
+        candy: []
+check-release-package-verb:
+    local:
+        from: release-package-verb-bed-base
+        host: local
+        disposable: true
+        lifecycle: test
+        plan:
+            - check: the release-package verb resolves through the host-built shim in the binary under test
+              id: verb-resolves
+              context: [runtime]
+              timeout: 300s
+              exit_status: 0
+              stdout:
+                contains: release-package (out-of-process command plugin)
+              command:
+                in_container: false
+                command: |
+                    ${CHARLY_BIN} release-package --help
