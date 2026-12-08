@@ -35,7 +35,7 @@ import (
 // fragment — a runtime-/deploy-only capability wrongly asked to build-emit; true permits an empty
 // fragment, used by deploykit.OCITarget for a COMPILER-EMITTED typed step whose render is legitimately empty
 // for a given instance (an empty shell snippet, a packaged service with no overrides + enable=false,
-// a custom service with no unit text — exactly the cases the former the former in-core emit* returned nothing).
+// a custom service with no unit text — exactly the cases where the render is empty).
 // env carries the caller-populated spec.BuildEnv descriptor — a plain verb emit sets only Distros;
 // the pod-overlay dispatch forward (dispatchOCIStep, charly/oci_step_emit.go) additionally sets
 // Image/DevLocalPkg/ImageBuildDir/ContextRelPrefix so a HOST-COUPLED step word

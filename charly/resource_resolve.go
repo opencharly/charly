@@ -1,10 +1,10 @@
 package main
 
-// resource_resolve.go — the HOST side of the `resource` kind after the resource
-// de-type (Cutover G). candy/plugin-resource's ops.OpResolve projects an authored
-// resource into a spec.ResolvedResource; the GPU arbiter consumes it, never spec.Resource.
-// (W0 deleted the former in-core ResolvedResource/ResolvedGpuSelector aliases — every
-// consumer reads spec.ResolvedResource/spec.ResolvedGpuSelector directly.)
+// resource_resolve.go — the HOST side of the `resource` kind. candy/plugin-resource's
+// ops.OpResolve projects an authored resource into a spec.ResolvedResource; the GPU
+// arbiter consumes it, never spec.Resource. No ResolvedResource/
+// ResolvedGpuSelector alias exists in core: every consumer reads spec.ResolvedResource/
+// spec.ResolvedGpuSelector directly.
 
 import (
 	"encoding/json"
