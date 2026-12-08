@@ -116,10 +116,8 @@ func TestEmbeddedDefaults_SameLoaderPath(t *testing.T) {
 	}
 	// Sidecar-template view — the embedded tailscale template is NOT part of the
 	// charly-binary defaults: it lives in candy/plugin-deploy-pod's own go:embed
-	// (sidecar_embedded.go), because the embedded sidecar library's only
-	// consumers (the list-sidecars seam + embeddedSidecarBodies) are plugin-side.
-	// A project's own `sidecar:` nodes still land in def.PluginKinds["sidecar"] via the
-	// normal kind resolution.
+	// (sidecar_embedded.go). A project's own `sidecar:` nodes still land in
+	// def.PluginKinds["sidecar"] via the normal kind resolution.
 }
 
 // TestEmbeddedDefaults_SidecarProjectWins proves a project may declare a root
@@ -229,8 +227,8 @@ amd-gpu:
 // #BuilderInput` load-time gate rejects it for a real `charly box validate` run
 // (RDD-verified live: a scratch project with this exact fixture fails to load).
 // This test exercises the closed-schema rejection via the loader seam's
-// ValidateEntityClosedCUE directly — the live sibling of validateVocabularyCollections'
-// subject, whose production caller (validateProjectCUESchemas) lives in candy/plugin-box.
+// ValidateEntityClosedCUE directly; its production caller (validateProjectCUESchemas)
+// lives in candy/plugin-box.
 func TestProjectVocabOverride_IsSchemaValidated(t *testing.T) {
 	proj := []byte(`builder:
   badbuilder:
