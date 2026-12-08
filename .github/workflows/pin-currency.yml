@@ -38,8 +38,21 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR supersedes the older check. The fleet is sixteen fixed slots
+# (four hosts, four listeners each) shared by every repository; a superseded pin check is pure
+# duplicate work and holds a slot that a PR's real checks are queued behind.
+concurrency:
+  group: pin-currency-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   pin-currency:
+    # The fleet's egress cannot reach proxy.golang.org module zips: a cold module cache on
+    # any fleet host makes the default proxy answer 403 and the build fails. The job fetches
+    # from goproxy.io with `direct` as the fallback, and go.sum plus the checksum database
+    # verify every module's content — the same source ci.yml declares.
+    env:
+      GOPROXY: https://goproxy.io,direct
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v5
