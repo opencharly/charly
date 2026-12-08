@@ -29,7 +29,7 @@ category can read 3 under `--enable-only` and 0 in the real gate. Always trust t
 run; it is what CI and contributors see. (Corollary under "Fixing": a `//nolint` can shift which
 linter "wins" the dedup — see `triage-and-cutovers.md`.)
 
-## The pre-PR FORMATTER gate + the docstring/comment C6 sweep (both cost real review rounds)
+## The pre-PR formatter gate + the docstring/comment C6 sweep (both are review-round risks)
 
 Before opening ANY Go PR, run BOTH of these — `golangci-lint run` alone catches NEITHER,
 and each is a review-round risk when skipped:

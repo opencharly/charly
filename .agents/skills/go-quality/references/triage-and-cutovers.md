@@ -29,6 +29,6 @@ but the switch is trivially readable and extracting it just relocates the cases.
 
 **`//nolint` shifts the cross-linter dedup — watch for unmasked findings (C1).** Adding
 `//nolint:gocyclo` to a function that is also (silently) an `unparam`/`unusedparams` hit removes
-the gocyclo report, so the configured run now surfaces the previously-deduped finding. Resolve
+the gocyclo report, so the configured run now surfaces the finding the dedup had hidden. Resolve
 the unmasked finding in the SAME cutover (e.g. remove an always-constant param, or `//nolint:
 unparam` a uniform-handler signature) — don't nolint-stack blindly.
