@@ -10,9 +10,8 @@ import (
 // gpu_shim.go — the in-core SHIM for the keeper-dropped GPU-host-DETECTION exception (same
 // family as gpu_allocate.go's EXCEPTION-GPU row: no hardware to verify a relocation against).
 // The sysfs/exec detection LOGIC lives in the COMPILED-IN candy/plugin-gpu (verb:gpu); DetectVFIO
-// resolves that provider and Invokes it. The detect-host-devices/ensure-cdi shims +
-// LogDetectedDevices relocated to candy/plugin-deploy-pod as peer verb:gpu dispatches (K-wave 2
-// cone R3).
+// resolves that provider and Invokes it. The detect-host-devices/ensure-cdi shims and
+// logDetectedDevices are peer verb:gpu dispatches in candy/plugin-deploy-pod.
 
 // gpuProbeReply resolves verb:gpu and Invokes it with the action-multiplexed input.
 func gpuProbeReply(in spec.GpuProbeInput) spec.GpuProbeReply {

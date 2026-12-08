@@ -17,15 +17,14 @@ import (
 // deployNodePluginContext surfaced no plugin words for the nested child and its substrate
 // word never loaded its provider (the "unknown target local" regression).
 //
-// The "vm:"-prefixed cases are the FINAL/K5 unit 6a RCA #8 live-probe-caught regression: a
+// The "vm:"-prefixed cases guard one regression: a
 // "vm:"-prefixed CLI address (the established convention for `charly deploy del vm:<name>` /
-// `vm:<parent.child>`) used to resolve to NOTHING here, since the dotted-path split ran on the
-// RAW name with the prefix still attached (`tree["vm:"+segment]` never matches — the tree is
-// keyed by the plain name). deployNodePluginContext (this function's one caller) then collected
-// zero referenced plugin words, so loadDeployPlugins never connected the substrate provider —
-// resolveDelNode's OWN "vm:"-prefix shortcut (a synthetic Target-only placeholder that never
-// touches the tree) masked the miss until the LATER actual dispatch needed the never-connected
-// provider ("known substrate but its deploy provider is not connected").
+// `vm:<parent.child>`) must not resolve to NOTHING here — the dotted-path split must run on the
+// name with the prefix stripped (`tree["vm:"+segment]` never matches — the tree is
+// keyed by the plain name). Otherwise deployNodePluginContext (this function's one caller)
+// collects zero referenced plugin words, loadDeployPlugins never connects the substrate provider,
+// and the LATER actual dispatch reports "known substrate but its deploy provider is not
+// connected".
 func TestResolveDeployNodeByPath(t *testing.T) {
 	tree := map[string]spec.DeployNode{
 		"check-arch-vm": {
@@ -85,8 +84,8 @@ func TestResolveDeployNodeByPath(t *testing.T) {
 // TestDeploySubstrateCanonicalRef proves the substrate→canonical-plugin-candy mapping
 // ensureDeployProviderConnected uses to connect an externalized substrate word on demand (the
 // project-scan leg of connectPluginByWordRef). A non-externalized substrate has NO ref. The ref
-// and the set are BOTH projections of the generated index (the former checkDeployProviderBijection
-// gate is retired), so this test is the in-tree consistency check between them — both read the ONE
+// and the set are BOTH projections of the generated index — there is no bijection gate — so this
+// test is the in-tree consistency check between them: both read the ONE
 // class-agnostic lookup (canonicalProviderRef).
 func TestDeploySubstrateCanonicalRef(t *testing.T) {
 	want := map[string]string{

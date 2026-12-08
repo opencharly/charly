@@ -13,8 +13,8 @@ import (
 // TestLoadUnified_NodeForm proves the loader parses a unified node-form charly.yml
 // end-to-end: kit.ClassifyDoc → kit.DocShapeNode → validate-before-execute (#NodeDoc) →
 // materializeNodeInto → the projected spec.UnifiedFile maps. Candy + box + a deploy bed in
-// the POST-MIGRATE primary-substrate spelling (the former group bed unrolled — Cutover C
-// task 1): a pod primary + one deploy-level pod member with an inline member check (the
+// the primary-substrate spelling (a group bed unrolled): a pod primary + one deploy-level pod
+// member with an inline member check (the
 // flattenVenuesByPosition venue-hoist witness).
 func TestLoadUnified_NodeForm(t *testing.T) {
 	dir := t.TempDir()
@@ -85,10 +85,9 @@ shop:
 	}
 }
 
-// TestLoadUnified_RejectsLegacyShapes proves the #NodeDoc-sole-gate cutover:
+// TestLoadUnified_RejectsLegacyShapes proves the #NodeDoc sole gate:
 // kit.ClassifyDoc hard-rejects a legacy kind-keyed document AND a legacy root-shape
-// collection map (both superseded by the unified node-form), each with a
-// `charly migrate` hint — the bilingual reader was deleted.
+// collection map, each with a `charly migrate` hint; there is no bilingual reader.
 func TestLoadUnified_RejectsLegacyShapes(t *testing.T) {
 	cases := []struct {
 		name string
