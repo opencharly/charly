@@ -12,20 +12,18 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// candy_test_helpers_test.go — the shared spec.CandyReader test-fixture constructor (W9,
-// decoupled off sdk/deploykit in the #55 final-tail closure). Every test in this package that
-// used to build a candy fixture as a literal *Candy{...} now builds a (spec.CandyModel,
-// spec.CandyView) pair instead — the SAME split the real scan pipeline produces (CandyModel =
+// candy_test_helpers_test.go — the shared spec.CandyReader test-fixture constructor. Every test
+// in this package builds a candy fixture as a (spec.CandyModel,
+// spec.CandyView) pair — the SAME split the real scan pipeline produces (CandyModel =
 // the build-plan/package/env half, CandyView = the identity/graph half) — and wraps it via
 // testCandy.
 //
-// testCandy used to delegate to sdk/deploykit.NewSpecCandyModel (the specCandyAdapter). That
-// adapter's interface (deploykit.CandyModel) is a plain alias of spec.CandyReader, and every
-// field/method it reads is ALREADY spec-native (CandyModel/CandyView are CUE-generated to
-// match the interface exactly) — so this file ports the adapter body directly, verbatim
-// field-for-field, over spec types only (no sdk import). One copy per module is the
+// testCandy builds the reader itself: the reader interface (deploykit.CandyModel) is a plain
+// alias of spec.CandyReader, and every field/method it reads is spec-native (CandyModel/CandyView
+// are CUE-generated to match the interface exactly) — so this file carries the constructor body
+// verbatim field-for-field over spec types only (no sdk import). One copy per module is the
 // established pattern (each plugin candy module already carries its own testCandy —
-// candy/plugin-loader, candy/plugin-fleet — R3 is satisfied per-module, not globally, since
+// candy/plugin-loader, candy/plugin-fleet — R3 holds per-module, not globally, since
 // Go modules cannot share _test.go files).
 type testCandyReader struct {
 	m  spec.CandyModel
