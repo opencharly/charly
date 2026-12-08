@@ -270,9 +270,8 @@ Markdown table is stable and hand-maintained, so parsing is reliable.
 **Why this works:** Pi prompt templates expand on `/name` in the editor. They
 provide structured starting points that enforce the correct format.
 
-**How (retired 2026-243):** the in-repo `.pi/prompts/` templates were removed in the
-harness mirror cleanup (matching the umbrella's #61 slim). Structured prompting for
-cutovers, PR bodies, and review/verification is now provided by the corpus agents
+**How:** no in-repo `.pi/prompts/` templates exist. Structured prompting for
+cutovers, PR bodies, and review/verification comes from the corpus agents
 (`charly-internals: pr-validator` / `check-bed-runner` / `root-cause-analyzer`, loaded
 per the C0 dispatcher) and the standing system-prompt + Attribution-tier discipline
 (`AGENTS.md`).
@@ -282,9 +281,8 @@ per the C0 dispatcher) and the standing system-prompt + Attribution-tier discipl
 **What:** Generate a `skill_triggers.json` file alongside the existing
 dispatcher table in AGENTS.md.
 
-**Why this works:** The dispatcher table is HAND-MAINTAINED prose in AGENTS.md
-(the `charly marketplace generate` splice was removed); no generator emits it
-today and no `skill_triggers.json` exists. Authoring a generator that emits both
+**Why this works:** The dispatcher table is HAND-MAINTAINED prose in AGENTS.md;
+no generator emits it and no `skill_triggers.json` exists. Authoring a generator that emits both
 the Markdown table and a JSON mapping from one source would restore the single
 source of truth.
 

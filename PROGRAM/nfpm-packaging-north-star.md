@@ -143,8 +143,8 @@ Replace the `pkg/` packaging workflow (three `pkg/*` git submodules + the contai
 
 1. **Phase 0** — `opencharly/plugin-generate-packages` lands (its CI proves it
    independently; its release publishes the prebuilt plugin the distro workflows bake).
-2. **Phase 1** — main repo `release-binary.yml` lands (additive; the old
-   `release-packages.yml` was removed with the Phase 3 cutover, and is gone from `main`).
+2. **Phase 1** — main repo `release-binary.yml` lands (additive;
+   `release-packages.yml` does not exist on `main`).
 3. **Phase 2** — the 6 distro repos land; each workflow runs a first publish (needs
    Phase 0's plugin release + Phase 1's binary release + the `packaging:` section, landed
    via charly#273).
