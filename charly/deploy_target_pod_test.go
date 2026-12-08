@@ -67,10 +67,9 @@ func TestPodOverlayInlineCopyResolvesUnderContext(t *testing.T) {
 	}
 }
 
-// TestCreateRemoteCandyCopies_StagesRemoteCandySource MOVED to candy/plugin-build
-// (remote_candy_copies_test.go, K-wave 2 cone R1) with the function it guards: charly's
-// Generator.createRemoteCandyCopies had been production-dead since the K3 host-prep move, and the
-// live twin in candy/plugin-build/host_prep.go carried no test of its own until the move.
+// The remote-candy staging test lives in candy/plugin-build/remote_candy_copies_test.go with the
+// function it guards — the candy staging in candy/plugin-build/host_prep.go; charly's
+// Generator carries no candy-staging copy.
 
 // inlineCopySrc extracts the COPY source token (the _inline/... path) from a
 // rendered Containerfile fragment containing a single inline write COPY.
