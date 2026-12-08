@@ -1,15 +1,13 @@
 package main
 
 // substrate_template_resolve.go — the HOST side of the local + vm substrate
-// TEMPLATES after the substrate-template de-type (Cutover I). The kernel stores
-// local:/vm: template bodies opaquely (uf.Local / uf.Vm are
-// map[string]json.RawMessage) and consumes candy/plugin-substrate's ops.OpResolve
-// projection (spec.ResolvedLocal / spec.ResolvedVm) — never spec.Local / spec.Vm.
-// (W0: the former ResolvedLocal/ResolvedKubernetes in-package aliases are deleted — every
-// caller reads spec.* directly; resolveKubernetesViaPlugin died with its only caller, findKubernetesSpec,
-// relocated into the former host_build_deploy_entity_resolve.go's kind-blind resolveEntityTemplate
-// — itself deleted now, K-wave W3a A3-phase-2: every kind:<word> caller self-loads the project
-// plugin-side via sdk/loaderkit's Resolve{Kubernetes,Vm}EntityViaExecutor instead.)
+// TEMPLATES: resolveLocalViaPlugin and
+// resolveVmViaPlugin hand a template body to candy/plugin-substrate's ops.OpResolve
+// and return its projection (spec.ResolvedLocal / spec.ResolvedVm). The kernel stores
+// local:/vm: template bodies opaquely (uf.Local / uf.Vm are map[string]json.RawMessage),
+// never spec.Local / spec.Vm; every caller reads spec.* directly, and every kind:<word>
+// caller self-loads the project plugin-side via sdk/loaderkit's
+// Resolve{Kubernetes,Vm}EntityViaExecutor.
 
 import (
 	"context"
