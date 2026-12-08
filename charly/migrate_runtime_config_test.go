@@ -1,8 +1,7 @@
 package main
 
 // migrate_runtime_config_test.go — the CORE runtime-config loader's clean-load
-// path (LoadRuntimeConfig + hostenv.RuntimeConfigPath). The legacy kdbx-residual reject
-// gate was removed at the migration-baseline reset.
+// path (LoadRuntimeConfig + hostenv.RuntimeConfigPath).
 
 import (
 	"os"
