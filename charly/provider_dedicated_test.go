@@ -56,7 +56,7 @@ func TestDedicatedProviders_BulkStepResolveAndAbsent(t *testing.T) {
 			// No ClassStep registry entry exists (or is needed) for this kind — verified structurally
 			// by the bijection gate + the plugin-side Go-level switch, not a runtime registry lookup.
 			if _, ok := providerRegistry.resolve(ClassStep, string(kind)); ok {
-				t.Fatalf("step:%s unexpectedly resolves a ClassStep provider — the in-proc StepProvider category was deleted (K5-A item 2)", kind)
+				t.Fatalf("step:%s unexpectedly resolves a ClassStep provider — this kind carries no ClassStep registry entry", kind)
 			}
 			continue
 		}
