@@ -44,7 +44,7 @@ whose named consumer no longer exists is its own C1 incident (fix the comment, t
 `unused` linter CANNOT see (it skips exported) is found by grepping call sites repo-wide; an
 unused UNEXPORTED one may be a *latent bug* (a caller accidentally dropped) rather than obsolete
 code. To find WHEN/WHY a symbol lost its caller, use the pickaxe — but **`git log -S 'sym(' --
-charly/` is a TRAP**: a directory rename (the historical `ov/`→`charly/` move) makes EVERY
+charly/` is a TRAP**: a directory rename makes EVERY
 symbol's token count go 0→N under the new path, so the rename masquerades as the add/remove
 commit. Run `git log --all -S 'sym('` WITHOUT the pathspec to find the true caller-removal
 commit, then read its message: a deliberate relocation ("behavior moved to X") → delete the

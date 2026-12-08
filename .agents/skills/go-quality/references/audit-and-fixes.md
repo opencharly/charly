@@ -32,7 +32,7 @@ linter "wins" the dedup — see `triage-and-cutovers.md`.)
 ## The pre-PR FORMATTER gate + the docstring/comment C6 sweep (both cost real review rounds)
 
 Before opening ANY Go PR, run BOTH of these — `golangci-lint run` alone catches NEITHER,
-and each has cost a CHANGES-REQUESTED review round in a real landing:
+and each is a review-round risk when skipped:
 
 1. **The formatter gate**: `gofmt -l .` (must print nothing) **AND**
    `golangci-lint fmt --diff` (must print nothing) — the second catches
@@ -45,16 +45,15 @@ and each has cost a CHANGES-REQUESTED review round in a real landing:
    aliases. The grep self-test is word-boundary (`\b<id>\b`) and every hit is READ —
    a comment hit is as blocking as a code hit. The converse holds too: a comment
    mention is NOT a live caller — verify a "caller" grep hit is a call site before
-   treating a symbol as used (a doc-comment reference once masqueraded as a caller
-   and nearly kept dead code alive).
+   treating a symbol as used — a doc-comment reference is not a live caller.
 
 ## Auto-fix safety — never blanket `--fix`
 
-**`golangci-lint run --fix` corrupts this source tree** (confirmed with v2.12.2):
+**`golangci-lint run --fix` corrupts this source tree** (golangci-lint v2's gocritic autofixer):
 gocritic's autofixer rewrites multi-statement blocks into a one-liner whose body it emits as a
 literal `{ ... }` elision placeholder — the `...` is gocritic's snip marker, written verbatim
-into the file → `syntax error: unexpected ...` (broke `ssh_client.go` + `deploy_executor_nested.go`,
-`go build` failed). Recovery: `git checkout -- charly/` then `go build ./...`.
+into the file → `syntax error: unexpected ...` (the build fails in `ssh_client.go` and
+`deploy_executor_nested.go`). Recovery: `git checkout -- charly/` then `go build ./...`.
 
 - **`gofmt -w .` is the ONLY safe blanket auto-fix** (pure formatting, AST-identical).
 - Fix every linter category **manually / per-finding with review**, or `--fix` scoped to a

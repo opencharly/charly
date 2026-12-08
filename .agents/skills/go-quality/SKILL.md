@@ -18,29 +18,6 @@ Before running golangci-lint / dupl / a duplication check, auditing charly Go so
 project-rulebook compliance or code quality, planning or landing a compliance fix sweep, or
 when a `*.go` change is about to be committed.
 
-## Quick reference — the toolchain (all declared in the `dev-tools` candy)
-
-| Tool | Role | Invocation (from `charly/`, where `go.mod` lives) |
-|---|---|---|
-| `golangci-lint` v2 | the deterministic backbone — bundles staticcheck/unused/errcheck/ineffassign/dupl/gocritic/misspell/revive/gocyclo/… | `golangci-lint run ./...` |
-| `gopls` | references / call-sites / rename — confirm a symbol is truly unused before deleting | `gopls references`, `gopls call_hierarchy` |
-| `go vet` | compiler-adjacent correctness | `go vet ./...` |
-| `gofmt` | formatting drift | `gofmt -l .` |
-| `go test ./...` | unit smoke (NOT the C11 gate) | `go test ./...` |
-
-`golangci-lint` is **v2** — the config schema is `version: "2"` (not v1). `dupl` is a BUNDLED
-linter, NOT a standalone tool (it is absent from the AUR — do not try to install it). There is
-no `deadcode`/`staticcheck`/`misspell` standalone install either; all are bundled. No
-`go install` of any linter (that would be a C5 workaround).
-
-## The config — `charly/.golangci.yml`
-
-Lives next to `charly/go.mod` (the module root), NOT the repo root. It enables the standard
-set + the broadest curated quality/idiom/duplication linters, uncapped (`max-issues-per-linter:
-0`) so an audit sees EVERY issue. **`gosec` is deliberately excluded**: on a subprocess-
-orchestrating CLI its findings are dominated by the legitimate `exec.Command` pattern (the exact
-false-positive class below); vulnerability scanning is `govulncheck`'s separate job.
-
 ## Rules that never bend
 
 1. **The pre-PR formatter gate and the docstring/comment sweep, every time.** `gofmt -l .` and
@@ -61,24 +38,45 @@ false-positive class below); vulnerability scanning is `govulncheck`'s separate 
 6. **Triage before you fix.** Every candidate finding is adversarially verified before a fix,
    and fixes land as large thematic cutovers, not per-finding. See `references/triage-and-cutovers.md`.
 
+## The procedure
+
+1. **Run the audit** from `charly/` (where `go.mod` lives): `golangci-lint run ./...` (the
+   configured, uncapped set — the deterministic backbone), `gofmt -l .`, `go vet ./...`, and
+   `gopls check $(go list -f '{{.Dir}}/*.go' ./...)` for the analyzer diagnostics the lint gate
+   does not read. The toolchain table and the config (`charly/.golangci.yml`) are in
+   `references/audit-and-fixes.md`.
+2. **Read the per-linter SHAPE, not the total**, then **triage every candidate adversarially**
+   before touching it (`references/triage-and-cutovers.md`).
+3. **Fix in ~8 thematic cutovers**, each a whole homogeneous category as one atomic, C11-gated
+   commit — never blanket `--fix`, never per-finding churn (`references/triage-and-cutovers.md`,
+   `references/audit-and-fixes.md`).
+4. **Run the pre-PR formatter and docstring gate** and re-run the audit (`references/audit-and-fixes.md`).
+5. **Pass the C11 bed gate on the committed tree** (`references/mutation-and-gates.md`).
+
+## When it goes wrong
+
+| Symptom | Cause | The ONE action |
+|---|---|---|
+| `syntax error: unexpected ...` after `--fix` | gocritic's autofixer writes its `{ ... }` snipped-body marker into the file | `git checkout -- charly/`, `go build ./...`; never `--fix` gocritic (`references/audit-and-fixes.md`) |
+| A linter reports 3 hits under `--enable-only` and 0 in the real gate | `--enable-only` disables the cross-linter dedup | trust the configured `golangci-lint run ./...` (`references/audit-and-fixes.md`) |
+| A repoint compiles yet a field key or a shadowed local is wrong | text/AST rewrite cannot tell a field key or a local from a bare type reference | the proactive collision scan + `go build`/`go vet` on the full final diff (`references/audit-and-fixes.md`) |
+| A `gocyclo` count on a flat config switch | complexity scores branching and a cohesive switch alike | `//nolint:gocyclo // <reason>` for the flat case, extract phases only for sequential orchestrators (`references/triage-and-cutovers.md`) |
+| A new finding appears after a `//nolint` | the nolint removed one report and unmasked a deduped one | resolve the unmasked finding in the same cutover (`references/triage-and-cutovers.md`) |
+| A deletion breaks `go build`/`go test` | the symbol was used transitively, or a closure/comment holds it | restore it, flag it as legitimate-keep (`references/modernize-and-dead-code.md`) |
+| A green lint but a red bed | the linter proves compilation, not behaviour | the C11 bed is the gate; the hook is smoke (`references/mutation-and-gates.md`) |
+
 ## References
 
-- `references/audit-and-fixes.md` — running the audit, the formatter/docstring gate, auto-fix
-  safety, and the mechanical type-repoint collision catalog + mitigation ladder.
+- `references/audit-and-fixes.md` — the toolchain and config, running the audit, the
+  formatter/docstring gate, auto-fix safety, and the type-repoint collision catalog + ladder.
 - `references/modernize-and-dead-code.md` — gopls `modernize` (the Go 1.26 idiom set) and the
   `unused` legitimate-keep patterns + the pickaxe RCA.
-- `references/checklists.md` — the `.go` compliance checklist (linter-covered vs agent-only) and
-  the legitimate-pattern allowlist.
-- `references/triage-and-cutovers.md` — adversarial verification and the thematic-cutover plan
-  (gocyclo triage, nolint dedup).
+- `references/checklists.md` — the `.go` compliance checklist and the legitimate-pattern allowlist.
+- `references/triage-and-cutovers.md` — adversarial verification and the thematic-cutover plan.
 - `references/mutation-and-gates.md` — mutation coverage and the C11 gate by change class.
 - `references/source-maps.md` — auditing skill source maps against the code.
-
-## Cross-References
-
-- `/charly-internals:engineering-rules` — C4–C7 and the forbidden patterns (the WHAT);
-  `/charly-internals:root-cause-analyzer` (C1) and `/charly-internals:spike` (C2, RDD).
-- `/charly-internals:go` — the Go source map (file → responsibility).
-- `/charly-internals:guidance` — how a skill is written and kept true.
-- `/charly-internals:cutover-policy` + `/charly-internals:git-workflow` — landing the fixes.
-- `/charly-check:check` — the C11 bed gate every code cutover passes.
+- Cross-references: `/charly-internals:engineering-rules` (C4–C7, the WHAT),
+  `/charly-internals:root-cause-analyzer` (C1), `/charly-internals:spike` (C2/RDD),
+  `/charly-internals:go` (the Go source map), `/charly-internals:guidance` (skill authoring),
+  `/charly-internals:cutover-policy` + `/charly-internals:git-workflow` (landing),
+  `/charly-check:check` (the C11 bed gate).
