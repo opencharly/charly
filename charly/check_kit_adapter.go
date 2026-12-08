@@ -102,16 +102,14 @@ func (a kitVerbActAdapter) RenderProvisionScript(op *spec.Op, distros []string) 
 
 // Invoke serves the BUILD-context ops.OpEmit for a state-provision verb UNIFORMLY, so the
 // render dispatches every plugin verb through Invoke(ops.OpEmit) with NO package-main
-// concrete-type assert (the former prov.(ProvisionActor) branch in the EmitPluginOp
-// render path). It decodes the full op from op.Params (a state-provision act reads
+// concrete-type assert. It decodes the full op from op.Params (a state-provision act reads
 // SHARED #Op modifiers — mode/content — beyond plugin_input) + the BuildEnv distros
 // from op.Env, renders the act shell via the kit ProvisionActor, and returns an
-// EmitReply with ActScript=true so the render RUN-wraps it via EmitCmd (byte-identical
-// to the former IsScript=true path) rather than splicing it verbatim. A non-ops.OpEmit op
+// EmitReply with ActScript=true so the render RUN-wraps it via EmitCmd rather than splicing
+// it verbatim. A non-ops.OpEmit op
 // falls through to the embedded in-proc-only Invoke stub (a builtin verb still runs its
 // check via RunVerb, never the wire envelope — the perf invariant is untouched). ok=false
-// from RenderProvisionScript (the verb declined an act form) is the SAME hard error the
-// former render seam raised.
+// from RenderProvisionScript (the verb declined an act form) is a hard error.
 func (a kitVerbActAdapter) Invoke(ctx context.Context, op *Operation) (*Result, error) {
 	if op.Op != ops.OpEmit {
 		return a.kitVerbAdapter.Invoke(ctx, op)

@@ -13,7 +13,7 @@ import (
 // Reverse() records the LOAD-BEARING ReverseOpPackageRemove (and ReverseOpCoprDisable for a
 // copr repo). A shell-string OpStep (the path the RenderProvisionScript verbs take) would
 // DROP them — that is exactly what this verb's TypedStepProvider exists to prevent. The
-// keyword (run:) supplies the act intent the deleted Op.Do axis used to carry.
+// keyword (run:) supplies the act intent.
 func TestCompileRunStep_PackagePluginLowersToSystemPackagesWithReversals(t *testing.T) {
 	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{{Run: "install redis", Op: spec.Op{
 		Plugin:      "package",
@@ -186,7 +186,7 @@ func TestCompileOpSteps_DoesNotFoldRuntimeOnlyRunStep(t *testing.T) {
 	}
 }
 
-// A run: command step (the install timeline; the former task: list) lowers to an
+// A run: command step (the install timeline) lowers to an
 // OpStep — it must NOT be dropped, and the run-as user drives scope.
 func TestCompileOpSteps_RunCommandLowersToOpStep(t *testing.T) {
 	layer := testCandy("x", spec.CandyModel{Plan: []spec.Step{{Run: "run cmd", Op: spec.Op{Plugin: "command", PluginInput: map[string]any{"command": "echo hi"}, RunAs: "root"}}}}, spec.CandyView{})

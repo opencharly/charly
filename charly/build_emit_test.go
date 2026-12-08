@@ -13,8 +13,8 @@ import (
 
 // stubActKitVerb is a spec.CheckVerbProvider that ALSO implements checkstep.ProvisionActor — a
 // state-provision verb (the file/user/mount/… family). Wrapped in a kitVerbActAdapter, its
-// build-context ops.OpEmit must return the RenderProvisionScript act shell with ActScript=true
-// (the render then RUN-wraps it via EmitCmd — the former IsScript=true path).
+// build-context ops.OpEmit returns the RenderProvisionScript act shell with ActScript=true
+// (the render then RUN-wraps it via EmitCmd).
 type stubActKitVerb struct{}
 
 func (stubActKitVerb) Reserved() string { return "stubact" }
@@ -101,8 +101,7 @@ func TestOpActsInBuildDeploy_PlacementAgnosticBuildEmit(t *testing.T) {
 
 // TestValidateWordSets_DeclaredExternalRecognition gates the HOST half of the external-word
 // recognition that lets a build-context plugin verb/step served by an out-of-tree (incl.
-// @github-composed) candy validate while its provider is NOT connected — the recognition core's
-// deleted registerExternalVerbsFromCandies used to obtain by re-scanning the whole project. It now
+// @github-composed) candy validate while its provider is NOT connected. The recognition
 // arrives as DATA on the "validate-word-sets" seam: candy/plugin-box reads IsPlugin / PluginSource /
 // PluginProviders off its OWN envelope and sends the capability strings; the host registers them by
 // class and answers act-capability. The CANDY-FILTERING half (a `source: builtin` candy's providers
