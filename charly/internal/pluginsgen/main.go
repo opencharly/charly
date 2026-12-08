@@ -146,9 +146,6 @@ func writeDevWork(root, rel string, body []byte) error {
 	return nil
 }
 
-// generate produces the byte content of plugins_generated.go + go.work from a
-// charly.yml's compiled_plugins: list, WITHOUT writing — so the reproducibility gate
-// (TestPluginsGenReproducible) can diff against the committed files.
 // corpusFetchWorkers bounds how many corpus repos are fetched and indexed at once. Each
 // worker spends its time in `git ls-remote` and a cache write, so the bound covers network
 // latency, not CPU: sixteen keeps a 109-repo sweep off the critical path without opening an
@@ -390,6 +387,9 @@ func writeDevOverrideSibling(root string, envPairs []string) error {
 	return os.WriteFile(path, formatted, 0o644)
 }
 
+// generate produces the byte content of plugins_generated.go + go.work from a
+// charly.yml's compiled_plugins: list, WITHOUT writing — so the reproducibility gate
+// (TestPluginsGenReproducible) can diff against the committed files.
 func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, genDevWork, genRefs []byte, err error) {
 	names, err := readCompiledPlugins(filepath.Join(root, cfg))
 	if err != nil {
