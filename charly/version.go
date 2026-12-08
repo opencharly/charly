@@ -42,11 +42,11 @@ func CharlyVersion() string {
 // This produces valid semver: all three components are non-negative integers.
 // Versions sort correctly both lexically and numerically.
 //
-// NB: this is "what time is it NOW", used to TAG an artifact created at this
+// NB: this is the current clock reading, stamped into an artifact created at this
 // moment (image build tag, check-run dir, deploy alias). It is NOT the identity
 // of the charly binary — that is CharlyVersion()/BuildCalVer. Never use ComputeCalVer()
 // to report the running binary's version.
-// ComputeCalVer / ComputeCalVerAt delegate to spec (#55 import-purity): the computation lives in
+// ComputeCalVer / ComputeCalVerAt delegate to spec: the computation lives in
 // spec (spec.ComputeCalVer) so candy/plugin-build's plugin-side RESOLVE stamps the SAME tag when the
 // host leaves req.Tag empty (R3, one source) AND charly core reaches it over its spec+proto-only
 // import surface. These charly-side names are retained for the ~14 host call sites.
@@ -62,9 +62,8 @@ func ComputeCalVerAt(t time.Time) string {
 // calver.ParsedCalVer is the parsed YYYY.DDD.HHMM calendar version. The parsed type + its parser
 // live in the spec module's calver package (#55 value extraction) so BOTH core (the loader
 // version gate) and the candy (the migration chain) reference the ONE copy. (The struct is named
-// ParsedCalVer in spec because spec already binds `CalVer = string`, the CUE wire scalar.) W0
-// deleted the former in-core CalVer/ParseCalVer aliases — every consumer reads
-// calver.ParsedCalVer/calver.ParseCalVer directly; calver.ParseCalVer is the strict canonical
+// ParsedCalVer in spec because spec already binds `CalVer = string`, the CUE wire scalar.) Every
+// consumer reads calver.ParsedCalVer/calver.ParseCalVer directly; calver.ParseCalVer is the strict canonical
 // "YYYY.DDD.HHMM" parser: a non-canonical value parses as ok=false, which the migration runner
 // treats as "older than every real CalVer".
 //
