@@ -22,15 +22,14 @@ import (
 // slice and the `providers:` manifest, yet dispatching identically through providerRegistry. This covers a schema-LESS IR
 // provider (a deploy-target / step / builder — derived from cross-refs or candy-internal, never
 // user-authored, so no authored input to validate). NO KIND provider remains here: EVERY authoring
-// kind is now an externalized plugin candy routed through runPluginKind — the substrate kinds
-// pod/vm/kubernetes/local/kindcluster/kubevirt (candy/plugin-substrate, C2-substrate),
-// and the LAST one, the candy box⊻layer factory (candy/plugin-candy-kind, C2-candy). All are
+// kind is an externalized plugin candy routed through runPluginKind — the substrate kinds
+// pod/vm/kubernetes/local/kindcluster/kubevirt (candy/plugin-substrate)
+// and the candy box⊻layer factory (candy/plugin-candy-kind). All are
 // COMPILED-IN, host-decoding into the typed core maps (substrates → uf.Deploy/uf.Pod/uf.VM/…; candy
-// → uf.Box/uf.Candy via the bootstrap-critical candyIsImage + buildCandy that STAY core) and
+// → uf.Box/uf.Candy via the bootstrap-critical candyIsImage + buildCandy that stay core) and
 // validating their rich value host-side against the KEPT #<Kind>Value / #CandyValue def
-// (validateKindValueCUE). So spec.KindWords is now EMPTY and the former
-// checkKindProviderBijection gate was a no-op — it died with the KindProvider interface and the
-// genericNode type it named (parser consolidation F2.1). See candy/plugin-deploy-local, plugin_command_ssh.go, candy/plugin-candy-kind.
+// (validateKindValueCUE). spec.KindWords is EMPTY. See candy/plugin-deploy-local,
+// plugin_command_ssh.go, candy/plugin-candy-kind.
 var builtinProviderInstances = []Provider{
 	// verbs (ClassVerb) — none of the extracted verbs are here: each is a dedicated plugin
 	// UNIT that self-registers via RegisterBuiltinPluginUnit, absent from both this slice and
@@ -41,32 +40,30 @@ var builtinProviderInstances = []Provider{
 	// members of that set (their typed step is built by the candy's own
 	// StepProvider.MaterializeStep; package main keeps the load-bearing Reverse()).
 	// wl is NOT here either — it is an EXTERNAL-CHARLY-VERB served OUT-OF-PROCESS
-	// (candy/plugin-wl), like dbus/record/cdp/vnc/mcp. wl was the LAST live-container verb
-	// compiled into charly; after it externalized, ZERO check verbs are in-core and the
-	// compiled-in live-verb seam was deleted (the live-verb externalization orphaned it).
+	// (candy/plugin-wl), like dbus/record/cdp/vnc/mcp. ZERO check verbs are in-core;
+	// every live-container verb dispatches out-of-process.
 	// `kube` and `spice` are dep-shedders already EXTRACTED: each is
 	// an external-charly-verb (candy/plugin-kube,
 	// candy/plugin-spice, source github.com/…) served out-of-process — NOT a compiled-in
 	// instance, absent from this slice AND the providers: manifest; its grpcProvider
 	// registers at loadProjectPlugins time. NO dep-shedder remains here.
 	pluginVerb{},
-	// kinds (ClassKind) — NONE remain here, and NONE are dedicated-builtin KindProviders anymore:
+	// kinds (ClassKind) — NONE remain here, and NONE are dedicated-builtin providers:
 	// EVERY authoring kind is an externalized plugin candy routed through runPluginKind. The tier-1
-	// kinds (agent/module/sidecar/package-group/distro/builder/init/resource/target) + the substrate
+	// kinds (agent/module/sidecar/package-group/distro/builder/init/resource/target), the substrate
 	// kinds pod/vm/kubernetes/local/kindcluster/kubevirt
-	// (candy/plugin-substrate, C2-substrate) + the LAST one, the candy box⊻layer factory
-	// (candy/plugin-candy-kind, C2-candy — candyIsImage + buildCandy → uf.Box/uf.Candy, the
-	// bootstrap-critical routing) are all COMPILED-IN plugins. So spec.KindWords is
-	// EMPTY and checkKindProviderBijection (deleted with the genericNode bridge, F2.1) was a no-op
-	// (every kind resolves via its ClassKind
+	// (candy/plugin-substrate) and the candy box⊻layer factory
+	// (candy/plugin-candy-kind — candyIsImage + buildCandy → uf.Box/uf.Candy, the
+	// bootstrap-critical routing) are all COMPILED-IN plugins. spec.KindWords is
+	// EMPTY, and every kind resolves via its ClassKind
 	// provider — providerRegistry.ResolveKind, threaded to the loader plugin's Materializer seam as
-	// the spec.Threaded.Kinds snapshot — not a #Node arm nor an in-proc KindProvider).
+	// the spec.Threaded.Kinds snapshot.
 	// deploy targets (ClassDeployTarget) — ALL self-register from their dedicated
 	// plugin_deploy_<name>.go files (the externalizable dedicated-provider pattern):
 	// local, pod, vm, kubernetes.
-	// steps (ClassStep) — there is NO in-proc StepProvider at all anymore (K5-A item 2 deleted the
-	// category entirely, including the former ExternalPlugin dedicated provider — zero live callers
-	// once its EmitOCI dispatch relocated). EVERY builtin step kind's BUILD-emit dispatch DECISION
+	// steps (ClassStep) — there is no in-proc StepProvider: the ExternalPlugin kind's EmitOCI
+	// dispatch is served by the compiled-in class:step plugin. EVERY builtin step kind's BUILD-emit
+	// dispatch DECISION
 	// lives in the compiled-in class:step plugin candy/plugin-installstep's "oci-dispatch" word,
 	// routed by pluginEmitStepWords for 12 kinds (the PURE C1.1 file/shell-hook/shell-snippet/
 	// service-packaged/service-custom/repo-change/apk-install + C1.6 reboot — apk-install & reboot are
