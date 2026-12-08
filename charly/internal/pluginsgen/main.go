@@ -149,22 +149,6 @@ func writeDevWork(root, rel string, body []byte) error {
 // generate produces the byte content of plugins_generated.go + go.work from a
 // charly.yml's compiled_plugins: list, WITHOUT writing — so the reproducibility gate
 // (TestPluginsGenReproducible) can diff against the committed files.
-// collectWordRefs builds the provider-ref INDEX ("<class>:<word>" -> canonical candy ref)
-// by reading every plugin repo's OWN `plugin:` block — a pure PROJECTION of the plugin
-// repos (boundary-law clause D); core keeps no hand-written word->ref map. An
-// unavailable/out-of-tree corpus repo simply contributes no words, while a compiled-in one
-// that cannot be indexed is a genuine build error.
-//
-// A word may be declared by BOTH a compiled-in plugin AND an external one — the by-design
-// coexist the runtime per-word loader allows (charly#686): e.g. `kind:kubevirt` is the
-// compiled-in plugin-substrate STRUCTURAL kind, re-declared by the external plugin-kubevirt
-// alongside its OWN deploy/verb/command words. The compiled-in provider WINS the word; only
-// TWO EXTERNAL providers for one word is a hard error (one canonical external provider per
-// word).
-//
-// The second return value names the repos that WERE indexed: the welded index below needs to
-// tell "this repo declares no command word" (a config defect, hard error) from "this repo
-// could not be fetched" (an unavailable corpus repo, which the contract above tolerates).
 // corpusFetchWorkers bounds how many corpus repos are fetched and indexed at once. Each
 // worker spends its time in `git ls-remote` and a cache write, so the bound covers network
 // latency, not CPU: sixteen keeps a 109-repo sweep off the critical path without opening an
@@ -181,6 +165,22 @@ type indexedRepo struct {
 	err     error
 }
 
+// collectWordRefs builds the provider-ref INDEX ("<class>:<word>" -> canonical candy ref)
+// by reading every plugin repo's OWN `plugin:` block — a pure PROJECTION of the plugin
+// repos (boundary-law clause D); core keeps no hand-written word->ref map. An
+// unavailable/out-of-tree corpus repo simply contributes no words, while a compiled-in one
+// that cannot be indexed is a genuine build error.
+//
+// A word may be declared by BOTH a compiled-in plugin AND an external one — the by-design
+// coexist the runtime per-word loader allows (charly#686): e.g. `kind:kubevirt` is the
+// compiled-in plugin-substrate STRUCTURAL kind, re-declared by the external plugin-kubevirt
+// alongside its OWN deploy/verb/command words. The compiled-in provider WINS the word; only
+// TWO EXTERNAL providers for one word is a hard error (one canonical external provider per
+// word).
+//
+// The second return value names the repos that WERE indexed: the welded index below needs to
+// tell "this repo declares no command word" (a config defect, hard error) from "this repo
+// could not be fetched" (an unavailable corpus repo, which the contract above tolerates).
 func collectWordRefs(names, repoList []string, devRoots map[string]string) (map[string]string, map[string]bool, error) {
 	results := make([]indexedRepo, len(repoList))
 	sem := make(chan struct{}, corpusFetchWorkers)
@@ -235,7 +235,7 @@ func indexOneRepo(repo string, names []string, devRoots map[string]string) index
 	// A -dev-plugin override applies to the repo it names whether or not this build COMPILES
 	// that plugin in: an out-of-process plugin is served from its own module at run time, and
 	// the ref this index publishes is the thing that decides where the host looks. Keying it on
-	// `compiled` was the whole of charly#835's limitation.
+	// `compiled` would restrict the override to plugins this build compiles in.
 	//
 	// ONE match per repo: a compiled plugin's override is keyed by the name just resolved, so it
 	// is a map lookup; only a plugin this build does NOT compile in has to be matched against the
