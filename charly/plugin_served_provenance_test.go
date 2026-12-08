@@ -208,11 +208,10 @@ func TestResolvePluginBinary_BakedBinaryServesWithoutABuild(t *testing.T) {
 }
 
 // TestResolvePluginBinary_HostBuildsFromTheCandySource is the SHIPPED proof of the SUCCESSFUL
-// host-build arm — the path the fix introduces and the one the deleted ad-hoc harness used to
-// cover. It builds a REAL minimal candy module in a temp tree, then asserts the served artifact
-// comes FROM that tree: the binary lands in the plugin build cache, carries a content stamp,
-// EXECUTES, and the provenance line names both the binary and its source dir. Nothing here is
-// mocked — a stub would not catch the failure mode this test exists for (a prebuilt binary
+// host-build arm. It builds a REAL minimal candy module in a temp tree, then asserts the served
+// artifact comes FROM that tree: the binary lands in the plugin build cache, carries a content
+// stamp, executes, and the provenance line names both the binary and its source dir. No stub
+// is involved: a stub would not catch the failure mode this test exists for (a prebuilt binary
 // serving while the log said nothing).
 func TestResolvePluginBinary_HostBuildsFromTheCandySource(t *testing.T) {
 	if testing.Short() {

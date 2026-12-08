@@ -65,9 +65,9 @@ func TestPluginLeafCapDefault_IsTheShippedTwoHours(t *testing.T) {
 	}
 }
 
-// TestLeafCapExpiryNamesTheBound — an expired leaf cap must identify ITSELF. The failure it
-// used to produce is `context canceled` / `signal: killed` from inside the plugin's
-// children, which reads as a crash and names neither the bound nor the knob that raises it.
+// TestLeafCapExpiryNamesTheBound — an expired leaf cap must identify ITSELF. An unnamed
+// expiration reads as `context canceled` / `signal: killed` from inside the plugin's
+// children — a crash that names neither the bound nor the knob that raises it.
 func TestLeafCapExpiryNamesTheBound(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
 	defer cancel()

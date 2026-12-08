@@ -58,7 +58,7 @@ func TestPrescanRemoteLegRunsWithoutDiscoverBlock(t *testing.T) {
 	}
 
 	// A root manifest that pins the plugin remotely and carries NO discover: block —
-	// the exact shape that used to skip the remote leg entirely.
+	// the shape only the remote leg can resolve.
 	root := []byte(`probe-img:
     candy:
         description: pins the plugin by @github ref, discovers nothing locally.
