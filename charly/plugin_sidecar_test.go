@@ -47,8 +47,8 @@ func sidecarBodyImage(t *testing.T, body json.RawMessage) string {
 // uf.PluginKinds["sidecar"] as an OPAQUE body, and the Config.Sidecar /
 // DeployConfig.Sidecar projections carry the same opaque library — so every
 // downstream deploy/quadlet consumer is untouched. The embedded `tailscale` default
-// no longer rides in via applyEmbeddedDefaults (it moved to candy/plugin-deploy-pod's
-// own go:embed, K-wave 2 cone R3).
+// does not ride in via applyEmbeddedDefaults (it lives in candy/plugin-deploy-pod's
+// own go:embed).
 func TestLoadUnified_SidecarPluginKind(t *testing.T) {
 	dir := t.TempDir()
 	doc := `mysidecar:
@@ -72,8 +72,8 @@ func TestLoadUnified_SidecarPluginKind(t *testing.T) {
 	if img := sidecarBodyImage(t, raw["mysidecar"]); img != "example.com/mysidecar:1" {
 		t.Errorf("mysidecar image = %q, want example.com/mysidecar:1", img)
 	}
-	// The binary-embedded `tailscale` template is NO LONGER merged in — it moved into
-	// candy/plugin-deploy-pod's own go:embed (sidecar_embedded.go), K-wave 2 cone R3, so a
+	// The binary-embedded `tailscale` template is NOT merged in — it lives in
+	// candy/plugin-deploy-pod's own go:embed (sidecar_embedded.go), so a
 	// project's PluginKinds["sidecar"] carries only the project's OWN sidecar declarations.
 	if _, ok := raw["tailscale"]; ok {
 		t.Errorf("embedded tailscale template should NOT be in PluginKinds[sidecar] anymore (moved to plugin-deploy-pod's go:embed); keys %v", raw)

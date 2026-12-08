@@ -14,14 +14,13 @@ import (
 // member-plan hoisting:
 //
 //   - a DEPLOY-shape node (`pod:` with image + nested children) folds into uf.Deploy,
-//     byte-identical to pl.BuildDeployNode(pn) (the former in-proc standaloneKind →
-//     buildDeployNodeInto path); and
+//     byte-identical to pl.BuildDeployNode(pn); and
 //   - a standalone TEMPLATE-shape node (a bare `vm:` — the PRIMARY VM authoring form) folds
-//     into uf.VM, byte-identical to pl.EntityBodyJSON(pn) (the former buildStandaloneResource
-//     path) — the C2-substrate TEMPLATE fold arm that extends F5's deploy-only fold.
+//     into uf.VM, byte-identical to pl.EntityBodyJSON(pn) — the C2-substrate TEMPLATE fold arm
+//     that extends F5's deploy-only fold.
 //
-// Fixtures are PARSED nodes throughout (parser consolidation F2.1: the genericNode bridge and
-// its pn→gn→pn round trips are gone). RDD proved a canonical spec.Deploy / spec.Vm round-trips
+// Fixtures are PARSED nodes throughout: there is no genericNode bridge and no pn→gn→pn round
+// trip. RDD proved a canonical spec.Deploy / spec.Vm round-trips
 // through JSON byte-faithfully; this locks it through the REAL compiled-in plugin provider
 // (providerRegistry.ResolveKind). Compiled-in, so NOT -short-gated (no external build).
 func TestSubstrateKind_BothShapesByteEquivalent(t *testing.T) {

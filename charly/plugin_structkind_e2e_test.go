@@ -14,10 +14,10 @@ import (
 // authoredMemberTree is the member subtree both beds author identically: two PEER pod members
 // (web, cache), a NESTED pod-in-pod (cache→migrate), and a cross-member ${HOST:cache} check on web.
 // The two beds' top-node KINDS differ: `examplestructkind:` (an external STRUCTURAL plugin kind)
-// vs the POST-MIGRATE primary-substrate spelling (`pod:` primary + deploy-level siblings — the
-// group-kind removal's target shape, Cutover C task 1; the former `group:` builtin baseline is
-// gone with the kind). If the F5 authored-member input-threading is correct, the plugin bed
-// reconstructs the SAME authored member tree the builtin loader folds for the migrated spelling.
+// vs the primary-substrate spelling (`pod:` primary + deploy-level siblings — the shape the
+// group-kind removal targets). If the F5 authored-member input-threading is correct, the plugin
+// bed reconstructs the SAME authored member tree the builtin loader folds for the migrated
+// spelling.
 const authoredMemberTree = `    web:
         pod:
             image: coder
@@ -82,8 +82,8 @@ check-structkind-e2e:
 		t.Fatal(err)
 	}
 
-	// --- Bed 2: the POST-MIGRATE primary-substrate spelling — the equivalence baseline (no
-	// plugin): the group-kind removal (Cutover C task 1) unrolls the former group: bed into
+	// --- Bed 2: the primary-substrate spelling — the equivalence baseline (no
+	// plugin): the group-kind removal unrolls a group: bed into
 	// the FIRST member's substrate (pod, carrying web's body + the deploy-config scalars)
 	// with the remaining member (cache) as a deploy-level sibling — the exact shape the
 	// unroll-group-deploy migrate row writes. The plugin bed must reconstruct the same
