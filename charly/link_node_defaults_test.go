@@ -153,6 +153,37 @@ mypod:
 	}
 }
 
+// TestLinkNodeDefaults_BaseChainBeforeComposedCandy proves the `from:` origin (a box's `default:`,
+// walked through its base chain) is MORE specific than the candies the box composes: the base
+// box's `default:` wins over the direct box's composed candy (DESIGN §14.5). The case is built on
+// a synthetic walk envelope because a box `from:` a local base box is the DESIGN target, not yet
+// authorable at the pinned spec (`#Box.from` is the builder selector there).
+func TestLinkNodeDefaults_BaseChainBeforeComposedCandy(t *testing.T) {
+	lp := &spec.LoadedProject{Docs: []spec.LoadedDoc{{
+		SrcLabel: "synthetic",
+		Project: spec.ParsedProject{Nodes: []spec.ParsedNode{
+			{Name: "basebox", Disc: "candy", Body: spec.RawBody(`{"base":"quay.io/fedora/fedora:43","default":{"update_gate":"skip"}}`)},
+			{Name: "composed", Disc: "candy", Body: spec.RawBody(`{"description":"composed","plan":[{"run":"echo hi"}],"default":{"update_gate":"full"}}`)},
+			{Name: "mainbox", Disc: "candy", Body: spec.RawBody(`{"from":"basebox","candy":["composed"],"description":"main"}`)},
+			{Name: "mypod", Disc: "pod", Body: spec.RawBody(`{"image":"mainbox"}`)},
+		}},
+	}}}
+	if err := linkNodeDefaults(lp, false); err != nil {
+		t.Fatalf("linkNodeDefaults: %v", err)
+	}
+	var pod map[string]any
+	for i := range lp.Docs[0].Project.Nodes {
+		if lp.Docs[0].Project.Nodes[i].Name == "mypod" {
+			if err := json.Unmarshal(lp.Docs[0].Project.Nodes[i].Body, &pod); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if pod["update_gate"] != gateSkip {
+		t.Fatalf("UpdateGate = %v, want the base chain's %q over the composed candy", pod["update_gate"], gateSkip)
+	}
+}
+
 // TestLinkNodeDefaults_NodeDefaultReachesChildWorkload proves a node's own `default:` is the
 // nearest node-level step for the nodes written in it (DESIGN §14.5: a cluster for its workloads).
 func TestLinkNodeDefaults_NodeDefaultReachesChildWorkload(t *testing.T) {

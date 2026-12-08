@@ -542,16 +542,21 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[stri
 		return nil
 	}
 	var steps []any
-	if base, ok := body["from"].(string); ok && base != "" {
-		for _, candidate := range []string{base, strings.SplitN(base, ":", 2)[0]} {
-			steps = append(steps, originDefaultSteps(candidate, idx, depth+1, seen)...)
-		}
-	}
+	// The candies the box composes are the LEAST specific step of its origin (DESIGN §14.5 ranks
+	// the `from:` origin — the box's `default:`, walked through its base chain — above them).
 	for _, listKey := range []string{"candy", "require"} {
 		for _, ref := range stringList(body[listKey]) {
 			steps = append(steps, candyDefaultSteps(ref, idx, depth+1, seen)...)
 		}
 	}
+	// The base chain is part of the origin, so it outranks the composed candies; its own steps
+	// come back least-specific-first.
+	if base, ok := body["from"].(string); ok && base != "" {
+		for _, candidate := range []string{base, strings.SplitN(base, ":", 2)[0]} {
+			steps = append(steps, originDefaultSteps(candidate, idx, depth+1, seen)...)
+		}
+	}
+	// The box's own `default:` is the most specific step of its origin.
 	if d, ok := body[defaultKey]; ok && d != nil {
 		steps = append(steps, d)
 	}
