@@ -6,7 +6,6 @@
   "PROGRAM/nfpm-packaging-north-star.md": 1,
   "PROGRAM/pi-integration.md": 2,
   "charly/build_test.go": 1,
-  "charly/candy_test_helpers_test.go": 2,
   "charly/check_bed_persist_testhelper_test.go": 1,
   "charly/check_bed_run_test.go": 1,
   "charly/checkrun_act.go": 1,
