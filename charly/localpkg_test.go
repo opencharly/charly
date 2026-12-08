@@ -9,21 +9,20 @@ import (
 )
 
 // The pure localpkg-mechanism tests (TransferAndInstallPkgs, VenueHasPkgManager,
-// ExecLocalPkgInstall, RenderLocalPkgImageInstall) moved to
-// sdk/deploykit/localpkg_test.go (W3) — they exercise ONLY
+// ExecLocalPkgInstall, RenderLocalPkgImageInstall) live in
+// sdk/deploykit/localpkg_test.go — they exercise ONLY
 // deploykit.CandyModel/buildkit.ResolvedBox-adjacent SDK types, no
-// *Config/registry. The source-build functions (ResolveLocalPkgDir,
-// BuildLocalPkgOnHost) were removed with the nFPM cutover (the plugin builds now).
+// *Config/registry. The source-build half lives plugin-side, so the plugin builds the package.
 // What stays HERE needs the loader (LoadBuildConfigForBox), the live *Candy
 // concrete type, or a core-only entry point (ociEmitStep).
 
-// TestCompileLocalPkgStep / TestBuildDeployPlanLocalPkgOrdering relocated to
-// candy/plugin-fleet (#55 decoupling, Batch A) — they asserted
+// TestCompileLocalPkgStep / TestBuildDeployPlanLocalPkgOrdering live in
+// candy/plugin-fleet — they assert
 // deploykit.CompileLocalPkgStep/BuildDeployPlan directly, zero charly dep. testPacDistroDef
-// (which wrapped testPacLocalPkgDef below into a *spec.ResolvedDistro) moved with them — it had
-// no other charly consumer. testPacLocalPkgDef got its OWN port there too (a
+// (which wraps testPacLocalPkgDef below into a *spec.ResolvedDistro) lives with them; it has
+// no other charly consumer. testPacLocalPkgDef has its OWN copy there too (a
 // plugin-fleet-local copy, since this out-of-module package can't share unexported test
-// helpers with charly) — the copy here STAYS because charly's own build_target_oci_test.go
+// helpers with charly) — the copy here stays because charly's own build_target_oci_test.go
 // (outside this batch) also depends on it directly.
 
 // testPacLocalPkgDef returns a spec.LocalPkg mirroring build.yml's `pac.local_pkg`

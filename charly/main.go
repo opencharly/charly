@@ -60,7 +60,7 @@ type CLI struct {
 	// __plugin-providers prints a candy's plugin.providers (one <class>:<word> per line) —
 	// the single source the PKGBUILD uses to bake the host /usr/lib/charly/plugins/.providers
 	// manifest from the candy declaration (so the CLI-served command:secrets word, absent from
-	// the gRPC Describe, is not missed). Reuses collectPluginProviders (R3).
+	// the gRPC Describe, is not missed). Reuses collectPluginProviders.
 	PluginProviders PluginProvidersCmd `cmd:"" name:"__plugin-providers" hidden:"" help:"internal: print a candy's plugin.providers (one <class>:<word> per line)"`
 
 	// (`charly cmd` reaches no hidden CLI reentry: candy/plugin-cmd drives the "pod-lifecycle"
@@ -290,11 +290,10 @@ func main() {
 		}
 	}
 
-	// Preflight-phase pre-pass (K5 seam-death): every PhasePreflight provider gets a chance to
+	// Preflight-phase pre-pass: every PhasePreflight provider gets a chance to
 	// hard-refuse this invocation BEFORE any command dispatch — candy/plugin-doctor's
-	// verb:freshness-guard is the sole provider today, folding the former CheckBinaryFreshness
-	// (AGENTS.md R9 + the 2026-05-09 cuda-cudnn cache-mount incident) and CheckBinaryStamped
-	// (#74: the twice-recurred unstamped-binary gate defect) checks into one Invoke. See
+	// verb:freshness-guard is the sole provider, folding the binary-freshness and stamped-binary
+	// checks into one Invoke. See
 	// preflight_phase.go + candy/plugin-doctor/freshness.go for the full rationale.
 	runPreflightPhase(ctx.Command())
 
