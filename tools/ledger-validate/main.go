@@ -1,12 +1,8 @@
-// Command ledger-validate is the mechanical acceptance gate of the K-wave 2
-// residue-ledger program (the plan at ~/.claude/plans/kwave2-residue-ledger-plan.md).
+// Command ledger-validate is the mechanical acceptance gate of the residue-ledger program.
 //
-// WHY THIS TOOL EXISTS: K-wave 1's target was an AGGREGATE ESTIMATE, so the outcome could never be
-// validated against the original number — mid-course re-classifications lived in prose. K-wave 2
-// fixes the process: the contract is the per-file CSV ledger charly/KWAVE2_LEDGER.csv, and
-// acceptance is this tool exiting 0 against the tree. Zero prose interpretation at the end; a
-// disposition can change ONLY by a ledger-amendment commit, so silent renumbering is mechanically
-// impossible.
+// The contract is the per-file CSV ledger charly/KWAVE2_LEDGER.csv, and acceptance is this tool
+// exiting 0 against the tree. There is no prose interpretation at the end; a disposition can change ONLY
+// by a ledger-amendment commit, so silent renumbering is mechanically impossible.
 //
 // The ledger columns are file,baseline_loc,disposition,target_loc,cone. The four dispositions:
 //
