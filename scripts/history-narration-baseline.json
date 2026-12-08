@@ -7,7 +7,6 @@
   "PROGRAM/pi-integration.md": 2,
   "charly/cli_model_cmd.go": 1,
   "charly/cli_model_cmd_test.go": 1,
-  "charly/deploy_compile_parity_test.go": 3,
   "charly/deploy_home_test.go": 1,
   "charly/deploy_provider_connect_test.go": 1,
   "charly/deploy_target_pod_test.go": 1,
