@@ -179,9 +179,8 @@ func TestExternalStepKind_EndToEnd(t *testing.T) {
 	}
 }
 
-// TestStepEmitHostBuilder proves the F-STEP-EMIT "step-emit" HostBuild seam (K5 seam-death, W4:
-// the former by-word `stepEmitters` micro-registry — a word-keyed indirection over exactly ONE
-// registered entry — is gone; hostBuildStepEmit now matches "oci-emit-step" directly). Drives
+// TestStepEmitHostBuilder proves the F-STEP-EMIT "step-emit" HostBuild seam: there is no
+// by-word step-emitter registry; hostBuildStepEmit matches "oci-emit-step" directly. It drives
 // hostBuildStepEmit by word through the registered wire-level hostBuilder (exercising the
 // typedHostBuilder JSON-decode/marshal adapter too) and asserts: the ONE known word ("oci-emit-step")
 // reaches stepEmitOCIEmitStep -> dispatchOCIStep -> the compiled-in "oci-dispatch" class:step
