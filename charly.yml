@@ -4426,6 +4426,8 @@ check-pkg-uninstall:
                       ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ | tail -1); cat "$D"check-live.log'
                       echo "===== inner summary.yml (ok:) ====="
                       ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ | tail -1); grep -E "^(bed|ok|total_seconds):|^  - name:|    ok:" "$D"summary.yml'
+                      echo "===== inner run's own log (the whole inner invocation, stdout+stderr) ====="
+                      ssh charly-check-pkg-uninstall 'tail -c 20000 /tmp/pr667-inner-leg.log 2>/dev/null || echo "(no inner leg log in the guest)"'
                       echo "===== inner cleanup.log (the step that fails) ====="
                       ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ | tail -1); cat "$D"cleanup.log'
                       echo "===== guest pacman.log (INSTALL then REMOVE EXECUTION) ====="
