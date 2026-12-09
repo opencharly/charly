@@ -4445,8 +4445,16 @@ check-pkg-uninstall:
                       echo "===== guest pacman.log (INSTALL then REMOVE EXECUTION) ====="
                       ssh charly-check-pkg-uninstall 'grep -E "charly|pacman -(S|R)" /var/log/pacman.log | tail -12'
                     } 2>&1 | grep -vE '^plugin |^Downloading|^Resolved |^charly: fetching|^charly: git metadata' | tee "$OUT"
-                    grep -q 'uninstall_cmd: pacman -Rs --noconfirm charly' "$OUT"
-                    grep -Eq 'removed charly \([0-9]' "$OUT"
+                    # The reads above are tolerant so one absent section cannot hide the rest; these two
+                    # assertions are what decide the step, and they exit non-zero when the RENDER or the
+                    # REMOVE evidence is missing.
+                    missing=0
+                    grep -q 'uninstall_cmd: pacman -Rs --noconfirm charly' "$OUT" || missing=1
+                    grep -Eq 'removed charly \([0-9]' "$OUT" || missing=1
+                    if [ "$missing" -ne 0 ]; then
+                      echo "GUEST EVIDENCE INCOMPLETE — the RENDER or the REMOVE record is absent (see above)" >&2
+                      exit 1
+                    fi
                     echo "GUEST-EVIDENCE-HARVESTED"
 # =============================================================================
 # Phase 5 — the kind-host PROFILE + its disposable-VM bed.
