@@ -98,9 +98,8 @@ func TestLoadDistroConfigFromFile(t *testing.T) {
 func TestAllFormatNames(t *testing.T) {
 	dc := testDistroConfig()
 	names := dc.AllFormatNames()
-	// apk joined the vocabulary with the alpine distro entity.
 	// aur is a builder, never a distro format (opencharly/sdk#608).
-	want := []string{"apk", "deb", "pac", "rpm"}
+	want := []string{"deb", "pac", "rpm"}
 	if len(names) != len(want) {
 		t.Errorf("expected %d format names, got %d: %v", len(want), len(names), names)
 	}
@@ -115,8 +114,7 @@ func TestAllFormatNames(t *testing.T) {
 
 func TestValidFormat(t *testing.T) {
 	dc := testDistroConfig()
-	// apk is valid since the alpine distro entity declares it.
-	for _, name := range []string{"rpm", "deb", "pac", "apk"} {
+	for _, name := range []string{"rpm", "deb", "pac"} {
 		if !dc.ValidFormat(name) {
 			t.Errorf("expected format %q to be valid", name)
 		}

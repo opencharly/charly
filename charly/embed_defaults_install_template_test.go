@@ -19,7 +19,7 @@ import (
 // The check is deliberately SHAPE-scoped, not a text search: `install_template:` also
 // appears legitimately at `format.<fmt>.local_pkg.install_template` and
 // `distro.bootloader.install_template`, which are different fields that were never part of
-// the cutover. A grep would flag all twelve of those.
+// the cutover. A grep would flag every one of those.
 func TestEmbeddedVocabHasNoFormatLevelInstallTemplate(t *testing.T) {
 	for _, path := range []string{"charly.yml", "testdata/build.yml"} {
 		b, err := os.ReadFile(path)
@@ -99,8 +99,8 @@ func installTemplateChildLine(m *yaml.Node, key string) int {
 // FAIL. Without this, a finder that silently matched nothing — a renamed key, a walk that
 // never descends — would make the guard read as coverage while asserting nothing at all.
 //
-// It also pins the two legitimate nestings the guard must NOT flag: charly.yml carries
-// twelve `install_template:` occurrences today, and every one of them is one of these.
+// It also pins the two legitimate nestings the guard must NOT flag: every `install_template:`
+// occurrence in charly.yml is one of these.
 func TestFindFormatLevelInstallTemplate_Discriminates(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -108,13 +108,13 @@ func TestFindFormatLevelInstallTemplate_Discriminates(t *testing.T) {
 		want int
 	}{
 		{"format def carrying the retired field", "" +
-			"format:\n  apk:\n    install_template: |\n      RUN apk add x\n", 1},
+			"format:\n  pac:\n    install_template: |\n      RUN pacman -S --noconfirm x\n", 1},
 		{"builder defs-map shape", "" +
 			"builder:\n  cargo:\n    install_template: |\n      RUN cargo install\n", 1},
 		{"per-entity builder shape", "" +
 			"go:\n  builder:\n    install_template: |\n      RUN go install ./...\n", 1},
 		{"both shapes at once", "" +
-			"format:\n  apk:\n    install_template: x\n" +
+			"format:\n  pac:\n    install_template: x\n" +
 			"go:\n  builder:\n    install_template: y\n", 2},
 
 		// The legitimate nestings — a text search would flag all of these.
@@ -123,7 +123,7 @@ func TestFindFormatLevelInstallTemplate_Discriminates(t *testing.T) {
 		{"distro.bootloader.install_template is a different field", "" +
 			"arch:\n  distro:\n    bootloader:\n      install_template: |\n        RUN grub-install\n", 0},
 		{"the migrated shape is clean", "" +
-			"format:\n  apk:\n    phase:\n      install:\n        container: |\n          RUN apk add x\n", 0},
+			"format:\n  pac:\n    phase:\n      install:\n        container: |\n          RUN pacman -S --noconfirm x\n", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var doc yaml.Node

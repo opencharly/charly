@@ -153,9 +153,6 @@ func TestPackageInstallRenderRepoOnlyConfiguresWithoutInstalling(t *testing.T) {
 	repo := map[string]any{"name": "charly", "server": "https://example.invalid/arch/", "url": "https://example.invalid/repo",
 		"key": "https://example.invalid/key.gpg", "gpgkey": "https://example.invalid/RPM-GPG-KEY", "build_under_test": true}
 	for key, tmpl := range packageInstallCells(t) {
-		if strings.HasPrefix(key, "alpine/") {
-			continue // no charly package is built for apk, so no apk section is ever left repo-only
-		}
 		got := renderInstallCell(t, key, tmpl, &spec.InstallContext{Repos: []map[string]any{repo}})
 		if !strings.Contains(got, "example.invalid") {
 			t.Errorf("%s: the repo-only render configures no repository:\n%s", key, got)

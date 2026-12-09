@@ -8,15 +8,10 @@ import (
 )
 
 // TestEveryPackageFormatWithContainerInstallAlsoDeclaresHost is the control for the host-venue axis of a
-// distro format's `phase.install` — the axis its siblings never crossed.
-// TestOCITargetSkipsApkInstall covers the OCI axis (OCI targets SKIP the apk install) and
-// TestResolveCheckApk covers the check-verb APK resolution; neither asserts that a host venue has an
-// install cell to run at all.
-//
-// FAILS without the change: before it, the committed manifest's `apk:` format declared a `container:` cell
-// and no `host:` cell, so a `target: local` (host) venue installed NOTHING — silently — while `deploy del`
-// still recorded a package-remove op. The assertion is structural (every format that installs
-// in a container must also install on a host), so a stray `host:` elsewhere in the file cannot satisfy it.
+// distro format's `phase.install`: a format that installs in a container must also install on a host.
+// A format with a `container:` cell and no `host:` cell installs NOTHING on a `target: local` venue —
+// silently — while `deploy del` still records a package-remove op. The assertion is structural (over
+// every format in the committed manifest), so a stray `host:` elsewhere in the file cannot satisfy it.
 //
 // HERMETIC, on purpose: it reads the COMMITTED manifest — the one that ships — but parses it directly
 // instead of through LoadBuildConfigForBox, because that loader resolves every @github ref and reaches for
