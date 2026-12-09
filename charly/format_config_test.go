@@ -390,6 +390,12 @@ func TestPacHostCellHandlesRepos(t *testing.T) {
 		"pacman-key --recv-keys {{.key}}",
 		"curl -fsSL {{quote .key}} -o /tmp/{{.name}}.gpg && pacman-key --add",
 		"Server = {{.server}}",
+		// The append is GUARDED: a second deploy on the same venue (a bed's
+		// fresh-rebuild leg re-applies the plan, or a host that already carried
+		// the repo) must not write a duplicate `[name]` section — pacman then
+		// refuses every transaction with "could not register '<name>' database
+		// (database already registered)".
+		"grep -q '^\\[{{.name}}\\]' /etc/pacman.conf || printf",
 	} {
 		if !strings.Contains(tmpl, want) {
 			t.Errorf("pac install body missing %q; got:\n%s", want, tmpl)

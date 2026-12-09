@@ -4322,15 +4322,14 @@ check-kindcluster-lock:
                     - contains: "member"
                   command: sh -c 'KIND_EXPERIMENTAL_PROVIDER=podman kind get clusters'
 # =============================================================================
-# check-pkg-uninstall — R10 witness for the `{{pkgName .}}` uninstall render
-# (opencharly/charly#667). A candy may pin an EXACT package version in
-# `distro: <d>. package:` (`charly=2026.268.1917` on pac/apt/apk,
-# `charly-<ver>-<rel>` on rpm) so a rebuilt upstream package invalidates exactly
-# the install layer. The SAME `.Packages` list feeds each format's
-# `uninstall_template`, and pacman/apk REJECT a versioned spec for removal
-# (`pacman -Rs charly=2026.268.1917` → "target not found"). The four install
-# formats' uninstall templates therefore render `{{pkgName .}}` to strip the pin
-# back to the bare name.
+# check-pkg-uninstall — R10 witness for the package-remove render and the
+# declared-minus-installed subtraction. A candy declares package NAMES in
+# `distro: <d>. package:` (a versioned entry is refused by the validator, D-CANDY-2),
+# and the SAME `.Packages` list feeds each format's `uninstall_template`. The bed
+# proves the production render path (`buildkit.RenderTemplate`) writes the bare name
+# into the ledger's `uninstall_cmd`, and that a package the venue ALREADY provides
+# (`curl`) is never recorded for removal while a genuinely installed one (`charly`)
+# is.
 #
 # SHAPE (RDD-proven): an OUTER `vm: {from: eval-host-vm}` bed delivers a pruned
 # guest project (check/eval-host-project-pkg-uninstall/) into the disposable
@@ -4359,12 +4358,13 @@ check-pkg-uninstall:
     vm:
         from: eval-host-vm
         disposable: true
-        # Cap every check-bed VM: 2 vCPU / 2G RAM is sufficient for all beds.
+        # 2 vCPU and 4G: this bed builds a plugin INSIDE the guest, and an OOM there takes the
+        # ssh session with it — the host then sees ssh's own 255, not the remote status.
         cpu: 2
-        ram: 2G
+        ram: 4G
         lifecycle: dev
         description: >-
-            R10 witness for the `{{pkgName .}}` uninstall render (opencharly/charly#667), run INSIDE the disposable eval-host-vm guest. Boots the guest, delivers the pruned check/eval-host-project-pkg-uninstall project, then runs `charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`: the GUEST's charly runs the inner local bed, whose deploy-level member composes a candy pinning charly=2026.268.1917 from the published charly-arch repo. At bring-up-members the member's SystemPackagesStep emits ReverseOpPackageRemove and the production path (candy/plugin-fleet recordDeploy → buildkit.RenderTemplate with TemplateFuncs' `pkgName`) records `pacman -Rs --noconfirm charly` into the ledger's `uninstall_cmd`; at cleanup-members `deploy del <member>` replays it ON THE GUEST. The inner bed's root plan asserts (1) the RENDER — the recorded uninstall_cmd is the BARE `pacman -Rs --noconfirm charly`, NOT `charly=2026.268.1917` (fails on the pre-#667 template) — and (2) the INSTALL — `pacman -Q charly` reports the pinned version. Every side effect (the pinned install, its rendered removal) is confined to the disposable guest; the outer bed's cleanup is `vm destroy`.
+            R10 witness for the package-remove render and the declared-minus-installed subtraction, run INSIDE the disposable eval-host-vm guest. Boots the guest, delivers the pruned check/eval-host-project-pkg-uninstall project, then runs `charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`: the GUEST's charly runs the inner local bed, whose deploy-level member composes a candy installing charly from the published charly-arch repo. At bring-up-members the member's SystemPackagesStep emits ReverseOpPackageRemove and the production path (candy/plugin-fleet recordDeploy → buildkit.RenderTemplate) records `pacman -Rs --noconfirm charly` into the ledger's `uninstall_cmd`; at cleanup-members `deploy del <member>` replays it ON THE GUEST. The inner bed's root plan asserts (1) the RENDER — the recorded uninstall_cmd is exactly `pacman -Rs --noconfirm charly` — and (2) the INSTALL — `pacman -Q charly` reports it installed, while `curl`, which the guest base already provides, is never recorded for removal. Every side effect is confined to the disposable guest; the outer bed's cleanup is `vm destroy`.
         plan:
             - check: deliver the pruned guest project into the guest project dir (host-side scp over the managed charly-check-pkg-uninstall ssh alias — the domain is named after this DEPLOY, not the eval-host-vm entity)
               id: guest-project-delivered
@@ -4375,8 +4375,20 @@ check-pkg-uninstall:
                 in_container: false
                 command: |
                     set -euo pipefail
-                    ssh charly-check-pkg-uninstall 'mkdir -p /home/arch/eval-project'
+                    ssh charly-check-pkg-uninstall 'mkdir -p /home/arch/eval-project /home/arch/charly-src'
                     scp -q ./check/eval-host-project-pkg-uninstall/charly.yml charly-check-pkg-uninstall:/home/arch/eval-project/charly.yml
+                    # The charly SOURCE beside the project: a check instance's compile widens its envelope
+                    # with the charly-packaging node at the running charly's release (D-CHK-4, D-CANDY-11),
+                    # and a worktree build's CalVer is no published tag — CHARLY_REPO_OVERRIDE is the
+                    # documented mechanism that serves that repository from a local checkout instead.
+                    tar -C . -czf /tmp/charly-src.tgz charly.yml packaging
+                    scp -q /tmp/charly-src.tgz charly-check-pkg-uninstall:/tmp/charly-src.tgz
+                    ssh charly-check-pkg-uninstall 'tar -C /home/arch/charly-src -xzf /tmp/charly-src.tgz && rm -f /tmp/charly-src.tgz && ls /home/arch/charly-src'
+                    # The GUEST must carry the override itself: the resolve that follows a check instance's
+                    # packaging node runs in the venue's own charly, and an export on the controller does
+                    # not cross ssh. /etc/environment is the channel pam_env already delivers for
+                    # CHARLY_PROJECT_DIR, so it is the one this variable rides too.
+                    ssh charly-check-pkg-uninstall 'grep -q "^CHARLY_REPO_OVERRIDE=" /etc/environment || echo "CHARLY_REPO_OVERRIDE=github.com/opencharly/charly=/home/arch/charly-src" | sudo tee -a /etc/environment' 
             - check: run the inner local bed INSIDE the guest via `charly --host` — the guest charly resolves the delivered project via CHARLY_PROJECT_DIR, applies the pinned-charly fixture member to its OWN host:local, asserts RENDER + INSTALL, then replays the rendered uninstall at cleanup-members; exit 0 proves the production render+execute end-to-end off the user's workstation
               id: guest-as-host-check-pkg-uninstall
               context:
@@ -4389,7 +4401,18 @@ check-pkg-uninstall:
               exit_status: 0
               command:
                 in_container: false
-                command: ${CHARLY_BIN} --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner
+                # The inner run's OWN record is the evidence when it fails: tee its stderr, then
+                # copy the guest's inner .check log and summary while the guest is still alive —
+                # the teardown destroys them before the harvest step could read them.
+                # `st=$?` PRESERVES the inner status (the step still fails when the bed fails).
+                command: |
+                    set -o pipefail
+                    LOG=/tmp/pr667-inner-leg.log
+                    st=0
+                    ${CHARLY_BIN} --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner 2>&1 | tee -a "$LOG" || st=$?
+                    ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ 2>/dev/null | tail -1); if [ -n "$D" ]; then echo "===INNER DIR: $D"; for f in "$D"*.log "$D"summary.yml; do [ -f "$f" ] && { echo "=== $f"; cat "$f"; }; done; else echo "(no inner .check dir in the guest)"; fi' >> "$LOG" 2>&1
+                    echo "===inner exit status: $st" >> "$LOG"
+                    exit $st
             - check: harvest the guest-side evidence (rendered uninstall_cmd + inner check-live log + pacman.log) into the retained run log — the GUEST's records are the RENDER/EXECUTE proof, and the guest is destroyed by the outer teardown
               id: guest-evidence-harvested
               context:
@@ -4400,7 +4423,7 @@ check-pkg-uninstall:
               command:
                 in_container: false
                 command: |
-                    set -euo pipefail
+                    set -uo pipefail   # a failed READ must not abort the harvest: the assertions below decide pass/fail, and a missing file is itself evidence
                     # Portable evidence path (B8): mktemp, never a harness-specific
                     # /tmp/opencode — the step runs on ANY host.
                     OUT="$(mktemp -t pr667-guest-evidence.XXXXXX)"
@@ -4410,16 +4433,28 @@ check-pkg-uninstall:
                     # step on an unresolved one).
                     {
                       echo "===== RENDERED uninstall_cmd (RENDER proof) ====="
-                      ssh charly-check-pkg-uninstall 'cat /home/arch/pr667-render-cmd.txt'
+                      ssh charly-check-pkg-uninstall 'cat /home/arch/pr667-render-cmd.txt' || echo "(no render-cmd file: the inner run did not reach its RENDER assertion)"
                       echo "===== inner check-live.log (RENDER + INSTALL assertions) ====="
                       ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ | tail -1); cat "$D"check-live.log'
                       echo "===== inner summary.yml (ok:) ====="
                       ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ | tail -1); grep -E "^(bed|ok|total_seconds):|^  - name:|    ok:" "$D"summary.yml'
+                      echo "===== inner run's own log (the whole inner invocation, stdout+stderr) ====="
+                      ssh charly-check-pkg-uninstall 'tail -c 20000 /tmp/pr667-inner-leg.log 2>/dev/null || echo "(no inner leg log in the guest)"'
+                      echo "===== inner cleanup.log (the step that fails) ====="
+                      ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ | tail -1); cat "$D"cleanup.log'
                       echo "===== guest pacman.log (INSTALL then REMOVE EXECUTION) ====="
                       ssh charly-check-pkg-uninstall 'grep -E "charly|pacman -(S|R)" /var/log/pacman.log | tail -12'
                     } 2>&1 | grep -vE '^plugin |^Downloading|^Resolved |^charly: fetching|^charly: git metadata' | tee "$OUT"
-                    grep -q 'uninstall_cmd: pacman -Rs --noconfirm charly' "$OUT"
-                    grep -q 'removed charly (2026.268.1917-1)' "$OUT"
+                    # The reads above are tolerant so one absent section cannot hide the rest; these two
+                    # assertions are what decide the step, and they exit non-zero when the RENDER or the
+                    # REMOVE evidence is missing.
+                    missing=0
+                    grep -q 'uninstall_cmd: pacman -Rs --noconfirm charly' "$OUT" || missing=1
+                    grep -Eq 'removed charly \([0-9]' "$OUT" || missing=1
+                    if [ "$missing" -ne 0 ]; then
+                      echo "GUEST EVIDENCE INCOMPLETE — the RENDER or the REMOVE record is absent (see above)" >&2
+                      exit 1
+                    fi
                     echo "GUEST-EVIDENCE-HARVESTED"
 # =============================================================================
 # Phase 5 — the kind-host PROFILE + its disposable-VM bed.

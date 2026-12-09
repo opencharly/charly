@@ -76,7 +76,6 @@ var installTemplateFuncs = template.FuncMap{
 	"shquote":    func(s any) string { return "'" + fmt.Sprint(s) + "'" },
 	"hasSuffix":  strings.HasSuffix,
 	"hasPrefix":  strings.HasPrefix,
-	"pkgName":    func(s string) string { return s },
 	"anyRepoHasURL": func(repos []map[string]any) bool {
 		for _, r := range repos {
 			if r["url"] != nil {
