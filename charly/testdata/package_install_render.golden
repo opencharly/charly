@@ -1,27 +1,3 @@
-=== alpine/apk/container (packages)
-RUN <cacheMounts> \
-    apk add --no-cache \
-      jq \
-      tailscale
-
-=== alpine/apk/container (packages and a repo)
-RUN <cacheMounts> \
-    key="https://example.invalid/key.gpg" && curl -fsSL "$key" -o "/etc/apk/keys/$(basename "$key")" && \
-    echo "https://example.invalid/repo" >> /etc/apk/repositories && \
-    apk add --no-cache \
-      charly
-
-=== alpine/apk/host (packages)
-set -eu
-apk add --no-cache jq tailscale
-
-=== alpine/apk/host (packages and a repo)
-set -eu
-mkdir -p /etc/apk/keys
-curl -fsSL "https://example.invalid/key.gpg" -o "/etc/apk/keys/$(basename "https://example.invalid/key.gpg")"
-echo "https://example.invalid/repo" >> /etc/apk/repositories
-apk add --no-cache charly
-
 === arch/pac/install (packages)
 pacman-key --init && \
 (pacman-key --populate 2>/dev/null || true) && \
