@@ -579,14 +579,12 @@ arch:
                         # (RUN {{cacheMounts}} for the container venue) is applied by
                         # spec.FormatPhaseTemplate — never two hand-maintained copies
                         # (the rpm/pac host cells had drifted bare, the #396/#401 bugs).
-                        # The repo section is appended ONLY when pacman.conf does not already
-                        # carry it: a second deploy on the same venue (a bed's fresh-rebuild
-                        # leg re-applies the plan, and any host that already configured the
-                        # repo gets it a second way) would otherwise write a duplicate
-                        # `[name]` section, and pacman then refuses EVERY transaction with
+                        # The repo section is written ONLY when pacman.conf does not already
+                        # carry it. A second apply on the same venue — a bed's fresh-rebuild leg
+                        # re-applies the plan — would otherwise write a duplicate `[name]`
+                        # section, and pacman then refuses every transaction with
                         # `error: could not register '<name>' database (database already
-                        # registered)` — measured: two identical sections, one archlinux
-                        # container, exit 0 on a query but a dead sync DB.
+                        # registered)`: the sync DB is dead from that point on.
                         # A repo `key:` that is an http(s) URL is a published key FILE
                         # (charly.gpg etc.): fetched via curl + pacman-key --add, the
                         # deterministic keyserver-free mechanism every other format uses.

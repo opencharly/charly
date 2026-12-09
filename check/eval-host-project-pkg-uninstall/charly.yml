@@ -56,7 +56,7 @@ check-pkg-uninstall-fixture:
             `distro: arch. package:/repo:` path, so the deploy's teardown renders the pac
             `uninstall_template` and executes it. It also declares `curl`, which the guest
             base ALREADY provides, so the same teardown proves the declared-minus-installed
-            subtraction (charly#771): `curl` must never appear in a recorded removal op,
+            subtraction: `curl` must never appear in a recorded removal op,
             while the genuinely-installed `charly` must.
         distro:
             arch:
@@ -172,7 +172,7 @@ check-pkg-uninstall-inner:
               description: >-
                 The `distro: arch. package: [charly]` + `repo:` path installed charly from the
                 published charly-arch repo — the package the teardown's reverse op removes, and
-                the half of the declared-minus-installed subtraction (charly#771) that proves a
+                the half of the declared-minus-installed subtraction that proves a
                 genuinely installed package IS recorded for removal.
               timeout: 10m
               exit_status: 0
