@@ -29,7 +29,7 @@ pacman -Syu --noconfirm --needed jq tailscale
 
 === arch/pac/install (packages and a repo)
 pacman-key --init && \
-printf '[charly]\nServer = https://example.invalid/arch/\nSigLevel = Optional TrustAll\n' >> /etc/pacman.conf && \
+grep -q '^\[charly\]' /etc/pacman.conf || printf '[charly]\nServer = https://example.invalid/arch/\nSigLevel = Optional TrustAll\n' >> /etc/pacman.conf && \
 curl -fsSL "https://example.invalid/key.gpg" -o /tmp/charly.gpg && pacman-key --add /tmp/charly.gpg && pacman-key --lsign-key $(gpg --homedir /etc/pacman.d/gnupg --batch --show-keys --with-colons /tmp/charly.gpg 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}') && rm -f /tmp/charly.gpg && \
 (pacman-key --populate 2>/dev/null || true) && \
 pacman -Syu --noconfirm --needed charly
