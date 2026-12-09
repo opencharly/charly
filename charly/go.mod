@@ -46,7 +46,7 @@ require (
 	github.com/opencharly/plugin-kernel-param/candy/plugin-kernel-param v0.2026341.1252
 	github.com/opencharly/plugin-loader/candy/plugin-loader v0.2026341.1611
 	github.com/opencharly/plugin-matching/candy/plugin-matching v0.2026341.1631
-	github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026342.928
+	github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026342.1613
 	github.com/opencharly/plugin-mount/candy/plugin-mount v0.2026341.1251
 	github.com/opencharly/plugin-oci/candy/plugin-oci v0.2026341.1437
 	github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026341.1355
@@ -67,8 +67,8 @@ require (
 	github.com/opencharly/plugin-tunnel/candy/plugin-tunnel v0.2026341.1314
 	github.com/opencharly/plugin-unix-group/candy/plugin-unix-group v0.2026341.1408
 	github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1330
-	github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026341.1434
-	github.com/opencharly/sdk v0.2026342.923
+	github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026342.1532
+	github.com/opencharly/sdk v0.2026343.433
 	golang.org/x/term v0.45.0
 	google.golang.org/grpc v1.83.2
 	gopkg.in/yaml.v3 v3.0.1
@@ -142,7 +142,7 @@ require (
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect
 	github.com/oklog/run v1.1.0 // indirect
 	github.com/opencharly/plugin-task/candy/plugin-task v0.2026340.613-0.20261207113238-3893d60c4d18
-	github.com/opencharly/spec v0.2026342.2306
+	github.com/opencharly/spec v0.2026343.228
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/protocolbuffers/txtpbfmt v0.0.0-20260217160748-a481f6a22f94 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
