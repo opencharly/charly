@@ -39,7 +39,7 @@ type podUpdateCmd struct {
 	// "pod-lifecycle" op="update" request.
 	Node *spec.Deploy
 	// DevLocalPkg is the check-bed flag `charly update --dev-local-pkg` (D-CHK-4): the rebuild
-	// re-applies the deployment as the bed's own deploy, installing the build under test again
+	// re-applies the deployment as the bed's own deploy, so it installs the build under test
 	// rather than the package the distro repository provides. The check-bed runner is its only
 	// caller; an operator update leaves it false.
 	DevLocalPkg bool

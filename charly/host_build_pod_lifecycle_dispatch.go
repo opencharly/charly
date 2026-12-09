@@ -313,9 +313,8 @@ func hostBuildPodLifecycle(_ context.Context, req spec.PodLifecycleRequest, _ bu
 }
 
 // updateCmdFromPayload maps a command:update request onto the host's update command. It is ONE
-// function so every field the plugin sends has exactly one place to arrive: the check-bed flag
-// `--dev-local-pkg` was decoded from the payload and dropped here, and a check bed's rebuild then
-// installed the published charly instead of the build under test (D-CHK-4, opencharly/sdk#730).
+// function so every field the plugin sends has exactly one place to arrive, the check-bed flag
+// `--dev-local-pkg` among them (D-CHK-4: a check instance installs the build under test).
 func updateCmdFromPayload(box, instance string, p spec.PodUpdatePayload, node *spec.Deploy) podUpdateCmd {
 	return podUpdateCmd{
 		Box: box, Tag: p.Tag, Build: p.Build, Instance: instance,

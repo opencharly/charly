@@ -6,11 +6,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestUpdateCmdFromPayload_DevLocalPkgRidesThrough locks the field that was dropped: a check bed
-// sends `--dev-local-pkg` on `charly update`, plugin-pod carries it in PodUpdatePayload, and the
-// host's mapping must hand it to the rebuild — otherwise the bed's rebuild re-deploys as an
-// operator deploy and installs the published charly instead of the build under test (D-CHK-4,
-// opencharly/sdk#730).
+// TestUpdateCmdFromPayload_DevLocalPkgRidesThrough holds the contract of the mapping: every field
+// plugin-pod sends on `charly update` reaches the host's update command, and the check bed's
+// `--dev-local-pkg` reaches the rebuild that installs the build under test (D-CHK-4).
 func TestUpdateCmdFromPayload_DevLocalPkgRidesThrough(t *testing.T) {
 	for _, tc := range []struct {
 		name string

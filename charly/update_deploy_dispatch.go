@@ -88,9 +88,8 @@ func (c *podUpdateCmd) dispatchByDeployTarget() error {
 			"(kubernetes is applied out-of-band via `kubectl apply -k` on the rendered Kustomize overlay)",
 			deployName, node.Target)
 	}
-	// DevLocalPkg rides the rebuild opts so the re-applied deployment installs the build under
-	// test (D-CHK-4): without it a check bed's `update` re-deploys as an operator deploy and
-	// installs the published package its distro repository provides.
+	// DevLocalPkg rides the rebuild opts: the re-applied deployment installs the build under test
+	// rather than the package its distro repository provides (D-CHK-4).
 	return lt.Rebuild(context.Background(), spec.DeployTargetRebuildOpts{
 		RebuildImage: c.Build, Tag: c.Tag, DevLocalPkg: c.DevLocalPkg,
 	})
