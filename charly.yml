@@ -4411,7 +4411,7 @@ check-pkg-uninstall:
               command:
                 in_container: false
                 command: |
-                    set -euo pipefail
+                    set -uo pipefail   # a failed READ must not abort the harvest: the assertions below decide pass/fail, and a missing file is itself evidence
                     # Portable evidence path (B8): mktemp, never a harness-specific
                     # /tmp/opencode — the step runs on ANY host.
                     OUT="$(mktemp -t pr667-guest-evidence.XXXXXX)"
