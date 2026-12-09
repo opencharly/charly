@@ -284,14 +284,7 @@ func hostBuildPodLifecycle(_ context.Context, req spec.PodLifecycleRequest, _ bu
 		if perr != nil {
 			return spec.PodLifecycleReply{}, perr
 		}
-		cmd := podUpdateCmd{
-			Box: req.Box, Tag: p.Tag, Build: p.Build, Instance: req.Instance,
-			Seed: p.Seed, ForceSeed: p.ForceSeed, DataFrom: p.DataFrom,
-			// The node rides the shared #PodLifecycleRequest.node envelope (the plugin resolved
-			// it plugin-side from the merged tree; absent ⇒ the same
-			// "no charly.yml" error dispatchByDeployTarget reports.
-			Node: req.Node,
-		}
+		cmd := updateCmdFromPayload(req.Box, req.Instance, p, req.Node)
 		return spec.PodLifecycleReply{}, cmd.dispatchByDeployTarget()
 
 	case "remove":
@@ -316,6 +309,22 @@ func hostBuildPodLifecycle(_ context.Context, req spec.PodLifecycleRequest, _ bu
 
 	default:
 		return spec.PodLifecycleReply{}, fmt.Errorf("pod-lifecycle: unknown op %q", req.Op)
+	}
+}
+
+// updateCmdFromPayload maps a command:update request onto the host's update command. It is ONE
+// function so every field the plugin sends has exactly one place to arrive: the check-bed flag
+// `--dev-local-pkg` was decoded from the payload and dropped here, and a check bed's rebuild then
+// installed the published charly instead of the build under test (D-CHK-4, opencharly/sdk#730).
+func updateCmdFromPayload(box, instance string, p spec.PodUpdatePayload, node *spec.Deploy) podUpdateCmd {
+	return podUpdateCmd{
+		Box: box, Tag: p.Tag, Build: p.Build, Instance: instance,
+		Seed: p.Seed, ForceSeed: p.ForceSeed, DataFrom: p.DataFrom,
+		DevLocalPkg: p.DevLocalPkg,
+		// The node rides the shared #PodLifecycleRequest.node envelope (the plugin resolved it
+		// plugin-side from the merged tree; absent ⇒ the same "no charly.yml" error
+		// dispatchByDeployTarget reports.
+		Node: node,
 	}
 }
 
