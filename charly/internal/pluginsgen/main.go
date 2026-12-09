@@ -50,6 +50,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/opencharly/spec/refs"
@@ -145,9 +146,22 @@ func writeDevWork(root, rel string, body []byte) error {
 	return nil
 }
 
-// generate produces the byte content of plugins_generated.go + go.work from a
-// charly.yml's compiled_plugins: list, WITHOUT writing — so the reproducibility gate
-// (TestPluginsGenReproducible) can diff against the committed files.
+// corpusFetchWorkers bounds how many corpus repos are fetched and indexed at once. Each
+// worker spends its time in `git ls-remote` and a cache write, so the bound covers network
+// latency, not CPU: sixteen keeps a 109-repo sweep off the critical path without opening an
+// unbounded number of git processes beside co-tenant jobs.
+const corpusFetchWorkers = 16
+
+// indexedRepo is one repo's contribution to the index: the words it declares, or the error a
+// COMPILED plugin's failure must surface as. Fetching and indexing run in parallel; the words
+// are merged afterwards in repoList order, so the duplicate-word rules stay deterministic.
+type indexedRepo struct {
+	repo    string
+	refs    map[string]string
+	indexed bool
+	err     error
+}
+
 // collectWordRefs builds the provider-ref INDEX ("<class>:<word>" -> canonical candy ref)
 // by reading every plugin repo's OWN `plugin:` block — a pure PROJECTION of the plugin
 // repos (boundary-law clause D); core keeps no hand-written word->ref map. An
@@ -165,41 +179,31 @@ func writeDevWork(root, rel string, body []byte) error {
 // tell "this repo declares no command word" (a config defect, hard error) from "this repo
 // could not be fetched" (an unavailable corpus repo, which the contract above tolerates).
 func collectWordRefs(names, repoList []string, devRoots map[string]string) (map[string]string, map[string]bool, error) {
+	results := make([]indexedRepo, len(repoList))
+	sem := make(chan struct{}, corpusFetchWorkers)
+	var wg sync.WaitGroup
+	for i, repo := range repoList {
+		wg.Add(1)
+		go func(i int, repo string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			results[i] = indexOneRepo(repo, names, devRoots)
+		}(i, repo)
+	}
+	wg.Wait()
+
 	wordRefs := map[string]string{}
 	indexed := map[string]bool{}
-	for _, repo := range repoList {
-		name, compiled := repoSetCompiled(names, repo)
-		// A -dev-plugin override applies to the repo it names whether or not this build COMPILES
-		// that plugin in: an out-of-process plugin is served from its own module at run time, and
-		// the ref this index publishes is the thing that decides where the host looks. Keying it on
-		// `compiled` was the whole of charly#835's limitation.
-		//
-		// ONE match per repo: a compiled plugin's override is keyed by the name just resolved, so it
-		// is a map lookup; only a plugin this build does NOT compile in has to be matched against the
-		// override set's own keys.
-		repoRoot := devRoots[name]
-		if repoRoot == "" && !compiled {
-			repoRoot = devRepoRoot(devRoots, repo)
+	for i := range results {
+		if results[i].err != nil {
+			return nil, nil, results[i].err
 		}
-		if repoRoot == "" {
-			fetched, ferr := refs.DownloadRepo(repo, "HEAD")
-			if ferr != nil {
-				if compiled {
-					return nil, nil, fmt.Errorf("index plugin %s: %w", repo, ferr)
-				}
-				continue
-			}
-			repoRoot = fetched
-		}
-		refsForRepo, err := indexRepoPluginRefs(repoRoot)
-		if err != nil {
-			if compiled {
-				return nil, nil, fmt.Errorf("index plugin %s: %w", repo, err)
-			}
+		if !results[i].indexed {
 			continue
 		}
-		indexed[repo] = true
-		for word, ref := range refsForRepo {
+		indexed[results[i].repo] = true
+		for word, ref := range results[i].refs {
 			prev, dup := wordRefs[word]
 			if dup && prev != ref {
 				_, prevCompiled := repoSetCompiled(names, prev)
@@ -218,6 +222,43 @@ func collectWordRefs(names, repoList []string, devRoots map[string]string) (map[
 		}
 	}
 	return wordRefs, indexed, nil
+}
+
+// indexOneRepo resolves ONE repo to the plugin words it declares. An unavailable external
+// repo contributes nothing; a COMPILED plugin that cannot be indexed carries its error back
+// for the ordered merge to return.
+func indexOneRepo(repo string, names []string, devRoots map[string]string) indexedRepo {
+	name, compiled := repoSetCompiled(names, repo)
+	// A -dev-plugin override applies to the repo it names whether or not this build COMPILES
+	// that plugin in: an out-of-process plugin is served from its own module at run time, and
+	// the ref this index publishes is the thing that decides where the host looks. Keying it on
+	// `compiled` would restrict the override to plugins this build compiles in.
+	//
+	// ONE match per repo: a compiled plugin's override is keyed by the name just resolved, so it
+	// is a map lookup; only a plugin this build does NOT compile in has to be matched against the
+	// override set's own keys.
+	repoRoot := devRoots[name]
+	if repoRoot == "" && !compiled {
+		repoRoot = devRepoRoot(devRoots, repo)
+	}
+	if repoRoot == "" {
+		fetched, ferr := refs.DownloadRepo(repo, "HEAD")
+		if ferr != nil {
+			if compiled {
+				return indexedRepo{err: fmt.Errorf("index plugin %s: %w", repo, ferr)}
+			}
+			return indexedRepo{}
+		}
+		repoRoot = fetched
+	}
+	refsForRepo, err := indexRepoPluginRefs(repoRoot)
+	if err != nil {
+		if compiled {
+			return indexedRepo{err: fmt.Errorf("index plugin %s: %w", repo, err)}
+		}
+		return indexedRepo{}
+	}
+	return indexedRepo{repo: repo, refs: refsForRepo, indexed: true}
 }
 
 // buildWeldedCommandRefs maps every WELDED command word to the PINNED candy ref that serves
@@ -346,6 +387,9 @@ func writeDevOverrideSibling(root string, envPairs []string) error {
 	return os.WriteFile(path, formatted, 0o644)
 }
 
+// generate produces the byte content of plugins_generated.go + go.work from a
+// charly.yml's compiled_plugins: list, WITHOUT writing — so the reproducibility gate
+// (TestPluginsGenReproducible) can diff against the committed files.
 func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, genDevWork, genRefs []byte, err error) {
 	names, err := readCompiledPlugins(filepath.Join(root, cfg))
 	if err != nil {
