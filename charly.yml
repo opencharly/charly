@@ -4375,8 +4375,20 @@ check-pkg-uninstall:
                 in_container: false
                 command: |
                     set -euo pipefail
-                    ssh charly-check-pkg-uninstall 'mkdir -p /home/arch/eval-project'
+                    ssh charly-check-pkg-uninstall 'mkdir -p /home/arch/eval-project /home/arch/charly-src'
                     scp -q ./check/eval-host-project-pkg-uninstall/charly.yml charly-check-pkg-uninstall:/home/arch/eval-project/charly.yml
+                    # The charly SOURCE beside the project: a check instance's compile widens its envelope
+                    # with the charly-packaging node at the running charly's release (D-CHK-4, D-CANDY-11),
+                    # and a worktree build's CalVer is no published tag — CHARLY_REPO_OVERRIDE is the
+                    # documented mechanism that serves that repository from a local checkout instead.
+                    tar -C . -czf /tmp/charly-src.tgz charly.yml packaging
+                    scp -q /tmp/charly-src.tgz charly-check-pkg-uninstall:/tmp/charly-src.tgz
+                    ssh charly-check-pkg-uninstall 'tar -C /home/arch/charly-src -xzf /tmp/charly-src.tgz && rm -f /tmp/charly-src.tgz && ls /home/arch/charly-src'
+                    # The GUEST must carry the override itself: the resolve that follows a check instance's
+                    # packaging node runs in the venue's own charly, and an export on the controller does
+                    # not cross ssh. /etc/environment is the channel pam_env already delivers for
+                    # CHARLY_PROJECT_DIR, so it is the one this variable rides too.
+                    ssh charly-check-pkg-uninstall 'grep -q "^CHARLY_REPO_OVERRIDE=" /etc/environment || echo "CHARLY_REPO_OVERRIDE=github.com/opencharly/charly=/home/arch/charly-src" | sudo tee -a /etc/environment' 
             - check: run the inner local bed INSIDE the guest via `charly --host` — the guest charly resolves the delivered project via CHARLY_PROJECT_DIR, applies the pinned-charly fixture member to its OWN host:local, asserts RENDER + INSTALL, then replays the rendered uninstall at cleanup-members; exit 0 proves the production render+execute end-to-end off the user's workstation
               id: guest-as-host-check-pkg-uninstall
               context:
