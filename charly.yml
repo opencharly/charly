@@ -22,7 +22,7 @@ import:
     # carries `build: [pac]`, which the spec this tree ships requires. An older pin is
     # refused at load time (`#CandyValue.base: field not allowed` is the cascade of that
     # `build:` disjunction), so this is a floor, not a preference.
-    - arch: '@github.com/opencharly/distro-arch:v2026.339.2351'
+    - arch: '@github.com/opencharly/distro-arch:v2026.343.2113'
     # cachyos is a FLOOR, not a ceiling: never pin it below v2026.281.1001 (that was the
     # tag that dropped the retired `pod-openclaw` pins from the CachyOS refs list), but
     # v2026.281.1001 itself carries a DEAD ref — its `box/crabbox-e2e/charly.yml` pins
@@ -42,10 +42,10 @@ import:
     # pod-whisper ref is v2026.335.1510, and that pod's cachyos import is v2026.332.1008 —
     # the release that deleted box/jupyter-ml-cdi and box/unsloth-studio-cdi — so the
     # closure this tree resolves no longer defines them (opencharly/opencharly#1364).
-    - cachyos: '@github.com/opencharly/distro-cachyos:v2026.340.0953'
-    - debian: '@github.com/opencharly/distro-debian:v2026.274.0746'
-    - fedora: '@github.com/opencharly/distro-fedora:v2026.325.1900'
-    - ubuntu: '@github.com/opencharly/distro-ubuntu:v2026.274.0752'
+    - cachyos: '@github.com/opencharly/distro-cachyos:v2026.343.1134'
+    - debian: '@github.com/opencharly/distro-debian:v2026.342.1614'
+    - fedora: '@github.com/opencharly/distro-fedora:v2026.342.1347'
+    - ubuntu: '@github.com/opencharly/distro-ubuntu:v2026.343.0214'
     # The `vm:` substrate. check-sidecar-pod declares a deploy-level VM member
     # (`from: eval-vm`) and BringUpMembers dispatches `deploy add` for it, so the
     # project that hosts the bed must compose plugin-deploy-vm or the member
@@ -273,9 +273,9 @@ charly-dev:
             sync step: the candy reads the build output directly. The binary is gitignored,
             so this candy is inherently checkout-bound and has no meaningful remote form.
         candy:
-            - '@github.com/opencharly/pod-virtualization:v2026.272.0326'
-            - '@github.com/opencharly/layer-gocryptfs:v2026.272.0133'
-            - '@github.com/opencharly/layer-socat:v2026.272.0422'
+            - '@github.com/opencharly/pod-virtualization:v2026.338.0749'
+            - '@github.com/opencharly/layer-gocryptfs:v2026.338.1038'
+            - '@github.com/opencharly/layer-socat:v2026.338.1006'
             # The four DETECTION-builders (pixi/npm/cargo/aur) are EXTERNAL out-of-process
             # plugins; the candy de-submodule cutover (Phase 4) deleted their in-repo dirs, so
             # they must be PINNED here for the connect path's pass-1 (the project's own candy
@@ -290,31 +290,31 @@ charly-dev:
             # measured through a probe box: v2026.271.2317's reply left `yay-bin` copied to
             # /tmp/aur-pkgs and never installed). Any future pin below these releases
             # reintroduces that silent loss.
-            - '@github.com/opencharly/plugin-builder-pixi/candy/plugin-builder-pixi:v2026.327.1705'
-            - '@github.com/opencharly/plugin-builder-npm/candy/plugin-builder-npm:v2026.327.0024'
-            - '@github.com/opencharly/plugin-builder-cargo/candy/plugin-builder-cargo:v2026.326.2259'
-            - '@github.com/opencharly/plugin-builder-aur/candy/plugin-builder-aur:v2026.327.0012'
+            - '@github.com/opencharly/plugin-builder-pixi/candy/plugin-builder-pixi:v2026.342.1613'
+            - '@github.com/opencharly/plugin-builder-npm/candy/plugin-builder-npm:v2026.342.1552'
+            - '@github.com/opencharly/plugin-builder-cargo/candy/plugin-builder-cargo:v2026.342.1552'
+            - '@github.com/opencharly/plugin-builder-aur/candy/plugin-builder-aur:v2026.342.1539'
             # The mise builder (builder:mise) — external out-of-process, pinned here for the
             # connect path's pass-1 (the P3 detection integration; the plugin repo is
             # opencharly/plugin-mise).
-            - '@github.com/opencharly/plugin-mise/candy/plugin-mise:v2026.327.0012'
+            - '@github.com/opencharly/plugin-mise/candy/plugin-mise:v2026.343.0314'
             # The example plugins the test fixtures + check beds host-build/connect by word ref —
             # pinned here (post-cutover) so the project closure vendors them and the lazy-connect
             # pass-1 finds them by word without a version-less remote fetch.
-            - '@github.com/opencharly/plugin-example-dispatch/candy/plugin-example-dispatch:v2026.272.0107'
-            - '@github.com/opencharly/plugin-example-bootstrap/candy/plugin-example-bootstrap:v2026.272.0055'
-            - '@github.com/opencharly/plugin-example-command/candy/plugin-example-command:v2026.272.0057'
-            - '@github.com/opencharly/plugin-example-deploy/candy/plugin-example-deploy:v2026.272.0059'
-            - '@github.com/opencharly/plugin-example-external/candy/plugin-example-external:v2026.272.0057'
-            - '@github.com/opencharly/plugin-example-kind/candy/plugin-example-kind:v2026.272.0055'
-            - '@github.com/opencharly/plugin-example-step/candy/plugin-example-step:v2026.272.0141'
-            - '@github.com/opencharly/plugin-example-stepkind/candy/plugin-example-stepkind:v2026.272.0140'
-            - '@github.com/opencharly/plugin-example-structkind/candy/plugin-example-structkind:v2026.272.0147'
+            - '@github.com/opencharly/plugin-example-dispatch/candy/plugin-example-dispatch:v2026.338.0836'
+            - '@github.com/opencharly/plugin-example-bootstrap/candy/plugin-example-bootstrap:v2026.341.1244'
+            - '@github.com/opencharly/plugin-example-command/candy/plugin-example-command:v2026.341.1238'
+            - '@github.com/opencharly/plugin-example-deploy/candy/plugin-example-deploy:v2026.342.1354'
+            - '@github.com/opencharly/plugin-example-external/candy/plugin-example-external:v2026.341.1711'
+            - '@github.com/opencharly/plugin-example-kind/candy/plugin-example-kind:v2026.338.0830'
+            - '@github.com/opencharly/plugin-example-step/candy/plugin-example-step:v2026.342.1708'
+            - '@github.com/opencharly/plugin-example-stepkind/candy/plugin-example-stepkind:v2026.338.0950'
+            - '@github.com/opencharly/plugin-example-structkind/candy/plugin-example-structkind:v2026.338.0949'
             # The declared-requires witness (A6): its manifest declares TWO peers
             # (verb:externalprobe compiled-in; verb:exampledispatchpeer out-of-process)
             # and its examplerequire verb peer-invokes both. Pinned so the check bed's
             # load drives the requires gate at pass-1.
-            - '@github.com/opencharly/plugin-example-require/candy/plugin-example-require:v2026.272.0140'
+            - '@github.com/opencharly/plugin-example-require/candy/plugin-example-require:v2026.338.0958'
         distro:
             debian:
                 # tailscale is a mandatory charly dep but is NOT in Debian main, so the
@@ -513,7 +513,7 @@ check-k3s-vm:
         description: >-
             Sole deterministic proof of the external-vm-deploy->kubernetes end-to-end path and the full 13-method kubernetes probe surface against a real k3s control plane, and the R10 for VM publication. A disposable libvirt Arch cloud VM (its `k8s-api` endpoint published on a derived host port, charly installed post-boot via the vm substrate (EnsureCharlyInGuest)) overlays k3s-server over SSH, then runs guest command/process/port/file probes plus the full kubernetes suite (nodes/wait-nodes/pods/wait-ready/addons/ingressclass/storageclass/raw/service) against its own dedicated per-deploy-domain-scoped cluster context (cluster: "check-k3s-vm-ctx" — task #18: each bed sharing the k3s-vm entity gets its OWN kind:kubernetes profile pinned to its OWN collision-free kubeconfig context, since DEPLOY_NAME cannot distinguish sibling VM beds sharing one entity), an agent-check matching probe, and a host-side charly status --json (status-shows-vm).
         add_candy:
-            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
+            - '@github.com/opencharly/vm-k3s-server:v2026.338.0814'
         env:
             # The host port is this deployment's `k8s-api` publication (derived, D-PUB-3);
             # k3s_post rewrites the retrieved kubeconfig's :6443 to that published
@@ -689,9 +689,9 @@ check-helm-vm:
         description: >-
             Sole deterministic proof of the out-of-tree plugin-helm end-to-end path: a disposable libvirt Arch cloud VM overlaying k3s-server + the kubernetes toolchain candy (helm at /usr/bin/helm) + the helm-chart candy installs a real chart via the external:helm-release install step (a deploy-context `run: helm-release:` step in the helm-chart candy's plan, lowered to the F3 external step-kind, Invoked over the E3b reverse channel IN-VENUE against the guest's own k3s kubeconfig) and asserts it deployed via the EXEC-based verb:helm (release-exists/status/revision). The kube: readiness steps run against this bed's OWN per-deploy-domain cluster context (cluster: "check-helm-vm-ctx" — task #18: each bed sharing the k3s-vm entity gets its OWN kind:kubernetes profile pinned to its OWN collision-free kubeconfig context).
         add_candy:
-            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
+            - '@github.com/opencharly/vm-k3s-server:v2026.338.0814'
             - kubernetes
-            - '@github.com/opencharly/layer-helm-chart:v2026.314.0706'
+            - '@github.com/opencharly/layer-helm-chart:v2026.338.1045'
         env:
             # The host port is this deployment's `k8s-api` publication (derived, D-PUB-3);
             # k3s_post rewrites the retrieved kubeconfig's :6443 to that published
@@ -853,12 +853,12 @@ check-kubevirt-vm:
             # Explicit pin: the bed's cluster is vm-k3s-server at a tag carrying K8s v1.37,
             # whose ImageVolume support the containerDisk VMI needs to reach Ready. The bare
             # `k3s-server` resolves through the catalog's pin, which carries K8s v1.31.
-            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
-            - '@github.com/opencharly/layer-kubevirt-operator:v2026.275.1217' # KubeVirt + CDI, in-venue
-            - '@github.com/opencharly/layer-kubevirt:v2026.272.0825' # virtctl (client candy)
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313' # merged: loud kube: resolve + k3s-post fail-loud
-            - '@github.com/opencharly/plugin-vm/candy/plugin-vm:v2026.276.1533' # merged: stable :latest box handle the containerDisk ref resolves
-            - '@github.com/opencharly/plugin-kubevirt/candy/plugin-kubevirt:v2026.278.1620' # merged: containerDisk delivery + loud resolve + fixed sdk
+            - '@github.com/opencharly/vm-k3s-server:v2026.338.0814'
+            - '@github.com/opencharly/layer-kubevirt-operator:v2026.338.1117' # KubeVirt + CDI, in-venue
+            - '@github.com/opencharly/layer-kubevirt:v2026.338.1016' # virtctl (client candy)
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.342.1708' # merged: loud kube: resolve + k3s-post fail-loud
+            - '@github.com/opencharly/plugin-vm/candy/plugin-vm:v2026.343.2053' # merged: stable :latest box handle the containerDisk ref resolves
+            - '@github.com/opencharly/plugin-kubevirt/candy/plugin-kubevirt:v2026.341.0251' # merged: containerDisk delivery + loud resolve + fixed sdk
         env:
             K3S_SERVER_HOSTNAME: 127.0.0.1
         install_opts:
@@ -960,15 +960,15 @@ check-kubevirt-operator:
         add_candy:
             # The same explicit pin as check-kubevirt-vm: K8s v1.37 for the containerDisk VMI
             # (the bare `k3s-server` resolves the catalog's K8s v1.31).
-            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
-            - '@github.com/opencharly/layer-kubevirt-operator:v2026.275.1217' # the standalone repo (kind-prefixed naming)
-            - '@github.com/opencharly/layer-kubevirt:v2026.272.0825' # virtctl (the client candy)
+            - '@github.com/opencharly/vm-k3s-server:v2026.338.0814'
+            - '@github.com/opencharly/layer-kubevirt-operator:v2026.338.1117' # the standalone repo (kind-prefixed naming)
+            - '@github.com/opencharly/layer-kubevirt:v2026.338.1016' # virtctl (the client candy)
             # The verb providers the bed's plan dispatches: plugin-kube serves `kube:`
             # (the kindcluster bed add_candy's it for the same reason); plugin-kubevirt
             # serves `kubevirt:`. Neither is compiled into charly, so the bed must
             # reference them or the verb resolves "no provider registered".
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313'
-            - '@github.com/opencharly/plugin-kubevirt/candy/plugin-kubevirt:v2026.278.1620' # containerDisk delivery + loud resolve + fixed sdk (the pin the whole-project reconcile asserts)
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.342.1708'
+            - '@github.com/opencharly/plugin-kubevirt/candy/plugin-kubevirt:v2026.341.0251' # containerDisk delivery + loud resolve + fixed sdk (the pin the whole-project reconcile asserts)
         env:
             K3S_SERVER_HOSTNAME: 127.0.0.1
         install_opts:
@@ -1069,7 +1069,7 @@ check-pod-publish-endpoint:
         # A candy layer needs install content; compose the os layer the box already carries (the
         # resolved candy map is keyed by name, so the duplicate reference is one node).
         candy:
-            - '@github.com/opencharly/pod-os-layer:v2026.272.0226'
+            - '@github.com/opencharly/pod-os-layer:v2026.338.0948'
         plan:
             - check: the base image's os-release is present — this layer installs nothing of its own; its content is the `page` endpoint declaration above
               id: pod-publish-endpoint-layer
@@ -1102,8 +1102,8 @@ check-k8s-deploy-app:
             - fedora:43
             - fedora
         candy:
-            - '@github.com/opencharly/pod-check-keepalive:v2026.274.0621'
-            - '@github.com/opencharly/pod-os-layer:v2026.272.0226'
+            - '@github.com/opencharly/pod-check-keepalive:v2026.338.0954'
+            - '@github.com/opencharly/pod-os-layer:v2026.338.0948'
             - check-pod-publish-endpoint
 # =============================================================================
 # check-k8s-deploy — disposable proof of the EXTERNALIZED deploy:kubernetes SUBSTRATE
@@ -1142,7 +1142,7 @@ check-k8s-deploy:
         # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
         provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
         add_candy:
-            - '@github.com/opencharly/vm-k3s-server:v2026.337.1906'
+            - '@github.com/opencharly/vm-k3s-server:v2026.338.0814'
         env:
             # Host port = the `k8s-api` publication (derived, D-PUB-3); k3s_post
             # rewrites the kubeconfig to the allocated port from vm_state
@@ -1433,7 +1433,7 @@ check-pod-overlay:
         description: >-
             R10 for add_candy: on a pod: deploy — the FIRST disposable bed in this repo to combine the pod substrate with add_candy:, and the acceptance gate for the three-bug fix that makes the feature work end-to-end for the first time: (1) hostBuildOverlay's ctx-threaded plans carrier (overlayBuildInputs) is now seeded in production at (*pluginDeployTarget).Add, so the overlay's candy scan actually sees add_candy: [ripgrep] instead of an empty plan list; (2) the overlay's first-ever PrepareVenue state-save (ResolvedImage, and separately a first-ever `charly config` volume-persist, VolumeProjectChecked) no longer falls through deployDiscForEntity's pod-workload check to "group", which used to corrupt charly.yml on the next read; (3) the check-bed runner's config/start steps no longer force --tag <base-build-tag> for an add_candy bed (CheckBedReply.HasAddCandy), so they deploy the just-built overlay instead of clobbering it with the un-overlaid base image. ripgrep's `package:` field compiles to a SystemPackagesStep, so add_candy: [ripgrep] forces a REAL overlay Containerfile synthesis (hostBuildOverlay + deploykit.OCITarget), not a synthetic no-op. This is NON-VACUOUS both initially and across a genuine `charly update` fresh rebuild (the bed runner's own post-rebuild check-live pass, extended by this same cutover to cover every runtime pod bed — not only ones with nested children — re-evaluates this plan's checks against the ACTUALLY-rebuilt container, not a same-pass no-op): any of the three bugs regressing breaks the overlay build itself or drops ripgrep from the running container, on EITHER the initial deploy or the fresh rebuild.
         add_candy:
-            - '@github.com/opencharly/layer-ripgrep:v2026.235.1653' # the standalone repo (the cutover's kind-prefixed naming)
+            - '@github.com/opencharly/layer-ripgrep:v2026.338.1009' # the standalone repo (the cutover's kind-prefixed naming)
         plan:
             - check: command=charly status --json
               id: pod-overlay-running
@@ -1586,7 +1586,7 @@ check-group-app:
             applies INSIDE the disposable eval VM over kit.NestedExecutor and the marker lands
             in the guest, never on the user's host.
         candy:
-            - '@github.com/opencharly/layer-check-group-layer:v2026.271.2239'
+            - '@github.com/opencharly/layer-check-group-layer:v2026.338.1041'
 check-group:
     vm:
         from: eval-vm
@@ -2228,7 +2228,7 @@ check-local-app:
             Fast check bed for kind:local layer-application smoke
             Minimal kind:local template applying check-local-layer to the user's host.
         candy:
-            - '@github.com/opencharly/layer-check-local-layer:v2026.271.2242'
+            - '@github.com/opencharly/layer-check-local-layer:v2026.338.1024'
         plan:
             - check: command=test -f /etc/check-local-marker
               id: check-local-marker
@@ -2250,7 +2250,7 @@ check-builder-local-app:
             builder fixture candy check-builder-npm so the bed exercises the builder DEPLOY leg
             (runVenueBuilderStep → runVenueHomeArtifactBuilder) inside the eval VM guest venue.
         candy:
-            - '@github.com/opencharly/layer-check-builder-npm:v2026.271.2235'
+            - '@github.com/opencharly/layer-check-builder-npm:v2026.338.1045'
 check-feature-app:
     local:
         description: |-
@@ -2258,7 +2258,7 @@ check-feature-app:
             command-only candy/plugin-feature (no install content) so the bed exercises the
             externalized `charly feature` CLI host-side.
         candy:
-            - '@github.com/opencharly/plugin-feature/candy/plugin-feature:v2026.272.0145'
+            - '@github.com/opencharly/plugin-feature/candy/plugin-feature:v2026.341.1822'
 # =================================================================
 # check-agent-local — R10 witness for the agent de-type (Cutover E). The AI-CLI
 # grader catalog (kind:agent) is a plugin kind stored OPAQUELY; candy/plugin-agent's
@@ -2325,13 +2325,13 @@ check-commands-app:
             (K5) `charly reap-orphans` (candy/plugin-substrate's command:reap-orphans, alongside its
             existing kind:pod/vm/kubernetes/local substrate capabilities) host-side.
         candy:
-            - '@github.com/opencharly/plugin-clean/candy/plugin-clean:v2026.271.2313'
-            - '@github.com/opencharly/plugin-settings/candy/plugin-settings:v2026.272.0410'
-            - '@github.com/opencharly/plugin-candy/candy/plugin-candy:v2026.281.0948'
-            - '@github.com/opencharly/plugin-box/candy/plugin-box:v2026.331.0902'
-            - '@github.com/opencharly/plugin-authoring/candy/plugin-authoring:v2026.271.2244'
-            - '@github.com/opencharly/plugin-status/candy/plugin-status:v2026.331.0916'
-            - '@github.com/opencharly/plugin-substrate/candy/plugin-substrate:v2026.331.1555'
+            - '@github.com/opencharly/plugin-clean/candy/plugin-clean:v2026.341.1825'
+            - '@github.com/opencharly/plugin-settings/candy/plugin-settings:v2026.341.1609'
+            - '@github.com/opencharly/plugin-candy/candy/plugin-candy:v2026.343.2159'
+            - '@github.com/opencharly/plugin-box/candy/plugin-box:v2026.342.1529'
+            - '@github.com/opencharly/plugin-authoring/candy/plugin-authoring:v2026.341.1558'
+            - '@github.com/opencharly/plugin-status/candy/plugin-status:v2026.341.1404'
+            - '@github.com/opencharly/plugin-substrate/candy/plugin-substrate:v2026.343.1858'
 check-commands-local:
     local:
         from: check-commands-app
@@ -3182,8 +3182,8 @@ check-boxload-app:
             - fedora:43
             - fedora
         candy:
-            - '@github.com/opencharly/layer-supervisord:v2026.271.1817'
-            - '@github.com/opencharly/pod-nested-podman-socket:v2026.336.0447'
+            - '@github.com/opencharly/layer-supervisord:v2026.338.0850'
+            - '@github.com/opencharly/pod-nested-podman-socket:v2026.338.0837'
 check-boxload-pod:
     pod:
         image: check-boxload-app
@@ -3993,7 +3993,7 @@ check-kindcluster:
         disposable: true
         lifecycle: dev
         add_candy:
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313'
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.342.1708'
         description: >-
             Sole R10 witness of the externalized deploy:kindcluster substrate: a disposable local
             Kubernetes-in-Docker cluster provisioned by kind on the user's container engine
@@ -4082,7 +4082,7 @@ check-kindcluster-docker:
         disposable: true
         lifecycle: dev
         add_candy:
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313'
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.342.1708'
         description: >-
             R10 witness of deploy:kindcluster on the DOCKER engine: a disposable local Kubernetes-in-Docker cluster provisioned by kind on docker, probed with the `kube:` verb against the context kind writes (kind-check-kindcluster-docker). Proves the engine selector reaches kind's KIND_EXPERIMENTAL_PROVIDER and the cluster comes up on docker; teardown is `kind delete cluster`.
         plan:
@@ -4146,7 +4146,7 @@ check-kindcluster-nerdctl:
         disposable: true
         lifecycle: dev
         add_candy:
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313'
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.342.1708'
         description: >-
             R10 witness of deploy:kindcluster on the ROOTLESS CONTAINERD engine: a disposable local Kubernetes-in-Docker cluster provisioned by kind on rootless containerd through the nerdctl CLI (which requires the rootless containerd precondition the layer-kind candy's kind-engine-prepare applies), probed with the `kube:` verb against the context kind writes (kind-check-kindcluster-nerdctl). Proves the engine selector reaches KIND_EXPERIMENTAL_PROVIDER (nerdctl for the containerd engine) and the cluster comes up on containerd; teardown is `kind delete cluster`.
         plan:
@@ -4215,7 +4215,7 @@ check-kindcluster-workload:
         disposable: true
         lifecycle: dev
         add_candy:
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313'
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.342.1708'
         image: check-k8s-deploy-app
         description: >-
             R10 for the deploy:kindcluster WORKLOAD leg + engine-aware image loading: a disposable kind cluster on podman with the locally-built check-k8s-deploy-app image loaded into the kind node (`kind load image-archive`, the podman path) and applied through the shared kubernetes generator (Kustomize). Proves the provider's workload preresolve (resolveWorkloadImage + materializeKustomize) and the engine-aware load + `kubectl apply -k` end to end; the kube: probes assert the workload Deployment object landed.
@@ -4285,7 +4285,7 @@ check-kindcluster-lock:
         disposable: true
         lifecycle: dev
         add_candy:
-            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.337.1313'
+            - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.342.1708'
         description: >-
             R10 regression for charly#680: a disposable kindcluster ROOT (external-in-place) with a deploy-level kindcluster MEMBER. Teardown runs the root's `deploy del`, which holds the ledger lock and forks the member's `deploy del` — the pre-#680 deadlock site. A completing teardown proves the lock-inheritance fix on the production propagation path.
         plan:
@@ -4486,7 +4486,7 @@ kind-host:
             references `from: kind-host`; the R10 witness is check-kind-host-vm (a
             disposable VM guest, never the user's workstation).
         candy:
-            - '@github.com/opencharly/layer-kind:v2026.274.0645'
+            - '@github.com/opencharly/layer-kind:v2026.338.1127'
         install_opts:
             allow_repo_changes: true
             allow_root_tasks: true
@@ -4793,7 +4793,7 @@ seam-proof-candy:
         # An inline candy has no source dir, so the lightest real answer is to compose one warm
         # layer -- the same ref the sibling bed already uses, so the build cache is warm.
         candy:
-            - '@github.com/opencharly/layer-ripgrep:v2026.235.1653'
+            - '@github.com/opencharly/layer-ripgrep:v2026.338.1009'
         secret_require:
             - name: SEAM_PROOF_TOKEN
               key: charly/seam-proof/token
