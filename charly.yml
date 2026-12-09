@@ -4397,7 +4397,7 @@ check-pkg-uninstall:
                     set -o pipefail
                     LOG=/tmp/pr667-inner-leg.log
                     st=0
-                    { echo "===guest project resolution (what the guest's charly sees)"; ssh charly-check-pkg-uninstall 'cd /home/arch/eval-project && charly box list candies 2>&1 | head -20; echo "--- env:"; grep CHARLY_PROJECT_DIR /etc/environment || true'; } >> "$LOG" 2>&1 || true
+                    { echo "===guest project resolution (what the guest's charly sees)"; ssh charly-check-pkg-uninstall 'C=$(ls /tmp/charly-20* 2>/dev/null | head -1); echo "replicated: $C"; echo "--- with CHARLY_PROJECT_DIR:"; (cd /home/arch/eval-project && CHARLY_PROJECT_DIR=/home/arch/eval-project "$C" box list candies 2>&1 | head -10); echo "--- without it (cwd is the project):"; (cd /home/arch/eval-project && env -u CHARLY_PROJECT_DIR "$C" box list candies 2>&1 | head -10); echo "--- env file:"; grep CHARLY_PROJECT_DIR /etc/environment || true'; } >> "$LOG" 2>&1 || true
                     ${CHARLY_BIN} --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner 2>&1 | tee -a "$LOG" || st=$?
                     ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ 2>/dev/null | tail -1); if [ -n "$D" ]; then echo "===INNER DIR: $D"; for f in "$D"*.log "$D"summary.yml; do [ -f "$f" ] && { echo "=== $f"; cat "$f"; }; done; else echo "(no inner .check dir in the guest)"; fi' >> "$LOG" 2>&1
                     echo "===inner exit status: $st" >> "$LOG"
