@@ -4421,7 +4421,7 @@ check-pkg-uninstall:
                     # step on an unresolved one).
                     {
                       echo "===== RENDERED uninstall_cmd (RENDER proof) ====="
-                      ssh charly-check-pkg-uninstall 'cat /home/arch/pr667-render-cmd.txt'
+                      ssh charly-check-pkg-uninstall 'cat /home/arch/pr667-render-cmd.txt' || echo "(no render-cmd file: the inner run did not reach its RENDER assertion)"
                       echo "===== inner check-live.log (RENDER + INSTALL assertions) ====="
                       ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ | tail -1); cat "$D"check-live.log'
                       echo "===== inner summary.yml (ok:) ====="
