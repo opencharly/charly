@@ -4,7 +4,7 @@ go 1.26.8
 
 require (
 	github.com/opencharly/plugin-generate-packages/candy/generate-packages v0.2026230.709-0.20261207203904-c8b0788d814a
-	github.com/opencharly/sdk v0.2026343.1158
+	github.com/opencharly/sdk v0.2026343.1705
 )
 
 require (

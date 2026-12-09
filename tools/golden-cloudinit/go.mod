@@ -2,7 +2,7 @@ module github.com/opencharly/charly/tools/golden-cloudinit
 
 go 1.26.8
 
-require github.com/opencharly/sdk v0.2026343.1158
+require github.com/opencharly/sdk v0.2026343.1705
 
 require (
 	cuelang.org/go v0.16.1 // indirect
