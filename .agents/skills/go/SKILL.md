@@ -62,6 +62,16 @@ work: each worktree builds its own `bin/charly` with `scripts/bootstrap-charly.s
 charly-dev candy (declared in the repo-root `charly.yml`) copies that repo-root file directly,
 so there is no second path to keep in sync.
 
+#### Before every push
+
+Run what the repository's own `go` workflow runs — every module it covers (`charly/` and
+`tools/*` alike), not only the module you edited. The one command is `charly task mods-tidy`:
+its `run` step adopts the shared pins and tidies each lockstep module, and its `check` step
+proves every lockstep module carries them. The org-required check set is only the validator,
+so a red repository `go` job is caught no earlier than the push, and a lockstep module left on
+a stale pin reddens `main`'s CI after the merge; the sweep is therefore a pre-push control,
+run beside `go test ./...` from `charly/`.
+
 ### Add a CLI command
 
 1. Define the command struct in the file that owns its area (or a new file).
