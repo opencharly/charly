@@ -224,6 +224,14 @@ func buildCapMeta(c *pb.ProvidedCapability) (capMeta, error) {
 	// them onto node.Descent so the deploy behaviour is consulted BY TRAIT, not by kind word.
 	if m.class == ClassKind {
 		if dt := c.GetDeployTraits(); dt != nil {
+			var host *spec.Need
+			if raw := dt.GetHostJson(); len(raw) > 0 {
+				var row spec.Need
+				if err := json.Unmarshal(raw, &row); err != nil {
+					return capMeta{}, fmt.Errorf("capability %s:%s deploy traits host row: %w", m.class, m.word, err)
+				}
+				host = &row
+			}
 			m.traits = &spec.DeployTraits{
 				Venue:                dt.GetVenue(),
 				ImageBacked:          dt.GetImageBacked(),
@@ -235,6 +243,7 @@ func buildCapMeta(c *pb.ProvidedCapability) (capMeta, error) {
 				BedTarget:            dt.GetBedTarget(),
 				SupportsEphemeral:    dt.GetSupportsEphemeral(),
 				SupportsFromSnapshot: dt.GetSupportsFromSnapshot(),
+				Host:                 host,
 			}
 		}
 	}
