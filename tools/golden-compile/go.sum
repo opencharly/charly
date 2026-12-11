@@ -84,8 +84,8 @@ github.com/moby/sys/userns v0.2.1 h1:4OvdM7BcPkASbuouHsbW3aeMJSFlYDldBRnXVZhaRk8
 github.com/moby/sys/userns v0.2.1/go.mod h1:IHUYgu/kao6N8YZlp9Cf444ySSvCmDlmzUcYfDHOl28=
 github.com/oklog/run v1.1.0 h1:GEenZ1cK0+q0+wsJew9qUg/DyD8k3JzYsZAi5gYi2mA=
 github.com/oklog/run v1.1.0/go.mod h1:sVPdnTZT1zYwAJeCMu2Th4T21pA3FPOQRfWjQlk7DVU=
-github.com/opencharly/sdk v0.2026343.2227 h1:JH89YByKKFOIXZApwmInXKYcd70rciLgJkPYV5kZHhg=
-github.com/opencharly/sdk v0.2026343.2227/go.mod h1:Ez47a4WEwPOYy3DMY1Xt1RB0wtlXQUBqa9z8uC54HVY=
+github.com/opencharly/sdk v0.2026345.1240 h1:9Q4FodaqIvDZLk1luYK0SqkXSAZb7JdWkBV7Qm9gVdk=
+github.com/opencharly/sdk v0.2026345.1240/go.mod h1:Ez47a4WEwPOYy3DMY1Xt1RB0wtlXQUBqa9z8uC54HVY=
 github.com/opencharly/spec v0.2026345.1206 h1:1f0NIT3/+DALWm5/+vemuQ1oIFAvzlkMOWMYKHtXuaY=
 github.com/opencharly/spec v0.2026345.1206/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=
