@@ -92,6 +92,8 @@ jobs:
     # to the release path (C4); the measurement is in the PR body.
     env:
       GOPROXY: https://proxy.golang.org|direct
+      # gh reads the release list with this token; without it every gh call fails.
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -122,22 +124,25 @@ jobs:
             echo "RELEASE_TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
             echo "CALVER=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
           elif [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
-            # tag-on-merge created tags via the API (no push event — auto-merge squash
-            # merges fire ZERO workflow runs). Build the NEWEST v* tag WITHOUT a release
-            # (a newer released tag — e.g. a manual release — must not shadow the
-            # unreleased tag-on-merge tags).
-            for TAG in $(git tag -l 'v*' --sort=-v:refname); do
-              if ! gh release view "$TAG" >/dev/null 2>&1; then
-                RELEASE_TAG="$TAG"
-                echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
-                echo "CALVER=${TAG#v}" >> "$GITHUB_ENV"
-                git checkout "$TAG"
-                break
-              fi
-            done
-            if [[ -z "$RELEASE_TAG" ]]; then
-              echo "No unreleased v* tag — skipping."
+            # tag-on-merge creates tags via the API (no push event — auto-merge squash
+            # merges fire ZERO workflow runs). Build the NEWEST v* tag when it has no
+            # release yet. Older unreleased tags stay unreleased: releasing one would
+            # make it "latest", which every consumer follows.
+            TAG=$(git tag -l 'v*' --sort=-v:refname | sed -n 1p)
+            if err=$(gh release view "$TAG" 2>&1 >/dev/null); then
+              echo "Newest tag $TAG is already released — skipping."
               echo "SKIP=true" >> "$GITHUB_ENV"
+            # Only gh's "release not found" means unreleased. Any other failure stops
+            # the run: reading it as unreleased re-uploads a published release, whose
+            # assets consumers verify by digest.
+            elif [[ "$err" == *"release not found"* ]]; then
+              RELEASE_TAG="$TAG"
+              echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+              echo "CALVER=${TAG#v}" >> "$GITHUB_ENV"
+              git checkout "$TAG"
+            else
+              echo "::error::cannot read release $TAG: $err"
+              exit 1
             fi
           else
             echo "RELEASE_TAG=" >> "$GITHUB_ENV"
