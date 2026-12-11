@@ -67,6 +67,15 @@ candy from three things this file already requires: the `plugin.providers` list,
 The same three declarations are how an OUT-OF-TREE plugin documents itself — the generator cannot
 reach a repo it does not have, so its author publishes from the identical surface.
 
+## A payload field reaches the host through ONE mapping
+
+A command plugin sends the host a typed `#...Payload` over a HostBuild seam, and the host copies it
+onto its own command struct. A field the copy omits fails silently: the plugin parses the flag,
+sends it, and the host acts as if it were never set — the shape and the plugin both look complete.
+Write the copy as ONE function (`updateCmdFromPayload` in
+`charly/host_build_pod_lifecycle_dispatch.go` is the shape) with a test that sets every payload
+field and asserts each one arrives, so a new field has one place to land.
+
 ## Reference Index
 
 | Topic | File |
