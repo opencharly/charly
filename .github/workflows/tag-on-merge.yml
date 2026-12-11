@@ -58,13 +58,9 @@ jobs:
       github.event_name == 'push' ||
       github.event_name == 'schedule' ||
       github.event.workflow_run.conclusion == 'success'
-    # HOSTED ON PURPOSE. This job only polls a PR for a bounded interval: it runs no build
-    # and needs no fleet capability. The self-hosted fleet is sixteen fixed slots (four hosts,
-    # four listeners each) shared by every repository, and a pure wait must not hold one while
-    # real jobs queue. A hosted
-    # queue's own stall matters for a job whose check gates a PR; this job gates no PR, and
-    # the 30-minute cron backstop above recovers a tag it misses.
-    runs-on: ubuntu-latest
+    # On the org fleet like every job. A wait holds one runner slot until the PR merges or its
+    # bound passes; the 30-minute cron backstop above recovers a tag it misses.
+    runs-on: ${{ vars.CI_RUNNER_LABEL || 'opencharly-ubuntu' }}
     steps:
       - name: Wait for triggering PR to merge (bounded readiness probe)
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0, node24
