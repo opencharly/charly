@@ -67,15 +67,38 @@ on:
 permissions:
   contents: write
 
-# NO `concurrency:` HERE, deliberately. A `workflow_run` event carries the DEFAULT BRANCH
-# in `github.ref`, not the tag being built, so the only available group key is shared by
-# every release; with `cancel-in-progress: false` a newly queued run cancels the one
-# already PENDING, which would leave that tag without a release. The merge-burst overlap
-# is removed by making each build fast instead: the plugin clones and builds below run in
-# parallel.
+# ONE BUILD PER TAG. The `tag` job names the tag a run is for, and `build` takes that tag's
+# concurrency group: a second run for the same tag starts only after the first has uploaded, so
+# its release check skips it and a published release's assets are never replaced. The group is
+# per tag, never shared: a queued run it replaces is a duplicate of the same tag.
 
 jobs:
+  tag:
+    runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      # A tag push names its tag. A tag-on-merge completion is for the NEWEST v* tag: older
+      # unreleased tags stay unreleased, since releasing one would make it "latest", which
+      # every consumer follows. A manual dispatch has no tag and uploads nothing.
+      - id: tag
+        run: |
+          set -euo pipefail
+          TAG=""
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            TAG="$GITHUB_REF_NAME"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+            refs=$(git ls-remote --refs --tags --sort=-v:refname "https://github.com/$GITHUB_REPOSITORY" 'refs/tags/v*')
+            TAG=$(sed -n '1s#.*refs/tags/##p' <<<"$refs")
+            [ -n "$TAG" ] || { echo "::error::no v* tag found"; exit 1; }
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: tag
+    concurrency:
+      group: release-binary-${{ needs.tag.outputs.tag || github.run_id }}
+      cancel-in-progress: false
     # The org's self-hosted fleet (label `opencharly`) runs this instead of a GitHub-hosted
     # runner, whose queue can stall a release build indefinitely: a hosted run sat `queued`
     # for >15 min and never started (charly#806). This workflow fires on a tag push or a
@@ -119,24 +142,23 @@ jobs:
           # fetches from the declared GOPROXY.
           cache: false
       - name: Resolve the release tag + CalVer (tag push, tag-on-merge completion, or manual dispatch)
+        env:
+          RUN_TAG: ${{ needs.tag.outputs.tag }}
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             echo "RELEASE_TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
             echo "CALVER=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
           elif [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
             # tag-on-merge creates tags via the API (no push event — auto-merge squash
-            # merges fire ZERO workflow runs). Build the NEWEST v* tag when it has no
-            # release yet. Older unreleased tags stay unreleased: releasing one would
-            # make it "latest", which every consumer follows.
-            TAG=$(git tag -l 'v*' --sort=-v:refname | sed -n 1p)
+            # merges fire ZERO workflow runs). Build the run's tag when it has no release.
+            TAG="$RUN_TAG"
             if err=$(gh release view "$TAG" 2>&1 >/dev/null); then
-              echo "Newest tag $TAG is already released — skipping."
+              echo "Tag $TAG is already released — skipping."
               echo "SKIP=true" >> "$GITHUB_ENV"
             # Only gh's "release not found" means unreleased. Any other failure stops
             # the run: reading it as unreleased re-uploads a published release, whose
             # assets consumers verify by digest.
             elif [[ "$err" == *"release not found"* ]]; then
-              RELEASE_TAG="$TAG"
               echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
               echo "CALVER=${TAG#v}" >> "$GITHUB_ENV"
               git checkout "$TAG"
