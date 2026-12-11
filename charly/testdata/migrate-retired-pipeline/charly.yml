@@ -28,7 +28,7 @@ migrate-pipeline-plugin:
       plugin-provided, so the fixture project must carry its pin or the loader refuses the
       entity before the plan-intent gate that this fixture exists to exercise can run.
     candy:
-      - '@github.com/opencharly/plugin-pipeline/candy/plugin-pipeline:v2026.294.2124'
+      - '@github.com/opencharly/plugin-pipeline/candy/plugin-pipeline:v2026.324.0037'
     plan:
       - check: the pinned pipeline plugin is registered as the pipeline kind's provider
         command:
