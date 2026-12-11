@@ -737,3 +737,36 @@ func TestPackagingPluginPinsMatchTheProjectManifest(t *testing.T) {
 		}
 	}
 }
+
+// TestReleaseWorkflowBuildsATagOnce pins the one-build-per-tag shape: two runs for one
+// tag must not overlap, or the second replaces a published release's assets under the
+// consumers that verify them by digest.
+func TestReleaseWorkflowBuildsATagOnce(t *testing.T) {
+	data, err := os.ReadFile(releaseWorkflow)
+	if err != nil {
+		t.Fatalf("read %s: %v", releaseWorkflow, err)
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Needs       string `yaml:"needs"`
+			Concurrency struct {
+				Group            string `yaml:"group"`
+				CancelInProgress bool   `yaml:"cancel-in-progress"`
+			} `yaml:"concurrency"`
+			Outputs map[string]string `yaml:"outputs"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatalf("parse %s: %v", releaseWorkflow, err)
+	}
+	if wf.Jobs["tag"].Outputs["tag"] == "" {
+		t.Error("no `tag` job outputs the tag the run is for")
+	}
+	build := wf.Jobs["build"]
+	if build.Needs != "tag" || !strings.Contains(build.Concurrency.Group, "needs.tag.outputs.tag") {
+		t.Errorf("build needs %q with concurrency group %q — it is not keyed by the run's tag", build.Needs, build.Concurrency.Group)
+	}
+	if build.Concurrency.CancelInProgress {
+		t.Error("build cancels an in-progress release of its tag")
+	}
+}
