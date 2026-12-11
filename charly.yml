@@ -2745,6 +2745,49 @@ check-migrate-local:
                   grep -q 'box validate: OK' "$d/validate.log" || { echo "validate did not report OK"; cat "$d/validate.log"; exit 1; }
                   grep -q '0 warnings, 0 errors' "$d/validate.log" || { echo "validate reported a warning"; cat "$d/validate.log"; exit 1; }
                   exit 0
+            - check: >-
+                migrate writes `mount: {default: {}}` on a pod deployment whose box declares a mount
+                point, a second run is a no-op, and the emitted document LOADS (D-DEF-6, D-VOL-2)
+              id: migrate-writes-the-mount-entry-default
+              exit_status: 0
+              context:
+                - runtime
+              command:
+                command: |
+                  set -eu
+                  d=$(mktemp -d)
+                  trap 'rm -rf "$d"' EXIT
+                  cat > "$d/charly.yml" <<'YAML'
+                  cachecandy:
+                    candy:
+                      description: a fixture layer that declares the cache mount point
+                      distro:
+                        fedora:
+                          package: [coreutils]
+                      mount:
+                        cache:
+                          path: /var/cache/app
+                  box:
+                    candy:
+                      description: the fixture box composing the cache mount point
+                      base: quay.io/fedora/fedora:43
+                      candy: [cachecandy]
+                  web:
+                    pod:
+                      image: box
+                  YAML
+                  rc=0
+                  ${CHARLY_BIN} -C "$d" migrate --project-only > "$d/migrate.log" 2>&1 || rc=$?
+                  [ "$rc" -eq 0 ] || { echo "migrate failed rc=$rc"; cat "$d/migrate.log"; exit 1; }
+                  grep -q 'applied mount-entry-default' "$d/migrate.log" || { echo "the mount entry default step did not run"; cat "$d/migrate.log"; exit 1; }
+                  grep -qE '^[[:space:]]+default: \{\}$' "$d/charly.yml" || { echo "the deployment gained no mount default"; cat "$d/charly.yml"; exit 1; }
+                  ${CHARLY_BIN} -C "$d" migrate --project-only > "$d/migrate2.log" 2>&1 || { cat "$d/migrate2.log"; exit 1; }
+                  grep -q 'nothing to migrate' "$d/migrate2.log" || { echo "the second run was not a no-op"; cat "$d/migrate2.log"; exit 1; }
+                  rc=0
+                  ${CHARLY_BIN} -C "$d" box validate > "$d/validate.log" 2>&1 || rc=$?
+                  [ "$rc" -eq 0 ] || { echo "the emitted document does NOT load rc=$rc"; tail -5 "$d/validate.log"; exit 1; }
+                  grep -q '0 warnings, 0 errors' "$d/validate.log" || { echo "validate reported a warning"; cat "$d/validate.log"; exit 1; }
+                  exit 0
 # =================================================================
 # check-plugin-buildcache-local — R10 witness for PHASE 1 of the one-store
 # cache wave (charly#896): the plugin build cache is the ONE OCI-Image-Layout
