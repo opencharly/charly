@@ -51,7 +51,7 @@ require (
 	github.com/opencharly/plugin-oci/candy/plugin-oci v0.2026341.1437
 	github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026341.1355
 	github.com/opencharly/plugin-package/candy/plugin-package v0.2026341.1414
-	github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026341.1424
+	github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026345.1300
 	github.com/opencharly/plugin-port/candy/plugin-port v0.2026341.1620
 	github.com/opencharly/plugin-preempt/candy/plugin-preempt v0.2026341.1425
 	github.com/opencharly/plugin-process/candy/plugin-process v0.2026341.1300
@@ -68,7 +68,7 @@ require (
 	github.com/opencharly/plugin-unix-group/candy/plugin-unix-group v0.2026341.1408
 	github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1330
 	github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026342.1532
-	github.com/opencharly/sdk v0.2026343.2227
+	github.com/opencharly/sdk v0.2026345.1240
 	golang.org/x/term v0.45.0
 	google.golang.org/grpc v1.83.2
 	gopkg.in/yaml.v3 v3.0.1

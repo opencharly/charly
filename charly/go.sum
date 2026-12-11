@@ -233,8 +233,8 @@ github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026341.1355 h1:YHdaf
 github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026341.1355/go.mod h1:ZiSuraJxIrSXemC33IO7AjJxWDSckVu/B4CKB4tM808=
 github.com/opencharly/plugin-package/candy/plugin-package v0.2026341.1414 h1:wej1AgtNzMQ2tDm1sZGJX5i8febYEgHuf8J/7T/WdLQ=
 github.com/opencharly/plugin-package/candy/plugin-package v0.2026341.1414/go.mod h1:6JCwlr9no2NCCQhl2UFIMLyFC75nYb1QR9OnM/ie5IU=
-github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026341.1424 h1:Rui32i/qYAcung5ZW5ZF4rEoxRWQ+hignwHVszc1Ph4=
-github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026341.1424/go.mod h1:ko6BlfoUY6EaHpzmX3OHuQhXaKxz/D0rY1jro6lnsXo=
+github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026345.1300 h1:zFbSsUkLEAiwjN/gXE5aTyseWt4Gc7Wg+cBZ0xnnKzI=
+github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026345.1300/go.mod h1:8URnFM3U7FAOJZbDovIErXV1vuldztURzdfFzUQMDR8=
 github.com/opencharly/plugin-port/candy/plugin-port v0.2026341.1620 h1:/0QizGKBnt0HVGUWWGJuGtA6wwGlpn7sm6YKLC3wNAg=
 github.com/opencharly/plugin-port/candy/plugin-port v0.2026341.1620/go.mod h1:gcIAIAcSAa7QlvgydYNy6/ZxktoZ99paKAcEZy/Rp1s=
 github.com/opencharly/plugin-preempt/candy/plugin-preempt v0.2026341.1425 h1:5ZpdxbhwdX4IDGovwpLav9KAYvgLjnMq9a+4rBQ5W70=
@@ -269,8 +269,8 @@ github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1330 h1:jSfzTSnYD
 github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1330/go.mod h1:HkB+PgJycDw1dhnPeBT8fA7htFzQaeSjgFK6k9XSl5o=
 github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026342.1532 h1:ou/Z7E+pMIdMEUO0lsY/va8+6c6V3JiSAcmUQBogZrM=
 github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026342.1532/go.mod h1:Ulx/Ts14VxzxdEYqgZKlBZCDPdrk89OIDYXiGUJrEts=
-github.com/opencharly/sdk v0.2026343.2227 h1:JH89YByKKFOIXZApwmInXKYcd70rciLgJkPYV5kZHhg=
-github.com/opencharly/sdk v0.2026343.2227/go.mod h1:Ez47a4WEwPOYy3DMY1Xt1RB0wtlXQUBqa9z8uC54HVY=
+github.com/opencharly/sdk v0.2026345.1240 h1:9Q4FodaqIvDZLk1luYK0SqkXSAZb7JdWkBV7Qm9gVdk=
+github.com/opencharly/sdk v0.2026345.1240/go.mod h1:Ez47a4WEwPOYy3DMY1Xt1RB0wtlXQUBqa9z8uC54HVY=
 github.com/opencharly/spec v0.2026345.1206 h1:1f0NIT3/+DALWm5/+vemuQ1oIFAvzlkMOWMYKHtXuaY=
 github.com/opencharly/spec v0.2026345.1206/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=
