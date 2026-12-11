@@ -143,7 +143,9 @@ jobs:
       - name: golangci-lint
         run: |
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2
-          ( cd charly && "$(go env GOPATH)/bin/golangci-lint" run ./... )
+          # The fleet host runs several jobs at once and golangci-lint takes one lock per TMPDIR, so
+          # without --allow-parallel-runners a second job fails while another one lints.
+          ( cd charly && "$(go env GOPATH)/bin/golangci-lint" run --allow-parallel-runners ./... )
           # The tools/* modules are separate GOWORK=off modules, so the charly
           # invocation above never reaches them — the same detection hole the
           # `Test tools modules` step closes for tests. Each runs the root baseline
@@ -152,7 +154,7 @@ jobs:
           for d in tools/*/; do
             [ -f "$d/go.mod" ] || continue
             echo "== lint $d =="
-            ( cd "$d" && GOWORK=off "$(go env GOPATH)/bin/golangci-lint" run ./... ) || fail=1
+            ( cd "$d" && GOWORK=off "$(go env GOPATH)/bin/golangci-lint" run --allow-parallel-runners ./... ) || fail=1
           done
           exit $fail
 
