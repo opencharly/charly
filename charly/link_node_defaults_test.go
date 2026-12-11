@@ -528,3 +528,87 @@ mypod:
 		t.Fatalf("Default = %+v, want the document directive's image_registry", uf.Default)
 	}
 }
+
+// loadSameNameBoxAndCandy loads a project that discovers a layer candy and a box sharing the name
+// `web` (candy/web and box/web, the layout of a family repository whose box is named for its own
+// candy). The box composes the candy, and the pod `webpod` deploys the box by that shared name.
+// candyExtra and boxExtra are appended to the candy's and the box's bodies.
+func loadSameNameBoxAndCandy(t *testing.T, candyExtra, boxExtra string) spec.DeployNode {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(t, root, "charly.yml", `discover:
+  - path: candy
+    recursive: true
+  - path: box
+    recursive: true
+webpod:
+  pod:
+    image: web
+`)
+	writeFixture(t, root, "candy/web/charly.yml", `web:
+  candy:
+    description: the web layer
+    plan:
+      - run: echo web
+`+candyExtra)
+	writeFixture(t, root, "box/web/charly.yml", `web:
+  candy:
+    base: quay.io/fedora/fedora:43
+    candy: [web]
+`+boxExtra)
+	absentLocalDocument(t)
+	uf, _, err := LoadUnified(root)
+	if err != nil {
+		t.Fatalf("LoadUnified: %v", err)
+	}
+	dn, ok := uf.Deploy["webpod"]
+	if !ok {
+		t.Fatalf("webpod not in Deploy: %v", uf.Deploy)
+	}
+	return dn
+}
+
+const candyGateRestart = `    default:
+      update_gate: restart-only
+`
+
+// TestLinkNodeDefaults_BoxOriginNamedLikeItsCandy proves a deployment's `image:` origin resolves
+// to the BOX when a layer candy shares the box's name, so the box's `default:` is applied over its
+// candy's (DESIGN §14.5: the `from:` origin is a box; the candies the box composes are a separate,
+// less specific step).
+func TestLinkNodeDefaults_BoxOriginNamedLikeItsCandy(t *testing.T) {
+	dn := loadSameNameBoxAndCandy(t, candyGateRestart, `    default:
+      update_gate: full
+`)
+	if dn.UpdateGate != gateFull {
+		t.Fatalf("UpdateGate = %q, want the box's own default %q", dn.UpdateGate, gateFull)
+	}
+}
+
+// TestLinkNodeDefaults_CandyNamedLikeItsBox proves the other edge of the same pair: the box's
+// `candy:` reference resolves to the LAYER candy of that name, never to the box itself, so the
+// candy's `default:` reaches the deployment when the box sets none.
+func TestLinkNodeDefaults_CandyNamedLikeItsBox(t *testing.T) {
+	dn := loadSameNameBoxAndCandy(t, candyGateRestart, "")
+	if dn.UpdateGate != gateRestart {
+		t.Fatalf("UpdateGate = %q, want the composed candy's default %q", dn.UpdateGate, gateRestart)
+	}
+}
+
+// TestLinkNodeDefaults_EntryDefaultCoversCandyNamedLikeItsBox proves the D-DEF-6 expansion walks
+// the same scoped edges: the box's `publish:` entry default expands over the endpoint its
+// same-named candy provides.
+func TestLinkNodeDefaults_EntryDefaultCoversCandyNamedLikeItsBox(t *testing.T) {
+	dn := loadSameNameBoxAndCandy(t, `    provide:
+      endpoint:
+        page:
+          port: 8080
+          protocol: http
+`, `    default:
+      publish:
+        default: {}
+`)
+	if _, ok := dn.Publish["page"]; !ok {
+		t.Fatalf("publish = %v, want the candy's endpoint page expanded from the box's entry default", dn.Publish)
+	}
+}

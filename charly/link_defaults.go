@@ -340,19 +340,33 @@ func stripCandySourceDefault(pn *spec.ParsedNode) error {
 	return nil
 }
 
-// defaultsIndex maps a node name to its parsed source so a `from:`, `image:` or `candy:` reference
-// resolves its `default:`. Explicit document entries win over discovered ones (the loader's
-// explicit-entry-wins rule).
-type defaultsIndex map[string]*spec.ParsedNode
+// defaultsIndex maps a node name to its parsed source so a reference resolves its `default:` in
+// the scope its edge names. An ORIGIN edge (`from:`, `image:`) names a box or a deployment; a
+// COMPOSITION edge (`candy:`, `require:`) names a layer candy (D-CANDY-2). A box and a layer candy
+// are separate name scopes — the loader folds them into its box and candy maps by its one
+// box⊻layer predicate (CandyIsImage) — so a family repository may name its box for its own candy,
+// and each edge finds the node of its own scope. Within a scope, explicit document entries win
+// over discovered ones (the loader's explicit-entry-wins rule).
+type defaultsIndex struct {
+	origin nodeScope
+	candy  nodeScope
+}
+
+// nodeScope maps a node name to its parsed source within one reference scope.
+type nodeScope map[string]*spec.ParsedNode
 
 func buildDefaultsIndex(lp *spec.LoadedProject) defaultsIndex {
-	idx := defaultsIndex{}
+	idx := defaultsIndex{origin: nodeScope{}, candy: nodeScope{}}
 	add := func(n *spec.ParsedNode) {
 		if n == nil || n.Name == "" {
 			return
 		}
-		if _, ok := idx[n.Name]; !ok {
-			idx[n.Name] = n
+		scope := idx.origin
+		if isCandySource(n) && !requireProjectLoader().CandyIsImage(*n) {
+			scope = idx.candy
+		}
+		if _, ok := scope[n.Name]; !ok {
+			scope[n.Name] = n
 		}
 	}
 	for i := range lp.Docs {
@@ -426,7 +440,7 @@ func resolveNodeDefaults(pn *spec.ParsedNode, idx defaultsIndex, docStep, ancest
 			def = mergeDefaultStep(def, docStep)
 		}
 		if origin != "" {
-			for _, step := range originDefaultSteps(origin, idx, 0, map[string]bool{}) {
+			for _, step := range originDefaultSteps(origin, idx, 0, map[*spec.ParsedNode]bool{}) {
 				def = mergeDefaultStep(def, step)
 			}
 		}
@@ -520,7 +534,7 @@ func nodeOriginName(body map[string]any, idx defaultsIndex, self string) string 
 			if candidate == self {
 				continue
 			}
-			if _, ok := idx[candidate]; ok {
+			if _, ok := idx.origin[candidate]; ok {
 				return candidate
 			}
 		}
@@ -533,19 +547,19 @@ func nodeOriginName(body map[string]any, idx defaultsIndex, self string) string 
 // later candy is nearer), then its own `default:` (DESIGN §14.5: the box's own default is more
 // specific than its candies). A non-box origin (a same-kind `from:` template) contributes no step
 // here — the loader's instance-inheritance path already merges its fields.
-func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[string]bool) []any {
-	if depth > maxDefaultChainDepth || seen[name] {
+func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) []any {
+	if depth > maxDefaultChainDepth {
 		return nil
 	}
-	node, ok := idx[name]
-	if !ok {
+	node, ok := idx.origin[name]
+	if !ok || seen[node] {
 		return nil
 	}
 	body, ok, err := decodeRawObject(node.Body)
 	if err != nil || !ok {
 		return nil
 	}
-	seen[name] = true
+	seen[node] = true
 	if !isCandySource(node) {
 		// A same-kind `from:` template (a vm/kubernetes/local deploy's origin) is inherited by the
 		// loader's own instance path, which already merges the origin's fields; adding them again
@@ -575,25 +589,22 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[stri
 	return steps
 }
 
-// candyDefaultSteps returns one candy's chain: the candies it composes (less specific), then its
-// own `default:`.
-func candyDefaultSteps(ref string, idx defaultsIndex, depth int, seen map[string]bool) []any {
+// candyDefaultSteps returns one layer candy's chain: the candies it composes (less specific), then
+// its own `default:`.
+func candyDefaultSteps(ref string, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) []any {
 	name := candyRefName(ref)
-	if name == "" {
+	if name == "" || depth > maxDefaultChainDepth {
 		return nil
 	}
-	if depth > maxDefaultChainDepth || seen[name] {
-		return nil
-	}
-	node, ok := idx[name]
-	if !ok || !isCandySource(node) {
+	node, ok := idx.candy[name]
+	if !ok || seen[node] {
 		return nil
 	}
 	body, ok, err := decodeRawObject(node.Body)
 	if err != nil || !ok {
 		return nil
 	}
-	seen[name] = true
+	seen[node] = true
 	var steps []any
 	for _, listKey := range []string{"candy", "require"} {
 		for _, r := range stringList(body[listKey]) {
@@ -751,25 +762,22 @@ func addDeclaredNames(entries map[string]any, names map[string]bool) {
 
 // walkComposition visits every node reachable from a deploy's composition edges — its
 // `from:`/`image:` origin and the candies a box composes (`candy:`, `require:`) — so a
-// cover marking sees the whole composed stack (DESIGN §14.5: the box and its candies). A
-// reference that names no project node (an OCI image ref) contributes nothing.
+// cover marking sees the whole composed stack (DESIGN §14.5: the box and its candies). Each edge
+// resolves in its own scope (defaultsIndex). A reference that names no project node (an OCI
+// image ref) contributes nothing.
 func walkComposition(ref string, idx defaultsIndex, visit func(map[string]any)) {
-	walkCompositionNode(ref, idx, visit, map[string]bool{}, 0)
+	walkCompositionNode(ref, idx.origin, idx, visit, map[*spec.ParsedNode]bool{}, 0)
 }
 
-func walkCompositionNode(ref string, idx defaultsIndex, visit func(map[string]any), seen map[string]bool, depth int) {
+func walkCompositionNode(ref string, scope nodeScope, idx defaultsIndex, visit func(map[string]any), seen map[*spec.ParsedNode]bool, depth int) {
 	if ref == "" || depth > maxDefaultChainDepth {
 		return
 	}
-	name := compositionNodeName(ref, idx)
-	if name == "" || seen[name] {
+	node := compositionNode(ref, scope)
+	if node == nil || seen[node] {
 		return
 	}
-	node, ok := idx[name]
-	if !ok {
-		return
-	}
-	seen[name] = true
+	seen[node] = true
 	body, ok, err := decodeRawObject(node.Body)
 	if err != nil || !ok {
 		return
@@ -777,29 +785,26 @@ func walkCompositionNode(ref string, idx defaultsIndex, visit func(map[string]an
 	visit(body)
 	for _, key := range []string{"from", "image"} {
 		if next, ok := body[key].(string); ok {
-			walkCompositionNode(next, idx, visit, seen, depth+1)
+			walkCompositionNode(next, idx.origin, idx, visit, seen, depth+1)
 		}
 	}
 	for _, listKey := range []string{"candy", "require"} {
 		for _, next := range stringList(body[listKey]) {
-			walkCompositionNode(next, idx, visit, seen, depth+1)
+			walkCompositionNode(next, idx.candy, idx, visit, seen, depth+1)
 		}
 	}
 }
 
-// compositionNodeName resolves a composition reference to the project node it names, using
-// the same candidates the defaults chain uses: the ref as written, its colon-free prefix (a
-// VM NAME:TAG origin) and the local name of a pinned `@github`/`@oci` candy ref.
-func compositionNodeName(ref string, idx defaultsIndex) string {
+// compositionNode resolves a composition reference to the node it names in scope, using the
+// same candidates the defaults chain uses: the ref as written, its colon-free prefix (a VM
+// NAME:TAG origin) and the local name of a pinned `@github`/`@oci` candy ref.
+func compositionNode(ref string, scope nodeScope) *spec.ParsedNode {
 	for _, candidate := range []string{ref, strings.SplitN(ref, ":", 2)[0], candyRefName(ref)} {
-		if candidate == "" {
-			continue
-		}
-		if _, ok := idx[candidate]; ok {
-			return candidate
+		if node, ok := scope[candidate]; ok && candidate != "" {
+			return node
 		}
 	}
-	return ""
+	return nil
 }
 
 // isNamedEntryMap reports whether every entry (besides the reserved `default`) is a mapping — the
