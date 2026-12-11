@@ -30,15 +30,10 @@ touching the matching code:
 
 ## DESIGN.md is the contract's subject
 
-The umbrella rulebook says how to work; `DESIGN.md` says what must be true when the work is
-done — the contract's requirements, its invariants, and the data shapes every repo shares.
-Read it before designing anything here: before adding a field, a shape or a mechanism, grep
-the contract for it and read the row that governs the area. **Conformance to the rulebook
-with a violation of `DESIGN.md` is not a pass.** When the two disagree, the disagreement is
-a defect in one of them: fix the one that is wrong, in the open, and say so.
-`spec/schema/*.cue` is the machine-readable projection of `DESIGN.md`, and `DESIGN.cue` is
-its schema; where the prose and the CUE differ, the CUE is what the tooling enforces and the
-difference is a defect to resolve — never a licence to pick whichever is convenient.
+`DESIGN.md` and its schema `DESIGN.cue`, on the umbrella's `main`, are authoritative for what
+must be true here; the umbrella `AGENTS.md` (its authority rule and C3) owns how to follow
+them. Where code here, or the `spec` CUE it reads, differs from them, the code or the CUE is
+what is wrong, and it is reimplemented to DESIGN (`/charly-internals:design`).
 
 For this core the consequence is concrete: `charly` is a generic plugin host, so **core
 never grows a per-kind branch that `DESIGN.md` places in a plugin.** The boundary law below
@@ -98,9 +93,10 @@ control that keeps them honest is `charly task pin-current`, run by
 `.github/workflows/pin-currency.yml` on every PR that touches the pin surface.
 
 - **What it asks.** Whether every `box/*` gitlink is at the **tip of the branch** its
-  own `.gitmodules` entry declares — the branch each path's intent names — and it
-  FAILS on a pin that is behind. There is no neglect bound and no age: a pin behind its
-  branch fails whether it has been behind for a minute or a month.
+  own `.gitmodules` entry declares — the branch each path's intent names. A pin the change
+  MOVED and that is behind FAILS; a behind pin it did not move is REPORTED (the workflow
+  passes the pull request's base commit as `CHANGED_SINCE`; unset, every behind pin fails).
+  There is no neglect bound and no age.
 - **It consults no tag.** Currency is a branch question: the served tip of the
   declared branch, never a release tag. A tag marks a merge; it says nothing about the
   branch tip a consumer's gitlink should record.
@@ -110,9 +106,8 @@ control that keeps them honest is `charly task pin-current`, run by
   gitlinks, and it does not commit. Never hand-pin a gitlink, never check out a branch
   to "catch up", never write the SHA into the index by hand; a hand-pin cannot be
   judged and is therefore a failure.
-- **A pin that is behind and REPORTED is a failure.** The control's message IS the
-  answer: it names the pins that are not at their branch's tip, and a behind pin turns
-  the control red. `charly task ff` is the remedy.
+- **The control's message IS the answer.** It names the pins that are not at their
+  branch's tip; `charly task ff` is the remedy.
 - **The verb's MODE is a closed set, and only one mode writes.** `charly task pins`
   takes `MODE` (`status|ff|verify|currency`): `ff` fast-forwards EVERY pin this repo
   declares and does not commit, while `status`, `verify` and `currency` only read.
@@ -127,8 +122,8 @@ control that keeps them honest is `charly task pin-current`, run by
   fast-forwards, `currency` fails on a behind pin — is proved by the `git-submodules`
   verb's own tests in `opencharly/plugin-task`, which owns the verb.
 
-*Detail:* the umbrella `AGENTS.md` Part II #3 (pins are gitlinks; producer-first; a pin's
-state is `cur`/`behind`/`blocked-by`/`not-on-the-served-line`).
+*Detail:* the umbrella `AGENTS.md` U3 (pins follow their branch) and
+`/charly-internals:umbrella` (producer-first order and the pin states).
 
 ## Core key rules
 
