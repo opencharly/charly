@@ -25,6 +25,18 @@ Projections to the concrete types: `ProjectConfig()` → `*Config`, `ProjectDist
 
 **Cycle-break by REPO IDENTITY (`ns_identity.go`), not pinned version.** Two maps cooperate in `loadNamespaceCached`: `nsCache` is the version-keyed (`canonicalRef`: `repo@version/subpath`) *diamond memo* — it dedups identical refs across a load; `loadingRepos` is the *ancestor/cycle* set, keyed by REPO IDENTITY (`nsRepoIdentity`: a remote ref's `RepoPath`, or a local path's `git remote origin`). BEFORE any fetch, if the ref's repo identity is already in `loadingRepos` (an ancestor still on the load stack), the loader returns that in-progress node — so an import cycle between two projects that import each other (or a transitive back-import of an ancestor still being loaded) terminates even when **the loop's pins diverge**: a back-reference to a DIFFERENT pinned version of an in-progress repo resolves to the in-progress node instead of fetching (and recursing into) a divergent — possibly stale-schema — snapshot. `LoadUnified` seeds `loadingRepos[rootIdentity] = merged` (the root's identity comes from its optional `repo:` field, else `git remote origin`), so any transitive import of the root's OWN repo resolves to the local working tree — **the importing project's namespace pins win**. `loadingRepos` entries are pushed before recursing and popped after (stack-scoped — two SIBLING imports of the same repo at different versions still each load); the root seed is never popped. A whole-repo ref with an empty sub-path resolves to that repo's `charly.yml`. Covered by `TestImportNamespace_DivergentVersionMutualCycle` + `TestNsRepoIdentity` in `ns_identity_test.go`.
 
+### Name scopes: a box and a layer candy may share a name
+
+Every box and layer candy is a `candy:` node. The loader folds each one into the box map or the
+candy map by its one box⊻layer predicate, `CandyIsImage` (the body carries `base:` or `from:`).
+The two maps are separate name scopes, so a family repository may name its box for its own candy.
+A lookup over parsed nodes therefore resolves each reference in the scope its edge names. An origin
+edge (`from:`, `image:`) finds a box or a deployment, and a composition edge (`candy:`,
+`require:`) finds a layer candy. An index keyed by name alone keeps whichever node it saw first
+and silently crosses roles. The linker's `defaultsIndex` (`charly/link_defaults.go`) is the model:
+two scopes, built with `isCandySource` and `CandyIsImage`, and a cycle guard keyed by node. Covered
+by `TestLinkNodeDefaults_*NamedLike*` in `link_node_defaults_test.go`.
+
 ### Namespace resolver
 
 The resolver implements Go-package-member semantics over `Config.Namespaces`. Its pieces live
