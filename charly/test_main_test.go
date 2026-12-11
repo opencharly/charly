@@ -71,6 +71,15 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
+	// CHARLY_CONFIG_HOME takes precedence over XDG_CONFIG_HOME for charly's config root
+	// (D-STORE-1), so an inherited value would take the tests out of the directory above and into
+	// the caller's own. Clear it; a test that wants it sets it itself.
+	if err := os.Unsetenv("CHARLY_CONFIG_HOME"); err != nil {
+		_ = os.RemoveAll(configHomeDir)
+		fmt.Fprintf(os.Stderr, "TestMain: unset CHARLY_CONFIG_HOME: %v\n", err)
+		os.Exit(1)
+	}
+
 	// The SYSTEM config layer (loaderkit.SystemConfigEnv, default
 	// /etc/charly/charly.yml) is NOT covered by the XDG_CONFIG_HOME override
 	// above. The shipped native package installs /etc/charly/charly.yml, so on
