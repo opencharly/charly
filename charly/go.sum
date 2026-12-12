@@ -169,8 +169,6 @@ github.com/opencharly/plugin-candy/candy/plugin-candy v0.2026341.1235 h1:bMPO5Gl
 github.com/opencharly/plugin-candy/candy/plugin-candy v0.2026341.1235/go.mod h1:12MlB+Gnwjf8GAlAKPlGVOU8JJi6hLvteOT2Sb3kafA=
 github.com/opencharly/plugin-check/candy/plugin-check v0.2026341.1601 h1:m7SqSOHg3Ox056p/VcjCrwljTV+1IxUb+vlwFg0UWpo=
 github.com/opencharly/plugin-check/candy/plugin-check v0.2026341.1601/go.mod h1:ycCeqmqxDqhp+8WbdQUQzMnjmFmKxUSLABSyQnIy7Rs=
-github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026341.1243 h1:DKr4ju4ep+SoQyAfzOURVoW9DqkZeU1YPJ/Sz3t9+0g=
-github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026341.1243/go.mod h1:6Zn74d/KXSd3Y+PQ0I2Jdj/gXxRRej+EZZbn5OIiIg8=
 github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026346.1510 h1:N0MTcbSdteVHW3omvK7PlfuvipWNr0GNClaaYkCTY+Q=
 github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026346.1510/go.mod h1:3JFytuF0VI0q3+YQbogAGUIpJx5IUx1QU0OnQ53M+8c=
 github.com/opencharly/plugin-cmd/candy/plugin-cmd v0.2026341.1238 h1:3eqzYqzwTyd80eV2bqWP5GQfcpSmXSvQKxN3mrtclBI=
@@ -225,12 +223,8 @@ github.com/opencharly/plugin-loader/candy/plugin-loader v0.2026341.1611 h1:j8//j
 github.com/opencharly/plugin-loader/candy/plugin-loader v0.2026341.1611/go.mod h1:WA85Srsyl4RUrJt+h3gHtt3JXtFHEMP+p2AgTrDT58s=
 github.com/opencharly/plugin-matching/candy/plugin-matching v0.2026341.1631 h1:bZla2Y8lOC7FAhCv24clgmT9Cqv7mV4bgKsdYqc+0AM=
 github.com/opencharly/plugin-matching/candy/plugin-matching v0.2026341.1631/go.mod h1:RczO5fn3Gt33AcixmKbqeAX2lx55lszhx80N4051/TA=
-github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026345.443 h1:Do/xPvqOG97Xo4TjB34UjfrseKtlpEhDQo983L1/odc=
-github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026345.443/go.mod h1:lUzd722cDW+di+gQqFOE8K2MmsBNwvc4qmZfz//28ac=
-github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026346.514 h1:D27tja66u7VQvAZNvJ2KqA96bDgxeWhrviVpwQk7AdU=
-github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026346.514/go.mod h1:lUzd722cDW+di+gQqFOE8K2MmsBNwvc4qmZfz//28ac=
-github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026346.1219 h1:qcsPGxuChk8OvsW4P/CcPNvediJRPxNuIGNdZxkxkLg=
-github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026346.1219/go.mod h1:lUzd722cDW+di+gQqFOE8K2MmsBNwvc4qmZfz//28ac=
+github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026346.1554 h1:1X0pJ10yspDTiJT/IlyYwZlUz9+LJ3R1i4XqYMfxnHY=
+github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026346.1554/go.mod h1:lUzd722cDW+di+gQqFOE8K2MmsBNwvc4qmZfz//28ac=
 github.com/opencharly/plugin-mount/candy/plugin-mount v0.2026341.1251 h1:5HsKeJIRNVbgi/DaRzAcQ7xHEPe6xwu1sPCUwCclmlw=
 github.com/opencharly/plugin-mount/candy/plugin-mount v0.2026341.1251/go.mod h1:f0MPAp7rR09+XCpahh2oP7AXmeRW1IgFQbMYgXL1+jU=
 github.com/opencharly/plugin-oci/candy/plugin-oci v0.2026341.1437 h1:v8BtwuO4RkhS89RR4SiNNHnapd7mQ+iglHPl6vbxd+4=
@@ -261,8 +255,6 @@ github.com/opencharly/plugin-ssh/candy/plugin-ssh v0.2026341.1312 h1:OAfRWXN6v23
 github.com/opencharly/plugin-ssh/candy/plugin-ssh v0.2026341.1312/go.mod h1:dhMiKwspn5ON3hjdu+C5S9QzDnbaWWrIxeE8/EIrORg=
 github.com/opencharly/plugin-status/candy/plugin-status v0.2026341.1404 h1:CQ3dx178lmm5QR+0B2MmSnKaTXnWoGlYNONlf7NzWSY=
 github.com/opencharly/plugin-status/candy/plugin-status v0.2026341.1404/go.mod h1:PzHLFdP20qg8uftMaM1f9lx29u6FGbU2BmrnjV0KDLM=
-github.com/opencharly/plugin-substrate/candy/plugin-substrate v0.2026343.2241 h1:r9u5awnTX+Tcc/ZffEM1Ps9Mr5h4d5jDCbrLf5hWW3E=
-github.com/opencharly/plugin-substrate/candy/plugin-substrate v0.2026343.2241/go.mod h1:4rAdlYZIAHsfFJpV8x52M1fbc/+EYanQtd/zUVxJWJo=
 github.com/opencharly/plugin-substrate/candy/plugin-substrate v0.2026346.921 h1:02vTn12nPoX4oJXlbIcgVh0jPZZ/O+omCilSKCPa9fA=
 github.com/opencharly/plugin-substrate/candy/plugin-substrate v0.2026346.921/go.mod h1:4rAdlYZIAHsfFJpV8x52M1fbc/+EYanQtd/zUVxJWJo=
 github.com/opencharly/plugin-task/candy/plugin-task v0.2026343.1635 h1:j0qJ7Nk1ing+RgO0TOPywy6Ddn3QVAT3njzU2D6PPRU=
@@ -277,10 +269,8 @@ github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1330 h1:jSfzTSnYD
 github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1330/go.mod h1:HkB+PgJycDw1dhnPeBT8fA7htFzQaeSjgFK6k9XSl5o=
 github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026342.1532 h1:ou/Z7E+pMIdMEUO0lsY/va8+6c6V3JiSAcmUQBogZrM=
 github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026342.1532/go.mod h1:Ulx/Ts14VxzxdEYqgZKlBZCDPdrk89OIDYXiGUJrEts=
-github.com/opencharly/sdk v0.2026346.48 h1:a4QpuZrfEQIIi5KeEsQD0t4bykr3RdNmPIiCWDMQ8v0=
-github.com/opencharly/sdk v0.2026346.48/go.mod h1:Ez47a4WEwPOYy3DMY1Xt1RB0wtlXQUBqa9z8uC54HVY=
-github.com/opencharly/spec v0.2026345.1206 h1:1f0NIT3/+DALWm5/+vemuQ1oIFAvzlkMOWMYKHtXuaY=
-github.com/opencharly/spec v0.2026345.1206/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
+github.com/opencharly/sdk v0.2026346.1523 h1:Vl+WJ1Hr04t2Fm3FFQO8cP2TtPerkBqluejNBhYPEJc=
+github.com/opencharly/sdk v0.2026346.1523/go.mod h1:syOeHwh48rgfw/kiBF4PTBc6jhXdX08zmjBzzsdhiz4=
 github.com/opencharly/spec v0.2026346.1019 h1:e5vVto4q68ng1f/QODagE8v1IrqKcGtxcb7MUIz5e4g=
 github.com/opencharly/spec v0.2026346.1019/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=
