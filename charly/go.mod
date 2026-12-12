@@ -62,7 +62,7 @@ require (
 	github.com/opencharly/plugin-sidecar/candy/plugin-sidecar v0.2026341.1302
 	github.com/opencharly/plugin-ssh/candy/plugin-ssh v0.2026341.1312
 	github.com/opencharly/plugin-status/candy/plugin-status v0.2026341.1404
-	github.com/opencharly/plugin-substrate/candy/plugin-substrate v0.2026343.2241
+	github.com/opencharly/plugin-substrate/candy/plugin-substrate v0.2026346.921
 	github.com/opencharly/plugin-tmux/candy/plugin-tmux v0.2026341.1415
 	github.com/opencharly/plugin-tunnel/candy/plugin-tunnel v0.2026341.1314
 	github.com/opencharly/plugin-unix-group/candy/plugin-unix-group v0.2026341.1408
