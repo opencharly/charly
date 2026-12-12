@@ -1,10 +1,12 @@
 # Build the CalVer-stamped `charly` binary + the 12 welded command plugins for
 # amd64 and arm64 and attach them to the GitHub release of the newest v<CalVer> tag.
 #
-# ONE TRIGGER: the tag-on-merge completion (workflow_run). tag-on-merge creates every
-# tag with the org App, so the tag's push would fire `push: tags` too; this workflow
-# does not listen to it, so one merge starts one build. It builds the newest v* tag
-# and uploads when that tag's release does not exist yet. The binary
+# ONE RELEASE TRIGGER: the tag-on-merge completion (workflow_run). tag-on-merge creates
+# every tag with the org App, so the tag's push would fire `push: tags` too; this workflow
+# does not listen to it, so one merge starts one release build. It builds the newest v*
+# tag and uploads when that tag's release does not exist yet; a manual dispatch builds
+# and uploads nothing. TestReleaseWorkflowHasOneReleaseTrigger holds the trigger set.
+# The binary
 # is stamped with the TAG's CalVer so the distro repos' `charly version` ==
 # packaged-version assertion holds.
 #
