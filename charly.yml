@@ -2330,7 +2330,7 @@ check-commands-app:
             - '@github.com/opencharly/plugin-box/candy/plugin-box:v2026.342.1529'
             - '@github.com/opencharly/plugin-authoring/candy/plugin-authoring:v2026.341.1558'
             - '@github.com/opencharly/plugin-status/candy/plugin-status:v2026.341.1404'
-            - '@github.com/opencharly/plugin-substrate/candy/plugin-substrate:v2026.343.1858'
+            - '@github.com/opencharly/plugin-substrate/candy/plugin-substrate:v2026.346.0921'
 check-commands-local:
     local:
         from: check-commands-app
