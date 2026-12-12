@@ -225,6 +225,8 @@ github.com/opencharly/plugin-matching/candy/plugin-matching v0.2026341.1631 h1:b
 github.com/opencharly/plugin-matching/candy/plugin-matching v0.2026341.1631/go.mod h1:RczO5fn3Gt33AcixmKbqeAX2lx55lszhx80N4051/TA=
 github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026345.443 h1:Do/xPvqOG97Xo4TjB34UjfrseKtlpEhDQo983L1/odc=
 github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026345.443/go.mod h1:lUzd722cDW+di+gQqFOE8K2MmsBNwvc4qmZfz//28ac=
+github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026346.514 h1:D27tja66u7VQvAZNvJ2KqA96bDgxeWhrviVpwQk7AdU=
+github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026346.514/go.mod h1:lUzd722cDW+di+gQqFOE8K2MmsBNwvc4qmZfz//28ac=
 github.com/opencharly/plugin-mount/candy/plugin-mount v0.2026341.1251 h1:5HsKeJIRNVbgi/DaRzAcQ7xHEPe6xwu1sPCUwCclmlw=
 github.com/opencharly/plugin-mount/candy/plugin-mount v0.2026341.1251/go.mod h1:f0MPAp7rR09+XCpahh2oP7AXmeRW1IgFQbMYgXL1+jU=
 github.com/opencharly/plugin-oci/candy/plugin-oci v0.2026341.1437 h1:v8BtwuO4RkhS89RR4SiNNHnapd7mQ+iglHPl6vbxd+4=
