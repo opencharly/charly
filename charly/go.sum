@@ -171,6 +171,8 @@ github.com/opencharly/plugin-check/candy/plugin-check v0.2026341.1601 h1:m7SqSOH
 github.com/opencharly/plugin-check/candy/plugin-check v0.2026341.1601/go.mod h1:ycCeqmqxDqhp+8WbdQUQzMnjmFmKxUSLABSyQnIy7Rs=
 github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026341.1243 h1:DKr4ju4ep+SoQyAfzOURVoW9DqkZeU1YPJ/Sz3t9+0g=
 github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026341.1243/go.mod h1:6Zn74d/KXSd3Y+PQ0I2Jdj/gXxRRej+EZZbn5OIiIg8=
+github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026346.1510 h1:N0MTcbSdteVHW3omvK7PlfuvipWNr0GNClaaYkCTY+Q=
+github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026346.1510/go.mod h1:3JFytuF0VI0q3+YQbogAGUIpJx5IUx1QU0OnQ53M+8c=
 github.com/opencharly/plugin-cmd/candy/plugin-cmd v0.2026341.1238 h1:3eqzYqzwTyd80eV2bqWP5GQfcpSmXSvQKxN3mrtclBI=
 github.com/opencharly/plugin-cmd/candy/plugin-cmd v0.2026341.1238/go.mod h1:BCZhulu5z0fFfBd3knPjXP4U60/h3ANGJ6vpgoIJVFk=
 github.com/opencharly/plugin-command/candy/plugin-command v0.2026341.1420 h1:jDHPMfKK++p/Unz1dWgFiIEpbI5nyk+7jwElpatO8UM=
