@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"regexp"
 	"strings"
 	"testing"
@@ -223,5 +224,80 @@ func TestEmbeddedVocab_SystemdContainerEnablesPackagedSystemUnits(t *testing.T) 
 	if strings.Contains(got, "RUN\n") {
 		t.Error("the rendered system-enable block emitted a bare RUN; an empty template " +
 			"would fail the build")
+	}
+}
+
+// TestEmbeddedVocab_EveryServiceTemplateRendersACustomService renders a custom service
+// entry that sets every field through each embedded init's own service_template, with the
+// compiled-in init provider's render request — the request a deploy sends. A template
+// that reads a field spec.ServiceRenderContext does not carry fails every custom service
+// at deploy time, so it fails here instead. The systemd-only directives reach a unit only
+// through unit_options.systemd (D-CANDY-3), so a systemd unit must carry them from there.
+func TestEmbeddedVocab_EveryServiceTemplateRendersACustomService(t *testing.T) {
+	uf, err := embeddedDefaults()
+	if err != nil {
+		t.Fatalf("embeddedDefaults: %v", err)
+	}
+	ic := spec.ProjectInitConfig(uf, resolveInitConfigViaPlugin)
+	if ic == nil {
+		t.Fatal("embedded vocabulary has no init config")
+	}
+	rendered := 0
+	for name, def := range ic.Init {
+		if def == nil || def.ServiceSchema == nil || def.ServiceSchema.ServiceTemplate == "" {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			entry := &spec.ServiceEntry{
+				Name:             "probe",
+				Exec:             "/usr/local/bin/probe --serve",
+				Env:              spec.StrMap{"PROBE_MODE": "serve"},
+				After:            []string{"network.target"},
+				Before:           []string{"probe-client"},
+				Restart:          "on-failure",
+				StopTimeout:      "30s",
+				User:             "probe",
+				WorkingDirectory: "/var/lib/probe",
+				Stdout:           "journal",
+				Scope:            "system",
+				Enable:           true,
+				UnitOptions: map[string]map[string]any{"systemd": {
+					"Requires":    []any{"probe-db.service"},
+					"RestartSec":  "5s",
+					"WatchdogSec": "30s",
+				}},
+			}
+			ctx := spec.BuildServiceRenderContext(entry, spec.ServiceRenderContext{Candy: "probe", SystemUnitDir: "/etc/systemd/system"})
+			out, err := invokeInitResolve(spec.InitResolveRequest{Render: &spec.ServiceRenderInput{Init: def.Raw, Ctx: ctx}})
+			if err != nil {
+				t.Fatalf("render a custom service through init %q: %v", name, err)
+			}
+			var reply spec.ServiceRenderReply
+			if err := json.Unmarshal(out, &reply); err != nil {
+				t.Fatalf("decode the render reply: %v", err)
+			}
+			if reply.Rendered == nil || reply.Rendered.UnitText == "" {
+				t.Fatalf("init %q rendered no unit for a custom service: %+v", name, reply.Rendered)
+			}
+			// An init with a unit path template places the unit; one without (supervisord)
+			// hands the fragment to its own assembly.
+			if def.ServiceSchema.UnitPathTemplate != "" && reply.Rendered.UnitPath == "" {
+				t.Fatalf("init %q has a unit path template and rendered no path", name)
+			}
+			if strings.Contains(reply.Rendered.UnitText, "<no value>") {
+				t.Fatalf("init %q rendered a field the render context lacks:\n%s", name, reply.Rendered.UnitText)
+			}
+			if strings.HasPrefix(name, "systemd") {
+				for _, d := range []string{"Requires=probe-db.service", "RestartSec=5s", "WatchdogSec=30s"} {
+					if !strings.Contains(reply.Rendered.UnitText, d) {
+						t.Errorf("init %q: unit_options.systemd did not render %q:\n%s", name, d, reply.Rendered.UnitText)
+					}
+				}
+			}
+		})
+		rendered++
+	}
+	if rendered == 0 {
+		t.Fatal("no embedded init carries a service_template, so nothing was rendered")
 	}
 }

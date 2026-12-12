@@ -1440,9 +1440,6 @@ systemd:
                 {{- range .After}}
                 After={{.}}
                 {{- end}}
-                {{- range .Requires}}
-                Requires={{.}}
-                {{- end}}
                 {{- range .Before}}
                 Before={{.}}
                 {{- end}}
@@ -1488,12 +1485,6 @@ systemd:
                 {{- if .Stdout}}
                 StandardOutput={{systemdStdout .Stdout}}
                 StandardError={{systemdStdout .Stdout}}
-                {{- end}}
-                {{- if .RestartSec}}
-                RestartSec={{.RestartSec}}
-                {{- end}}
-                {{- if .WatchdogSec}}
-                WatchdogSec={{.WatchdogSec}}
                 {{- end}}
                 {{- range initDirectives .UnitOptions "systemd"}}
                 {{.Key}}={{.Value}}
