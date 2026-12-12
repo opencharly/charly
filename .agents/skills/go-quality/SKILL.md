@@ -64,6 +64,7 @@ when a `*.go` change is about to be committed.
 | A new finding appears after a `//nolint` | the nolint removed one report and unmasked a deduped one | resolve the unmasked finding in the same cutover (`references/triage-and-cutovers.md`) |
 | A deletion breaks `go build`/`go test` | the symbol was used transitively, or a closure/comment holds it | restore it, flag it as legitimate-keep (`references/modernize-and-dead-code.md`) |
 | A green lint but a red bed | the linter proves compilation, not behaviour | the C11 bed is the gate; the hook is smoke (`references/mutation-and-gates.md`) |
+| errcheck reports `Error return value is not checked` on a bare receive (`<-done`, `case <-done:`) | the channel carries an `error`, and the value received is one the code drops | use it: assert the outcome the code expects, or log it where every outcome is correct — never `_ = <-done` and never a `//nolint` |
 
 ## References
 
@@ -75,6 +76,7 @@ when a `*.go` change is about to be committed.
 - `references/triage-and-cutovers.md` — adversarial verification and the thematic-cutover plan.
 - `references/mutation-and-gates.md` — mutation coverage and the C11 gate by change class.
 - `references/source-maps.md` — auditing skill source maps against the code.
+- `references/cold-read.md` — the reader tasks that prove this skill usable.
 - Cross-references: `/charly-internals:engineering-rules` (C4–C7, the WHAT),
   `/charly-internals:root-cause-analyzer` (C1), `/charly-internals:spike` (C2/RDD),
   `/charly-internals:go` (the Go source map), `/charly-internals:guidance` (skill authoring),
