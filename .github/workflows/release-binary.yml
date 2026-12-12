@@ -1,13 +1,10 @@
 # Build the CalVer-stamped `charly` binary + the 12 welded command plugins for
-# amd64 and arm64 and attach them to the GitHub release on a v<CalVer> tag push.
+# amd64 and arm64 and attach them to the GitHub release of the newest v<CalVer> tag.
 #
-# tag-on-merge creates release tags via the REST API (git.createRef), which does
-# NOT emit a push event — and auto-merge squash merges (actor app/github-actions)
-# fire ZERO workflow runs at all — so `push: tags` / `push: branches` alone never
-# fire for merged PRs and the release binary silently lags main's schema (the
-# 2026.244 release-lag RCA). This workflow chains off tag-on-merge completion
-# (workflow_run — the ONE trigger whose event delivery is proven): it builds the
-# newest v* tag and uploads when that tag's release does not exist yet. The binary
+# ONE TRIGGER: the tag-on-merge completion (workflow_run). tag-on-merge creates every
+# tag with the org App, so the tag's push would fire `push: tags` too; this workflow
+# does not listen to it, so one merge starts one build. It builds the newest v* tag
+# and uploads when that tag's release does not exist yet. The binary
 # is stamped with the TAG's CalVer so the distro repos' `charly version` ==
 # packaged-version assertion holds.
 #
@@ -43,7 +40,7 @@
 # `workflow_dispatch` runs the build from a branch (the release-upload step is
 # tag-guarded), so the build can be exercised without minting a tag.
 #
-# The binary's CalVer stamp is the RELEASE TAG's CalVer on a tag push (a binary
+# The binary's CalVer stamp is the RELEASE TAG's CalVer on a release build (a binary
 # from release v<X> must report X — the distro repos' install-test asserts
 # `charly version` == the packaged version), falling back to the HEAD commit's
 # date (calver.sh) on a manual dispatch. Stamping from the commit date instead
@@ -53,12 +50,6 @@
 name: release-binary
 
 on:
-  push:
-    tags:
-      - 'v*'
-  # tag-on-merge is the ONE reliable post-merge trigger: auto-merge squash merges
-  # fire zero workflow runs, and API-created tags emit no push event. Chaining off
-  # its completion means every merged PR's tag gets its release build.
   workflow_run:
     workflows: ["tag-on-merge"]
     types: [completed]
@@ -78,16 +69,14 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
-      # A tag push names its tag. A tag-on-merge completion is for the NEWEST v* tag: older
+      # A tag-on-merge completion is for the NEWEST v* tag: older
       # unreleased tags stay unreleased, since releasing one would make it "latest", which
       # every consumer follows. A manual dispatch has no tag and uploads nothing.
       - id: tag
         run: |
           set -euo pipefail
           TAG=""
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            TAG="$GITHUB_REF_NAME"
-          elif [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
             refs=$(git ls-remote --refs --tags --sort=-v:refname "https://github.com/$GITHUB_REPOSITORY" 'refs/tags/v*')
             TAG=$(sed -n '1s#.*refs/tags/##p' <<<"$refs")
             [ -n "$TAG" ] || { echo "::error::no v* tag found"; exit 1; }
@@ -101,8 +90,8 @@ jobs:
       cancel-in-progress: false
     # The org's self-hosted fleet (label `opencharly`) runs this instead of a GitHub-hosted
     # runner, whose queue can stall a release build indefinitely: a hosted run sat `queued`
-    # for >15 min and never started (charly#806). This workflow fires on a tag push or a
-    # `workflow_run`, NOT on a pull request, so its consequence is a STALLED release build —
+    # for >15 min and never started (charly#806). This workflow fires on a `workflow_run`
+    # or a manual dispatch, NOT on a pull request, so its consequence is a STALLED release build —
     # not a red PR check (only `ci.yml`, which runs on pull_request, can gate a PR). The
     # hosted runner remains the fallback.
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
@@ -141,16 +130,12 @@ jobs:
           # File exists"). The persistent cache already serves modules; a cold runner
           # fetches from the declared GOPROXY.
           cache: false
-      - name: Resolve the release tag + CalVer (tag push, tag-on-merge completion, or manual dispatch)
+      - name: Resolve the release tag + CalVer (tag-on-merge completion, or manual dispatch)
         env:
           RUN_TAG: ${{ needs.tag.outputs.tag }}
         run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            echo "RELEASE_TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
-            echo "CALVER=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-          elif [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
-            # tag-on-merge creates tags via the API (no push event — auto-merge squash
-            # merges fire ZERO workflow runs). Build the run's tag when it has no release.
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+            # The tag-on-merge completion names the tag. Build it when it has no release.
             TAG="$RUN_TAG"
             if err=$(gh release view "$TAG" 2>&1 >/dev/null); then
               echo "Tag $TAG is already released — skipping."
