@@ -10,9 +10,11 @@ ONLY the sdk module, never charly core. Mirror `candy/plugin-example-external/`:
 - `schema/<name>.cue` — the self-contained def (same shape as a builtin's).
 - `params/cue_types_gen.go` — generated the same way (the gen loop also covers the in-repo example).
 - `main.go` — `func main() { sdk.Serve(&provider{}, &meta{}) }`; the provider decodes `plugin_input` into the
-  generated `params.<Word>Input`; `meta.Describe` returns `sdk.BuildCapabilities(calver, []sdk.ProvidedCapability{…},
+  generated `params.<Word>Input`; `meta.Describe` returns `sdk.BuildCapabilities(sdk.Version(), []sdk.ProvidedCapability{…},
   schemaFS, "schema")` (it `//go:embed`s `schema/*.cue`). `BuildCapabilities` concatenates + compiles the
   schema STANDALONE (failing loudly before serving) and ships the source in `schema_cue`.
+- The release `Describe` advertises is DERIVED, never a literal (D-PLUG-3): `sdk.NewMeta` derives it, a custom
+  meta passes `sdk.Version()`, and the plugin's test asserts `Describe` advertises that value, so a literal fails.
 - The candy's `plugin.source` is the `github.com/org/repo/candy/<name>` ref. charly's loader fetches the repo
   (the same `@github` resolver candies use), `go build`s the provider binary ON THE HOST, and connects
   out-of-process via `LocalTransport`. The host build runs with `GOWORK=off` so a repo-root `go.work` cannot
