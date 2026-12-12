@@ -179,3 +179,111 @@ func TestExpandEntryDefaults_UnmarkedMapCoversNothing(t *testing.T) {
 		t.Fatalf("widget = %v, want an unmarked map to gain no declared entries", widget)
 	}
 }
+
+// resolvedPodBody walks a project and returns the resolved body of node name.
+func resolvedPodBody(t *testing.T, doc, name string) map[string]any {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(t, root, "charly.yml", doc)
+	absentLocalDocument(t)
+	data, err := os.ReadFile(filepath.Join(root, "charly.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lp, err := hostWalkProject(root, data)
+	if err != nil {
+		t.Fatalf("hostWalkProject: %v", err)
+	}
+	for _, n := range lp.Docs[0].Project.Nodes {
+		if n.Name == name {
+			var body map[string]any
+			if err := json.Unmarshal(n.Body, &body); err != nil {
+				t.Fatal(err)
+			}
+			return body
+		}
+	}
+	t.Fatalf("%s not in the resolved project", name)
+	return nil
+}
+
+const schemaStepCandies = `cachecandy:
+  candy:
+    description: a candy that declares two mount points
+    plan:
+      - run: echo cache
+    mount:
+      cache:
+        path: /var/cache/web
+      data:
+        path: /var/lib/web
+basebox:
+  candy:
+    base: quay.io/fedora/fedora:43
+    candy: [cachecandy]
+`
+
+// TestLinkNodeDefaults_SchemaStepMountsEveryDeclaredMountPoint proves the schema's own step of the
+// defaults chain (D-DEF-3) for `mount` (D-VOL-2): a pod that writes no `mount:` resolves one entry
+// per mount point its box declares, through the generated spec.FieldDefaults table.
+func TestLinkNodeDefaults_SchemaStepMountsEveryDeclaredMountPoint(t *testing.T) {
+	pod := resolvedPodBody(t, schemaStepCandies+`mypod:
+  pod:
+    image: basebox
+`, "mypod")
+	mount, ok := pod["mount"].(map[string]any)
+	if !ok {
+		t.Fatalf("resolved pod body carries no mount: %v", pod)
+	}
+	for _, key := range []string{"cache", "data"} {
+		if _, ok := mount[key].(map[string]any); !ok {
+			t.Errorf("mount = %v, want the declared mount point %q from the schema step", mount, key)
+		}
+	}
+	if _, isEntry := mount["default"]; isEntry {
+		t.Fatalf("mount carries a `default` entry after resolution: %v", mount)
+	}
+}
+
+// TestLinkNodeDefaults_SchemaStepUnderAuthoredMount proves the schema step is the least specific:
+// an entry the deployment writes keeps its own fields, and the other declared mount point is still
+// mounted.
+func TestLinkNodeDefaults_SchemaStepUnderAuthoredMount(t *testing.T) {
+	pod := resolvedPodBody(t, schemaStepCandies+`mypod:
+  pod:
+    image: basebox
+    mount:
+      cache:
+        type: bind
+        host: /srv/cache
+`, "mypod")
+	mount, _ := pod["mount"].(map[string]any)
+	cache, _ := mount["cache"].(map[string]any)
+	if cache["host"] != "/srv/cache" || cache["type"] != "bind" {
+		t.Fatalf("mount.cache = %v, want the authored entry", cache)
+	}
+	if _, ok := mount["data"].(map[string]any); !ok {
+		t.Fatalf("mount = %v, want the declared mount point data beside the authored entry", mount)
+	}
+}
+
+// TestLinkNodeDefaults_SchemaStepAddsNothingWithoutMountPoints proves the step expands over
+// declarations only: a pod whose box declares no mount point resolves no `mount:`.
+func TestLinkNodeDefaults_SchemaStepAddsNothingWithoutMountPoints(t *testing.T) {
+	pod := resolvedPodBody(t, `plaincandy:
+  candy:
+    description: a candy with no mount point
+    plan:
+      - run: echo plain
+plainbox:
+  candy:
+    base: quay.io/fedora/fedora:43
+    candy: [plaincandy]
+mypod:
+  pod:
+    image: plainbox
+`, "mypod")
+	if m, ok := pod["mount"].(map[string]any); ok && len(m) > 0 {
+		t.Fatalf("mount = %v, want none for a box with no mount point", m)
+	}
+}

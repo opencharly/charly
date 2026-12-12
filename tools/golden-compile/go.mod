@@ -4,7 +4,7 @@ go 1.26.8
 
 require (
 	github.com/opencharly/sdk v0.2026346.48
-	github.com/opencharly/spec v0.2026345.1206
+	github.com/opencharly/spec v0.2026346.1019
 	google.golang.org/grpc v1.83.2
 	gopkg.in/yaml.v3 v3.0.1
 )
