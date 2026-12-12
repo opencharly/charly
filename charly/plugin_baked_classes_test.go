@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -75,29 +76,32 @@ func TestDiscoverBakedPluginWordsRecordsEveryClass(t *testing.T) {
 
 // TestBakedLookupPrecedesTheProjectScan exercises the REAL entry point
 // (connectPluginByWordRef) and proves the ORDER it documents: the baked lookup runs BEFORE the
-// project scan, so a recorded word answers without any project config at all.
+// project scan.
 //
-// The proof is a side effect, not a claim: the recorded binary is a script that touches a marker and
-// exits, and the test runs in a directory with NO charly.yml. connectPluginByWordRef returns at its
-// `LoadConfig` failure for a project it cannot read — so a marker that exists when it returns false
-// can only have been created by the baked leg, which therefore ran first. (The connect itself fails,
-// as it must: a script is not a plugin. That is why the assertion is "was it TRIED, and before the
-// scan", not "did it succeed" — a successful connect is what the live acceptance run proves.)
+// The proof is a side effect and the order of two reports: the recorded binary is a script that
+// touches a marker and exits, in a directory with NO charly.yml. A script is not a plugin, so the
+// baked leg reports its failure; the scan then serves the provider from the canonical ref. The
+// failure report must come first.
 func TestBakedLookupPrecedesTheProjectScan(t *testing.T) {
+	if testing.Short() {
+		t.Skip("the scan leg fetches and builds the external example-deploy plugin (slow); runs in the full gate")
+	}
+	t.Cleanup(snapshotProviderState())
+	before := registeredCloserCount()
+	t.Cleanup(func() { _ = closeClosersFrom(before) })
+
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "baked-leg-ran")
-	bin := filepath.Join(dir, "plugin-deploy-pod")
+	bin := filepath.Join(dir, "plugin-example-deploy")
 	script := "#!/bin/sh\ntouch " + marker + "\nexit 0\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	key := providerKey(ClassDeployTarget, "pod", "")
+	key := providerKey(ClassDeployTarget, "exampledeploy", "")
 	bakedPluginBinaries[key] = bin
 	defer delete(bakedPluginBinaries, key)
 
-	// No charly.yml here, so the project-scan leg cannot succeed: every answer this call can give
-	// comes from the baked leg.
 	dir2 := t.TempDir()
 	old, _ := os.Getwd()
 	if err := os.Chdir(dir2); err != nil {
@@ -105,13 +109,20 @@ func TestBakedLookupPrecedesTheProjectScan(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(old) }()
 
-	if _, ok := connectPluginByWordRef(ClassDeployTarget, "pod", "", ""); ok {
-		t.Fatal("connectPluginByWordRef reported a provider from a script that is not a plugin")
-	}
+	var ok bool
+	stderr := captureStderr(t, func() {
+		_, ok = connectPluginByWordRef(ClassDeployTarget, "exampledeploy", "", "")
+	})
 	if _, err := os.Stat(marker); err != nil {
-		t.Errorf("the baked leg never ran: connectPluginByWordRef consulted the project scan without "+
-			"trying the recorded baked binary first (marker %s absent: %v).\n"+
+		t.Errorf("the baked leg never ran (marker %s absent: %v).\n"+
 			"  The baked lookup must precede the scan — that order is what makes a local plugin "+
 			"reachable on a bed (opencharly/charly#831).", marker, err)
+	}
+	if !ok {
+		t.Fatalf("the scan leg served no provider after the baked leg failed; stderr:\n%s", stderr)
+	}
+	baked, served := strings.Index(stderr, "warning: baked plugin:"), strings.Index(stderr, "served from")
+	if baked < 0 || served < 0 || baked > served {
+		t.Fatalf("the baked failure (at %d) must be reported before the scan serves (at %d); stderr:\n%s", baked, served, stderr)
 	}
 }

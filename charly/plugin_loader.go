@@ -740,9 +740,15 @@ func connectPluginByWordRef(class ProviderClass, word, parent, extraRef string) 
 	if perr != nil {
 		return nil, false
 	}
-	cfg, cerr := proj.config()
-	if cerr != nil {
-		return nil, false
+	// Outside a project there is no closure of its own: the scan runs over an empty config, and
+	// the canonical ref alone names the provider.
+	cfg := &spec.Config{}
+	if proj.present {
+		c, cerr := proj.config()
+		if cerr != nil {
+			return nil, false
+		}
+		cfg = c
 	}
 	ref := extraRef
 	if ref == "" {
@@ -1374,6 +1380,11 @@ func loadDeployPlugins(dir, deployName string, extraAddCandy []spec.ExtraCandyRe
 	proj, cerr := loadProject(dir)
 	if cerr != nil {
 		return fmt.Errorf("load plugin configuration: %w", cerr)
+	}
+	// No project, so no project closure to connect: a deployment the local document alone holds
+	// gets its providers at dispatch, baked or fetched at their canonical ref.
+	if !proj.present {
+		return nil
 	}
 	cfg, cerr := proj.config()
 	if cerr != nil {
