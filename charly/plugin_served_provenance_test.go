@@ -55,6 +55,10 @@ func captureStderr(t *testing.T, fn func()) string {
 // XDG_CACHE_HOME alone would no longer contain it. XDG_RUNTIME_DIR is not
 // pinned here, so the store's per-key build lock lands under the state root; HOME is redirected with
 // the rest so a test never writes into the user's real roots.
+//
+// Moving XDG_CACHE_HOME also moves Go's own build cache, which would start every host-build
+// cold; TestMain pins GOCACHE to the real cache before any test runs, so these builds reuse the
+// compiled sdk packages.
 func isolatePluginSearch(t *testing.T, bakedDir string) {
 	t.Helper()
 	cacheHome := t.TempDir()
