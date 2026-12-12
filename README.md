@@ -112,7 +112,7 @@ sudo pacman -Sy charly
 On arm64, replace `amd64` with `arm64` in the repository URLs. Each package comes in three
 variants — `charly` (the everyday set), `charly-full` (adds GPU udev rules and the preemption
 arbiter) and `charly-minimal` (doctor, clean, settings).
-[all install options →](https://opencharly.ai/dock/install/)
+[all install options →](https://opencharly.ai/start/install/)
 
 Check the install:
 
@@ -353,7 +353,7 @@ directly against the engine.
 | **install plan** | the target-neutral form of what a deploy installs, realised by each substrate |
 | **check bed** | a `disposable: true` deploy — built to be destroyed, so charly may test it unattended |
 
-The full glossary: [the words](https://opencharly.ai/drawing-office/the-words/).
+The full glossary: [the words](https://opencharly.ai/build/the-words/).
 
 ---
 
@@ -375,14 +375,15 @@ has the full development model.
 
 | You want | Go to |
 |---|---|
-| to build your first thing | [Quickstart](https://opencharly.ai/dock/quickstart/) → [Authoring a candy](https://opencharly.ai/forge/authoring-a-candy/) |
-| the ideas, camera by camera, with runnable examples | [The monitor wall](https://opencharly.ai/), from the [loading dock](https://opencharly.ai/dock/) to the [machine shop](https://opencharly.ai/machine-shop/) |
-| every command and flag | [The charly CLI](https://opencharly.ai/operator/the-cli/) + the [CLI reference](https://opencharly.ai/reference/cli/agent/) |
+| to build your first thing | [Quickstart](https://opencharly.ai/start/quickstart/) → [Authoring a candy](https://opencharly.ai/build/authoring-a-candy/) |
+| the ideas, each with something you can run | [Why it works this way](https://opencharly.ai/ideas/) |
+| how the work is shared between people and agents | [The hive](https://opencharly.ai/work/the-hive/) · [the protocol in practice](https://opencharly.ai/work/hop-in-practice/) · [who decides](https://opencharly.ai/work/who-decides/) |
+| every command and flag | [The charly CLI](https://opencharly.ai/work/the-cli/) + the [CLI reference](https://opencharly.ai/reference/cli/agent/) |
 | "what implements `cdp:`?" | [Provider index](https://opencharly.ai/reference/providers/) |
-| something is broken | [Troubleshooting](https://opencharly.ai/inspection/troubleshooting/) |
-| who charly is | [Our soul](https://github.com/opencharly/opencharly/blob/main/SOUL.md) |
-| how charly is explained, and which word means what | [Guidance](https://github.com/opencharly/opencharly/blob/main/GUIDANCE.md) |
-| why the project looks like this | [The vision](https://github.com/opencharly/opencharly/blob/main/VISION.md) · [What it is reacting to](https://github.com/opencharly/opencharly/blob/main/GRIEVANCES.md) · [Liberation](https://github.com/opencharly/opencharly/blob/main/LIBERATION.md) |
+| something is broken | [Troubleshooting](https://opencharly.ai/work/troubleshooting/) |
+| who charly is | [Who we are](https://opencharly.ai/soul/) |
+| how charly is explained, and which word means what | [Guidance](https://opencharly.ai/guidance/) |
+| why the project looks like this | [The vision](https://opencharly.ai/vision/) · [How charly is taught](https://opencharly.ai/teaching/) · [What it is reacting to](https://opencharly.ai/grievances/) · [Liberation](https://opencharly.ai/liberation/) |
 | dated history | `git log`: one squash commit per merged pull request, carrying its body, at its CalVer tag |
 
 ## License

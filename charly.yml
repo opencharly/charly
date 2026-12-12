@@ -3537,7 +3537,7 @@ docs:
         projection: [recipe, cli, registry, candy, box, plugin, landing]
         # Documented beside the product's own repositories, at its newest release.
         extra_repo: [opencharly/pod-herdr]
-        hand_authored: [dock, drawing-office, forge, inspection, perimeter, shipping, operator, machine-shop, media-room]
+        hand_authored: [start, ideas, work, build]
 
 # =============================================================================
 # kind:task entities — the repository's own maintenance surface, run via
