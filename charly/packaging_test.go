@@ -741,6 +741,27 @@ func TestPackagingPluginPinsMatchTheProjectManifest(t *testing.T) {
 // TestReleaseWorkflowBuildsATagOnce pins the one-build-per-tag shape: two runs for one
 // tag must not overlap, or the second replaces a published release's assets under the
 // consumers that verify them by digest.
+// TestReleaseWorkflowHasOneReleaseTrigger: the release workflow starts on the tag-on-merge
+// completion and on a manual dispatch only. tag-on-merge creates every tag with the org App,
+// whose tag push would fire `push: tags` as well, so a `push` trigger would start a second
+// build of the same merge, by a path with no "already released" check.
+func TestReleaseWorkflowHasOneReleaseTrigger(t *testing.T) {
+	data, err := os.ReadFile(releaseWorkflow)
+	if err != nil {
+		t.Fatalf("read %s: %v", releaseWorkflow, err)
+	}
+	var wf struct {
+		On map[string]yaml.Node `yaml:"on"`
+	}
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatalf("parse %s: %v", releaseWorkflow, err)
+	}
+	got := slices.Sorted(maps.Keys(wf.On))
+	if want := []string{"workflow_dispatch", "workflow_run"}; !slices.Equal(got, want) {
+		t.Errorf("release-binary.yml triggers on %v, want %v: one release trigger, the tag-on-merge completion", got, want)
+	}
+}
+
 func TestReleaseWorkflowBuildsATagOnce(t *testing.T) {
 	data, err := os.ReadFile(releaseWorkflow)
 	if err != nil {
