@@ -35,7 +35,7 @@ require (
 	github.com/opencharly/plugin-examplerunverb/candy/plugin-examplerunverb v0.2026341.1343
 	github.com/opencharly/plugin-feature/candy/plugin-feature v0.2026341.1247
 	github.com/opencharly/plugin-file/candy/plugin-file v0.2026341.1345
-	github.com/opencharly/plugin-fleet/candy/plugin-fleet v0.2026341.1246
+	github.com/opencharly/plugin-fleet/candy/plugin-fleet v0.2026346.239
 	github.com/opencharly/plugin-gpu/candy/plugin-gpu v0.2026341.1418
 	github.com/opencharly/plugin-harness-kind/candy/plugin-harness-kind v0.2026341.1753
 	github.com/opencharly/plugin-http/candy/plugin-http v0.2026341.1247
