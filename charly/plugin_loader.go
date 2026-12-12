@@ -1375,6 +1375,11 @@ func loadDeployPlugins(dir, deployName string, extraAddCandy []spec.ExtraCandyRe
 	if cerr != nil {
 		return fmt.Errorf("load plugin configuration: %w", cerr)
 	}
+	// No project, so no project closure to connect: a deployment the local document alone holds
+	// takes its providers from the baked set, at dispatch (D-PLUG-5).
+	if !proj.present {
+		return nil
+	}
 	cfg, cerr := proj.config()
 	if cerr != nil {
 		return fmt.Errorf("load plugin configuration: %w", cerr)
