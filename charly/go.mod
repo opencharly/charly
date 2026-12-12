@@ -46,7 +46,7 @@ require (
 	github.com/opencharly/plugin-kernel-param/candy/plugin-kernel-param v0.2026341.1252
 	github.com/opencharly/plugin-loader/candy/plugin-loader v0.2026341.1611
 	github.com/opencharly/plugin-matching/candy/plugin-matching v0.2026341.1631
-	github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026345.443
+	github.com/opencharly/plugin-migrate/candy/plugin-migrate v0.2026346.514
 	github.com/opencharly/plugin-mount/candy/plugin-mount v0.2026341.1251
 	github.com/opencharly/plugin-oci/candy/plugin-oci v0.2026341.1437
 	github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026341.1355
