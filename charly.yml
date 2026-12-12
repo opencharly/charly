@@ -3536,7 +3536,7 @@ docs:
             repository's skills, commands, reserved words, candies, boxes and plugins.
         projection: [recipe, cli, registry, candy, box, plugin, landing]
         # Documented beside the product's own repositories, at its newest release.
-        extra_repo: [opencharly/pod-herdr]
+        extra_repo: [opencharly/pod-herdr, opencharly/pod-kde-vnc-cdp]
         hand_authored: [start, ideas, work, build]
 
 # =============================================================================
