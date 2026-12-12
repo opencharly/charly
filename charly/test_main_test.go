@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -94,9 +96,40 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
+	// Go's build cache follows XDG_CACHE_HOME, and the plugin end-to-end tests move
+	// XDG_CACHE_HOME to a temp dir per test (isolatePluginSearch), so every `go build` a test
+	// starts would compile the sdk and its dependencies from nothing. Pin the real cache first.
+	if err := pinGoBuildCache(); err != nil {
+		_ = os.RemoveAll(configHomeDir)
+		fmt.Fprintf(os.Stderr, "TestMain: %v\n", err)
+		os.Exit(1)
+	}
+
 	// os.Exit runs no deferred calls, so the temp-dir cleanup must happen BEFORE it,
 	// around the captured m.Run() code — not via defer.
 	code := m.Run()
 	_ = os.RemoveAll(configHomeDir)
 	os.Exit(code)
+}
+
+// pinGoBuildCache exports the toolchain's real build cache as GOCACHE for every child `go`
+// the package's tests start. The default cache is $XDG_CACHE_HOME/go-build, so a test that
+// relocates XDG_CACHE_HOME to a temp dir would otherwise start each build cold: one plugin
+// end-to-end test takes 16.6 s that way and 2.3 s against a warm cache. A GOCACHE the
+// environment already sets is the cache the run was given and is left alone. It must run
+// before any test changes XDG_CACHE_HOME, because `go env` answers for the environment at the
+// time it is asked.
+func pinGoBuildCache() error {
+	if os.Getenv("GOCACHE") != "" {
+		return nil
+	}
+	out, err := exec.Command("go", "env", "GOCACHE").Output()
+	if err != nil {
+		return fmt.Errorf("go env GOCACHE: %w", err)
+	}
+	dir := strings.TrimSpace(string(out))
+	if dir == "" {
+		return fmt.Errorf("go env GOCACHE printed no directory")
+	}
+	return os.Setenv("GOCACHE", dir)
 }
