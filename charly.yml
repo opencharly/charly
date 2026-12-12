@@ -2324,7 +2324,7 @@ check-commands-app:
             (K5) `charly reap-orphans` (candy/plugin-substrate's command:reap-orphans, alongside its
             existing kind:pod/vm/kubernetes/local substrate capabilities) host-side.
         candy:
-            - '@github.com/opencharly/plugin-clean/candy/plugin-clean:v2026.341.1825'
+            - '@github.com/opencharly/plugin-clean/candy/plugin-clean:v2026.346.1510'
             - '@github.com/opencharly/plugin-settings/candy/plugin-settings:v2026.341.1609'
             - '@github.com/opencharly/plugin-candy/candy/plugin-candy:v2026.343.2159'
             - '@github.com/opencharly/plugin-box/candy/plugin-box:v2026.342.1529'

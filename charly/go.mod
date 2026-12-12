@@ -19,7 +19,7 @@ require (
 	github.com/opencharly/plugin-candy-kind/candy/plugin-candy-kind v0.2026341.1557
 	github.com/opencharly/plugin-candy/candy/plugin-candy v0.2026341.1235
 	github.com/opencharly/plugin-check/candy/plugin-check v0.2026341.1601
-	github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026341.1243
+	github.com/opencharly/plugin-clean/candy/plugin-clean v0.2026346.1510
 	github.com/opencharly/plugin-cmd/candy/plugin-cmd v0.2026341.1238
 	github.com/opencharly/plugin-command/candy/plugin-command v0.2026341.1420
 	github.com/opencharly/plugin-distro/candy/plugin-distro v0.2026341.1747
