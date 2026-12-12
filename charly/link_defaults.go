@@ -43,6 +43,22 @@ import (
 // defaultKey is the directive every document step of the chain is written under (D-DEF-1).
 const defaultKey = "default"
 
+// schemaNodeDefaultStep is the schema's own step of the defaults chain (D-DEF-3, its last step):
+// each node-form field's CUE default, from the generated spec.FieldDefaults table, so the default is
+// schema data and core names no field word (D-CORE-2). A row that is not JSON is an error, never a
+// silently skipped step.
+func schemaNodeDefaultStep() (map[string]any, error) {
+	step := make(map[string]any, len(spec.FieldDefaults))
+	for field, raw := range spec.FieldDefaults {
+		var v any
+		if err := json.Unmarshal([]byte(raw), &v); err != nil {
+			return nil, fmt.Errorf("schema default of %q: %w", field, err)
+		}
+		step[field] = v
+	}
+	return step, nil
+}
+
 // localDocumentDefault reads the local document's `default:` — the machine's step of the chain.
 // present=false means the document is absent or carries no `default:`; a present document that
 // does not parse is an error, so a broken machine setting is never silently skipped.
@@ -269,7 +285,12 @@ func linkNodeDefaults(lp *spec.LoadedProject, localPresent bool) error {
 		return nil
 	}
 	idx := buildDefaultsIndex(lp)
-	docStep := projectNodeDefaultStep(lp, localPresent)
+	schemaStep, err := schemaNodeDefaultStep()
+	if err != nil {
+		return err
+	}
+	// The schema's own default is the chain's last step (D-DEF-3): the document steps layer over it.
+	docStep := mergeDefaultStep(schemaStep, projectNodeDefaultStep(lp, localPresent))
 	for i := range lp.Docs {
 		d := &lp.Docs[i]
 		for j := range d.Project.Nodes {
