@@ -155,8 +155,8 @@ github.com/opencharly/plugin-alias/candy/plugin-alias v0.2026341.1214 h1:dFK56ky
 github.com/opencharly/plugin-alias/candy/plugin-alias v0.2026341.1214/go.mod h1:GoZaZZmoT08dF19g8FLDkE0MEJ+AuV/7ThQDRhwByTk=
 github.com/opencharly/plugin-authoring/candy/plugin-authoring v0.2026341.1558 h1:tyPxkB4xLkkxqhOzW3VbpbmC9Vu9EcI2eHWto5kuvTY=
 github.com/opencharly/plugin-authoring/candy/plugin-authoring v0.2026341.1558/go.mod h1:i9g3551UKKBheazNZZVWXyT1QQB4HSB2dMm50/uROHQ=
-github.com/opencharly/plugin-box/candy/plugin-box v0.2026341.1413 h1:oZ03m+el8T2Iw2TgSgwA4OqF2tE2xP/WW6FbAuSkpmE=
-github.com/opencharly/plugin-box/candy/plugin-box v0.2026341.1413/go.mod h1:qz3Tt4UT7AMSaFzV3ClwRVSTQMNH3zwhwunYEx3ddmk=
+github.com/opencharly/plugin-box/candy/plugin-box v0.2026346.1918 h1:P6WIOj+g3qfuDRphvGhViNh9TlzTf7HVq0lLnrdlNkM=
+github.com/opencharly/plugin-box/candy/plugin-box v0.2026346.1918/go.mod h1:F6F9vXNcze0h/r7L6cC686+8hTzqKAKA9Ye96JLxX78=
 github.com/opencharly/plugin-build/candy/plugin-build v0.2026341.1228 h1:bRnn1j/0ibGT81xNV1OOaPzueL9S12sxAySeOkWqnGQ=
 github.com/opencharly/plugin-build/candy/plugin-build v0.2026341.1228/go.mod h1:ER7RqVTY9IeElwrr0yAh6PYb9k3whxrAm3b+FVzzfDQ=
 github.com/opencharly/plugin-builder/candy/plugin-builder v0.2026341.1224 h1:dm2ttA3v8O92NGh4bEGu5QK/zmDhV8Jw5lhHNzIvrZU=

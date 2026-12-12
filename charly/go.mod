@@ -12,7 +12,7 @@ require (
 	github.com/opencharly/plugin-agentteams/candy/plugin-agentteams v0.2026338.925
 	github.com/opencharly/plugin-alias/candy/plugin-alias v0.2026341.1214
 	github.com/opencharly/plugin-authoring/candy/plugin-authoring v0.2026341.1558
-	github.com/opencharly/plugin-box/candy/plugin-box v0.2026341.1413
+	github.com/opencharly/plugin-box/candy/plugin-box v0.2026346.1918
 	github.com/opencharly/plugin-build/candy/plugin-build v0.2026341.1228
 	github.com/opencharly/plugin-builder/candy/plugin-builder v0.2026341.1224
 	github.com/opencharly/plugin-cache/candy/plugin-cache v0.2026341.1419
