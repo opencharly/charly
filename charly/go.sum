@@ -201,8 +201,8 @@ github.com/opencharly/plugin-feature/candy/plugin-feature v0.2026341.1247 h1:PXO
 github.com/opencharly/plugin-feature/candy/plugin-feature v0.2026341.1247/go.mod h1:4yp7NEqGEyvK5BgAtPj4p2uwnrbACvulQZvQco0OF1w=
 github.com/opencharly/plugin-file/candy/plugin-file v0.2026341.1345 h1:5SuKU+zwEJwSW/CDj8b4cO++AeTHR3jHl02qM4xy9wI=
 github.com/opencharly/plugin-file/candy/plugin-file v0.2026341.1345/go.mod h1:0qvTcAM8LSVvQ/HtXzy+mLiZ+n4Vxt2XvjJR/3kBK58=
-github.com/opencharly/plugin-fleet/candy/plugin-fleet v0.2026341.1246 h1:TmY0p9trPtsHhUaiJwV9Q1UNKo617Jy+z4eNKSTl6So=
-github.com/opencharly/plugin-fleet/candy/plugin-fleet v0.2026341.1246/go.mod h1:4A8fWhOgPuho0YoS77mjill12f3BAlhXUc7ckBf9IGs=
+github.com/opencharly/plugin-fleet/candy/plugin-fleet v0.2026346.239 h1:Vuyv2C9dfKaQXYw6jLflTsTA6Im6Upp6oN5AvngxzH0=
+github.com/opencharly/plugin-fleet/candy/plugin-fleet v0.2026346.239/go.mod h1:4A8fWhOgPuho0YoS77mjill12f3BAlhXUc7ckBf9IGs=
 github.com/opencharly/plugin-gpu/candy/plugin-gpu v0.2026341.1418 h1:4AwW5f6+6auVk813Ym1h0tEWcTfBpE0BZCdSudTXbWU=
 github.com/opencharly/plugin-gpu/candy/plugin-gpu v0.2026341.1418/go.mod h1:EDNjeOeAlSzDvOfih/wRiwP/AXTyI4Rcg3sg2el7jz8=
 github.com/opencharly/plugin-harness-kind/candy/plugin-harness-kind v0.2026341.1753 h1:NxcQYeZFcyIqf1fK9wEVzNJQqJeamEKyp4JWCa5N8hQ=
