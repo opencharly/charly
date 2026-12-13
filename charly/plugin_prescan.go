@@ -459,12 +459,42 @@ func prescanDeclaredPluginWords(rootData []byte, baseDir string) {
 	// its own discover tree, because a plugin pinned in ANY of those manifests needs its ref
 	// fetched exactly like one pinned in the root file.
 	allData := rootData
+	prescanDeclaredReleases(rootData, baseDir)
 	prescanDiscoveredPluginManifests(rootData, baseDir, &allData)
 	// visited is seeded with the ROOT project directory: the root's own manifest and discover
 	// tree were just walked, so an import that points back at the root is a REVISIT.
 	visited := map[string]bool{absPrescanDir(baseDir): true}
 	prescanImportedProjectEntries(rootData, baseDir, &allData, visited)
 	prescanRemotePluginManifests(allData, baseDir)
+}
+
+// prescanDeclaredReleases registers the words of the plugins one manifest declares in `plugin:`
+// (D-PLUG-4), read from each declared release. An entry without a release is skipped: the words
+// come from the release a declaration names, never from a default branch. The loader's candy scan
+// verifies each release's digest (D-REF-3). Best-effort, like the rest of the pre-scan.
+func prescanDeclaredReleases(data []byte, baseDir string) {
+	if !bytes.Contains(data, []byte("plugin:")) || builtinOnlyInvocation() {
+		return
+	}
+	var doc struct {
+		Plugin map[string]yaml.Node `yaml:"plugin"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return
+	}
+	for name, node := range doc.Plugin {
+		var p spec.PluginRef
+		if err := node.Decode(&p); err != nil || p.Repo == "" || p.Release == "" {
+			continue
+		}
+		repoPath, _ := spec.NormalizeRepoSpec(string(p.Repo))
+		ref := repoPath + ":" + string(p.Release)
+		cachePath, err := resolveRemotePluginRepo(ref, baseDir)
+		if err != nil {
+			continue
+		}
+		prescanPluginManifest(filepath.Join(cachePath, "candy", name, spec.UnifiedFileName))
+	}
 }
 
 // prescanDiscoveredPluginManifests is the ONE `discover:` walk — the root file's own tree and
@@ -586,6 +616,7 @@ func prescanProjectDir(dir string, allData *[]byte, visited map[string]bool) {
 	}
 	prescanPluginManifestData(data)
 	*allData = append(*allData, data...)
+	prescanDeclaredReleases(data, dir)
 	prescanDiscoveredPluginManifests(data, dir, allData)
 	prescanImportedProjectEntries(data, dir, allData, visited)
 }
@@ -609,6 +640,7 @@ func prescanAndCollect(path string, allData *[]byte) {
 		return
 	}
 	prescanPluginManifestData(b)
+	prescanDeclaredReleases(b, filepath.Dir(path))
 	*allData = append(*allData, b...)
 }
 

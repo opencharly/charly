@@ -12,7 +12,7 @@ require (
 	github.com/opencharly/plugin-agentteams/candy/plugin-agentteams v0.2026338.925
 	github.com/opencharly/plugin-alias/candy/plugin-alias v0.2026341.1214
 	github.com/opencharly/plugin-authoring/candy/plugin-authoring v0.2026341.1558
-	github.com/opencharly/plugin-box/candy/plugin-box v0.2026346.1918
+	github.com/opencharly/plugin-box/candy/plugin-box v0.2026347.105
 	github.com/opencharly/plugin-build/candy/plugin-build v0.2026341.1228
 	github.com/opencharly/plugin-builder/candy/plugin-builder v0.2026341.1224
 	github.com/opencharly/plugin-cache/candy/plugin-cache v0.2026341.1419
@@ -68,7 +68,7 @@ require (
 	github.com/opencharly/plugin-unix-group/candy/plugin-unix-group v0.2026341.1408
 	github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1330
 	github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026342.1532
-	github.com/opencharly/sdk v0.2026346.1523
+	github.com/opencharly/sdk v0.2026347.135
 	golang.org/x/term v0.45.0
 	google.golang.org/grpc v1.83.2
 	gopkg.in/yaml.v3 v3.0.1
@@ -142,7 +142,7 @@ require (
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect
 	github.com/oklog/run v1.1.0 // indirect
 	github.com/opencharly/plugin-task/candy/plugin-task v0.2026343.1635
-	github.com/opencharly/spec v0.2026346.1019
+	github.com/opencharly/spec v0.2026347.18
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/protocolbuffers/txtpbfmt v0.0.0-20260217160748-a481f6a22f94 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
