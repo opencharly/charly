@@ -157,3 +157,67 @@ mypod:
 		t.Fatalf("UpdateGate = %q, want the project repo's candy default %q", got, gateFull)
 	}
 }
+
+// remoteProviding is a manifest holding one candy that declares an endpoint and a mount point.
+const remoteProviding = `tool:
+  candy:
+    description: remote tool
+    plan:
+      - run: echo tool
+    provide:
+      endpoint:
+        port-8080: {port: 8080}
+    mount:
+      data: {path: /data}
+`
+
+// TestLinkNodeDefaults_EntryDefaultCoversRemoteCandy proves an entry default expands over the
+// endpoints and mount points a remotely composed candy declares (D-DEF-6).
+func TestLinkNodeDefaults_EntryDefaultCoversRemoteCandy(t *testing.T) {
+	stubRemoteRepos(t, map[string]map[string]string{"github.com/opencharly/layer-tool@v2026.1.1": {"charly.yml": remoteProviding}})
+	uf := loadDefaultsFixture(t, `basebox:
+  candy:
+    base: quay.io/fedora/fedora:43
+    candy: ['@github.com/opencharly/layer-tool:v2026.1.1']
+mypod:
+  pod:
+    image: basebox
+    publish:
+      default: {}
+    mount:
+      default: {}
+`)
+	dn := uf.Deploy["mypod"]
+	if _, ok := dn.Publish["port-8080"]; !ok {
+		t.Errorf("publish = %v, want the remote candy's port-8080", dn.Publish)
+	}
+	if _, ok := dn.Mount["data"]; !ok {
+		t.Errorf("mount = %v, want the remote candy's data", dn.Mount)
+	}
+}
+
+// TestLinkNodeDefaults_RemoteCandySibling proves a plain name inside a remote candy names a candy
+// of the same repository at the same version, for both the default steps and the covered names.
+func TestLinkNodeDefaults_RemoteCandySibling(t *testing.T) {
+	stubRemoteRepos(t, map[string]map[string]string{"github.com/opencharly/layer-fam@v2026.1.1": {
+		filepath.Join("candy", "top", "charly.yml"):  "top:\n  candy:\n    description: top\n    plan:\n      - run: echo top\n    candy: [leaf]\n",
+		filepath.Join("candy", "leaf", "charly.yml"): remoteProviding + "    default:\n      update_gate: restart-only\n",
+	}})
+	uf := loadDefaultsFixture(t, `basebox:
+  candy:
+    base: quay.io/fedora/fedora:43
+    candy: ['@github.com/opencharly/layer-fam/candy/top:v2026.1.1']
+mypod:
+  pod:
+    image: basebox
+    publish:
+      default: {}
+`)
+	dn := uf.Deploy["mypod"]
+	if dn.UpdateGate != gateRestart {
+		t.Errorf("UpdateGate = %q, want the sibling candy's default", dn.UpdateGate)
+	}
+	if _, ok := dn.Publish["port-8080"]; !ok {
+		t.Errorf("publish = %v, want the sibling candy's port-8080", dn.Publish)
+	}
+}

@@ -485,7 +485,9 @@ func resolveNodeDefaults(pn *spec.ParsedNode, idx defaultsIndex, docStep, ancest
 		if m, ok := resolved.(map[string]any); ok {
 			var declared map[string]map[string]bool
 			if markedEntryDefaultPresent(m) {
-				declared = declaredEntryNames(m, origin, idx)
+				if declared, err = declaredEntryNames(m, origin, idx); err != nil {
+					return fmt.Errorf("%s: %w", pn.Name, err)
+				}
 			}
 			expandEntryDefaults(m, declared)
 			resolved = m
@@ -659,17 +661,13 @@ func candyDefaultSteps(ref string, idx defaultsIndex, depth int, seen map[*spec.
 }
 
 // composedCandy is the node a composition edge names, or nil when the project holds no such candy:
-// a remote reference is fetched (remoteCandy), and any other reference is looked up by its local
-// name among the project's candies.
+// a remote reference is fetched (remoteCandy), and any other reference is looked up among the
+// project's candies.
 func (idx defaultsIndex) composedCandy(ref string) (*spec.ParsedNode, error) {
 	if spec.IsRemoteCandyRefString(ref) {
 		return idx.remoteCandy(ref)
 	}
-	name := candyRefName(ref)
-	if name == "" {
-		return nil, nil
-	}
-	return idx.candy[name], nil
+	return compositionNode(ref, idx.candy), nil
 }
 
 // fetchRemoteRepo is the local directory of a remote repository at a version: the fetch the scan
@@ -706,6 +704,7 @@ func (idx defaultsIndex) remoteCandy(ref string) (*spec.ParsedNode, error) {
 			return nil, fmt.Errorf("candy %s: %w", ref, err)
 		}
 	}
+	qualifySiblingRefs(body, p)
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("candy %s: %w", ref, err)
@@ -713,6 +712,43 @@ func (idx defaultsIndex) remoteCandy(ref string) (*spec.ParsedNode, error) {
 	node := &spec.ParsedNode{Name: p.Name, Body: raw}
 	idx.remote[key] = node
 	return node, nil
+}
+
+// qualifySiblingRefs rewrites the plain names in a remote candy's `candy:`/`require:` lists to
+// references into the same repository at the same version, as the scan does
+// (loaderkit.QualifyRemoteSiblingDeps). A candy at a repository's root has no siblings, so its
+// plain names stay as written and resolve among the project's candies.
+func qualifySiblingRefs(body any, p *spec.ParsedRef) {
+	m, ok := body.(map[string]any)
+	dir, _, nested := cutLast(p.SubPath, "/")
+	if !ok || !nested {
+		return
+	}
+	for _, listKey := range []string{"candy", "require"} {
+		list, ok := m[listKey].([]any)
+		if !ok {
+			continue
+		}
+		for i, v := range list {
+			name, ok := v.(string)
+			if !ok || spec.IsRemoteCandyRefString(name) {
+				continue
+			}
+			ref := "@" + p.RepoPath + "/" + dir + "/" + name
+			if p.Version != "" {
+				ref += ":" + p.Version
+			}
+			list[i] = ref
+		}
+	}
+}
+
+// cutLast splits s around the last sep.
+func cutLast(s, sep string) (before, after string, found bool) {
+	if i := strings.LastIndex(s, sep); i >= 0 {
+		return s[:i], s[i+len(sep):], true
+	}
+	return s, "", false
 }
 
 // remoteManifestCandyBody is the authored body of the candy a manifest declares: the one
@@ -852,9 +888,9 @@ func markedEntryDefaultPresent(body map[string]any) bool {
 // node (D-DEF-6). spec.FieldCovers is the schema's cover table, so core names no kind,
 // verb or capability word (D-CORE-2): the capability-set field, the declaration name and
 // the declaration kind all come from the table.
-func declaredEntryNames(body map[string]any, origin string, idx defaultsIndex) map[string]map[string]bool {
+func declaredEntryNames(body map[string]any, origin string, idx defaultsIndex) (map[string]map[string]bool, error) {
 	if len(spec.FieldCovers) == 0 {
-		return nil
+		return nil, nil
 	}
 	out := make(map[string]map[string]bool, len(spec.FieldCovers))
 	for field, cover := range spec.FieldCovers {
@@ -864,10 +900,14 @@ func declaredEntryNames(body map[string]any, origin string, idx defaultsIndex) m
 			// The effective provides of the capability type visible to the node: its own
 			// provide surface and every provide on the composed stack.
 			collectProvideNames(body, cover, names)
-			walkComposition(origin, idx, func(b map[string]any) { collectProvideNames(b, cover, names) })
+			if err := walkComposition(origin, idx, func(b map[string]any) { collectProvideNames(b, cover, names) }); err != nil {
+				return nil, err
+			}
 		case spec.CoverDeclare:
 			// The entries the composed candies declare under the named map.
-			walkComposition(origin, idx, func(b map[string]any) { collectDeclaredNames(b, cover.Name, names) })
+			if err := walkComposition(origin, idx, func(b map[string]any) { collectDeclaredNames(b, cover.Name, names) }); err != nil {
+				return nil, err
+			}
 		default:
 			continue
 		}
@@ -875,7 +915,7 @@ func declaredEntryNames(body map[string]any, origin string, idx defaultsIndex) m
 			out[field] = names
 		}
 	}
-	return out
+	return out, nil
 }
 
 // collectProvideNames adds the names one node provides for one capability type. The
@@ -915,34 +955,39 @@ func addDeclaredNames(entries map[string]any, names map[string]bool) {
 // cover marking sees the whole composed stack (DESIGN §14.5: the box and its candies). Each edge
 // resolves in its own scope (defaultsIndex). A reference that names no project node (an OCI
 // image ref) contributes nothing.
-func walkComposition(ref string, idx defaultsIndex, visit func(map[string]any)) {
-	walkCompositionNode(ref, idx.origin, idx, visit, map[*spec.ParsedNode]bool{}, 0)
+func walkComposition(ref string, idx defaultsIndex, visit func(map[string]any)) error {
+	return walkCompositionNode(compositionNode(ref, idx.origin), idx, visit, map[*spec.ParsedNode]bool{}, 0)
 }
 
-func walkCompositionNode(ref string, scope nodeScope, idx defaultsIndex, visit func(map[string]any), seen map[*spec.ParsedNode]bool, depth int) {
-	if ref == "" || depth > maxDefaultChainDepth {
-		return
-	}
-	node := compositionNode(ref, scope)
-	if node == nil || seen[node] {
-		return
+func walkCompositionNode(node *spec.ParsedNode, idx defaultsIndex, visit func(map[string]any), seen map[*spec.ParsedNode]bool, depth int) error {
+	if node == nil || seen[node] || depth > maxDefaultChainDepth {
+		return nil
 	}
 	seen[node] = true
 	body, ok, err := decodeRawObject(node.Body)
 	if err != nil || !ok {
-		return
+		return nil
 	}
 	visit(body)
 	for _, key := range []string{"from", "image"} {
 		if next, ok := body[key].(string); ok {
-			walkCompositionNode(next, idx.origin, idx, visit, seen, depth+1)
+			if err := walkCompositionNode(compositionNode(next, idx.origin), idx, visit, seen, depth+1); err != nil {
+				return err
+			}
 		}
 	}
 	for _, listKey := range []string{"candy", "require"} {
 		for _, next := range stringList(body[listKey]) {
-			walkCompositionNode(next, idx.candy, idx, visit, seen, depth+1)
+			child, err := idx.composedCandy(next)
+			if err != nil {
+				return err
+			}
+			if err := walkCompositionNode(child, idx, visit, seen, depth+1); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 // compositionNode resolves a composition reference to the node it names in scope, using the
