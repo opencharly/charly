@@ -51,7 +51,7 @@ require (
 	github.com/opencharly/plugin-oci/candy/plugin-oci v0.2026341.1437
 	github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026341.1355
 	github.com/opencharly/plugin-package/candy/plugin-package v0.2026341.1414
-	github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026347.19
+	github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026347.116
 	github.com/opencharly/plugin-port/candy/plugin-port v0.2026341.1620
 	github.com/opencharly/plugin-preempt/candy/plugin-preempt v0.2026341.1425
 	github.com/opencharly/plugin-process/candy/plugin-process v0.2026341.1300
