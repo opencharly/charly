@@ -286,7 +286,17 @@ func linkNodeDefaults(lp *spec.LoadedProject, localPresent bool) error {
 	if lp == nil {
 		return nil
 	}
-	idx := buildDefaultsIndex(lp)
+	// Every project resolves before any source is stripped: a deployment reads the `default:` of
+	// a box and candies its namespaces hold (D-VAL-9), a mount back to another project included.
+	if err := resolveProjectDefaults(lp, buildDefaultsIndex(lp), localPresent); err != nil {
+		return err
+	}
+	return stripSourceDefaults(lp)
+}
+
+// resolveProjectDefaults resolves the deploy nodes of lp and of every project it mounts, each in
+// its own scope (idx and idx.namespaces).
+func resolveProjectDefaults(lp *spec.LoadedProject, idx defaultsIndex, localPresent bool) error {
 	schemaStep, err := schemaNodeDefaultStep()
 	if err != nil {
 		return err
@@ -301,9 +311,20 @@ func linkNodeDefaults(lp *spec.LoadedProject, localPresent bool) error {
 			}
 		}
 	}
-	// Candy and box bodies are SOURCES: every deploy that composes them has now consumed their
-	// `default:`, so strip it before materialize's closed value gate. This must run after the whole
-	// project is resolved — a source may be declared after the deploy that references it.
+	for _, nm := range lp.Namespaces {
+		if nm == nil || nm.Ref {
+			continue
+		}
+		if err := resolveProjectDefaults(&nm.Project, idx.namespaces[nm.Alias], localPresent); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// stripSourceDefaults removes the consumed `default:` of every candy and box of lp and of the
+// projects it mounts, before materialize's closed value gate.
+func stripSourceDefaults(lp *spec.LoadedProject) error {
 	for i := range lp.Docs {
 		d := &lp.Docs[i]
 		for j := range d.Project.Nodes {
@@ -320,7 +341,7 @@ func linkNodeDefaults(lp *spec.LoadedProject, localPresent bool) error {
 		if nm == nil || nm.Ref {
 			continue
 		}
-		if err := linkNodeDefaults(&nm.Project, localPresent); err != nil {
+		if err := stripSourceDefaults(&nm.Project); err != nil {
 			return err
 		}
 	}
@@ -377,13 +398,23 @@ type defaultsIndex struct {
 	// keyed by the bare reference and filled on first use: they are not part of the project, so
 	// the index fetches each one the way the scan does.
 	remote nodeScope
+	// namespaces holds the index of each project an `import:` mounts, by its namespace.
+	namespaces map[string]defaultsIndex
 }
 
 // nodeScope maps a node name to its parsed source within one reference scope.
 type nodeScope map[string]*spec.ParsedNode
 
 func buildDefaultsIndex(lp *spec.LoadedProject) defaultsIndex {
-	idx := defaultsIndex{origin: nodeScope{}, candy: nodeScope{}, remote: nodeScope{}}
+	return buildScopeIndex(lp, map[int64]defaultsIndex{}, nodeScope{})
+}
+
+// buildScopeIndex is the index of one project and of the projects it mounts. byID holds each
+// walked project's index, so a mount back to one (a diamond or a cycle) shares it; its maps are
+// made before its mounts are read, so a copy taken meanwhile sees every entry.
+func buildScopeIndex(lp *spec.LoadedProject, byID map[int64]defaultsIndex, remote nodeScope) defaultsIndex {
+	idx := defaultsIndex{origin: nodeScope{}, candy: nodeScope{}, remote: remote, namespaces: map[string]defaultsIndex{}}
+	byID[lp.ID] = idx
 	add := func(n *spec.ParsedNode) {
 		if n == nil || n.Name == "" {
 			return
@@ -408,7 +439,39 @@ func buildDefaultsIndex(lp *spec.LoadedProject) defaultsIndex {
 			}
 		}
 	}
+	for _, nm := range lp.Namespaces {
+		switch {
+		case nm == nil:
+		case nm.Ref:
+			if shared, ok := byID[nm.RefID]; ok {
+				idx.namespaces[nm.Alias] = shared
+			}
+		default:
+			idx.namespaces[nm.Alias] = buildScopeIndex(&nm.Project, byID, remote)
+		}
+	}
 	return idx
+}
+
+// scopeOf follows the namespaces a reference names (D-REF-1: a dotted name's first segment is a
+// namespace if one with that name exists, otherwise a node of this project) and returns the index
+// of the project the reference lands in, with the name it has there.
+func (idx defaultsIndex) scopeOf(ref string) (defaultsIndex, string) {
+	for {
+		head, rest, ok := strings.Cut(ref, ".")
+		sub, mounted := idx.namespaces[head]
+		if !ok || !mounted {
+			return idx, ref
+		}
+		idx, ref = sub, rest
+	}
+}
+
+// originNode is the box or deployment an origin edge names, with the index its own references
+// resolve in.
+func (idx defaultsIndex) originNode(ref string) (*spec.ParsedNode, defaultsIndex) {
+	scope, name := idx.scopeOf(ref)
+	return compositionNode(name, scope.origin), scope
 }
 
 // projectNodeDefaultStep is the project's effective document `default:` as a NODE step: the
@@ -567,7 +630,8 @@ func nodeOriginName(body map[string]any, idx defaultsIndex, self string) string 
 			if candidate == self {
 				continue
 			}
-			if _, ok := idx.origin[candidate]; ok {
+			scope, name := idx.scopeOf(candidate)
+			if _, ok := scope.origin[name]; ok {
 				return candidate
 			}
 		}
@@ -584,7 +648,8 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spe
 	if depth > maxDefaultChainDepth {
 		return nil, nil
 	}
-	node, ok := idx.origin[name]
+	scope, local := idx.scopeOf(name)
+	node, ok := scope.origin[local]
 	if !ok || seen[node] {
 		return nil, nil
 	}
@@ -605,7 +670,7 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spe
 	// the `from:` origin — the box's `default:`, walked through its base chain — above them).
 	for _, listKey := range []string{"candy", "require"} {
 		for _, ref := range stringList(body[listKey]) {
-			cs, err := candyDefaultSteps(ref, idx, depth+1, seen)
+			cs, err := candyDefaultSteps(ref, scope, depth+1, seen)
 			if err != nil {
 				return nil, err
 			}
@@ -616,7 +681,7 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spe
 	// come back least-specific-first.
 	if base, ok := body["from"].(string); ok && base != "" {
 		for _, candidate := range []string{base, strings.SplitN(base, ":", 2)[0]} {
-			bs, err := originDefaultSteps(candidate, idx, depth+1, seen)
+			bs, err := originDefaultSteps(candidate, scope, depth+1, seen)
 			if err != nil {
 				return nil, err
 			}
@@ -636,7 +701,7 @@ func candyDefaultSteps(ref string, idx defaultsIndex, depth int, seen map[*spec.
 	if depth > maxDefaultChainDepth {
 		return nil, nil
 	}
-	node, err := idx.composedCandy(ref)
+	node, scope, err := idx.composedCandy(ref)
 	if err != nil || node == nil || seen[node] {
 		return nil, err
 	}
@@ -648,7 +713,7 @@ func candyDefaultSteps(ref string, idx defaultsIndex, depth int, seen map[*spec.
 	var steps []any
 	for _, listKey := range []string{"candy", "require"} {
 		for _, r := range stringList(body[listKey]) {
-			cs, err := candyDefaultSteps(r, idx, depth+1, seen)
+			cs, err := candyDefaultSteps(r, scope, depth+1, seen)
 			if err != nil {
 				return nil, err
 			}
@@ -661,14 +726,16 @@ func candyDefaultSteps(ref string, idx defaultsIndex, depth int, seen map[*spec.
 	return steps, nil
 }
 
-// composedCandy is the node a composition edge names, or nil when the project holds no such candy:
-// a remote reference is fetched (remoteCandy), and any other reference is looked up among the
-// project's candies.
-func (idx defaultsIndex) composedCandy(ref string) (*spec.ParsedNode, error) {
+// composedCandy is the node a composition edge names, with the index its own references resolve
+// in, or nil when the project holds no such candy: a remote reference is fetched (remoteCandy),
+// and any other reference is looked up among the candies of the scope it names.
+func (idx defaultsIndex) composedCandy(ref string) (*spec.ParsedNode, defaultsIndex, error) {
 	if spec.IsRemoteCandyRefString(ref) {
-		return idx.remoteCandy(ref)
+		node, err := idx.remoteCandy(ref)
+		return node, idx, err
 	}
-	return compositionNode(ref, idx.candy), nil
+	scope, name := idx.scopeOf(ref)
+	return compositionNode(name, scope.candy), scope, nil
 }
 
 // fetchRemoteRepo is the local directory of a remote repository at a version: the fetch the scan
@@ -924,7 +991,8 @@ func addDeclaredNames(entries map[string]any, names map[string]bool) {
 // resolves in its own scope (defaultsIndex). A reference that names no project node (an OCI
 // image ref) contributes nothing.
 func walkComposition(ref string, idx defaultsIndex, visit func(map[string]any)) error {
-	return walkCompositionNode(compositionNode(ref, idx.origin), idx, visit, map[*spec.ParsedNode]bool{}, 0)
+	node, scope := idx.originNode(ref)
+	return walkCompositionNode(node, scope, visit, map[*spec.ParsedNode]bool{}, 0)
 }
 
 func walkCompositionNode(node *spec.ParsedNode, idx defaultsIndex, visit func(map[string]any), seen map[*spec.ParsedNode]bool, depth int) error {
@@ -939,18 +1007,19 @@ func walkCompositionNode(node *spec.ParsedNode, idx defaultsIndex, visit func(ma
 	visit(body)
 	for _, key := range []string{"from", "image"} {
 		if next, ok := body[key].(string); ok {
-			if err := walkCompositionNode(compositionNode(next, idx.origin), idx, visit, seen, depth+1); err != nil {
+			base, scope := idx.originNode(next)
+			if err := walkCompositionNode(base, scope, visit, seen, depth+1); err != nil {
 				return err
 			}
 		}
 	}
 	for _, listKey := range []string{"candy", "require"} {
 		for _, next := range stringList(body[listKey]) {
-			child, err := idx.composedCandy(next)
+			child, scope, err := idx.composedCandy(next)
 			if err != nil {
 				return err
 			}
-			if err := walkCompositionNode(child, idx, visit, seen, depth+1); err != nil {
+			if err := walkCompositionNode(child, scope, visit, seen, depth+1); err != nil {
 				return err
 			}
 		}
