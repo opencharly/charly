@@ -106,7 +106,7 @@ charly:
         # release-package plugin (sdk/packagekit) builds from this section.
         packaging:
             name: charly
-            description: The OpenCharly CLI — The Agentic DevOps Factory for you and your hive.
+            description: The OpenCharly CLI — The hive coding tool for you and your agents.
             maintainer: Andreas Trawoeger <atrawog@opencharly.ai>
             homepage: https://github.com/opencharly/charly
             license: MIT
