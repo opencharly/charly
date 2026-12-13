@@ -37,6 +37,15 @@ and silently crosses roles. The linker's `defaultsIndex` (`charly/link_defaults.
 two scopes, built with `isCandySource` and `CandyIsImage`, and a cycle guard keyed by node. Covered
 by `TestLinkNodeDefaults_*NamedLike*` in `link_node_defaults_test.go`.
 
+A composition edge has one lookup in the linker, `defaultsIndex.composedCandy`, and every walk over
+`candy:`/`require:` uses it: the `default:` steps and the names an entry default covers alike. A walk
+with its own lookup sees only the project's candies, so a candy composed by a remote reference
+silently drops out of it. A remote reference is read by the scan itself (`ScanRemoteCandy`), never
+by a copy of the scan's rules: the root of a project repository provides every candy under
+`candy/`, and a plain name inside a remote candy is a sibling in the same repository. A test of a
+walk asserts everything the walk yields, the covered names as well as the merged values. Covered by
+`link_remote_candy_defaults_test.go`.
+
 ### Namespace resolver
 
 The resolver implements Go-package-member semantics over `Config.Namespaces`. Its pieces live
