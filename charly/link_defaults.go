@@ -35,6 +35,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/opencharly/spec/spec"
@@ -679,10 +680,10 @@ var fetchRemoteRepo = func(repoPath, version string) (string, error) {
 
 // remoteCandy fetches the candy a remote reference names and keeps it in the index under the bare
 // reference, so two remote candies whose references end in the same segment stay distinct. The
-// candy is read the way the scan reads it (loaderkit.ScanRemoteCandy): its manifest
-// `<repo>/<sub-path>/charly.yml` through the one candy-manifest parser, or — for a reference to the
-// root of a project repository, which provides every candy under its `candy/` directory — a node
-// composing each of those candies at the same version.
+// reference is read by the scan itself (ScanRemoteCandy), which names the candy it is — or, for the
+// root of a project repository, every candy that repository provides — and qualifies a candy's
+// plain sibling names to its own repository. The candy's `default:` and declarations are its
+// manifest's body as written.
 func (idx defaultsIndex) remoteCandy(ref string) (*spec.ParsedNode, error) {
 	key := spec.BareCandyRef(ref)
 	if node, ok := idx.remote[key]; ok {
@@ -693,18 +694,29 @@ func (idx defaultsIndex) remoteCandy(ref string) (*spec.ParsedNode, error) {
 	if err != nil {
 		return nil, fmt.Errorf("candy %s: fetch: %w", ref, err)
 	}
-	var body any
-	if p.SubPath == "" {
-		if refs, ok := projectRepoCandyRefs(dir, p.RepoPath, p.Version); ok {
-			body = map[string]any{"candy": refs}
-		}
+	scanned, err := requireCandyScanner().ScanRemoteCandy(dir, p.RepoPath, map[string]bool{key: true}, parseCandyYAML)
+	if err != nil {
+		return nil, fmt.Errorf("candy %s: %w", ref, err)
 	}
-	if body == nil {
+	var body map[string]any
+	if sc, ok := scanned[key]; ok {
 		if body, err = remoteManifestCandyBody(filepath.Join(dir, p.SubPath, spec.UnifiedFileName)); err != nil {
 			return nil, fmt.Errorf("candy %s: %w", ref, err)
 		}
+		body["candy"] = composedRefs(sc.Refs.IncludedCandy, p.Version)
+		body["require"] = composedRefs(sc.Refs.Require, p.Version)
+	} else {
+		names := make([]string, 0, len(scanned))
+		for name := range scanned {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		entries := make([]spec.CandyRefEntry, 0, len(names))
+		for _, name := range names {
+			entries = append(entries, spec.CandyRefEntry{Resolved: name})
+		}
+		body = map[string]any{"candy": composedRefs(entries, p.Version)}
 	}
-	qualifySiblingRefs(body, p)
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("candy %s: %w", ref, err)
@@ -714,47 +726,28 @@ func (idx defaultsIndex) remoteCandy(ref string) (*spec.ParsedNode, error) {
 	return node, nil
 }
 
-// qualifySiblingRefs rewrites the plain names in a remote candy's `candy:`/`require:` lists to
-// references into the same repository at the same version, as the scan does
-// (loaderkit.QualifyRemoteSiblingDeps). A candy at a repository's root has no siblings, so its
-// plain names stay as written and resolve among the project's candies.
-func qualifySiblingRefs(body any, p *spec.ParsedRef) {
-	m, ok := body.(map[string]any)
-	dir, _, nested := cutLast(p.SubPath, "/")
-	if !ok || !nested {
-		return
-	}
-	for _, listKey := range []string{"candy", "require"} {
-		list, ok := m[listKey].([]any)
-		if !ok {
-			continue
-		}
-		for i, v := range list {
-			name, ok := v.(string)
-			if !ok || spec.IsRemoteCandyRefString(name) {
-				continue
-			}
-			ref := "@" + p.RepoPath + "/" + dir + "/" + name
-			if p.Version != "" {
-				ref += ":" + p.Version
-			}
-			list[i] = ref
+// composedRefs writes a scanned candy's references as composition edges: a remote reference as
+// authored, a sibling the scan qualified at the composing reference's version, and any other name
+// as authored, a candy of the project.
+func composedRefs(entries []spec.CandyRefEntry, version string) []any {
+	refs := make([]any, 0, len(entries))
+	for _, e := range entries {
+		switch {
+		case e.Resolved == "":
+			refs = append(refs, e.Raw)
+		case version == "":
+			refs = append(refs, "@"+e.Resolved)
+		default:
+			refs = append(refs, "@"+e.Resolved+":"+version)
 		}
 	}
-}
-
-// cutLast splits s around the last sep.
-func cutLast(s, sep string) (before, after string, found bool) {
-	if i := strings.LastIndex(s, sep); i >= 0 {
-		return s[:i], s[i+len(sep):], true
-	}
-	return s, "", false
+	return refs
 }
 
 // remoteManifestCandyBody is the authored body of the candy a manifest declares: the one
 // candy-manifest parser chooses the node (its first candy node), and the node's body is read as
 // written, so a `default:` reaches the chain with exactly the fields its author set.
-func remoteManifestCandyBody(path string) (any, error) {
+func remoteManifestCandyBody(path string) (map[string]any, error) {
 	ly, err := parseCandyYAML(path)
 	if err != nil {
 		return nil, err
@@ -771,36 +764,11 @@ func remoteManifestCandyBody(path string) (any, error) {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	node, _ := doc[ly.Name].(map[string]any)
-	body, ok := node["candy"]
+	body, ok := node["candy"].(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("%s: no candy body under %q", path, ly.Name)
 	}
 	return body, nil
-}
-
-// projectRepoCandyRefs lists the candies a project repository provides — each `candy/<name>`
-// holding a manifest — as remote references at version, sorted; ok is false when the repository
-// has no `candy/` directory, so its root manifest is the candy.
-func projectRepoCandyRefs(dir, repoPath, version string) ([]string, bool) {
-	entries, err := os.ReadDir(filepath.Join(dir, "candy"))
-	if err != nil {
-		return nil, false
-	}
-	var refs []string
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(dir, "candy", e.Name(), spec.UnifiedFileName)); err != nil {
-			continue
-		}
-		ref := "@" + repoPath + "/candy/" + e.Name()
-		if version != "" {
-			ref += ":" + version
-		}
-		refs = append(refs, ref)
-	}
-	return refs, true
 }
 
 // candyRefName is a candy reference's local name: a plain name as written, and for a pinned
