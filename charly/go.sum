@@ -155,8 +155,6 @@ github.com/opencharly/plugin-alias/candy/plugin-alias v0.2026341.1214 h1:dFK56ky
 github.com/opencharly/plugin-alias/candy/plugin-alias v0.2026341.1214/go.mod h1:GoZaZZmoT08dF19g8FLDkE0MEJ+AuV/7ThQDRhwByTk=
 github.com/opencharly/plugin-authoring/candy/plugin-authoring v0.2026341.1558 h1:tyPxkB4xLkkxqhOzW3VbpbmC9Vu9EcI2eHWto5kuvTY=
 github.com/opencharly/plugin-authoring/candy/plugin-authoring v0.2026341.1558/go.mod h1:i9g3551UKKBheazNZZVWXyT1QQB4HSB2dMm50/uROHQ=
-github.com/opencharly/plugin-box/candy/plugin-box v0.2026346.1918 h1:P6WIOj+g3qfuDRphvGhViNh9TlzTf7HVq0lLnrdlNkM=
-github.com/opencharly/plugin-box/candy/plugin-box v0.2026346.1918/go.mod h1:F6F9vXNcze0h/r7L6cC686+8hTzqKAKA9Ye96JLxX78=
 github.com/opencharly/plugin-box/candy/plugin-box v0.2026347.105 h1:dasCLUm/8s5sCQtcQLbcwNgZUto9XUhDT0yixoeq57A=
 github.com/opencharly/plugin-box/candy/plugin-box v0.2026347.105/go.mod h1:BeydM9B6MpBnLLh2iyZ2+pAjngOWkkRyPBAchANxOPo=
 github.com/opencharly/plugin-build/candy/plugin-build v0.2026341.1228 h1:bRnn1j/0ibGT81xNV1OOaPzueL9S12sxAySeOkWqnGQ=
@@ -235,8 +233,8 @@ github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026341.1355 h1:YHdaf
 github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026341.1355/go.mod h1:ZiSuraJxIrSXemC33IO7AjJxWDSckVu/B4CKB4tM808=
 github.com/opencharly/plugin-package/candy/plugin-package v0.2026341.1414 h1:wej1AgtNzMQ2tDm1sZGJX5i8febYEgHuf8J/7T/WdLQ=
 github.com/opencharly/plugin-package/candy/plugin-package v0.2026341.1414/go.mod h1:6JCwlr9no2NCCQhl2UFIMLyFC75nYb1QR9OnM/ie5IU=
-github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026347.116 h1:nVZZVxvuu/jNta/6gBOVKV9TWQQiMOl/d+8RvGRXH0M=
-github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026347.116/go.mod h1:dshNc6xXA51gg5ISLQvUoQy0cdE5fB0kFHopmDqz1T4=
+github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026347.444 h1:RL9a1EePv8k4d/XM9b85cB8TH0WdyazmDo8xW97pTyE=
+github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026347.444/go.mod h1:dshNc6xXA51gg5ISLQvUoQy0cdE5fB0kFHopmDqz1T4=
 github.com/opencharly/plugin-port/candy/plugin-port v0.2026341.1620 h1:/0QizGKBnt0HVGUWWGJuGtA6wwGlpn7sm6YKLC3wNAg=
 github.com/opencharly/plugin-port/candy/plugin-port v0.2026341.1620/go.mod h1:gcIAIAcSAa7QlvgydYNy6/ZxktoZ99paKAcEZy/Rp1s=
 github.com/opencharly/plugin-preempt/candy/plugin-preempt v0.2026341.1425 h1:5ZpdxbhwdX4IDGovwpLav9KAYvgLjnMq9a+4rBQ5W70=
@@ -271,12 +269,8 @@ github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1330 h1:jSfzTSnYD
 github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1330/go.mod h1:HkB+PgJycDw1dhnPeBT8fA7htFzQaeSjgFK6k9XSl5o=
 github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026342.1532 h1:ou/Z7E+pMIdMEUO0lsY/va8+6c6V3JiSAcmUQBogZrM=
 github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026342.1532/go.mod h1:Ulx/Ts14VxzxdEYqgZKlBZCDPdrk89OIDYXiGUJrEts=
-github.com/opencharly/sdk v0.2026346.2258 h1:mmfgzGQwicvzRZJn5ys0kJeVtMYSSO7jha7jVKC1oNk=
-github.com/opencharly/sdk v0.2026346.2258/go.mod h1:syOeHwh48rgfw/kiBF4PTBc6jhXdX08zmjBzzsdhiz4=
 github.com/opencharly/sdk v0.2026347.135 h1:9HqwJ3ZMJepBd8TSDVsT04067/cA7yemj65dQ5V+J7U=
 github.com/opencharly/sdk v0.2026347.135/go.mod h1:sd+KwdjWAUapOyMtsONVERNCEYSGjJXHEGin+5NjNF0=
-github.com/opencharly/spec v0.2026346.1019 h1:e5vVto4q68ng1f/QODagE8v1IrqKcGtxcb7MUIz5e4g=
-github.com/opencharly/spec v0.2026346.1019/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
 github.com/opencharly/spec v0.2026347.18 h1:HFoCt+h67NPvEkBcskFD3wsEPiJZzMuaPyjYmk0dqBg=
 github.com/opencharly/spec v0.2026347.18/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=
