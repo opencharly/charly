@@ -233,8 +233,8 @@ github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026341.1355 h1:YHdaf
 github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026341.1355/go.mod h1:ZiSuraJxIrSXemC33IO7AjJxWDSckVu/B4CKB4tM808=
 github.com/opencharly/plugin-package/candy/plugin-package v0.2026341.1414 h1:wej1AgtNzMQ2tDm1sZGJX5i8febYEgHuf8J/7T/WdLQ=
 github.com/opencharly/plugin-package/candy/plugin-package v0.2026341.1414/go.mod h1:6JCwlr9no2NCCQhl2UFIMLyFC75nYb1QR9OnM/ie5IU=
-github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026347.19 h1:eg49TDf9XO/zKD7DmgKNns74lTZVr8tkQePhcUQGCzI=
-github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026347.19/go.mod h1:8URnFM3U7FAOJZbDovIErXV1vuldztURzdfFzUQMDR8=
+github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026347.116 h1:nVZZVxvuu/jNta/6gBOVKV9TWQQiMOl/d+8RvGRXH0M=
+github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026347.116/go.mod h1:dshNc6xXA51gg5ISLQvUoQy0cdE5fB0kFHopmDqz1T4=
 github.com/opencharly/plugin-port/candy/plugin-port v0.2026341.1620 h1:/0QizGKBnt0HVGUWWGJuGtA6wwGlpn7sm6YKLC3wNAg=
 github.com/opencharly/plugin-port/candy/plugin-port v0.2026341.1620/go.mod h1:gcIAIAcSAa7QlvgydYNy6/ZxktoZ99paKAcEZy/Rp1s=
 github.com/opencharly/plugin-preempt/candy/plugin-preempt v0.2026341.1425 h1:5ZpdxbhwdX4IDGovwpLav9KAYvgLjnMq9a+4rBQ5W70=
@@ -269,8 +269,8 @@ github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1330 h1:jSfzTSnYD
 github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1330/go.mod h1:HkB+PgJycDw1dhnPeBT8fA7htFzQaeSjgFK6k9XSl5o=
 github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026342.1532 h1:ou/Z7E+pMIdMEUO0lsY/va8+6c6V3JiSAcmUQBogZrM=
 github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026342.1532/go.mod h1:Ulx/Ts14VxzxdEYqgZKlBZCDPdrk89OIDYXiGUJrEts=
-github.com/opencharly/sdk v0.2026346.1523 h1:Vl+WJ1Hr04t2Fm3FFQO8cP2TtPerkBqluejNBhYPEJc=
-github.com/opencharly/sdk v0.2026346.1523/go.mod h1:syOeHwh48rgfw/kiBF4PTBc6jhXdX08zmjBzzsdhiz4=
+github.com/opencharly/sdk v0.2026346.2258 h1:mmfgzGQwicvzRZJn5ys0kJeVtMYSSO7jha7jVKC1oNk=
+github.com/opencharly/sdk v0.2026346.2258/go.mod h1:syOeHwh48rgfw/kiBF4PTBc6jhXdX08zmjBzzsdhiz4=
 github.com/opencharly/spec v0.2026346.1019 h1:e5vVto4q68ng1f/QODagE8v1IrqKcGtxcb7MUIz5e4g=
 github.com/opencharly/spec v0.2026346.1019/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=
