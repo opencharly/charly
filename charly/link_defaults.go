@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/opencharly/spec/spec"
@@ -371,13 +372,17 @@ func stripCandySourceDefault(pn *spec.ParsedNode) error {
 type defaultsIndex struct {
 	origin nodeScope
 	candy  nodeScope
+	// remote holds the candies composed by a remote reference (`@github.com/<owner>/<repo>/…:<tag>`),
+	// keyed by the bare reference and filled on first use: they are not part of the project, so
+	// the index fetches each one the way the scan does.
+	remote nodeScope
 }
 
 // nodeScope maps a node name to its parsed source within one reference scope.
 type nodeScope map[string]*spec.ParsedNode
 
 func buildDefaultsIndex(lp *spec.LoadedProject) defaultsIndex {
-	idx := defaultsIndex{origin: nodeScope{}, candy: nodeScope{}}
+	idx := defaultsIndex{origin: nodeScope{}, candy: nodeScope{}, remote: nodeScope{}}
 	add := func(n *spec.ParsedNode) {
 		if n == nil || n.Name == "" {
 			return
@@ -461,7 +466,11 @@ func resolveNodeDefaults(pn *spec.ParsedNode, idx defaultsIndex, docStep, ancest
 			def = mergeDefaultStep(def, docStep)
 		}
 		if origin != "" {
-			for _, step := range originDefaultSteps(origin, idx, 0, map[*spec.ParsedNode]bool{}) {
+			steps, err := originDefaultSteps(origin, idx, 0, map[*spec.ParsedNode]bool{})
+			if err != nil {
+				return fmt.Errorf("%s: %w", pn.Name, err)
+			}
+			for _, step := range steps {
 				def = mergeDefaultStep(def, step)
 			}
 		}
@@ -568,17 +577,17 @@ func nodeOriginName(body map[string]any, idx defaultsIndex, self string) string 
 // later candy is nearer), then its own `default:` (DESIGN §14.5: the box's own default is more
 // specific than its candies). A non-box origin (a same-kind `from:` template) contributes no step
 // here — the loader's instance-inheritance path already merges its fields.
-func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) []any {
+func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) ([]any, error) {
 	if depth > maxDefaultChainDepth {
-		return nil
+		return nil, nil
 	}
 	node, ok := idx.origin[name]
 	if !ok || seen[node] {
-		return nil
+		return nil, nil
 	}
 	body, ok, err := decodeRawObject(node.Body)
 	if err != nil || !ok {
-		return nil
+		return nil, nil
 	}
 	seen[node] = true
 	if !isCandySource(node) {
@@ -586,56 +595,176 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spe
 		// loader's own instance path, which already merges the origin's fields; adding them again
 		// through the defaults chain would double-apply them and can violate a source⊻from
 		// exclusivity. Only a BOX origin contributes a `default:` step here (DESIGN §14.5).
-		return nil
+		return nil, nil
 	}
 	var steps []any
 	// The candies the box composes are the LEAST specific step of its origin (DESIGN §14.5 ranks
 	// the `from:` origin — the box's `default:`, walked through its base chain — above them).
 	for _, listKey := range []string{"candy", "require"} {
 		for _, ref := range stringList(body[listKey]) {
-			steps = append(steps, candyDefaultSteps(ref, idx, depth+1, seen)...)
+			cs, err := candyDefaultSteps(ref, idx, depth+1, seen)
+			if err != nil {
+				return nil, err
+			}
+			steps = append(steps, cs...)
 		}
 	}
 	// The base chain is part of the origin, so it outranks the composed candies; its own steps
 	// come back least-specific-first.
 	if base, ok := body["from"].(string); ok && base != "" {
 		for _, candidate := range []string{base, strings.SplitN(base, ":", 2)[0]} {
-			steps = append(steps, originDefaultSteps(candidate, idx, depth+1, seen)...)
+			bs, err := originDefaultSteps(candidate, idx, depth+1, seen)
+			if err != nil {
+				return nil, err
+			}
+			steps = append(steps, bs...)
 		}
 	}
 	// The box's own `default:` is the most specific step of its origin.
 	if d, ok := body[defaultKey]; ok && d != nil {
 		steps = append(steps, d)
 	}
-	return steps
+	return steps, nil
 }
 
 // candyDefaultSteps returns one layer candy's chain: the candies it composes (less specific), then
-// its own `default:`.
-func candyDefaultSteps(ref string, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) []any {
-	name := candyRefName(ref)
-	if name == "" || depth > maxDefaultChainDepth {
-		return nil
+// its own `default:`. A candy composed by a remote reference is read from its repository.
+func candyDefaultSteps(ref string, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) ([]any, error) {
+	if depth > maxDefaultChainDepth {
+		return nil, nil
 	}
-	node, ok := idx.candy[name]
-	if !ok || seen[node] {
-		return nil
+	node, err := idx.composedCandy(ref)
+	if err != nil || node == nil || seen[node] {
+		return nil, err
 	}
 	body, ok, err := decodeRawObject(node.Body)
 	if err != nil || !ok {
-		return nil
+		return nil, nil
 	}
 	seen[node] = true
 	var steps []any
 	for _, listKey := range []string{"candy", "require"} {
 		for _, r := range stringList(body[listKey]) {
-			steps = append(steps, candyDefaultSteps(r, idx, depth+1, seen)...)
+			cs, err := candyDefaultSteps(r, idx, depth+1, seen)
+			if err != nil {
+				return nil, err
+			}
+			steps = append(steps, cs...)
 		}
 	}
 	if d, ok := body[defaultKey]; ok && d != nil {
 		steps = append(steps, d)
 	}
-	return steps
+	return steps, nil
+}
+
+// composedCandy is the node a composition edge names, or nil when the project holds no such candy:
+// a remote reference is fetched (remoteCandy), and any other reference is looked up by its local
+// name among the project's candies.
+func (idx defaultsIndex) composedCandy(ref string) (*spec.ParsedNode, error) {
+	if spec.IsRemoteCandyRefString(ref) {
+		return idx.remoteCandy(ref)
+	}
+	name := candyRefName(ref)
+	if name == "" {
+		return nil, nil
+	}
+	return idx.candy[name], nil
+}
+
+// fetchRemoteRepo is the local directory of a remote repository at a version: the fetch the scan
+// and the plugin prescan make (CHARLY_REPO_OVERRIDE, the cache, a mutable ref's refresh). It is a
+// package var so a unit test resolves a reference to a fixture directory without a network.
+var fetchRemoteRepo = func(repoPath, version string) (string, error) {
+	return requireProjectLoader().EnsureRepoDownloaded(hostInProcCtx(), repoPath, version)
+}
+
+// remoteCandy fetches the candy a remote reference names and keeps it in the index under the bare
+// reference, so two remote candies whose references end in the same segment stay distinct. The
+// candy is read the way the scan reads it (loaderkit.ScanRemoteCandy): its manifest
+// `<repo>/<sub-path>/charly.yml` through the one candy-manifest parser, or — for a reference to the
+// root of a project repository, which provides every candy under its `candy/` directory — a node
+// composing each of those candies at the same version.
+func (idx defaultsIndex) remoteCandy(ref string) (*spec.ParsedNode, error) {
+	key := spec.BareCandyRef(ref)
+	if node, ok := idx.remote[key]; ok {
+		return node, nil
+	}
+	p := spec.ParseRemoteRef(ref)
+	dir, err := fetchRemoteRepo(p.RepoPath, p.Version)
+	if err != nil {
+		return nil, fmt.Errorf("candy %s: fetch: %w", ref, err)
+	}
+	var body any
+	if p.SubPath == "" {
+		if refs, ok := projectRepoCandyRefs(dir, p.RepoPath, p.Version); ok {
+			body = map[string]any{"candy": refs}
+		}
+	}
+	if body == nil {
+		if body, err = remoteManifestCandyBody(filepath.Join(dir, p.SubPath, spec.UnifiedFileName)); err != nil {
+			return nil, fmt.Errorf("candy %s: %w", ref, err)
+		}
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, fmt.Errorf("candy %s: %w", ref, err)
+	}
+	node := &spec.ParsedNode{Name: p.Name, Body: raw}
+	idx.remote[key] = node
+	return node, nil
+}
+
+// remoteManifestCandyBody is the authored body of the candy a manifest declares: the one
+// candy-manifest parser chooses the node (its first candy node), and the node's body is read as
+// written, so a `default:` reaches the chain with exactly the fields its author set.
+func remoteManifestCandyBody(path string) (any, error) {
+	ly, err := parseCandyYAML(path)
+	if err != nil {
+		return nil, err
+	}
+	if ly.Name == "" {
+		return map[string]any{}, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	node, _ := doc[ly.Name].(map[string]any)
+	body, ok := node["candy"]
+	if !ok {
+		return nil, fmt.Errorf("%s: no candy body under %q", path, ly.Name)
+	}
+	return body, nil
+}
+
+// projectRepoCandyRefs lists the candies a project repository provides — each `candy/<name>`
+// holding a manifest — as remote references at version, sorted; ok is false when the repository
+// has no `candy/` directory, so its root manifest is the candy.
+func projectRepoCandyRefs(dir, repoPath, version string) ([]string, bool) {
+	entries, err := os.ReadDir(filepath.Join(dir, "candy"))
+	if err != nil {
+		return nil, false
+	}
+	var refs []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, "candy", e.Name(), spec.UnifiedFileName)); err != nil {
+			continue
+		}
+		ref := "@" + repoPath + "/candy/" + e.Name()
+		if version != "" {
+			ref += ":" + version
+		}
+		refs = append(refs, ref)
+	}
+	return refs, true
 }
 
 // candyRefName is a candy reference's local name: a plain name as written, and for a pinned
