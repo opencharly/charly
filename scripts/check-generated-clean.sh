@@ -9,7 +9,8 @@
 # whether drift is fixable in this repository:
 #
 #   inconsistent  derived from TRACKED inputs — charly.yml's `compiled_plugins:`, the
-#                 go.mod pins, and the committed workspace. A diff therefore means THIS
+#                 go.mod pins, the committed workspace and the welded set in
+#                 scripts/host-command-plugins.txt. A diff therefore means THIS
 #                 CHECKOUT is internally inconsistent (a hand-edit, or a generator change
 #                 that was never regenerated). The remedy is to review and commit HERE, so
 #                 it is a hard failure.
@@ -48,6 +49,7 @@ set -euo pipefail
 CLASSES=(
   "inconsistent go.work"
   "inconsistent charly/plugins_generated.go"
+  "inconsistent charly/plugins_welded_refs_generated.go"
   "upstream charly/plugins_refs_generated.go"
 )
 

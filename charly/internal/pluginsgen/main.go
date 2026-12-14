@@ -64,12 +64,13 @@ func main() {
 	outWork := flag.String("gowork", "go.work", "generated go.work (relative to -root)")
 	outRefs := flag.String("outrefs", "charly/plugins_refs_generated.go", "generated word->candy-ref index (relative to -root)")
 	outDevWork := flag.String("gowork-dev", "go.work.dev", "dev workspace emitted when -dev-plugin is given (relative to -root); removed when it is not, so a stale one can never resolve a local tree for a later build")
+	outWelded := flag.String("outwelded", "charly/plugins_welded_refs_generated.go", "generated welded command word->pinned ref index (relative to -root)")
 	corpus := flag.String("corpus", "", "optional newline list of plugin repo paths (relative to -root) whose manifests are indexed; the org-wide plugin-* set. Empty => only the compiled_plugins corpus is indexed.")
 	var devs devPluginFlag
 	flag.Var(&devs, "dev-plugin", "build a compiled-in plugin from a LOCAL checkout instead of its pinned tag: <candy-name>=<repo-checkout> (repeatable). Dev builds only — see the package doc.")
 	flag.Parse()
 
-	if err := run(*root, *cfg, *outGo, *outWork, *outDevWork, *outRefs, *corpus, devs); err != nil {
+	if err := run(*root, *cfg, *outGo, *outWork, *outDevWork, *outRefs, *outWelded, *corpus, devs); err != nil {
 		fmt.Fprintf(os.Stderr, "pluginsgen: %v\n", err)
 		os.Exit(1)
 	}
@@ -105,8 +106,8 @@ func (f *devPluginFlag) Set(v string) error {
 	return nil
 }
 
-func run(root, cfg, outGo, outWork, outDevWork, outRefs, corpus string, devs []devPlugin) error {
-	genGo, genWork, genDevWork, genRefs, err := generate(root, cfg, corpus, devs)
+func run(root, cfg, outGo, outWork, outDevWork, outRefs, outWelded, corpus string, devs []devPlugin) error {
+	genGo, genWork, genDevWork, genRefs, genWelded, err := generate(root, cfg, corpus, devs)
 	if err != nil {
 		return err
 	}
@@ -118,6 +119,9 @@ func run(root, cfg, outGo, outWork, outDevWork, outRefs, corpus string, devs []d
 	}
 	if err := os.WriteFile(filepath.Join(root, outRefs), genRefs, 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", outRefs, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, outWelded), genWelded, 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", outWelded, err)
 	}
 	return writeDevWork(root, outDevWork, genDevWork)
 }
@@ -390,17 +394,17 @@ func writeDevOverrideSibling(root string, envPairs []string) error {
 // generate produces the byte content of plugins_generated.go + go.work from a
 // charly.yml's compiled_plugins: list, WITHOUT writing — so the reproducibility gate
 // (TestPluginsGenReproducible) can diff against the committed files.
-func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, genDevWork, genRefs []byte, err error) {
+func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, genDevWork, genRefs, genWelded []byte, err error) {
 	names, err := readCompiledPlugins(filepath.Join(root, cfg))
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	// devRoots: candy name -> local plugin repo checkout, for the compiled-in plugins a
 	// -dev-plugin override re-points. Empty (nil) on a plain build, which then takes every
 	// path below exactly as it did before.
 	devRoots, err := resolveDevPlugins(devs)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 
 	// pluginRepos: the repos whose manifests are indexed — the compiled_plugins: corpus
@@ -414,7 +418,7 @@ func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, g
 	// NO per-kind word->ref map of its own.
 	wordRefs, indexedRepos, err := collectWordRefs(names, repoList, devRoots)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 
 	// weldedRefs is the WELDED-command index: "word" -> the PINNED candy ref of the plugin
@@ -425,7 +429,7 @@ func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, g
 	// `charly <welded word>`: the word enters no grammar, so it dies as an unknown verb.
 	weldedRefs, err := buildWeldedCommandRefs(root, repoList, wordRefs, indexedRepos)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 
 	type entry struct {
@@ -444,7 +448,7 @@ func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, g
 		mod := "github.com/opencharly/" + name + "/candy/" + name
 		version, err := moduleVersion(filepath.Join(root, "charly", "go.mod"), mod)
 		if err != nil {
-			return nil, nil, nil, nil, fmt.Errorf("compiled plugin %q: %w", name, err)
+			return nil, nil, nil, nil, nil, fmt.Errorf("compiled plugin %q: %w", name, err)
 		}
 		// candyDir is where the plugin's OWN tree is read from: the local checkout a dev
 		// override names, else the repo fetched at the pinned tag via the SAME standalone fetch
@@ -460,16 +464,16 @@ func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, g
 			// the module proxy is the source the build consumes.
 			dir, err := moduleSourceDir(root, mod, version)
 			if err != nil {
-				return nil, nil, nil, nil, fmt.Errorf("compiled plugin %q: %w", name, err)
+				return nil, nil, nil, nil, nil, fmt.Errorf("compiled plugin %q: %w", name, err)
 			}
 			candyDir = dir
 		}
 		if err := requirePluginBlock(filepath.Join(candyDir, "charly.yml")); err != nil {
-			return nil, nil, nil, nil, fmt.Errorf("compiled plugin %q: %w", name, err)
+			return nil, nil, nil, nil, nil, fmt.Errorf("compiled plugin %q: %w", name, err)
 		}
 		shape, err := detectShape(candyDir)
 		if err != nil {
-			return nil, nil, nil, nil, fmt.Errorf("compiled plugin %q: %w", name, err)
+			return nil, nil, nil, nil, nil, fmt.Errorf("compiled plugin %q: %w", name, err)
 		}
 		entries = append(entries, entry{name: name, module: mod, alias: goAlias(name), shape: shape})
 	}
@@ -529,7 +533,7 @@ func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, g
 	// beside the tracked artefacts, and gitignored, so a dev build leaves the tracked tree
 	// byte-clean — which is exactly what the generated-clean guard exists to assert.
 	if err := writeDevOverrideSibling(root, envPairs); err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	// Declared, and EMPTY, on every build: the tracked artefact must not carry dev state, or the
 	// bootstrap's generated-clean guard is right to refuse the build whose tracked generated file
@@ -542,7 +546,7 @@ func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, g
 
 	formatted, err := format.Source(g.Bytes())
 	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("format generated go: %w\n%s", err, g.String())
+		return nil, nil, nil, nil, nil, fmt.Errorf("format generated go: %w\n%s", err, g.String())
 	}
 
 	// --- plugins_refs_generated.go — the word->candy-ref INDEX. A pure projection of the
@@ -567,38 +571,48 @@ func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, g
 		fmt.Fprintf(&r, "\t%q: %q,\n", w, wordRefs[w])
 	}
 	r.WriteString("}\n")
+	formattedRefs, err := format.Source(r.Bytes())
+	if err != nil {
+		return nil, nil, nil, nil, nil, fmt.Errorf("format generated refs: %w\n%s", err, r.String())
+	}
+
+	// --- plugins_welded_refs_generated.go ---
 	// weldedCommandRefs — the WELDED subset of the same word->ref fact, carrying its PIN.
 	// The welded plugins are NOT compiled in (they are the ones a native package bakes
 	// beside the binary), so on a build with no baked .providers manifest their words had
 	// no grammar entry and no resolver. This map is what makes them parseable and
-	// buildable-from-source there; the pins come from the welded set's own single source.
-	r.WriteString("\n")
-	r.WriteString("// weldedCommandRefs maps a WELDED top-level command word -> the PINNED candy ref of the\n")
-	r.WriteString("// plugin that serves it. The welded set is scripts/host-command-plugins.txt — the plugins\n")
-	r.WriteString("// every native package bakes beside the binary at /usr/lib/charly/plugins. A package\n")
-	r.WriteString("// install serves these words from those baked binaries; a dev/worktree build has none, so\n")
-	r.WriteString("// the word still enters the CLI grammar and the plugin is host-built from this ref on first\n")
-	r.WriteString("// use. A word a COMPILED-IN provider already serves is listed too — the registered\n")
-	r.WriteString("// provider wins it, so the source fallback is never reached for those.\n")
-	r.WriteString("var weldedCommandRefs = map[string]string{\n")
+	// buildable-from-source there; the pins come from the welded set's own single source. It is
+	// its own file because it derives from TRACKED inputs only, so drift in it is this checkout's
+	// own inconsistency, never an upstream move (scripts/check-generated-clean.sh).
+	var wr bytes.Buffer
+	wr.WriteString("// Code generated by charly/internal/pluginsgen (run by scripts/bootstrap-charly.sh). DO NOT EDIT.\n\n")
+	wr.WriteString("package main\n\n")
+	wr.WriteString("// weldedCommandRefs maps a WELDED top-level command word -> the PINNED candy ref of the\n")
+	wr.WriteString("// plugin that serves it. The welded set is scripts/host-command-plugins.txt — the plugins\n")
+	wr.WriteString("// every native package bakes beside the binary at /usr/lib/charly/plugins. A package\n")
+	wr.WriteString("// install serves these words from those baked binaries; a dev/worktree build has none, so\n")
+	wr.WriteString("// the word still enters the CLI grammar and the plugin is host-built from this ref on first\n")
+	wr.WriteString("// use. A word a COMPILED-IN provider already serves is listed too — the registered\n")
+	wr.WriteString("// provider wins it, so the source fallback is never reached for those.\n")
+	wr.WriteString("var weldedCommandRefs = map[string]string{\n")
 	weldedWords := make([]string, 0, len(weldedRefs))
 	for w := range weldedRefs {
 		weldedWords = append(weldedWords, w)
 	}
 	sort.Strings(weldedWords)
 	for _, w := range weldedWords {
-		fmt.Fprintf(&r, "\t%q: %q,\n", w, weldedRefs[w])
+		fmt.Fprintf(&wr, "\t%q: %q,\n", w, weldedRefs[w])
 	}
-	r.WriteString("}\n")
-	formattedRefs, err := format.Source(r.Bytes())
+	wr.WriteString("}\n")
+	formattedWelded, err := format.Source(wr.Bytes())
 	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("format generated refs: %w\n%s", err, r.String())
+		return nil, nil, nil, nil, nil, fmt.Errorf("format generated welded refs: %w\n%s", err, wr.String())
 	}
 
 	// --- go.work ---
 	goVer, err := readGoDirective(filepath.Join(root, "charly", "go.mod"))
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	var w bytes.Buffer
 	fmt.Fprintf(&w, "go %s\n\n", goVer)
@@ -612,7 +626,7 @@ func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, g
 	w.WriteString("use ./charly\n")
 
 	// --- go.work.dev — the DEV WORKSPACE, emitted ONLY when an override is active ---
-	return formatted, w.Bytes(), devWorkspace(goVer, devRoots), formattedRefs, nil
+	return formatted, w.Bytes(), devWorkspace(goVer, devRoots), formattedRefs, formattedWelded, nil
 }
 
 // resolveDevPlugins validates the -dev-plugin overrides against THIS build's compiled_plugins:

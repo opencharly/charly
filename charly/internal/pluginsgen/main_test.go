@@ -21,6 +21,7 @@ var (
 	generatedOnce    sync.Once
 	generatedGo      []byte
 	generatedWork    []byte
+	generatedWelded  []byte
 	generatedDevWork []byte
 	generatedErr     error
 )
@@ -28,11 +29,11 @@ var (
 // generatedPluginWiring returns the generated wiring for the repository's own tree. The
 // error is stored by the once and reported by the caller, never by the once body: a t.Fatal
 // inside sync.Once would blame whichever gate happened to run first and skip the other.
-func generatedPluginWiring(t *testing.T) (genGo, genWork []byte) {
+func generatedPluginWiring(t *testing.T) (genGo, genWork, genWelded []byte) {
 	t.Helper()
 	generatedOnce.Do(func() {
 		root := filepath.Join("..", "..", "..") // charly/internal/pluginsgen -> repo root
-		generatedGo, generatedWork, generatedDevWork, _, generatedErr =
+		generatedGo, generatedWork, generatedDevWork, _, generatedWelded, generatedErr =
 			generate(root, filepath.Join("charly", "charly.yml"), filepath.Join("charly", "plugin_corpus.txt"), nil)
 	})
 	if generatedErr != nil {
@@ -43,13 +44,14 @@ func generatedPluginWiring(t *testing.T) (genGo, genWork []byte) {
 	if generatedDevWork != nil {
 		t.Errorf("a plain generation produced a dev workspace (%d bytes) — it must exist only for a -dev-plugin build", len(generatedDevWork))
 	}
-	return generatedGo, generatedWork
+	return generatedGo, generatedWork, generatedWelded
 }
 
 // TestPluginsGenReproducible is the drift gate for the committed generated plugin files that
 // CAN be reproduced from TRACKED inputs: plugins_generated.go (from charly.yml's
-// `compiled_plugins:` + the go.mod pins, read at their immutable tags) and go.work (from the
-// go.mod go directive). It asserts those two match byte-for-byte, so it fails if someone
+// `compiled_plugins:` + the go.mod pins, read at their immutable tags), go.work (from the
+// go.mod go directive) and plugins_welded_refs_generated.go (from
+// scripts/host-command-plugins.txt). It asserts they match byte-for-byte, so it fails if someone
 // hand-edits one, or changes compiled_plugins without re-running
 // `scripts/bootstrap-charly.sh` (which runs pluginsgen). Mirrors spec.TestGenReproducible for
 // the CUE-gen path.
@@ -61,13 +63,14 @@ func generatedPluginWiring(t *testing.T) (genGo, genWork []byte) {
 // instead.
 func TestPluginsGenReproducible(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	genGo, genWork := generatedPluginWiring(t)
+	genGo, genWork, genWelded := generatedPluginWiring(t)
 	for _, tc := range []struct {
 		rel string
 		got []byte
 	}{
 		{filepath.Join("charly", "plugins_generated.go"), genGo},
 		{"go.work", genWork},
+		{filepath.Join("charly", "plugins_welded_refs_generated.go"), genWelded},
 	} {
 		committed, err := os.ReadFile(filepath.Join(root, tc.rel))
 		if err != nil {
@@ -334,7 +337,7 @@ func TestDevPluginOverrideReadsTheLocalTree(t *testing.T) {
 		"candy/plugin-fake/charly.yml": "plugin-fake:\n    candy:\n        plugin:\n            providers:\n                - check:local-only-word\n            source: github.com/opencharly/plugin-fake/candy/plugin-fake\n",
 	})
 
-	genGo, genWork, genDevWork, genRefs, err := generate(root, "charly/charly.yml", "", []devPlugin{{name: "plugin-fake", dir: local}})
+	genGo, genWork, genDevWork, genRefs, _, err := generate(root, "charly/charly.yml", "", []devPlugin{{name: "plugin-fake", dir: local}})
 	if err != nil {
 		t.Fatalf("generate with a dev override: %v", err)
 	}
