@@ -12,7 +12,7 @@ require (
 	github.com/opencharly/plugin-agentteams/candy/plugin-agentteams v0.2026338.925
 	github.com/opencharly/plugin-alias/candy/plugin-alias v0.2026341.1214
 	github.com/opencharly/plugin-authoring/candy/plugin-authoring v0.2026341.1558
-	github.com/opencharly/plugin-box/candy/plugin-box v0.2026347.105
+	github.com/opencharly/plugin-box/candy/plugin-box v0.2026348.427
 	github.com/opencharly/plugin-build/candy/plugin-build v0.2026341.1228
 	github.com/opencharly/plugin-builder/candy/plugin-builder v0.2026341.1224
 	github.com/opencharly/plugin-cache/candy/plugin-cache v0.2026341.1419
@@ -35,11 +35,11 @@ require (
 	github.com/opencharly/plugin-examplerunverb/candy/plugin-examplerunverb v0.2026341.1343
 	github.com/opencharly/plugin-feature/candy/plugin-feature v0.2026341.1247
 	github.com/opencharly/plugin-file/candy/plugin-file v0.2026341.1345
-	github.com/opencharly/plugin-fleet/candy/plugin-fleet v0.2026346.239
+	github.com/opencharly/plugin-fleet/candy/plugin-fleet v0.2026348.207
 	github.com/opencharly/plugin-gpu/candy/plugin-gpu v0.2026341.1418
 	github.com/opencharly/plugin-harness-kind/candy/plugin-harness-kind v0.2026341.1753
 	github.com/opencharly/plugin-http/candy/plugin-http v0.2026341.1247
-	github.com/opencharly/plugin-init/candy/plugin-init v0.2026341.1247
+	github.com/opencharly/plugin-init/candy/plugin-init v0.2026348.450
 	github.com/opencharly/plugin-installstep/candy/plugin-installstep v0.2026341.1220
 	github.com/opencharly/plugin-interface/candy/plugin-interface v0.2026341.1255
 	github.com/opencharly/plugin-k8sgen/candy/plugin-k8sgen v0.2026341.1251
@@ -51,7 +51,7 @@ require (
 	github.com/opencharly/plugin-oci/candy/plugin-oci v0.2026341.1437
 	github.com/opencharly/plugin-ollama/candy/plugin-ollama v0.2026341.1355
 	github.com/opencharly/plugin-package/candy/plugin-package v0.2026341.1414
-	github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026347.444
+	github.com/opencharly/plugin-pod/candy/plugin-pod v0.2026348.200
 	github.com/opencharly/plugin-port/candy/plugin-port v0.2026341.1620
 	github.com/opencharly/plugin-preempt/candy/plugin-preempt v0.2026341.1425
 	github.com/opencharly/plugin-process/candy/plugin-process v0.2026341.1300
@@ -67,8 +67,8 @@ require (
 	github.com/opencharly/plugin-tunnel/candy/plugin-tunnel v0.2026341.1314
 	github.com/opencharly/plugin-unix-group/candy/plugin-unix-group v0.2026341.1408
 	github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1330
-	github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026342.1532
-	github.com/opencharly/sdk v0.2026347.135
+	github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026348.137
+	github.com/opencharly/sdk v0.2026348.356
 	golang.org/x/term v0.45.0
 	google.golang.org/grpc v1.83.2
 	gopkg.in/yaml.v3 v3.0.1
@@ -142,7 +142,7 @@ require (
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect
 	github.com/oklog/run v1.1.0 // indirect
 	github.com/opencharly/plugin-task/candy/plugin-task v0.2026343.1635
-	github.com/opencharly/spec v0.2026347.18
+	github.com/opencharly/spec v0.2026348.342
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/protocolbuffers/txtpbfmt v0.0.0-20260217160748-a481f6a22f94 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect

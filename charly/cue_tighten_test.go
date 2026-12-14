@@ -135,10 +135,8 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 			candy(candyHead + candyPlan + "  provide: {endpoint: {web: {port: 0}}}\n"), true},
 		{"candy port list rejected", "candy",
 			candy(candyHead + candyPlan + "  port: [8080]\n"), true},
-		{"candy port_relay out-of-range rejected", "candy",
-			candy(candyHead + candyPlan + "  port_relay: [99999]\n"), true},
-		{"candy port_relay valid accepted", "candy",
-			candy(candyHead + candyPlan + "  port_relay: [8080]\n"), false},
+		{"candy port_relay rejected", "candy",
+			candy(candyHead + candyPlan + "  port_relay: [8080]\n"), true},
 		// --- cutover #9: candy engine enum (replaces validateEngineConfig candy enum) ---
 		{"candy engine bogus rejected", "candy",
 			candy(candyHead + candyPlan + "  engine: bogus\n"), true},
