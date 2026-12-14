@@ -105,14 +105,15 @@ func RegisterBuildVocabulary(dc *spec.DistroConfig) { candyVocab = spec.NewCandy
 // sdk/loaderkit so a plugin driving its own scan can parse manifests itself, and charly/ may not
 // import sdk/loaderkit (import purity), so core reaches it through the registered scanner. All core
 // supplies is the two host-side values the mechanism takes as parameters — the registry-derived
-// kind-recognition snapshot and the build vocabulary above.
+// kind-recognition snapshot and the build vocabulary above. The parse also returns each word the
+// manifest writes, with its line; core hands them through the seam and judges none of them.
 //
 // Clause B is NOT what keeps this here: the node-form branch's pn->buildCandy->pn decode trip is an
 // identity across the whole 324-manifest corpus — 321 node-form manifests plus all 3 error paths,
 // byte-identical — so the bootstrap-critical factory is never on this path.
 // buildCandy/candyIsImage are the loaderkit parsed-node routing, reached through this seam;
 // GENUINE clause-B consumers — the discovered-candy pre-check and foldCandyKind.
-func parseCandyYAML(path string) (*spec.CandyYAML, error) {
+func parseCandyYAML(path string) (*spec.Candy, []spec.WordUse, error) {
 	return requireCandyScanner().ParseCandyManifest(path, loaderThreaded(), candyVocab)
 }
 

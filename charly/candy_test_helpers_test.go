@@ -103,7 +103,6 @@ func rawTemplateMap[T any](m map[string]*T) map[string]json.RawMessage {
 	return out
 }
 
-func (a *testCandyReader) RelayPorts() []int { return a.m.PortRelayPorts }
 func (a *testCandyReader) RunOps() []spec.Op { return a.m.RunOps }
 func (a *testCandyReader) HasTasks() bool    { return len(a.m.RunOps) > 0 }
 func (a *testCandyReader) HasExtract() bool {

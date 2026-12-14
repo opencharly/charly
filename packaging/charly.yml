@@ -13,9 +13,9 @@ charly:
             path) need NOT bake it — the host copies `charly` in on demand
             (`EnsureCharlyInDeployVenue`; see `/charly-tools:charly`).
         candy:
-            - '@github.com/opencharly/pod-virtualization:v2026.338.0749'
+            - '@github.com/opencharly/pod-virtualization:v2026.347.0548'
             - '@github.com/opencharly/layer-gocryptfs:v2026.338.1038'
-            - '@github.com/opencharly/layer-socat:v2026.338.1006'
+            - '@github.com/opencharly/layer-socat:v2026.348.1102'
             # The four DETECTION-builders (pixi/npm/cargo/aur) are EXTERNAL out-of-process
             # plugins; the candy de-submodule cutover (Phase 4) deleted their in-repo dirs, so
             # they must be PINNED here for the connect path's pass-1 (the project's own candy
@@ -28,15 +28,15 @@ charly:
             # The example plugins the test fixtures + check beds host-build/connect by word ref —
             # pinned here (post-cutover) so the project closure vendors them and the lazy-connect
             # pass-1 finds them by word without a version-less remote fetch.
-            - '@github.com/opencharly/plugin-example-dispatch/candy/plugin-example-dispatch:v2026.338.0836'
+            - '@github.com/opencharly/plugin-example-dispatch/candy/plugin-example-dispatch:v2026.347.0552'
             - '@github.com/opencharly/plugin-example-bootstrap/candy/plugin-example-bootstrap:v2026.341.1244'
             - '@github.com/opencharly/plugin-example-command/candy/plugin-example-command:v2026.341.1238'
             - '@github.com/opencharly/plugin-example-deploy/candy/plugin-example-deploy:v2026.342.1354'
             - '@github.com/opencharly/plugin-example-external/candy/plugin-example-external:v2026.341.1711'
-            - '@github.com/opencharly/plugin-example-kind/candy/plugin-example-kind:v2026.338.0830'
+            - '@github.com/opencharly/plugin-example-kind/candy/plugin-example-kind:v2026.347.0452'
             - '@github.com/opencharly/plugin-example-step/candy/plugin-example-step:v2026.342.1708'
             - '@github.com/opencharly/plugin-example-stepkind/candy/plugin-example-stepkind:v2026.338.0950'
-            - '@github.com/opencharly/plugin-example-structkind/candy/plugin-example-structkind:v2026.338.0949'
+            - '@github.com/opencharly/plugin-example-structkind/candy/plugin-example-structkind:v2026.347.0552'
         distro:
             debian:
                 # tailscale is a mandatory charly dep but is NOT in Debian main, so the

@@ -39,7 +39,7 @@ const (
 	// shimUpstreamModule is the external module the shim re-exports. `source:` in the
 	// candy is identity metadata that is never fetched, so this go.mod require is the
 	// only thing that actually binds the shim to the upstream plugin.
-	shimUpstreamModule = "github.com/opencharly/plugin-generate-packages/candy/generate-packages"
+	shimUpstreamModule = "github.com/opencharly/plugin-generate-packages/candy/plugin-generate-packages"
 )
 
 // TestGeneratePackagesShim_DeclaresTheCommandWord proves the shim declares the command the

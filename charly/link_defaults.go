@@ -815,7 +815,7 @@ func composedRefs(entries []spec.CandyRefEntry, version string) []any {
 // candy-manifest parser chooses the node (its first candy node), and the node's body is read as
 // written, so a `default:` reaches the chain with exactly the fields its author set.
 func remoteManifestCandyBody(path string) (map[string]any, error) {
-	ly, err := parseCandyYAML(path)
+	ly, _, err := parseCandyYAML(path)
 	if err != nil {
 		return nil, err
 	}

@@ -48,6 +48,6 @@ func candyBodyGuardErr(body string) error {
 	if werr := os.WriteFile(path, []byte("candy:\n"+indented.String()), 0o644); werr != nil {
 		return werr
 	}
-	_, perr := parseCandyYAML(path)
+	_, _, perr := parseCandyYAML(path)
 	return perr
 }

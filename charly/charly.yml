@@ -1267,16 +1267,6 @@ supervisord:
         model: fragment_assembly
         header_file: templates/supervisord.header.conf
         fragment_dir: supervisor
-        relay_template: |
-            [program:relay-{{.Port}}]
-            command=/usr/local/bin/relay-wrapper {{.Port}}
-            autostart=true
-            autorestart=true
-            priority=1
-            startsecs=0
-            stdout_logfile=/dev/fd/1
-            stdout_logfile_maxbytes=0
-            redirect_stderr=true
         stage_name: supervisord-conf
         stage_header_copy: COPY templates/supervisord.header.conf /supervisor/00-header.conf
         stage_fragment_copy: COPY .build/{{.BoxName}}/{{.FragmentDir}}/{{.FileName}} /supervisor/{{.FileName}}
