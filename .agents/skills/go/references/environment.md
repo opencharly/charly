@@ -133,3 +133,9 @@ A worktree build stamps a version no release tag names, and a nested `charly` in
 `github.com/opencharly/charly` at that version. The bed delivers the committed checkout into the guest
 and writes `CHARLY_REPO_OVERRIDE` where the guest reads it (`check-local-vm`, step
 `guest-project-delivered`).
+
+## A form the change itself teaches is authored after the release
+
+The required `validate / config` check runs `charly box validate` with the latest released `charly`,
+not the pull request's build. An authored form that a change's own loader adds is written into
+`charly.yml` by a second pull request, after the release the first one makes.
