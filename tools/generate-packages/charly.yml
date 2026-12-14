@@ -18,7 +18,7 @@ generate-packages:
         plugin:
             providers:
                 - command:release-package
-            source: github.com/opencharly/plugin-generate-packages/candy/generate-packages
+            source: github.com/opencharly/plugin-generate-packages/candy/plugin-generate-packages
         plan:
             - # ADE check: build-context, and deliberately trivial — mirroring
               # candy/plugin-example-command, the reference template for an out-of-tree
