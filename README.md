@@ -2,7 +2,7 @@
 
 [![Docs](https://img.shields.io/badge/docs-opencharly.ai-blue)](https://opencharly.ai)
 
-**The Agentic DevOps Factory for you and your hive.**
+**The hive coding tool for you and your agents.**
 
 Describe a machine once, as a list of **candies** — one concern each. `charly` runs it as a
 container, a VM, a Kubernetes workload or a host install, and proves it on a throwaway copy before
@@ -18,7 +18,7 @@ candy carries with it. The rest are in the [vocabulary](#vocabulary) below.
 
 ---
 
-## What the factory makes
+## What charly does
 
 - **One recipe, six destinations.** The same candy list deploys to `pod`, `vm`, `local`,
   `kubernetes`, `kindcluster` and `kubevirt`. Moving a deploy is a keyword change, not a
