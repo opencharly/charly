@@ -1490,9 +1490,10 @@ check-local-vm:
     vm:
         from: eval-host-vm
         disposable: true
-        # Cap every check-bed VM: 2 vCPU / 2G RAM is sufficient for all beds.
+        # 2 vCPU / 4G: the guest-as-host step runs a nested `charly deploy add` that loads the whole
+        # charly project while the parent `check run` holds its own copy, which does not fit in 2G.
         cpu: 2
-        ram: 2G
+        ram: 4G
         lifecycle: dev
         description: >-
             Guest-as-host proof of the kind:local layer-application path via ShellExecutor + HostDeployTarget, run INSIDE the disposable eval-host-vm guest (off the user's workstation). Boots eval-host-vm, welds charly-dev (add_candy:[charly-dev] → copy: bin/charly), scps the pruned check-local project (check/eval-host-project/charly.yml alone — its candy closure is pinned by @github ref and resolved by the guest, as the sdk + spec contract modules already were) into the guest, then runs `charly --host charly-check-local-vm check run check-local`: the guest charly resolves the delivered project via CHARLY_PROJECT_DIR and applies check-local-layer to its OWN host: local (guest ShellExecutor + HostDeployTarget), dropping /etc/check-local-marker + the examplestep /tmp markers in the GUEST. ALSO the witness for the STEP DEPLOY-EXECUTE leg of external plugin execution (ExternalPluginStep → InvokeWithExecutor(OpExecute) over the E3b reverse channel): the guest builds the out-of-tree examplestep + deploy:local plugins in-guest (their go.mods resolve the sdk contract module from the module proxy at the pinned require version). exit 0 from the nested run proves the kind:local path end-to-end; every side-effect is confined to the disposable guest.
