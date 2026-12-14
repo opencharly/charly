@@ -197,6 +197,21 @@ jobs:
           xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/build-plugin.sh" < "$RUNNER_TEMP/plugins.txt"
           xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/providers-plugin.sh" < "$RUNNER_TEMP/plugins.txt"
           tar -czf charly-plugins-linux-amd64.tar.gz -C bin/plugins .
+      # A release must not ship a welded plugin the host refuses to load: every project
+      # command would carry its warning and lose its words.
+      - name: Load the welded plugins in a project; any load warning fails the release
+        if: env.SKIP != 'true'
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/load-check"; rm -rf "$d"; mkdir -p "$d/home"
+          printf 'repo: opencharly/charly\n' >"$d/charly.yml"
+          (cd "$d" && HOME="$d/home" CHARLY_PLUGIN_DIR="$GITHUB_WORKSPACE/bin/plugins" \
+            "$GITHUB_WORKSPACE/bin/charly-linux-amd64" box validate >load.log 2>&1) || { cat "$d/load.log"; exit 1; }
+          cat "$d/load.log"
+          if grep -q '^warning: baked plugin ' "$d/load.log"; then
+            echo "::error::a welded plugin warns at load" >&2
+            exit 1
+          fi
       - name: Build arm64 charly (cross-compile)
         if: env.SKIP != 'true'
         run: |
