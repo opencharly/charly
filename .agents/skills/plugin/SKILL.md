@@ -63,6 +63,12 @@ candy from three things this file already requires: the `plugin.providers` list,
   `charly/charly.yml`'s `compiled_plugins:`, so moving a plugin between placements updates its
   documentation automatically. Never write the placement into the description prose; it will
   drift the moment the list changes.
+- **A move of `source:` or of the module directory is a change for charly too.** charly commits
+  the word→provider index `pluginsgen` derives (`charly/plugins_refs_generated.go`), so after the
+  move it names a provider the corpus does not serve, and `TestPluginsRefsIndexSound` fails
+  every charly pull request. The producer's change names that index as a consumer, and charly
+  regenerates it (`scripts/bootstrap-charly.sh`) in its own pull request right after the
+  producer's tag.
 
 The same three declarations are how an OUT-OF-TREE plugin documents itself — the generator cannot
 reach a repo it does not have, so its author publishes from the identical surface.
