@@ -217,6 +217,8 @@ eval-host-vm:
                 # charly resolves it via CHARLY_PROJECT_DIR (`charly --host` strips -C, and
                 # `ssh host cmd` is non-interactive so /etc/environment — pam_env/UsePAM —
                 # is the ONLY channel that reaches it).
+                # The directory exists from first boot: every guest charly run resolves it.
+                - "install -d -o arch -g arch /home/arch/eval-project"
                 - "echo 'CHARLY_PROJECT_DIR=/home/arch/eval-project' >> /etc/environment"
 charly-vm:
     vm:
