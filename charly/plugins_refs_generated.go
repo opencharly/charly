@@ -221,16 +221,16 @@ var pluginProviderRefs = map[string]string{
 // use. A word a COMPILED-IN provider already serves is listed too — the registered
 // provider wins it, so the source fallback is never reached for those.
 var weldedCommandRefs = map[string]string{
-	"candy":    "@github.com/opencharly/plugin-candy/candy/plugin-candy:v2026.242.0526",
-	"clean":    "@github.com/opencharly/plugin-clean/candy/plugin-clean:v2026.261.0029",
-	"doctor":   "@github.com/opencharly/plugin-doctor/candy/plugin-doctor:v2026.261.0030",
-	"feature":  "@github.com/opencharly/plugin-feature/candy/plugin-feature:v2026.261.0008",
-	"mcp":      "@github.com/opencharly/plugin-mcp/candy/plugin-mcp:v2026.250.0721",
-	"pipeline": "@github.com/opencharly/plugin-pipeline/candy/plugin-pipeline:v2026.251.2226",
-	"preempt":  "@github.com/opencharly/plugin-preempt/candy/plugin-preempt:v2026.261.0030",
-	"review":   "@github.com/opencharly/plugin-review/candy/plugin-review:v2026.345.2240",
-	"secrets":  "@github.com/opencharly/plugin-secrets/candy/plugin-secrets:v2026.242.0530",
-	"settings": "@github.com/opencharly/plugin-settings/candy/plugin-settings:v2026.242.0532",
-	"udev":     "@github.com/opencharly/plugin-udev/candy/plugin-udev:v2026.242.0532",
-	"vm":       "@github.com/opencharly/plugin-vm/candy/plugin-vm:v2026.261.0009",
+	"candy":    "@github.com/opencharly/plugin-candy/candy/plugin-candy:v2026.343.2159",
+	"clean":    "@github.com/opencharly/plugin-clean/candy/plugin-clean:v2026.346.1510",
+	"doctor":   "@github.com/opencharly/plugin-doctor/candy/plugin-doctor:v2026.341.1449",
+	"feature":  "@github.com/opencharly/plugin-feature/candy/plugin-feature:v2026.346.1521",
+	"mcp":      "@github.com/opencharly/plugin-mcp/candy/plugin-mcp:v2026.347.1126",
+	"pipeline": "@github.com/opencharly/plugin-pipeline/candy/plugin-pipeline:v2026.347.0251",
+	"preempt":  "@github.com/opencharly/plugin-preempt/candy/plugin-preempt:v2026.341.1425",
+	"review":   "@github.com/opencharly/plugin-review/candy/plugin-review:v2026.347.0328",
+	"secrets":  "@github.com/opencharly/plugin-secrets/candy/plugin-secrets:v2026.342.1731",
+	"settings": "@github.com/opencharly/plugin-settings/candy/plugin-settings:v2026.341.1609",
+	"udev":     "@github.com/opencharly/plugin-udev/candy/plugin-udev:v2026.345.1125",
+	"vm":       "@github.com/opencharly/plugin-vm/candy/plugin-vm:v2026.348.0137",
 }
