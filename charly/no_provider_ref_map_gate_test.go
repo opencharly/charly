@@ -31,7 +31,8 @@ func TestNoProviderRefMapInKernel(t *testing.T) {
 	allowExact := map[string]string{
 		// plugins_refs_generated.go IS the generated projection — the one legitimate home
 		// of the word→ref fact in the charly tree. It is regenerated, never hand-edited.
-		"plugins_refs_generated.go": "the GENERATED provider-ref index (pluginsgen output)",
+		"plugins_refs_generated.go":        "the GENERATED provider-ref index (pluginsgen output)",
+		"plugins_welded_refs_generated.go": "the GENERATED welded command index (pluginsgen output)",
 		// plugins_generated.go is the GENERATED compiled-in registration: it imports each
 		// compiled-in plugin candy's Go module path (the module path is a Go import, not a
 		// word→ref DATA table). Regenerated, never hand-edited.

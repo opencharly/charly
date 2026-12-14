@@ -38,6 +38,7 @@ var generatedCleanFiles = []string{
 	"go.work",
 	"go.work.sum",
 	"charly/plugins_generated.go",
+	"charly/plugins_welded_refs_generated.go",
 	"charly/plugins_refs_generated.go",
 }
 
@@ -133,6 +134,7 @@ func TestGeneratedCleanScriptClassifiesEveryRewrittenFile(t *testing.T) {
 	want := []string{
 		"inconsistent go.work",
 		"inconsistent charly/plugins_generated.go",
+		"inconsistent charly/plugins_welded_refs_generated.go",
 		"upstream charly/plugins_refs_generated.go",
 	}
 	if gotList := strings.TrimRight(got.stdout, "\n"); gotList != strings.Join(want, "\n") {
