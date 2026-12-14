@@ -278,7 +278,7 @@ charly-dev:
         candy:
             - pod-virtualization.virtualization
             - '@github.com/opencharly/layer-gocryptfs:v2026.338.1038'
-            - '@github.com/opencharly/layer-socat:v2026.338.1006'
+            - '@github.com/opencharly/layer-socat:v2026.348.1102'
             # The four DETECTION-builders (pixi/npm/cargo/aur) are EXTERNAL out-of-process
             # plugins; the candy de-submodule cutover (Phase 4) deleted their in-repo dirs, so
             # they must be PINNED here for the connect path's pass-1 (the project's own candy
@@ -2272,7 +2272,7 @@ check-feature-app:
             command-only candy/plugin-feature (no install content) so the bed exercises the
             externalized `charly feature` CLI host-side.
         candy:
-            - '@github.com/opencharly/plugin-feature/candy/plugin-feature:v2026.346.1521'
+            - '@github.com/opencharly/plugin-feature/candy/plugin-feature:v2026.348.1137'
 # =================================================================
 # check-agent-local — R10 witness for the agent de-type (Cutover E). The AI-CLI
 # grader catalog (kind:agent) is a plugin kind stored OPAQUELY; candy/plugin-agent's
@@ -2339,13 +2339,13 @@ check-commands-app:
             (K5) `charly reap-orphans` (candy/plugin-substrate's command:reap-orphans, alongside its
             existing kind:pod/vm/kubernetes/local substrate capabilities) host-side.
         candy:
-            - '@github.com/opencharly/plugin-clean/candy/plugin-clean:v2026.346.1510'
+            - '@github.com/opencharly/plugin-clean/candy/plugin-clean:v2026.348.1117'
             - '@github.com/opencharly/plugin-settings/candy/plugin-settings:v2026.341.1609'
             - '@github.com/opencharly/plugin-candy/candy/plugin-candy:v2026.343.2159'
             - '@github.com/opencharly/plugin-box/candy/plugin-box:v2026.348.0427'
             - '@github.com/opencharly/plugin-authoring/candy/plugin-authoring:v2026.341.1558'
             - '@github.com/opencharly/plugin-status/candy/plugin-status:v2026.347.1125'
-            - '@github.com/opencharly/plugin-substrate/candy/plugin-substrate:v2026.346.1539'
+            - '@github.com/opencharly/plugin-substrate/candy/plugin-substrate:v2026.348.1058'
 check-commands-local:
     local:
         from: check-commands-app

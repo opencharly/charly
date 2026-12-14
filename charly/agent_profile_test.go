@@ -22,7 +22,7 @@ func TestTerminalAgentCandiesExposeGeneratedProfiles(t *testing.T) {
 			t.Fatalf("%s: fetch %s@%s: %v", name, repo, tag, err)
 		}
 		manifest := filepath.Join(dir, "charly.yml")
-		candy, err := parseCandyYAML(manifest)
+		candy, _, err := parseCandyYAML(manifest)
 		if err != nil {
 			t.Fatalf("%s: parse %s: %v", name, manifest, err)
 		}
