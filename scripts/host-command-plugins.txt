@@ -20,31 +20,29 @@
 #
 # SINGLE-SDK COMPATIBILITY (R1): the shared charly-lib host (charlylib,
 # opencharly/sdk) links ONE SDK/spec across every listed plugin, so this set must
-# be mutually version-compatible — a plugin pinned against a removed SDK/spec
-# symbol (e.g. plugin-vm@v2026.240.2034 / plugin-preempt@v2026.239.1606's removed
-# spec.FleetNode) breaks the WHOLE host, where the old per-plugin binaries each
-# tolerated the skew. Keep the set in lockstep when bumping (opencharly/charly#605).
+# be mutually version-compatible: a plugin built against a symbol the linked
+# SDK/spec does not have breaks the whole host, where a per-plugin binary would
+# tolerate the skew.
 #
 # One `<name>@<tag>` per line; blank lines and `#` comments are ignored.
 #
-# The PIN is part of this file because the candy de-submodule cutover moved every
-# one of these into its own repo: the release workflow clones `opencharly/<name>`
-# at `<tag>` and builds `candy/<name>` from that checkout. charly/go.mod is NOT a
-# usable pin source here — it carries only 7 of the 10, because the three
-# command-only plugins (secrets, udev, mcp) are not compiled in and so have no
-# require line.
+# The PIN is part of this file because each plugin lives in its own repo: the
+# release workflow clones `opencharly/<name>` at `<tag>` and builds `candy/<name>`
+# from that checkout. charly/go.mod is not a usable pin source here: it requires
+# only the compiled-in ones, and secrets, udev, mcp, review and pipeline are
+# command-only, so they have no require line.
 #
 # Bump a pin the way any other ref is bumped: to a MERGED tag, never a branch.
-plugin-secrets@v2026.242.0530
-plugin-udev@v2026.242.0532
-plugin-preempt@v2026.261.0030
-plugin-feature@v2026.261.0008
-plugin-vm@v2026.261.0009
-plugin-doctor@v2026.261.0030
-plugin-clean@v2026.261.0029
-plugin-settings@v2026.242.0532
-plugin-candy@v2026.242.0526
-plugin-mcp@v2026.250.0721
+plugin-secrets@v2026.342.1731
+plugin-udev@v2026.345.1125
+plugin-preempt@v2026.341.1425
+plugin-feature@v2026.346.1521
+plugin-vm@v2026.348.0137
+plugin-doctor@v2026.341.1449
+plugin-clean@v2026.346.1510
+plugin-settings@v2026.341.1609
+plugin-candy@v2026.343.2159
+plugin-mcp@v2026.347.1126
 
-plugin-review@v2026.345.2240
-plugin-pipeline@v2026.251.2226
+plugin-review@v2026.347.0328
+plugin-pipeline@v2026.347.0251
