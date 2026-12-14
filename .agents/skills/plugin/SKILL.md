@@ -65,7 +65,7 @@ candy from three things this file already requires: the `plugin.providers` list,
   drift the moment the list changes.
 - **A move of `source:` or of the module directory is a change for charly too.** charly commits
   the word→provider index `pluginsgen` derives (`charly/plugins_refs_generated.go`), so after the
-  move it names a provider the corpus no longer serves, and `TestPluginsRefsIndexSound` fails
+  move it names a provider the corpus does not serve, and `TestPluginsRefsIndexSound` fails
   every charly pull request. The producer's change names that index as a consumer, and charly
   regenerates it (`scripts/bootstrap-charly.sh`) in its own pull request right after the
   producer's tag.
