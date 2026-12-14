@@ -46,8 +46,6 @@ import:
     - debian: '@github.com/opencharly/distro-debian:v2026.342.1614'
     - fedora: '@github.com/opencharly/distro-fedora:v2026.346.0819'
     - ubuntu: '@github.com/opencharly/distro-ubuntu:v2026.347.0801'
-    # The VM stack the charly-dev candy composes, named `pod-virtualization.virtualization`.
-    - pod-virtualization: '@github.com/opencharly/pod-virtualization:v2026.347.0548'
     # The `vm:` substrate. check-sidecar-pod declares a deploy-level VM member
     # (`from: eval-vm`) and BringUpMembers dispatches `deploy add` for it, so the
     # project that hosts the bed must compose plugin-deploy-vm or the member
@@ -276,7 +274,7 @@ charly-dev:
             sync step: the candy reads the build output directly. The binary is gitignored,
             so this candy is inherently checkout-bound and has no meaningful remote form.
         candy:
-            - pod-virtualization.virtualization
+            - '@github.com/opencharly/pod-virtualization:v2026.347.0548'
             - '@github.com/opencharly/layer-gocryptfs:v2026.338.1038'
             - '@github.com/opencharly/layer-socat:v2026.348.1102'
             # The four DETECTION-builders (pixi/npm/cargo/aur) are EXTERNAL out-of-process
