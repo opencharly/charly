@@ -124,7 +124,6 @@ var pluginProviderRefs = map[string]string{
 	"kind:task":                "github.com/opencharly/plugin-task/candy/plugin-task",
 	"kind:theme":               "github.com/opencharly/plugin-desktop-kind/candy/plugin-desktop-kind",
 	"kind:vm":                  "github.com/opencharly/plugin-substrate/candy/plugin-substrate",
-	"kind:volume":              "github.com/opencharly/plugin-substrate/candy/plugin-substrate",
 	"loader:loader":            "github.com/opencharly/plugin-loader/candy/plugin-loader",
 	"refs:refs":                "github.com/opencharly/plugin-refs/candy/plugin-refs",
 	"step:builder":             "github.com/opencharly/plugin-installstep/candy/plugin-installstep",
