@@ -1,3 +1,6 @@
+# The VM stack composed below, named `pod-virtualization.virtualization`.
+import:
+    - pod-virtualization: '@github.com/opencharly/pod-virtualization:v2026.347.0548'
 charly:
     candy:
         description: |
@@ -13,7 +16,7 @@ charly:
             path) need NOT bake it — the host copies `charly` in on demand
             (`EnsureCharlyInDeployVenue`; see `/charly-tools:charly`).
         candy:
-            - '@github.com/opencharly/pod-virtualization:v2026.338.0749'
+            - pod-virtualization.virtualization
             - '@github.com/opencharly/layer-gocryptfs:v2026.338.1038'
             - '@github.com/opencharly/layer-socat:v2026.338.1006'
             # The four DETECTION-builders (pixi/npm/cargo/aur) are EXTERNAL out-of-process

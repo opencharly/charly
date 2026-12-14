@@ -126,3 +126,10 @@ watching the word stop resolving.
 
 Both arms need the flag. Without it, arm 2 still succeeds — the baked binary answers once the
 project candy is gone — so the removal would tell you nothing.
+
+## A check bed whose guest runs the build under test
+
+A worktree build stamps a version no release tag names, and a nested `charly` in a guest fetches
+`github.com/opencharly/charly` at that version. The bed delivers the committed checkout into the guest
+and writes `CHARLY_REPO_OVERRIDE` where the guest reads it (`check-local-vm`, step
+`guest-project-delivered`).

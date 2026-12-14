@@ -285,10 +285,16 @@ github.com/opencharly/sdk v0.2026347.135 h1:9HqwJ3ZMJepBd8TSDVsT04067/cA7yemj65d
 github.com/opencharly/sdk v0.2026347.135/go.mod h1:sd+KwdjWAUapOyMtsONVERNCEYSGjJXHEGin+5NjNF0=
 github.com/opencharly/sdk v0.2026348.356 h1:A4PPlCvzve9dqtV3h5OPmaex90RZNj62i88kPnVq2f8=
 github.com/opencharly/sdk v0.2026348.356/go.mod h1:pL8r+/Wq37S/P1wW+up6tLqcNqk71t/LweG4qkWzHI0=
+github.com/opencharly/sdk v0.2026348.646 h1:kJA99PpD5uP5vVVj5MWrcE34MbvkMG7wbpLhlk0BWzY=
+github.com/opencharly/sdk v0.2026348.646/go.mod h1:pL8r+/Wq37S/P1wW+up6tLqcNqk71t/LweG4qkWzHI0=
+github.com/opencharly/sdk v0.2026348.728 h1:L24UBQcv/lzCjYrN6xYJj/xj6T5GO51J+SsVtEyEbsA=
+github.com/opencharly/sdk v0.2026348.728/go.mod h1:pL8r+/Wq37S/P1wW+up6tLqcNqk71t/LweG4qkWzHI0=
 github.com/opencharly/spec v0.2026347.18 h1:HFoCt+h67NPvEkBcskFD3wsEPiJZzMuaPyjYmk0dqBg=
 github.com/opencharly/spec v0.2026347.18/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
 github.com/opencharly/spec v0.2026348.342 h1:bGlo85afKRdDovXBNaLDDkcAYP7lMP2bkTpzUQnMoOQ=
 github.com/opencharly/spec v0.2026348.342/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
+github.com/opencharly/spec v0.2026348.628 h1:N1dTINc4hQS2hVvjsUH57vkNngAXZp+wmOIbtOnYb2M=
+github.com/opencharly/spec v0.2026348.628/go.mod h1:VrjzjP2glMbDwP4JNm50OV0MraHFZnFKTl+bVlouoso=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=
 github.com/opencontainers/go-digest v1.0.0/go.mod h1:0JzlMkj0TRzQZfJkVvzbP0HBR3IKzErnv2BNG4W4MAM=
 github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJwooC2xJA040=

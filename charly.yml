@@ -46,6 +46,8 @@ import:
     - debian: '@github.com/opencharly/distro-debian:v2026.342.1614'
     - fedora: '@github.com/opencharly/distro-fedora:v2026.342.1347'
     - ubuntu: '@github.com/opencharly/distro-ubuntu:v2026.343.0214'
+    # The VM stack the charly-dev candy composes, named `pod-virtualization.virtualization`.
+    - pod-virtualization: '@github.com/opencharly/pod-virtualization:v2026.347.0548'
     # The `vm:` substrate. check-sidecar-pod declares a deploy-level VM member
     # (`from: eval-vm`) and BringUpMembers dispatches `deploy add` for it, so the
     # project that hosts the bed must compose plugin-deploy-vm or the member
@@ -274,7 +276,7 @@ charly-dev:
             sync step: the candy reads the build output directly. The binary is gitignored,
             so this candy is inherently checkout-bound and has no meaningful remote form.
         candy:
-            - '@github.com/opencharly/pod-virtualization:v2026.338.0749'
+            - pod-virtualization.virtualization
             - '@github.com/opencharly/layer-gocryptfs:v2026.338.1038'
             - '@github.com/opencharly/layer-socat:v2026.338.1006'
             # The four DETECTION-builders (pixi/npm/cargo/aur) are EXTERNAL out-of-process
@@ -506,6 +508,7 @@ check-k3s-vm:
         from: k3s-vm
         # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
         provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
+        publish: {k8s-api: {}}
         disposable: true
         # Cap every check-bed VM: 2 vCPU / 2G RAM is sufficient for all beds.
         cpu: 2
@@ -682,6 +685,7 @@ check-helm-vm:
         from: k3s-vm
         # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
         provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
+        publish: {k8s-api: {}}
         disposable: true
         # Cap every check-bed VM: 2 vCPU / 2G RAM is sufficient for all beds.
         cpu: 2
@@ -843,6 +847,7 @@ check-kubevirt-vm:
         from: k3s-vm
         # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
         provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
+        publish: {k8s-api: {}}
         disposable: true
         cpu: 2
         # 8G: a 4G node's ~3.8G allocatable cannot fit a 2G guest VMI alongside
@@ -952,6 +957,7 @@ check-kubevirt-operator:
         from: k3s-vm
         # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
         provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
+        publish: {k8s-api: {}}
         disposable: true
         cpu: 2
         ram: 4G
@@ -1142,6 +1148,7 @@ check-k8s-deploy:
         from: k3s-vm
         # the k3s API, provided and published by name (D-PUB-1); `vm create` realizes its host port
         provide: {endpoint: {k8s-api: {port: 6443, protocol: http}}}
+        publish: {k8s-api: {}}
         add_candy:
             - '@github.com/opencharly/vm-k3s-server:v2026.338.0814'
         env:
@@ -1498,7 +1505,7 @@ check-local-vm:
             allow_repo_changes: true
             allow_root_tasks: true
         plan:
-            - check: deliver the pruned check-local project into the eval-host-vm guest project dir (host-side scp over the managed charly-check-local-vm ssh alias — the domain is named after this DEPLOY, not the eval-host-vm entity; cwd = this project per main.go:734; neither the candy closure nor the sdk + spec contract modules are delivered — the guest resolves both from their pinned refs)
+            - check: deliver the pruned check-local project into the eval-host-vm guest project dir (host-side scp over the managed charly-check-local-vm ssh alias — the domain is named after this DEPLOY, not the eval-host-vm entity; cwd = this project per main.go:734; the candy closure and the sdk + spec contract modules are not delivered — the guest resolves both from their pinned refs — and the charly checkout is, for the build under test)
               id: guest-project-delivered
               context:
                 - runtime
@@ -1509,6 +1516,11 @@ check-local-vm:
                     set -euo pipefail
                     ssh charly-check-local-vm 'mkdir -p /home/arch/eval-project'
                     scp -q ./check/eval-host-project/charly.yml charly-check-local-vm:/home/arch/eval-project/charly.yml
+                    # The guest charly is the build under test, which no release tag names: serve
+                    # charly's repository from this checkout's committed tree (CHARLY_REPO_OVERRIDE).
+                    ssh charly-check-local-vm 'mkdir -p /home/arch/charly-src'
+                    git archive HEAD | ssh charly-check-local-vm 'tar -x -C /home/arch/charly-src'
+                    ssh charly-check-local-vm "echo CHARLY_REPO_OVERRIDE=github.com/opencharly/charly=/home/arch/charly-src | sudo tee -a /etc/environment >/dev/null"
             - check: run check-local host:local INSIDE the guest via `charly --host` — the guest charly resolves the delivered project via CHARLY_PROJECT_DIR and applies check-local-layer to its OWN host:local (guest ShellExecutor + HostDeployTarget), building the 2 out-of-tree plugins in-guest; exit 0 proves the kind:local path end-to-end off the user's workstation
               id: guest-as-host-check-local
               context:
