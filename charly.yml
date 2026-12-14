@@ -54,6 +54,8 @@ import:
     # the umbrella too. The release reads a VM's ssh port from its deployment's
     # recorded `ssh` publication (D-PUB-3).
     - vmdeploy: '@github.com/opencharly/plugin-deploy-vm:v2026.348.0512'
+    # The VM stack the charly-dev candy composes, named `pod-virtualization.virtualization`.
+    - pod-virtualization: '@github.com/opencharly/pod-virtualization:v2026.347.0548'
 # Main owns NO boxes after the 2026-06 box inversion — only the shared candy
 # library + the inline check/vm/local/kubernetes orchestration. Discover candies only.
 discover:
@@ -274,7 +276,7 @@ charly-dev:
             sync step: the candy reads the build output directly. The binary is gitignored,
             so this candy is inherently checkout-bound and has no meaningful remote form.
         candy:
-            - '@github.com/opencharly/pod-virtualization:v2026.347.0548'
+            - pod-virtualization.virtualization
             - '@github.com/opencharly/layer-gocryptfs:v2026.338.1038'
             - '@github.com/opencharly/layer-socat:v2026.348.1102'
             # The four DETECTION-builders (pixi/npm/cargo/aur) are EXTERNAL out-of-process
