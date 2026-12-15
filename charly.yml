@@ -3438,7 +3438,7 @@ check-r10-two-vm-fail:
 # primary, stage: write) writes a marker ON ITS OWN VENUE; member B
 # (r10-stage-assertor, stage: assert) asserts it FROM THE HOST by dialling the
 # WRITER's resolved identity — the managed charly-check-r10-stage ssh alias the
-# writer VM's deploy writes into ~/.config/charly/ssh_config (the SAME identity
+# writer VM's deploy writes into the configuration root's managed ssh_config (the SAME identity
 # ${HOST:check-r10-stage:22} resolves to via resolveCheckEndpoint's ssh -L
 # forward). Stage groups execute in first-seen order: stage "write" drains
 # before stage "assert" starts, so the assert only ever runs AFTER the write
