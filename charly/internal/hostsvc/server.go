@@ -70,6 +70,9 @@ type Server struct {
 	Store *statestore.Store
 	// ScopeFor derives the state scope of the calling socket/plugin — never from a wire field.
 	ScopeFor func() *statestore.Scope
+	// Relay forwards a row the host does not serve itself to the key's owner (relay.go); core
+	// implements it over its registry and the D-ROLE-7 permission checks.
+	Relay Relay
 }
 
 type execInput struct {
