@@ -49,69 +49,7 @@ verb_primaries:
 # (the coexist path). "which plugins are in the binary" is a normal candy-inclusion
 # choice; a consumer overrides it by pointing pluginsgen at its own charly.yml.
 compiled_plugins:
-    - plugin-example
-    - plugin-example-external
-    - plugin-example-command
-    - plugin-example-bootstrap
-    - plugin-egress
-    - plugin-k8sgen
-    - plugin-gpu
-    - plugin-preempt
-    - plugin-enc
-    - plugin-port
-    - plugin-process
-    - plugin-interface
-    - plugin-addr
-    - plugin-dns
-    - plugin-examplerunverb
-    - plugin-matching
-    - plugin-http
-    - plugin-kernel-param
-    - plugin-mount
-    - plugin-user
-    - plugin-unix-group
-    - plugin-file
-    - plugin-command
-    - plugin-service
-    - plugin-package
     - plugin-init
-    - plugin-agent
-    - plugin-agent-pi
-    - plugin-builder
-    - plugin-distro
-    - plugin-resource
-    - plugin-sidecar
-    - plugin-substrate
-    - plugin-candy-kind
-    - plugin-harness-kind
-    - plugin-build
-    - plugin-installstep
-    - plugin-tunnel
-    - plugin-tmux
-    - plugin-migrate
-    - plugin-ssh
-    - plugin-cmd
-    - plugin-clean
-    - plugin-settings
-    - plugin-loader
-    - plugin-refs
-    - plugin-candy
-    - plugin-cache
-    - plugin-doctor
-    - plugin-feature
-    - plugin-vm
-    - plugin-fleet
-    - plugin-pod
-    - plugin-alias
-    - plugin-box
-    - plugin-authoring
-    - plugin-oci
-    - plugin-status
-    - plugin-check
-    - plugin-task
-    - plugin-agentteams
-    - plugin-dsh
-    - plugin-ollama
 # context_ignore_baseline — the built-in build-context ignore patterns (VCS/binary
 # excludes + cache-hygiene globs), formerly the Go var baselineContextIgnore. Read by
 # generate.go to emit .containerignore / .dockerignore; a project's
