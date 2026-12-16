@@ -358,9 +358,8 @@ func TestRunCliSubcommandWithoutADeadlineRunsToCompletion(t *testing.T) {
 
 // helperForegroundEnv is the environment of the helper process the foreground test starts under
 // script(1). The helper only hands a terminal to a shell script and reads no plugin schema, so
-// it skips TestMain's builtin plugin load: that load is seconds on an idle host and grows with
-// host load, which is what pushed the helper past a fixed deadline on a loaded CI runner
-// (opencharly/charly#1661).
+// it sets CHARLY_TEST_SKIP_BUILTIN_GATE=1 and skips TestMain's builtin plugin load: that load
+// takes seconds on an idle host and grows with host load, so a fixed deadline cannot bound it.
 func helperForegroundEnv() []string {
 	return append(os.Environ(),
 		"CHARLY_CLI_FOREGROUND_HELPER=1",
@@ -396,9 +395,8 @@ func helperForegroundRun(ctx context.Context) (string, error) {
 
 // helperForegroundWindow measures the helper path on this host — three healthy samples under
 // script(1) — and returns the slowest plus a named margin: four times the slowest, at least five
-// seconds. A constant window is what failed on a loaded runner (opencharly/charly#1661); this is
-// the rule the go skill states under "When it goes wrong": a timing test that reds only on a
-// loaded runner sizes its window to the host, never a constant raised until green.
+// seconds. It applies the go skill's rule ("When it goes wrong"): a timing test that reds only
+// on a loaded runner sizes its window to the host, never a constant raised until green.
 func helperForegroundWindow(t *testing.T) time.Duration {
 	t.Helper()
 	const (
