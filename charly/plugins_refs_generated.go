@@ -110,7 +110,7 @@ var pluginProviderRefs = map[string]string{
 	"kind:init":                "github.com/opencharly/plugin-init/candy/plugin-init",
 	"kind:kindcluster":         "github.com/opencharly/plugin-substrate/candy/plugin-substrate",
 	"kind:kubernetes":          "github.com/opencharly/plugin-substrate/candy/plugin-substrate",
-	"kind:kubevirt":            "github.com/opencharly/plugin-kubevirt/candy/plugin-kubevirt",
+	"kind:kubevirt":            "github.com/opencharly/plugin-substrate/candy/plugin-substrate",
 	"kind:local":               "github.com/opencharly/plugin-substrate/candy/plugin-substrate",
 	"kind:marketplace":         "github.com/opencharly/plugin-harness-kind/candy/plugin-harness-kind",
 	"kind:os":                  "github.com/opencharly/plugin-distro/candy/plugin-distro",
