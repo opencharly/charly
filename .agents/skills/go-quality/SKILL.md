@@ -26,8 +26,11 @@ when a `*.go` change is about to be committed.
    `references/audit-and-fixes.md`. `golangci-lint run` alone catches neither.
 2. **Never blanket `--fix`.** `golangci-lint run --fix` corrupts this tree (gocritic); only
    `gofmt -w .` is a safe blanket auto-fix. Detail in `references/audit-and-fixes.md`.
-3. **Measure with the configured run.** `golangci-lint run ./...` deduplicates across linters;
-   `--enable-only` surfaces phantom hits the real gate attributes elsewhere. See
+3. **Measure with the configured run, under the module's own Go.** `GOTOOLCHAIN=go$(sed -n
+   's/^go //p' go.mod) golangci-lint run ./...`: the module's `go` directive names the Go CI
+   installs, so the local gate type-checks what CI type-checks; a local `golangci-lint` built
+   with an older Go panics under a newer host Go. `golangci-lint run ./...` deduplicates across
+   linters; `--enable-only` surfaces phantom hits the real gate attributes elsewhere. See
    `references/audit-and-fixes.md`.
 4. **A mechanical repoint is proven by the compiler, never by the tool.** `gofmt -r` is not safe
    for composite-literal keys or shadowed locals; `go build`/`go vet` on the FULL final diff is
@@ -40,8 +43,9 @@ when a `*.go` change is about to be committed.
 
 ## The procedure
 
-1. **Run the audit** from `charly/` (where `go.mod` lives): `golangci-lint run ./...` (the
-   configured, uncapped set — the deterministic backbone), `gofmt -l .`, `go vet ./...`, and
+1. **Run the audit** from `charly/` (where `go.mod` lives) under the module's own Go:
+   `GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod) golangci-lint run ./...` (the configured,
+   uncapped set — the deterministic backbone), `gofmt -l .`, `go vet ./...`, and
    `gopls check $(go list -f '{{.Dir}}/*.go' ./...)` for the analyzer diagnostics the lint gate
    does not read. The toolchain table and the config (`charly/.golangci.yml`) are in
    `references/audit-and-fixes.md`.
@@ -58,6 +62,7 @@ when a `*.go` change is about to be committed.
 | Symptom | Cause | The ONE action |
 |---|---|---|
 | `syntax error: unexpected ...` after `--fix` | gocritic's autofixer writes its `{ ... }` snipped-body marker into the file | `git checkout -- charly/`, `go build ./...`; never `--fix` gocritic (`references/audit-and-fixes.md`) |
+| `golangci-lint` panics "file requires newer Go version" and CI is green | the binary was built with an older Go than the host's; the module names its own | run it with `GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)` from the module directory |
 | A linter reports 3 hits under `--enable-only` and 0 in the real gate | `--enable-only` disables the cross-linter dedup | trust the configured `golangci-lint run ./...` (`references/audit-and-fixes.md`) |
 | A repoint compiles yet a field key or a shadowed local is wrong | text/AST rewrite cannot tell a field key or a local from a bare type reference | the proactive collision scan + `go build`/`go vet` on the full final diff (`references/audit-and-fixes.md`) |
 | A `gocyclo` count on a flat config switch | complexity scores branching and a cohesive switch alike | `//nolint:gocyclo // <reason>` for the flat case, extract phases only for sequential orchestrators (`references/triage-and-cutovers.md`) |
