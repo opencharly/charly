@@ -84,12 +84,19 @@ compile.)
 
 ## A mirrored def follows the contract's shape at the pinned release
 
-**When** a plugin's served def carries the fields of a shape the contract defines — a distro's `boot:`
-mirroring spec's `#Boot`, a pod's mount mirroring `#Mount` — **Do** treat that shape as the contract's,
-not the plugin's: the def follows it at the release the plugin's module requires, and a contract release
-that adds, renames or retires a field is carried into the def in the same change that adopts that release.
-A retired field is dropped, never kept as an extra optional key. **Done when** a test compares the
-plugin's def against the contract's and fails on any field either side adds or drops.
+The contract has one home for its shapes: D-SCH-2 makes `spec` one CUE module and every plugin
+repository another, and a plugin package "imports the `spec` packages it uses and never copies a
+definition"; D-PAT-2 — "A definition has one home: nothing restates a definition another module
+owns" — and §10.3 links one instance from those modules by CUE imports.
+
+The shipped mechanism composes a plugin's schema as self-contained text instead, and the import-based
+composition §10.3 describes is what the schema mechanism moves to. Until a plugin's module imports the
+contract's packages, a def in it that carries the fields of a contract shape is a mirror, and the mirror
+follows that shape at the release the plugin pins: a contract release that adds, renames or retires a
+field is carried into the def in the same change that adopts that release, and a retired field is
+dropped, never kept as an extra optional key. **Done when** a test compares the plugin's def against the
+contract's and fails on any field either side adds or drops — the interim control that stands where the
+import does not exist yet, and that is deleted with the mirror when the imports replace it.
 
 Self-containment above is a COMPILATION property: the def references no base def, so it builds alone.
 Mirroring is a CONTENT property: the same fields, at the same release. Holding one without the other lets
