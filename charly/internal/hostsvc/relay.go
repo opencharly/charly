@@ -17,7 +17,7 @@ import (
 // row is the method-table row name ("resolve", "validate", …, "call"), key the registry key the
 // request's call header names (<role>:<word>), and payload the row's own opaque bytes. The reply
 // is the owner's opaque bytes for that row; an error is returned as the call's error.
-type Relay func(ctx context.Context, row, key string, payload []byte) ([]byte, error)
+type Relay func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error)
 
 // callKey reads the registry key from the request's call header (the #CallHeader JSON).
 func callKey(headerJSON []byte) (string, error) {
@@ -44,7 +44,7 @@ func (s *Server) relay(ctx context.Context, row string, headerJSON, payload []by
 	if err != nil {
 		return nil, err
 	}
-	return s.Relay(ctx, row, key, payload)
+	return s.Relay(ctx, row, key, payload, headerJSON)
 }
 
 // Validate forwards the `validate` row to the key's owner.

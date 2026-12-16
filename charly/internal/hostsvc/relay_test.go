@@ -11,7 +11,7 @@ import (
 func TestRelayForwardsTheRowAndKey(t *testing.T) {
 	var gotRow, gotKey string
 	var gotPayload []byte
-	s := &Server{Relay: func(_ context.Context, row, key string, payload []byte) ([]byte, error) {
+	s := &Server{Relay: func(_ context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 		gotRow, gotKey, gotPayload = row, key, payload
 		return []byte(`{"value":{"ok":true}}`), nil
 	}}
@@ -29,7 +29,7 @@ func TestRelayForwardsTheRowAndKey(t *testing.T) {
 }
 
 func TestRelayRefusesMissingHeaderKey(t *testing.T) {
-	s := &Server{Relay: func(context.Context, string, string, []byte) ([]byte, error) { return nil, nil }}
+	s := &Server{Relay: func(context.Context, string, string, []byte, []byte) ([]byte, error) { return nil, nil }}
 	if _, err := s.Call(context.Background(), &pb.CallInput{Call: []byte(`{}`)}); err == nil {
 		t.Fatal("a relay request with no call header was forwarded")
 	}
