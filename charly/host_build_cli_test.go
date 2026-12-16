@@ -356,11 +356,91 @@ func TestRunCliSubcommandWithoutADeadlineRunsToCompletion(t *testing.T) {
 	}
 }
 
+// helperForegroundEnv is the environment of the helper process the foreground test starts under
+// script(1). The helper only hands a terminal to a shell script and reads no plugin schema, so
+// it skips TestMain's builtin plugin load: that load is seconds on an idle host and grows with
+// host load, which is what pushed the helper past a fixed deadline on a loaded CI runner
+// (opencharly/charly#1661).
+func helperForegroundEnv() []string {
+	return append(os.Environ(),
+		"CHARLY_CLI_FOREGROUND_HELPER=1",
+		"CHARLY_TEST_SKIP_BUILTIN_GATE=1",
+	)
+}
+
+// helperForegroundCommand is the one re-exec under script(1) every use shares: the test binary
+// running only the helper arm, under the helper environment, reading "hello" from the terminal.
+func helperForegroundCommand(ctx context.Context) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "script", "-qec",
+		os.Args[0]+" -test.run '^TestRunCliSubcommandHandsTheForegroundTerminalToTheChild$' -test.v", "/dev/null")
+	cmd.Env = helperForegroundEnv()
+	cmd.Stdin = strings.NewReader("hello\n")
+	return cmd
+}
+
+// helperForegroundRun runs the helper once under ctx and returns its output (carriage returns
+// removed) and the error; a deadline kill names whether the helper ever started, so a red run
+// says how far it got.
+func helperForegroundRun(ctx context.Context) (string, error) {
+	out, err := helperForegroundCommand(ctx).CombinedOutput()
+	got := strings.ReplaceAll(string(out), "\r", "")
+	if err != nil {
+		progress := "the helper printed nothing"
+		if strings.Contains(got, "=== RUN") {
+			progress = "the helper started its test"
+		}
+		return got, fmt.Errorf("%w (%s)", err, progress)
+	}
+	return got, nil
+}
+
+// helperForegroundWindow measures the helper path on this host — three healthy samples under
+// script(1) — and returns the slowest plus a named margin: four times the slowest, at least five
+// seconds. A constant window is what failed on a loaded runner (opencharly/charly#1661); this is
+// the repository's rule for a test that bounds a subprocess with a deadline.
+func helperForegroundWindow(t *testing.T) time.Duration {
+	t.Helper()
+	const (
+		samples = 3
+		margin  = 4
+		floor   = 5 * time.Second
+	)
+	slowest := time.Duration(0)
+	for i := 0; i < samples; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		start := time.Now()
+		got, err := helperForegroundRun(ctx)
+		took := time.Since(start)
+		cancel()
+		if err != nil {
+			t.Fatalf("healthy sample %d failed after %s: %v\n%s", i+1, took, err, got)
+		}
+		if !strings.Contains(got, "got=hello") || !strings.Contains(got, `exit=0 error=""`) {
+			t.Fatalf("healthy sample %d: the helper did not answer got=hello exit=0\n%s", i+1, got)
+		}
+		if took > slowest {
+			slowest = took
+		}
+	}
+	window := slowest * margin
+	if window < floor {
+		window = floor
+	}
+	return window
+}
+
 // A call whose stdin is the host's foreground terminal hands its child the terminal: a child that
 // reads the terminal from a background process group would be stopped by SIGTTIN. The helper runs
 // under script(1), which gives it a controlling terminal, and the child reads one line from it.
 func TestRunCliSubcommandHandsTheForegroundTerminalToTheChild(t *testing.T) {
 	if os.Getenv("CHARLY_CLI_FOREGROUND_HELPER") == "1" {
+		if d := os.Getenv("CHARLY_CLI_FOREGROUND_HELPER_DELAY"); d != "" {
+			delay, err := time.ParseDuration(d)
+			if err != nil {
+				t.Fatalf("CHARLY_CLI_FOREGROUND_HELPER_DELAY: %v", err)
+			}
+			time.Sleep(delay)
+		}
 		child := writeShellHelper(t, `read x; echo "got=$x"`)
 		reply := runCliSubcommandWithIO(context.Background(), child, spec.CliRequest{Argv: []string{"shell", "web"}}, time.Second, os.Stdout, os.Stderr)
 		fmt.Printf("exit=%d error=%q\n", reply.ExitCode, reply.Error)
@@ -369,15 +449,29 @@ func TestRunCliSubcommandHandsTheForegroundTerminalToTheChild(t *testing.T) {
 	if _, err := exec.LookPath("script"); err != nil {
 		t.Skipf("script(1) unavailable: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	window := helperForegroundWindow(t)
+	ctx, cancel := context.WithTimeout(context.Background(), window)
 	defer cancel()
-	helper := exec.CommandContext(ctx, "script", "-qec",
-		os.Args[0]+" -test.run '^TestRunCliSubcommandHandsTheForegroundTerminalToTheChild$' -test.v", "/dev/null")
-	helper.Env = append(os.Environ(), "CHARLY_CLI_FOREGROUND_HELPER=1")
-	helper.Stdin = strings.NewReader("hello\n")
-	out, err := helper.CombinedOutput()
-	got := strings.ReplaceAll(string(out), "\r", "")
+	got, err := helperForegroundRun(ctx)
 	if err != nil || !strings.Contains(got, "got=hello") || !strings.Contains(got, `exit=0 error=""`) {
-		t.Fatalf("helper under a terminal: err=%v (ctx %v)\n%s", err, ctx.Err(), got)
+		t.Fatalf("helper under a terminal within the %s window derived from this host: err=%v (ctx %v)\n%s", window, err, ctx.Err(), got)
+	}
+}
+
+// The arm: a healthy helper delayed past a deliberately short window is killed by the deadline.
+// With the window derived from healthy samples and this arm firing when it is lowered below
+// them, a constant that is too short fails in this suite rather than on a loaded runner.
+func TestRunCliSubcommandForegroundDeadlineArm(t *testing.T) {
+	if _, err := exec.LookPath("script"); err != nil {
+		t.Skipf("script(1) unavailable: %v", err)
+	}
+	const window = time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), window)
+	defer cancel()
+	cmd := helperForegroundCommand(ctx)
+	cmd.Env = append(cmd.Env, "CHARLY_CLI_FOREGROUND_HELPER_DELAY=3s")
+	out, err := cmd.CombinedOutput()
+	if err == nil || ctx.Err() != context.DeadlineExceeded {
+		t.Fatalf("a helper delayed past the %s window was not killed by the deadline: err=%v ctx=%v\n%s", window, err, ctx.Err(), out)
 	}
 }
