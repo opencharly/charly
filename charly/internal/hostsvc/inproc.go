@@ -1,6 +1,6 @@
-package main
+package hostsvc
 
-// plugin_inproc_client.go — a pb.CharlyClient over a compiled-in plugin's pb.CharlyServer.
+// inproc.go — a pb.CharlyClient over a compiled-in plugin's pb.CharlyServer.
 //
 // A compiled-in plugin is registered as a pb.CharlyServer (the same value an out-of-process plugin
 // serves through transport.Main). The host speaks to every plugin through the one pb.CharlyClient
@@ -20,8 +20,8 @@ import (
 
 type inprocClient struct{ srv pb.CharlyServer }
 
-// newInProcClient wraps a compiled-in plugin's server as the client the host calls it through.
-func newInProcClient(srv pb.CharlyServer) pb.CharlyClient { return &inprocClient{srv: srv} }
+// NewInProcClient wraps a compiled-in plugin's server as the client the host calls it through.
+func NewInProcClient(srv pb.CharlyServer) pb.CharlyClient { return &inprocClient{srv: srv} }
 
 func (c *inprocClient) Validate(ctx context.Context, in *pb.ValidateInput, _ ...grpc.CallOption) (*pb.ValidateOutput, error) {
 	return c.srv.Validate(ctx, in)
