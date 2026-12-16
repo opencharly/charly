@@ -192,16 +192,6 @@ func registerPluginUnitSchema(name string, s PluginSchema) error {
 		if d.Err() != nil {
 			return fmt.Errorf("plugin %q: provides %s but its schema defines no %s: %w", name, key, def, d.Err())
 		}
-		// primary cross-check: a verb declaring a scalar-sugar primary must
-		// define that field in its served input def, or the shorthand would
-		// desugar to a key the closed def rejects.
-		if word, ok := strings.CutPrefix(key, string(ClassVerb)+":"); ok {
-			if prim, has := pluginPrimaryFor(word); has {
-				if !cueDefHasField(d, prim) {
-					return fmt.Errorf("plugin %q: verb %q declares primary %q but %s defines no such field", name, word, prim, def)
-				}
-			}
-		}
 	}
 	pluginSchemas.units = merged
 	pluginSchemas.srcSeen[s.CueSource] = true

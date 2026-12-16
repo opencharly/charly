@@ -11,7 +11,7 @@ import (
 // the release it declares, for the root manifest and for a flat import's; an entry without a
 // release is not fetched.
 func TestPrescanReadsDeclaredPluginsAtTheirRelease(t *testing.T) {
-	const word = "prescandeclaredverb"
+	const word = "prescandeclaredkind"
 	repo := t.TempDir()
 	candyDir := filepath.Join(repo, "candy", "plugin-declared")
 	if err := os.MkdirAll(candyDir, 0o755); err != nil {
@@ -19,13 +19,11 @@ func TestPrescanReadsDeclaredPluginsAtTheirRelease(t *testing.T) {
 	}
 	manifest := `plugin-declared:
     candy:
-        description: a prescan test plugin candy declaring a scalar-sugar primary.
+        description: a prescan test plugin candy declaring a kind word.
         plugin:
             source: github.com/opencharly/plugin-declared/candy/plugin-declared
             providers:
-                - verb:` + word + `
-            primary:
-                ` + word + `: method
+                - kind:` + word + `
 `
 	if err := os.WriteFile(filepath.Join(candyDir, "charly.yml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
@@ -59,7 +57,7 @@ plugin:
 	if !slices.Equal(fetched, want) {
 		t.Fatalf("fetched %v, want %v", fetched, want)
 	}
-	if _, ok := pluginPrimaries[word]; !ok {
-		t.Fatalf("the declared plugin's word %q was not registered", word)
+	if !isDeclaredExternalKind(word) {
+		t.Fatalf("the declared plugin's kind word %q was not registered", word)
 	}
 }

@@ -264,7 +264,6 @@ func loaderThreaded() spec.Threaded {
 		StructuralKinds:          map[string]bool{},
 		StructuralDeclaredFields: map[string]map[string]bool{},
 		DeployDeclaredFields:     map[string]map[string]bool{},
-		Primaries:                map[string]string{},
 		DeployTraits:             map[string]*spec.DeployTraits{},
 		ExternalDeploySubstrates: map[string]bool{},
 	}
@@ -348,9 +347,6 @@ func loaderThreaded() spec.Threaded {
 	// The DECLARED GATES: each recognized kind word's served CUE, so a loader-side fill resolves
 	// a plugin-owned body through the schema the SERVING plugin shipped (sdk 0.2026319.104).
 	t.KindGates = pluginSchemas.kindGates(t.Kinds)
-	for w, f := range snapshotPluginPrimaries() {
-		t.Primaries[w] = f
-	}
 	// K1-LOADER RELOCATION: snapshot each recognized kind/substrate word's DECLARED #DeployTraits
 	// (the SAME deployTraitsFor the loader's per-node descent stamp, loaderkit.StampFleetDescents, calls) so the
 	// venue-hop descent stamp reads DATA, never the registry. A word whose deployTraitsFor is nil

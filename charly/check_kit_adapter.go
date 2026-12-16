@@ -72,9 +72,6 @@ func (c hostCheckContext) Mode() spec.CheckRunMode { return c.h.cc.Mode() }
 type kitVerbAdapter struct {
 	builtinVerbBase
 	kv spec.CheckVerbProvider
-	// primary is the capability's declared scalar-sugar primary input field
-	// (ProvidedCapability.Primary), lifted from Describe at registration.
-	primary string
 }
 
 func (a kitVerbAdapter) Reserved() string { return a.kv.Reserved() }
@@ -189,14 +186,6 @@ func registerCompiledCheckVerb(kv spec.CheckVerbProvider, meta pb.PluginMetaServ
 		}
 	}
 	base := kitVerbAdapter{kv: kv}
-	// Thread the capability's declared scalar-sugar primary (mirrors
-	// buildUnitInProc's lift on the pb path, R3) so register()'s primaryCarrier
-	// hook registers it into the parse-time desugar.
-	for _, c := range caps.GetProvided() {
-		if ProviderClass(c.GetClass()) == ClassVerb && c.GetWord() == kv.Reserved() {
-			base.primary = c.GetPrimary()
-		}
-	}
 	var prov Provider = base
 	// A multi-role state-provision verb's kit verb also implements checkstep.ProvisionActor —
 	// register the act-aware variant so the act dispatch (resolveProvisionScript) resolves
@@ -215,8 +204,3 @@ func registerCompiledCheckVerb(kv spec.CheckVerbProvider, meta pb.PluginMetaServ
 		Schema:    PluginSchema{CueSource: cueSource, InputDefs: inputDefs},
 	})
 }
-
-// primaryInput implements primaryCarrier (the scalar-sugar primary) for the
-// kit-verb adapter family — the value receiver makes every embedding wrapper
-// (act / act-step) carry it too.
-func (a kitVerbAdapter) primaryInput() string { return a.primary }

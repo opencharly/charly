@@ -9,18 +9,10 @@ import (
 
 // A project's `import:` namespaces resolve to WHOLE PROJECTS — a distro repo, or the local
 // box/<name> submodule the ref maps to — and an imported box's beds author plugin-verb steps
-// exactly like the root file's do. The scalar shorthand (`cstream: status`) desugars at PARSE
-// time, before any provider can connect, from the primary the prescan registers.
+// exactly like the root file's do. The prescan registers the plugin words a project declares
+// at PARSE time, before any provider can connect.
 //
-// The prescan walked the root file and its `discover:` paths and NOT the imports, so a verb
-// used only by an imported box never had its primary registered. The result was an asymmetry
-// that reads as a broken bed when the bed is fine: the SAME manifest validated at exit 0 from
-// its own repo root (where it IS the root file) and failed composed into charly with
-//
-//	parse: node "check-cstream-pod": plan[29] plugin verb "cstream" takes a MAP input
-//	(it declares no primary field for the scalar shorthand)
-//
-// It took `charly box validate` on charly's own main to exit 1.
+// The prescan walks the root file and its `discover:` paths AND the imports.
 func TestPrescan_ImportedProjectManifestIsPrescanned(t *testing.T) {
 	dir := t.TempDir()
 	imported := filepath.Join(dir, "box", "somedistro")
@@ -64,7 +56,7 @@ func TestPrescan_ImportedProjectManifestIsPrescanned(t *testing.T) {
 // The parse reads an imported box from its LOCAL submodule checkout when one exists (a failing
 // box names box/<name>/charly.yml, not a cache dir). The prescan must read the SAME tree: the
 // gitlink and the import pin drift routinely, and prescanning the pinned cache would register
-// primaries from a different manifest than the one whose steps are about to be desugared.
+// words from a different manifest than the one about to be parsed.
 func TestResolveImportedProject_PrefersLocalCheckout(t *testing.T) {
 	dir := t.TempDir()
 	local := filepath.Join(dir, "box", "mydistro")

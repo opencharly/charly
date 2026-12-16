@@ -20,7 +20,7 @@ import (
 // `-count>1` (which the concurrency-stress gate `go test -race -count=N ./charly/...` needs).
 //
 // It restores ALL the state a plugin registration mutates: the registry (byKey/origins/closers)
-// AND the parse-time pluginPrimaries desugar table AND the process-wide plugin schema set
+// AND the process-wide plugin schema set
 // (pluginSchemas: sources/srcSeen/defOwners/inputDefs/unified) that a plugin serving an authored
 // input def fills via registerPluginUnitSchema. There are no per-substrate lifecycle/preresolve
 // sub-registries to snapshot: pluginDeployTarget reads gp.lifecycle/gp.preresolve directly off the

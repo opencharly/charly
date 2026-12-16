@@ -19,7 +19,7 @@ import (
 // capMeta is the shared capability metadata every Provider carries regardless of placement — the
 // fields + carrier methods that are identical for grpcProvider and inprocProvider. Both EMBED it,
 // so the carrier interfaces (spec.StepContractCarrier / spec.StructuralKindCarrier /
-// spec.ValidatingKindCarrier / spec.PhaseCarrier / primaryCarrier, plus the package-local
+// spec.ValidatingKindCarrier / spec.PhaseCarrier, plus the package-local
 // kindInputDefCarrier) are satisfied ONCE for both placements via method promotion. The carrier
 // interfaces + StepContract live in sdk/spec (K4-C relocation, provider_carriers.go) — an
 // interface with an unexported method can only be satisfied by a type in the SAME package as the
@@ -34,7 +34,6 @@ type capMeta struct {
 	validates        bool                     // set ONLY for a class:kind capability serving a deep ops.OpValidate check (F7/C8)
 	contents         bool                     // set ONLY for a class:kind capability serving ops.OpContent (owned content, M1)
 	phase            string                   // the plugin lifecycle phase (F9; sdk.Phase*, normalized — "" → runtime)
-	primary          string                   // set ONLY for a class:verb capability declaring a scalar-sugar primary input field
 	traits           *spec.DeployTraits       // set ONLY for a SUBSTRATE class:kind capability declaring #DeployTraits (P9); nil otherwise
 	cmdParent        string                   // set for a class:command capability NESTING under a parent command word (e.g. "box" for `charly box generate`), read from the DECLARED wire ProvidedCapability.command_parent; "" → a top-level command
 	subcmds          []climodel.CLISubcommand // set ONLY for a class:command capability declaring a subcommand catalog (F-CLI-NEST); empty → the flat pass-through holder
@@ -115,10 +114,6 @@ func (m capMeta) IsCandyKind() bool { return m.class == ClassKind && m.word == "
 // this capability in (F9; normalized, never empty).
 func (m capMeta) PluginPhase() string { return m.phase }
 
-// primaryInput implements primaryCarrier — a class:verb capability's declared scalar-sugar primary
-// input field (empty for every other capability).
-func (m capMeta) primaryInput() string { return m.primary }
-
 // DeclaredDeployTraits implements spec.DeployTraitsCarrier — a SUBSTRATE class:kind capability's
 // declared #DeployTraits (P9), nil for every other capability. deployTraitsFor reads it off the
 // registry so kit.StampDescent can stamp node.Descent BY TRAIT, never by kind-word switch.
@@ -130,7 +125,7 @@ func (m capMeta) DeclaredDeployTraits() *spec.DeployTraits { return m.traits }
 func (m capMeta) declaredSubcommands() []climodel.CLISubcommand { return m.subcmds }
 
 // buildCapMeta lifts one advertised pb.ProvidedCapability into the shared capMeta both provider
-// twins embed — the class/word plus the class-gated contract/structural/validates/phase/primary
+// twins embed — the class/word plus the class-gated contract/structural/validates/phase
 // flags, applied IDENTICALLY regardless of placement (R3). The caller (liftCapabilities) has
 // already validated the class + word are well-formed.
 func buildCapMeta(c *pb.ProvidedCapability) (capMeta, error) {
@@ -189,9 +184,6 @@ func buildCapMeta(c *pb.ProvidedCapability) (capMeta, error) {
 	}
 	// Every capability declares a lifecycle PHASE (F9; normalized, default runtime).
 	m.phase = phase.NormalizePhase(c.GetPhase())
-	if m.class == ClassVerb {
-		m.primary = c.GetPrimary()
-	}
 	// A class:command capability may DECLARE a one-level-deep subcommand catalog (F-CLI-NEST):
 	// collectExternalCommandPlugins builds a REAL nested Kong holder from it instead of the flat
 	// pass-through, and buildCLIModel synthesizes a "<word>.<name>" leaf per entry for MCP.
