@@ -3212,7 +3212,7 @@ check-retention-app:
         candy:
             - check-retention-fixture
 # =============================================================================
-# `charly box load` — the container-venue image-delivery verb (Factory unit 5).
+# `charly box load` — the container-venue image-delivery verb.
 # The fixture box is a pod that serves its own nested podman API socket; the bed
 # delivers a host image into THAT store and proves it landed there and nowhere
 # else. Without the verb this transfer has no charly-native form at all — the
