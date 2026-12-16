@@ -621,7 +621,7 @@ func isCandySource(pn *spec.ParsedNode) bool {
 // nodeOriginName returns the node a deploy's `from:` (or `image:`) names inside this project, or
 // "" when it names no project node (an OCI image reference, an absent field).
 func nodeOriginName(body map[string]any, idx defaultsIndex, self string) string {
-	for _, key := range []string{"from", "image"} {
+	for _, key := range []string{"from", "image", "base"} {
 		ref, ok := body[key].(string)
 		if !ok || ref == "" {
 			continue
@@ -637,6 +637,17 @@ func nodeOriginName(body map[string]any, idx defaultsIndex, self string) string 
 		}
 	}
 	return ""
+}
+
+// boxBaseName returns the name a box's base chain continues through: `from:` in the keyless form,
+// `base:` in the legacy wrapper form (`#Box.base`). One accessor, so both forms walk one chain.
+func boxBaseName(body map[string]any) (string, bool) {
+	for _, key := range []string{"from", "base"} {
+		if v, ok := body[key].(string); ok && v != "" {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 // originDefaultSteps returns the origin steps of name in least-specific-first order: for a box,
@@ -679,7 +690,7 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spe
 	}
 	// The base chain is part of the origin, so it outranks the composed candies; its own steps
 	// come back least-specific-first.
-	if base, ok := body["from"].(string); ok && base != "" {
+	if base, ok := boxBaseName(body); ok {
 		for _, candidate := range []string{base, strings.SplitN(base, ":", 2)[0]} {
 			bs, err := originDefaultSteps(candidate, scope, depth+1, seen)
 			if err != nil {
@@ -1005,7 +1016,7 @@ func walkCompositionNode(node *spec.ParsedNode, idx defaultsIndex, visit func(ma
 		return nil
 	}
 	visit(body)
-	for _, key := range []string{"from", "image"} {
+	for _, key := range []string{"from", "image", "base"} {
 		if next, ok := body[key].(string); ok {
 			base, scope := idx.originNode(next)
 			if err := walkCompositionNode(base, scope, visit, seen, depth+1); err != nil {

@@ -612,3 +612,34 @@ func TestLinkNodeDefaults_EntryDefaultCoversCandyNamedLikeItsBox(t *testing.T) {
 		t.Fatalf("publish = %v, want the candy's endpoint page expanded from the box's entry default", dn.Publish)
 	}
 }
+
+// TestLinkNodeDefaults_BaseBoxDefaultsReachDeployment pins opencharly/charly#1654: a deployment of
+// a box written `base: parent` receives the `default:` of the parent box's composed candy, because
+// the defaults chain walks the box's origin (`base:` in the legacy wrapper form, `from:` in the
+// keyless form) like any other.
+func TestLinkNodeDefaults_BaseBoxDefaultsReachDeployment(t *testing.T) {
+	uf := loadDefaultsFixture(t, `envcandy:
+  candy:
+    description: sets an env default
+    default:
+      update_gate: restart-only
+parentbox:
+  candy:
+    base: quay.io/fedora/fedora:43
+    candy:
+      - envcandy
+childbox:
+  candy:
+    base: parentbox
+mypod:
+  pod:
+    image: childbox
+`)
+	dn, ok := uf.Deploy["mypod"]
+	if !ok {
+		t.Fatalf("mypod not in Deploy: %v", uf.Deploy)
+	}
+	if dn.UpdateGate != gateRestart {
+		t.Fatalf("UpdateGate = %q, want the base box's candy default %q", dn.UpdateGate, gateRestart)
+	}
+}
