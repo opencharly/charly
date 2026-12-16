@@ -397,7 +397,8 @@ func helperForegroundRun(ctx context.Context) (string, error) {
 // helperForegroundWindow measures the helper path on this host — three healthy samples under
 // script(1) — and returns the slowest plus a named margin: four times the slowest, at least five
 // seconds. A constant window is what failed on a loaded runner (opencharly/charly#1661); this is
-// the repository's rule for a test that bounds a subprocess with a deadline.
+// the rule the go skill states under "When it goes wrong": a timing test that reds only on a
+// loaded runner sizes its window to the host, never a constant raised until green.
 func helperForegroundWindow(t *testing.T) time.Duration {
 	t.Helper()
 	const (
@@ -406,7 +407,7 @@ func helperForegroundWindow(t *testing.T) time.Duration {
 		floor   = 5 * time.Second
 	)
 	slowest := time.Duration(0)
-	for i := 0; i < samples; i++ {
+	for i := range samples {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		start := time.Now()
 		got, err := helperForegroundRun(ctx)
@@ -418,14 +419,11 @@ func helperForegroundWindow(t *testing.T) time.Duration {
 		if !strings.Contains(got, "got=hello") || !strings.Contains(got, `exit=0 error=""`) {
 			t.Fatalf("healthy sample %d: the helper did not answer got=hello exit=0\n%s", i+1, got)
 		}
-		if took > slowest {
-			slowest = took
-		}
+		t.Logf("healthy sample %d: %s", i+1, took)
+		slowest = max(slowest, took)
 	}
-	window := slowest * margin
-	if window < floor {
-		window = floor
-	}
+	window := max(slowest*margin, floor)
+	t.Logf("window: %s (slowest %s x %d, floor %s)", window, slowest, margin, floor)
 	return window
 }
 
