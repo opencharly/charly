@@ -82,6 +82,20 @@ The host's `base & plugin` splice therefore exists to detect a def-name **collis
 resolve base references. (`TestExternalSchemaSelfContained` proves a base-referencing schema fails a standalone
 compile.)
 
+## A mirrored def follows the contract's shape at the pinned release
+
+**When** a plugin's served def carries the fields of a shape the contract defines — a distro's `boot:`
+mirroring spec's `#Boot`, a pod's mount mirroring `#Mount` — **Do** treat that shape as the contract's,
+not the plugin's: the def follows it at the release the plugin's module requires, and a contract release
+that adds, renames or retires a field is carried into the def in the same change that adopts that release.
+A retired field is dropped, never kept as an extra optional key. **Done when** a test compares the
+plugin's def against the contract's and fails on any field either side adds or drops.
+
+Self-containment above is a COMPILATION property: the def references no base def, so it builds alone.
+Mirroring is a CONTENT property: the same fields, at the same release. Holding one without the other lets
+a plugin accept an authored key the host rejects — the plugin's gate says yes, the host's splice says no,
+and nothing failed in between.
+
 ## A committed projection is the canonical pipeline's output
 
 `params/cue_types_gen.go` is generated, so the committed file must be exactly what the canonical
