@@ -68,16 +68,24 @@ func TestLocalTransport_ReadyTimeoutDefaultsToTheReadyBound(t *testing.T) {
 // answers Describe, which is precisely the state the issue found: host parked, child alive and idle,
 // no error, no summary.yml. Before the fix this call was still parked after 60s; now it fails FAST,
 // naming the plugin, its source, the phase and the bound.
+func stuckPluginTransport(bound time.Duration) *LocalTransport {
+	// The host starts a plugin with an empty environment (D-PROTO-2), so the wrapper sets the
+	// helper marker and the test binary's pinned build cache itself.
+	script := "GOCACHE=\"$1\"; export GOCACHE; " +
+		stuckPluginChildEnv + "=stuck-describe; export " + stuckPluginChildEnv + "; " +
+		"exec \"$0\" -test.run=TestConnectDeadlineHelperStuckPluginChild"
+	return &LocalTransport{
+		BinPath:      "/bin/sh",
+		Args:         []string{"-c", script, os.Args[0], os.Getenv("GOCACHE")},
+		ReadyTimeout: bound,
+	}
+}
+
 func TestConnectPluginReady_BoundsAStuckDescribe(t *testing.T) {
-	t.Setenv(stuckPluginChildEnv, "stuck-describe")
 	const bound = 5 * time.Second
 	start := time.Now()
 	unit, closer, err := connectPluginReady(
-		&LocalTransport{
-			BinPath:      os.Args[0],
-			Args:         []string{"-test.run=TestConnectDeadlineHelperStuckPluginChild"},
-			ReadyTimeout: bound,
-		},
+		stuckPluginTransport(bound),
 		"plugin-kube", "github.com/opencharly/plugin-kube")
 	elapsed := time.Since(start)
 	if err == nil {
@@ -116,7 +124,6 @@ func TestConnectPluginReady_BoundsAStuckDescribe(t *testing.T) {
 // caller's context instead of replacing it: a caller that cancels must abort the readiness read
 // immediately, and the bound must not then claim the timeout as its own.
 func TestConnectPluginReady_HonorsACallerCancellation(t *testing.T) {
-	t.Setenv(stuckPluginChildEnv, "stuck-describe")
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		time.Sleep(300 * time.Millisecond)
@@ -124,11 +131,7 @@ func TestConnectPluginReady_HonorsACallerCancellation(t *testing.T) {
 	}()
 	defer cancel()
 	start := time.Now()
-	_, _, err := (&LocalTransport{
-		BinPath:      os.Args[0],
-		Args:         []string{"-test.run=TestConnectDeadlineHelperStuckPluginChild"},
-		ReadyTimeout: 30 * time.Second, // far longer than the cancellation, so only the cancel can end it
-	}).Connect(ctx)
+	_, _, err := stuckPluginTransport(30 * time.Second).Connect(ctx)
 	elapsed := time.Since(start)
 	if err == nil {
 		t.Fatal("a cancelled connect returned no error")
