@@ -119,6 +119,33 @@ func TestConnectPluginReady_BoundsAStuckDescribe(t *testing.T) {
 	}
 }
 
+// TestConnectPluginReady_StartWaitIsNotBoundedByReadyTimeout proves a slow spawn is bounded by
+// the resolved readiness start bound, not the short describe readiness bound (the CI regression on
+// head 346d5e79: a loaded runner took >5s to exec the child, and the socket wait wrongly failed in
+// the start phase). The wrapper delays one second before serving; the describe read still uses the
+// 300ms ReadyTimeout and reports the describe phase.
+func TestConnectPluginReady_StartWaitIsNotBoundedByReadyTimeout(t *testing.T) {
+	const readBound = 300 * time.Millisecond
+	script := "sleep 1; GOCACHE=\"$1\"; export GOCACHE; " +
+		stuckPluginChildEnv + "=stuck-describe; export " + stuckPluginChildEnv + "; " +
+		"exec \"$0\" -test.run=TestConnectDeadlineHelperStuckPluginChild"
+	start := time.Now()
+	_, _, err := connectPluginReady(&LocalTransport{
+		BinPath:      "/bin/sh",
+		Args:         []string{"-c", script, os.Args[0], os.Getenv("GOCACHE")},
+		ReadyTimeout: readBound,
+	}, "plugin-kube", "github.com/opencharly/plugin-kube")
+	if err == nil {
+		t.Fatal("a stuck Describe returned no error")
+	}
+	if !strings.Contains(err.Error(), "describe phase") {
+		t.Fatalf("err = %v, want a describe-phase failure (the 1s spawn must not consume the %s describe bound)", err, readBound)
+	}
+	if elapsed := time.Since(start); elapsed < time.Second {
+		t.Fatalf("connect returned after %s, before the 1s delayed child could serve", elapsed)
+	}
+}
+
 // TestConnectPluginReady_HonorsACallerCancellation proves the transport bound COMPOSES with the
 // caller's context instead of replacing it: a caller that cancels must abort the readiness read
 // immediately, and the bound must not then claim the timeout as its own.

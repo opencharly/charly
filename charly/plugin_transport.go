@@ -41,7 +41,7 @@ func (t *InProcTransport) Connect(context.Context) (*PluginUnit, io.Closer, erro
 type LocalTransport struct {
 	BinPath string   // the plugin provider binary
 	Args    []string // serve args; default ["serve"]
-	// ReadyTimeout bounds the readiness connect + describe read. Zero → pluginReadyTimeout.
+	// ReadyTimeout bounds the describe readiness read. Zero → pluginReadyTimeout.
 	ReadyTimeout time.Duration
 	// Caller is the identity of the plugin this transport connects (D-PROTO-12).
 	Caller string
@@ -50,6 +50,15 @@ type LocalTransport struct {
 func (t *LocalTransport) readyTimeout() time.Duration {
 	if t.ReadyTimeout > 0 {
 		return t.ReadyTimeout
+	}
+	return pluginReadyTimeout
+}
+
+// startTimeout bounds the child spawn and socket listen (the start phase) with the resolved
+// readiness per_attempt, as the go-plugin spawn leg did.
+func (t *LocalTransport) startTimeout() time.Duration {
+	if d := loadedReadiness().PerAttempt; d > 0 {
+		return d
 	}
 	return pluginReadyTimeout
 }
@@ -98,7 +107,7 @@ func (t *LocalTransport) Connect(ctx context.Context) (*PluginUnit, io.Closer, e
 	_ = stdoutW.Close()
 	_ = stderrW.Close()
 	proc := startPluginProc(cmd)
-	unit, conn, err := connectAndDescribe(ctx, proc, pluginSock, t.readyTimeout())
+	unit, conn, err := connectAndDescribe(ctx, proc, pluginSock, t.startTimeout(), t.readyTimeout())
 	if err != nil {
 		proc.terminate(pluginTeardownGrace)
 		_ = os.Remove(pluginSock)
@@ -204,8 +213,8 @@ func processPid(cmd *exec.Cmd) int {
 
 // connectAndDescribe dials the plugin's CHARLY_PLUGIN_SOCKET and reads its capability manifest
 // (Describe). On any failure it returns the phase named for the bounded connect error.
-func connectAndDescribe(ctx context.Context, proc *pluginProc, pluginSock string, readTimeout time.Duration) (*PluginUnit, *transport.Conn, error) {
-	waitCtx, cancel := context.WithTimeout(ctx, readTimeout)
+func connectAndDescribe(ctx context.Context, proc *pluginProc, pluginSock string, startTimeout, readTimeout time.Duration) (*PluginUnit, *transport.Conn, error) {
+	waitCtx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	exitCtx, cancelExit := context.WithCancel(waitCtx)
 	defer cancelExit()

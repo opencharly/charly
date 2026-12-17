@@ -24,10 +24,9 @@ import (
 )
 
 const (
-	// pluginReadyTimeout bounds the socket connect and readiness READ a connect performs
-	// (describe → the plugin's capability manifest + CUE schema). Two minutes is ~three orders
-	// of magnitude above the healthy cost, so it only ever fires on a plugin that is genuinely
-	// not answering.
+	// pluginReadyTimeout bounds the readiness READ a connect performs (describe → the plugin's
+	// capability manifest + CUE schema). Two minutes is ~three orders of magnitude above the
+	// healthy cost, so it only ever fires on a plugin that is genuinely not answering.
 	pluginReadyTimeout = 2 * time.Minute
 
 	// pluginTeardownGrace bounds EACH half of a teardown: the shutdown RPC / SIGTERM wait and
@@ -94,7 +93,12 @@ func connectPluginReady(t PluginTransport, name, source string) (*PluginUnit, io
 // carries one (LocalTransport.readyTimeout), else the package default. The error names the bound
 // that ACTUALLY applied, so an overridden transport (the regression tests, or a future caller with
 // a tighter bound) is reported truthfully instead of being described with the default.
-func pluginConnectBound(t PluginTransport) time.Duration {
+func pluginConnectBound(t PluginTransport, phase string) time.Duration {
+	if phase == "start" {
+		if b, ok := t.(interface{ startTimeout() time.Duration }); ok {
+			return b.startTimeout()
+		}
+	}
 	if b, ok := t.(interface{ readyTimeout() time.Duration }); ok {
 		return b.readyTimeout()
 	}
@@ -108,7 +112,7 @@ func pluginConnectError(t PluginTransport, name, source string, err error) error
 	phase := pluginConnectPhase(err)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Errorf("plugin %s did not become ready within %s (%s phase, source %s): %w",
-			name, pluginConnectBound(t), phase, source, err)
+			name, pluginConnectBound(t, phase), phase, source, err)
 	}
 	return fmt.Errorf("plugin %s (%s phase, source %s): %w", name, phase, source, err)
 }
