@@ -76,19 +76,19 @@ func TestCandyKind_BothShapesByteEquivalent(t *testing.T) {
 }
 
 const IMG_DOC = "my-image:\n" +
-	"    candy:\n" +
-	"        base: fedora\n" +
-	"        candy:\n" +
-	"            - redis\n"
+	"    description: an image candy\n" +
+	"    from: fedora\n" +
+	"    require:\n" +
+	"        - redis\n"
 
 const LAYER_DOC = "my-layer:\n" +
-	"    candy:\n" +
-	"        description: a layer\n" +
-	"        package:\n" +
-	"            - git\n" +
-	"        plan:\n" +
-	"            - run: install a marker\n" +
-	"              command: \"true\"\n" +
-	"              run_as: root\n" +
-	"            - check: the marker exists\n" +
-	"              command: \"true\"\n"
+	"    description: a layer\n" +
+	"    package:\n" +
+	"        - git\n" +
+	"    step:\n" +
+	"        - run: install a marker\n" +
+	"          command: \"true\"\n" +
+	"          run_as: root\n" +
+	"          guard: {creates: /tmp/marker}\n" +
+	"        - check: the marker exists\n" +
+	"          command: \"true\"\n"
