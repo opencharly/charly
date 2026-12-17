@@ -21,9 +21,9 @@ func TestCollectReferencedPluginWords_Scoping(t *testing.T) {
 	// plugin's declared providers directly as []string — a candy's OWN Plugin: declaration plays no
 	// part in either, so the fixtures below carry only what each function actually reads.
 	stepPlugin := []string{"verb:examplestep"}
-	builderPlugin := []string{"builder:examplebuilder"}
+	builderPlugin := []string{"kind:examplebuilder"}
 	addedPlugin := []string{"verb:spice"}
-	deployPlugin := []string{"deploy:exampledeploy"}
+	deployPlugin := []string{"kind:exampledeploy"}
 	boxVerbPlugin := []string{"verb:boxverb"}
 	unrefdPlugin := []string{"verb:unusedverb"}
 
@@ -95,7 +95,7 @@ func TestCollectReferencedPluginWords_ClassAgnostic(t *testing.T) {
 		"consumer": testCandy("consumer", spec.CandyModel{Step: []spec.Step{{Check: "use shared", Verb: "shared"}}}, spec.CandyView{}),
 	}
 	refs := collectReferencedPluginWords(candies, nil, nil)
-	stepProvider := []string{"step:shared"}
+	stepProvider := []string{"verb:shared"}
 	if !pluginProvidesReferencedWord(stepProvider, refs) {
 		t.Fatalf("a word referenced in one class must select a plugin providing it in another (class-agnostic, no under-load)")
 	}

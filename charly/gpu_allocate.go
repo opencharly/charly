@@ -84,7 +84,9 @@ func gpuPrereqMissing(tokens []string, resources map[string]*spec.ResolvedResour
 // none/unreadable" contract, unchanged, with the one-warning-per-failure best-effort reporting
 // provider_invoke.go prescribes for a probe path that must never fail a deploy.
 func gatherResources() map[string]*spec.ResolvedResource {
-	ctx := hostInProcCtx()
-	rp := hostInvokeOr[spec.ResolvedProjectRequest, spec.ResolvedProject](ctx, ClassBuild, "project", opResolve, spec.ResolvedProjectRequest{}, "gather-resources")
-	return rp.Resources
+	uf, present, err := LoadUnified(".")
+	if err != nil || !present || uf == nil {
+		return nil
+	}
+	return resolveResources(uf)
 }

@@ -32,67 +32,15 @@ func TestReservedWordRegistry_KindsDispatchable(t *testing.T) {
 	}
 }
 
-// TestReservedWordRegistry_DeploySubstrates proves the F1 substrate-kind-plugin dispatch
-// seam under the OPEN deploy-provider model: the deploy provider set is the generated
-// provider-ref index (every deploy word a plugin in the corpus declares), NOT a closed
-// vocabulary and NOT an in-proc provider. The canonical substrates present in the corpus
-// (kindcluster, kubernetes, local, pod, vm) are served out-of-process by
-// candy/plugin-kube / candy/plugin-deploy-local / candy/plugin-deploy-pod
-// / candy/plugin-deploy-vm, whose providers register at plugin-load time; a plugin-ONLY word
-// (exampledeploy / examplelifecycle, declared by the example plugins and NOT in
-// spec.ResourceKinds) is a first-class deploy substrate too — that is what "anyone can create
-// any kind of plugin with zero core changes" means: no bijection gate validates deploy
-// providers against the closed spec.ResourceKinds vocabulary.
-//
-// `kubevirt` IS in the asserted set: plugin-kubevirt joined `charly/plugin_corpus.txt` (its
-// by-design `kind:kubevirt` overlap with the compiled-in candy/plugin-substrate is retired by
-// the generator's compiled-in-wins rule), so `deploy:kubevirt` is an index-derived deploy
-// substrate like the rest — no charly code change was needed to admit it.
+// TestReservedWordRegistry_DeploySubstrates proves the deployment kind words are DESIGN's
+// #ResourceKind vocabulary (kind role words), not a separate provider class.
 func TestReservedWordRegistry_DeploySubstrates(t *testing.T) {
-	t.Cleanup(snapshotProviderState())
-
-	// Every canonical corpus substrate is externalized: recognized as a deploy substrate AND
-	// INTENTIONALLY without an in-proc DeployTargetProvider. pluginDeployTarget (S3b) reads
-	// gp.lifecycle/gp.preresolve directly off the resolved *grpcProvider — there is no separate
-	// per-substrate lifecycle registry left to assert against.
-	for _, w := range []string{"kindcluster", "kubernetes", "kubevirt", "local", "pod", "vm"} {
+	for _, w := range spec.ResourceKinds {
 		if !externalizedDeploySubstrates[w] {
-			t.Fatalf("%s must be in externalizedDeploySubstrates (the generated deploy-provider set)", w)
-		}
-		if _, ok := providerRegistry.resolve(ClassDeployTarget, w); ok {
-			t.Fatalf("%s must NOT have an in-proc DeployTargetProvider — it is externalized", w)
+			t.Fatalf("%s must be in externalizedDeploySubstrates", w)
 		}
 	}
-
-	// `kubevirt` is BOTH a CUE resource kind AND an index-derived deploy substrate. The
-	// deploy-substrate half is asserted by the loop above (its plugin is in the corpus, so
-	// the set — a projection of the index, not of spec.ResourceKinds — includes it). This
-	// pins the remaining half: `kubevirt` stays a CUE resource kind.
 	if !spec.ResourceKindSet()["kubevirt"] {
-		t.Fatalf("kubevirt must remain a CUE resource kind (it is a known substrate word)")
-	}
-
-	// The set is OPEN: a plugin-declared word outside spec.ResourceKinds is a deploy substrate
-	// with no core edit. This FAILS on the pre-change code, whose externalizedDeploySubstrates
-	// was derived from the closed spec.ResourceKinds list.
-	for _, w := range []string{"exampledeploy", "examplelifecycle"} {
-		if !externalizedDeploySubstrates[w] {
-			t.Errorf("%s (a plugin-only deploy word) must be a recognized deploy substrate — the set is plugin-declared, not a closed vocabulary", w)
-		}
-	}
-
-	// A deploy word is recognized WITHOUT an in-proc provider by its plugin declaration
-	// (recognizedDeploySubstrate's declared-before-connected leniency) — the third-party path.
-	if recognizedDeploySubstrate("some-third-party-deploy-word") {
-		t.Fatal("an undeclared/undeclared word must NOT be recognized")
-	}
-	registerDeclaredDeploySubstrate("some-third-party-deploy-word")
-	defer func() {
-		declaredDeployMu.Lock()
-		delete(declaredDeploySubstrate, "some-third-party-deploy-word")
-		declaredDeployMu.Unlock()
-	}()
-	if !recognizedDeploySubstrate("some-third-party-deploy-word") {
-		t.Fatal("a project-declared deploy word must be recognized with no core change")
+		t.Fatal("kubevirt must remain a CUE resource kind")
 	}
 }

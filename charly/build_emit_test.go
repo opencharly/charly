@@ -114,7 +114,7 @@ func TestOpActsInBuildDeploy_PlacementAgnosticBuildEmit(t *testing.T) {
 // plugin-side by TestFetchValidateWordSets_ExternalProvidersOnly in candy/plugin-box.
 func TestValidateWordSets_DeclaredExternalRecognition(t *testing.T) {
 	reply, err := hostBuildValidateWordSets(context.Background(), spec.ValidateWordSetsRequest{
-		ExternalProviders: []string{"verb:extverbfromcandy", "step:extstepfromcandy", "malformed-no-colon"},
+		ExternalProviders: []string{"verb:extverbfromcandy", "verb:extstepfromcandy", "malformed-no-colon"},
 		PluginWords:       []string{"extverbfromcandy", "extstepfromcandy", "totally-unknown-verb-xyz", ""},
 	}, buildEngineContext{})
 	if err != nil {
@@ -123,8 +123,8 @@ func TestValidateWordSets_DeclaredExternalRecognition(t *testing.T) {
 	if !isDeclaredExternalVerb("extverbfromcandy") {
 		t.Fatalf("an out-of-tree plugin candy's declared verb must be registered for build-context validation")
 	}
-	if !isDeclaredExternalStep("extstepfromcandy") {
-		t.Fatalf("an out-of-tree plugin candy's declared class:step word must be registered too")
+	if !isDeclaredExternalVerb("extstepfromcandy") {
+		t.Fatalf("an out-of-tree plugin candy's declared verb must be registered too")
 	}
 	if !slices.Contains(reply.ActCapableVerbs, "extverbfromcandy") {
 		t.Fatalf("a declared external verb must come back act-capable; got %v", reply.ActCapableVerbs)

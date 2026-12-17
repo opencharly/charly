@@ -509,9 +509,10 @@ const opRebuildDispatch = "rebuild"
 // `CHARLY_PLUGIN_NO_PROGRESS=15m` made the same rebuild complete. Scoped to the OP,
 // not the whole deploy class: config/start/stop are fast and keep the probe window.
 func pluginInvokeNoProgressFor(class ProviderClass, op string) time.Duration {
-	if class == ClassStep || op == opRebuildDispatch {
+	if op == opRebuildDispatch {
 		return loadedReadiness().PerAttemptHeavy
 	}
+	_ = class
 	return pluginInvokeNoProgress()
 }
 

@@ -664,35 +664,10 @@ func connectBakedPlugin(class ProviderClass, word, parent string) (Provider, boo
 //
 // `class` is a DELIBERATE generic-seam parameter, not dead weight: the F11 uniform-API gate
 // (uniform_api_gate_test.go) documents this as the generic host-subsystem connect entry point a host
-// adapter MAY call with any ProviderClass. Its callers now span classes — the credential/vm/kube/tunnel
-// VERB out-calls (ClassVerb) AND dispatchLifecycleTarget's on-demand DEPLOY-substrate connect
-// (ClassDeployTarget) for a `charly shell`/`cmd`/`logs` on an unconfigured image — so `class` genuinely
-// varies and needs no unparam suppression.
+// adapter MAY call with any DESIGN role. Its callers span roles — the credential/vm/kube/tunnel
+// verb out-calls (ClassVerb) and the on-demand kind connect (ClassKind).
 func connectPluginByWord(class ProviderClass, word string) (Provider, bool) {
 	return connectPluginByWordRef(class, word, "", "")
-}
-
-// ensureDeployProviderConnected makes the out-of-process deploy-SUBSTRATE provider for `target`
-// reachable in the registry before any deploy resolution routes to it. It is THE one connect step
-// every deploy path shares — `config`/`start`/`stop`/… (dispatchLifecycleTarget), `charly update`,
-// and `charly deploy add`/`del` (ResolveTarget) — so a deploy name that is NOT already a node in
-// the merged project tree still connects its substrate. Before this, only
-// deployNodePluginContext's auto-inject connected a substrate, and that helper resolves a NAME to
-// a node: a NEW name returned no node, so no substrate ref was injected and ResolveTarget's
-// registry lookup failed with "known substrate but its deploy provider is not connected"
-// (charly#1038) while `config` on the same binary worked.
-//
-// Idempotent by construction: a registry hit is the whole operation, and
-// connectPluginByWordRef re-checks the registry before its baked leg and again before the
-// project scan. It is a no-op for an in-process substrate and for an already-connected plugin.
-func ensureDeployProviderConnected(target string) {
-	if target == "" {
-		return
-	}
-	if _, ok := providerRegistry.ResolveDeploy(target); ok {
-		return
-	}
-	connectPluginByWord(ClassDeployTarget, target)
 }
 
 // connectPluginByWordRef is THE one on-demand plugin-connect entry point for a capability

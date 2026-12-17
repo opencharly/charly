@@ -60,13 +60,25 @@ func buildUnitInProc(srv pb.CharlyServer) (*PluginUnit, error) {
 // generated plugins_generated.go init() for each candy in the charly.yml `compiled_plugins:`
 // selection. A Describe/schema failure here is a build-time invariant violation, so it panics.
 func registerCompiledPlugin(srv pb.CharlyServer, _ func([]string) int) {
+	// Core owns the loader (DESIGN §3.1): a compiled-in module that implements the
+	// spec.ProjectLoader seam is core's parse/walk/scan/load front-end, not a method-table
+	// provider, so wiring its seams is its whole registration (D-ROLE-6: no non-role key).
+	if _, ok := srv.(spec.ProjectLoader); ok {
+		registerLoaderSeams(srv)
+		return
+	}
 	unit, err := buildUnitInProc(srv)
 	if err != nil {
 		panic("registerCompiledPlugin: " + err.Error())
 	}
 	RegisterBuiltinPluginUnit(*unit)
-	// A compiled-in loader plugin exposes the typed parse/walk/scan/load seams on its server value
-	// (spec.DocParser, spec.ProjectWalker, spec.CandyScanner, spec.Materializer, spec.ProjectLoader).
+	registerLoaderSeams(srv)
+}
+
+// registerLoaderSeams wires the typed parse/walk/scan/load seams a compiled-in loader module
+// exposes on its server value (spec.DocParser, spec.ProjectWalker, spec.CandyScanner,
+// spec.Materializer, spec.ProjectLoader).
+func registerLoaderSeams(srv any) {
 	if dp, ok := srv.(spec.DocParser); ok {
 		activeLoaderParser = dp
 	}

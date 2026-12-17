@@ -185,8 +185,7 @@ func (r *Registry) RegisterPluginProviders(ps []Provider, origin string, conn io
 		if err := r.register(p, origin); err != nil {
 			return err
 		}
-		// F6 (S3b): a class:deploy provider's lifecycle/preresolve flags (gp.lifecycle/
-		// gp.preresolve, set from its Describe capability in buildUnit) need NO separate
+		// Deployment kind behavior is served by the kind role's methods; there is no separate
 		// registration here anymore — pluginDeployTarget (unified_targets.go) reads them directly
 		// off the resolved *grpcProvider in ResolveTarget, and candy/plugin-fleet reaches the
 		// substrate's OpPrepareVenue/OpPreresolve itself via specexec.Executor.InvokeProvider. This
@@ -231,16 +230,9 @@ func (r *Registry) resolveCommand(word, parent string) (Provider, bool) {
 }
 
 // Typed resolvers — what the call sites use. They never branch on transport.
-func (r *Registry) ResolveVerb(word string) (Provider, bool) { return r.resolve(ClassVerb, word) }
-func (r *Registry) ResolveKind(word string) (Provider, bool) { return r.resolve(ClassKind, word) }
-func (r *Registry) ResolveDeploy(word string) (Provider, bool) {
-	return r.resolve(ClassDeployTarget, word)
-}
-func (r *Registry) ResolveStep(word string) (Provider, bool)    { return r.resolve(ClassStep, word) }
-func (r *Registry) ResolveBuilder(word string) (Provider, bool) { return r.resolve(ClassBuilder, word) }
-
-// ResolveEngine resolves a container-engine provider word (podman/docker/containerd).
-func (r *Registry) ResolveEngine(word string) (Provider, bool) { return r.resolve(ClassEngine, word) }
+func (r *Registry) ResolveVerb(word string) (Provider, bool)   { return r.resolve(ClassVerb, word) }
+func (r *Registry) ResolveKind(word string) (Provider, bool)   { return r.resolve(ClassKind, word) }
+func (r *Registry) ResolveDeploy(word string) (Provider, bool) { return r.resolve(ClassKind, word) }
 
 // allProviders returns every registered provider (sorted by key).
 func (r *Registry) allProviders() []Provider {

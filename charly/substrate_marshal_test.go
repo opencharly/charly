@@ -21,7 +21,7 @@ func (p *captureSubstrateProv) Reserved() string { return "pod" }
 // IsStructuralKind makes the double a STRUCTURAL carrier, which is the only kind for which the
 // host builds the members env at all — the arm this test exists to exercise.
 func (p *captureSubstrateProv) IsStructuralKind() bool { return true }
-func (p *captureSubstrateProv) Class() ProviderClass   { return ClassDeployTarget }
+func (p *captureSubstrateProv) Class() ProviderClass   { return ClassKind }
 
 func (p *captureSubstrateProv) Invoke(_ context.Context, op *Operation) (*Result, error) {
 	p.rawEnv = append(p.rawEnv, string(op.Env))

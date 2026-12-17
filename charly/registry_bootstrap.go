@@ -57,16 +57,9 @@ var builtinProviderInstances = []Provider{
 	// EMPTY, and every kind resolves via its ClassKind
 	// provider — providerRegistry.ResolveKind, threaded to the loader plugin's Materializer seam as
 	// the spec.Threaded.Kinds snapshot.
-	// deploy targets (ClassDeployTarget) — ALL self-register from their dedicated
-	// plugin_deploy_<name>.go files (the externalizable dedicated-provider pattern):
-	// local, pod, vm, kubernetes.
-	// steps (ClassStep) — the host has no in-proc StepProvider: step plugins connect from the
-	// project and serve their own rows.
-	// builders (ClassBuilder) — the four detection-builders (aur/pixi/cargo/npm) are EXTERNAL
-	// out-of-process plugin candies (candy/plugin-builder-<word>): their build-time multi-stage
-	// is resolved by the plugin's ops.OpResolve leg (C10, kit.BuilderResolve, spliced by
-	// deploykit EmitBuilderStages), while their deploy-time IR shim
-	// (per-candy stage context + teardown ops) is served over ops.OpCollectContext/ops.OpReverse and
+	// Deployment kinds are kind role providers (ClassKind); other kinds register through the
+	// same role word. A builder word is a kind:builder node, not a provider class.
+
 	// resolved in the host-side build pre-pass (candy/plugin-fleet/builder_preresolve.go). No
 	// in-proc BuilderProvider exists here; the registry resolves a builder word to its connected
 	// grpcProvider.

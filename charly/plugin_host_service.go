@@ -114,16 +114,6 @@ func inProcPluginContext(ctx context.Context, identity string) context.Context {
 // with no venue bound.
 func hostInProcCtx() context.Context { return inProcPluginContext(context.Background(), "") }
 
-// inProcVenueContext returns ctx carrying an in-proc host executor whose calls run as identity,
-// with exec bound in the venues registry until release is called.
-func inProcVenueContext(ctx context.Context, identity, owner string, exec spec.DeployExecutor) (context.Context, func()) {
-	if exec == nil || identity == "" {
-		return inProcPluginContext(ctx, identity), func() {}
-	}
-	release := hostVenues().Register(identity, owner, exec)
-	return inProcPluginContext(ctx, identity), release
-}
-
 // relayHostRow forwards a row a plugin sent to its host service to the key's owner: the key is
 // "<role>:<word>[:<parent>]" (D-ROLE-6). Core answers the host rows itself; any other key resolves
 // in the provider registry and the row is sent to that provider's Charly service with the caller's

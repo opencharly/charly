@@ -32,7 +32,7 @@ func TestDiscoverBakedPluginWordsRecordsEveryClass(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(bin+".providers", []byte("deploy:pod\nverb:mise\nsubcommand:settings\n"), 0o644); err != nil {
+	if err := os.WriteFile(bin+".providers", []byte("kind:pod\nverb:mise\nsubcommand:settings\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CHARLY_PLUGIN_DIR", dir)
@@ -40,7 +40,7 @@ func TestDiscoverBakedPluginWordsRecordsEveryClass(t *testing.T) {
 	// asserts what the FIX does, not what an installed package happens to bake on this host.
 	t.Setenv("CHARLY_PLUGIN_ONLY", "1")
 
-	deployKey := providerKey(ClassDeployTarget, "pod", "")
+	deployKey := providerKey(ClassKind, "pod", "")
 	verbKey := providerKey(ClassVerb, "mise", "")
 	cmdKey := providerKey(ClassCommand, "settings", "")
 	defer func() {
@@ -51,11 +51,11 @@ func TestDiscoverBakedPluginWordsRecordsEveryClass(t *testing.T) {
 
 	discoverBakedPluginWords()
 
-	// THE FIX: a deploy-class word is recorded, which is what makes connectPluginByWordRef able to
-	// serve `deploy:pod` from this binary instead of scanning the project closure.
+	// THE FIX: a kind-class word is recorded, which is what makes connectPluginByWordRef able to
+	// serve `kind:pod` from this binary instead of scanning the project closure.
 	if got, ok := bakedPluginBinaries[deployKey]; !ok || got != bin {
-		t.Errorf("the baked manifest's `deploy:pod` was not recorded (got %q, present=%v, want %q).\n"+
-			"  Without it a bed cannot witness a local deploy-class plugin: the same directory works\n"+
+		t.Errorf("the baked manifest's `kind:pod` was not recorded (got %q, present=%v, want %q).\n"+
+			"  Without it a bed cannot witness a local kind-class plugin: the same directory works\n"+
 			"  for `verb:` and is silently inert for `deploy:` (opencharly/charly#831).", got, ok, bin)
 	}
 
@@ -72,7 +72,7 @@ func TestDiscoverBakedPluginWordsRecordsEveryClass(t *testing.T) {
 	declaredDeployMu.Unlock()
 	if verbRegistered {
 		t.Error("the deploy word was registered as an external VERB: classes must not gain an eager " +
-			"surface they did not have — a `deploy:pod` is resolved on demand, never from the CLI grammar")
+			"surface they did not have — a `kind:pod` is resolved on demand, never from the CLI grammar")
 	}
 }
 
@@ -104,7 +104,7 @@ func TestBakedLookupPrecedesTheProjectScan(t *testing.T) {
 	repo := writeExternalProbeRepo(t)
 	t.Setenv(proc.RepoOverrideEnv, "opencharly/plugin-example-deploy="+repo)
 
-	key := providerKey(ClassDeployTarget, "exampledeploy", "")
+	key := providerKey(ClassKind, "exampledeploy", "")
 	bakedPluginBinaries[key] = bin
 	defer delete(bakedPluginBinaries, key)
 
@@ -117,7 +117,7 @@ func TestBakedLookupPrecedesTheProjectScan(t *testing.T) {
 
 	var ok bool
 	stderr := captureStderr(t, func() {
-		_, ok = connectPluginByWordRef(ClassDeployTarget, "exampledeploy", "", "")
+		_, ok = connectPluginByWordRef(ClassKind, "exampledeploy", "", "@github.com/opencharly/plugin-example-deploy/candy/plugin-example-deploy")
 	})
 	if _, err := os.Stat(marker); err != nil {
 		t.Errorf("the baked leg never ran (marker %s absent: %v).\n"+

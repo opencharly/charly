@@ -58,13 +58,6 @@ var (
 	// harmless — a verb that turns out non-build-emit-capable fails loudly at build via
 	// candy/plugin-build's plugin-verb opEmit (InvokeProvider) empty-fragment guard. Shares declaredDeployMu (the one lock).
 	declaredExternalVerb = map[string]bool{}
-	// declaredExternalStep holds the external (out-of-tree) STEP words a project's candy plugin
-	// declarations name — learned POST-SCAN alongside the verbs (registerExternalVerbsFromCandies),
-	// so a `run: plugin: <step-word>` step (a class:step plugin — F3's external step KIND) validates
-	// as a DEPLOY-capable act in standalone `charly box validate` WITHOUT connecting the plugin
-	// (hostBuildConstructStep lowers it to an externalStep at deploy). Same additive/best-effort contract as
-	// declaredExternalVerb; shares declaredDeployMu.
-	declaredExternalStep = map[string]bool{}
 	// declaredExternalCommand holds the external (out-of-tree) COMMAND words a project's candy
 	// plugin declarations name — learned by the SAME byte-gated prescan, but consumed EARLY
 	// (in main, before kong.Parse) so an external command plugin's CLI word reaches the Kong
@@ -362,16 +355,6 @@ func isExternalDeploySubstrate(target string) bool {
 	return recognizedDeploySubstrate(target)
 }
 
-// registerDeclaredDeploySubstrate records one declared external deploy word.
-func registerDeclaredDeploySubstrate(word string) {
-	if word == "" {
-		return
-	}
-	declaredDeployMu.Lock()
-	declaredDeploySubstrate[word] = true
-	declaredDeployMu.Unlock()
-}
-
 // isDeclaredExternalVerb reports whether word was registered as an external verb a
 // plugin candy declares (registerExternalVerbsFromCandies, post-scan) — used by
 // opActsInBuildDeploy ONLY when the verb does NOT resolve in the registry (standalone
@@ -391,26 +374,6 @@ func registerDeclaredExternalVerb(word string) {
 	}
 	declaredDeployMu.Lock()
 	declaredExternalVerb[word] = true
-	declaredDeployMu.Unlock()
-}
-
-// isDeclaredExternalStep reports whether word was registered as an external STEP a plugin candy
-// declares — used by opActsInBuildDeploy when the step word does NOT resolve in the registry
-// (standalone `charly box validate`, plugins not connected). A `run: plugin: <step-word>` lowers
-// to an externalStep at deploy (F3), so it is a real DEPLOY act.
-func isDeclaredExternalStep(word string) bool {
-	declaredDeployMu.RLock()
-	defer declaredDeployMu.RUnlock()
-	return declaredExternalStep[word]
-}
-
-// registerDeclaredExternalStep records one declared external step word.
-func registerDeclaredExternalStep(word string) {
-	if word == "" {
-		return
-	}
-	declaredDeployMu.Lock()
-	declaredExternalStep[word] = true
 	declaredDeployMu.Unlock()
 }
 
@@ -795,8 +758,6 @@ func prescanPluginManifestData(data []byte) {
 			continue
 		}
 		switch class {
-		case ClassDeployTarget:
-			registerDeclaredDeploySubstrate(word)
 		case ClassCommand:
 			registerDeclaredExternalCommand(word, parent)
 		case ClassKind:

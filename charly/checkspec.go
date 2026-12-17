@@ -14,15 +14,8 @@ func opActsInBuildDeploy(c *spec.Step) bool {
 	if word == "command" {
 		return true
 	}
-	// A class:STEP plugin word (F3's external step KIND) lowers to an externalStep that ACTS at DEPLOY
-	// (hostBuildConstructStep resolve(ClassStep) → externalStep → ops.OpExecute), recognized via a
-	// connected ClassStep provider OR a post-scan declaration — the step analogue of the verb path.
-	if _, ok := providerRegistry.ResolveStep(word); ok {
-		return true
-	}
-	if isDeclaredExternalStep(word) {
-		return true
-	}
+	// A declared external step word is act-capable until the build connects its verb provider
+	// and proves the build-emit capability.
 	prov, ok := providerRegistry.ResolveVerb(word)
 	if !ok {
 		// Not connected — the standalone `charly box validate` path. Trust a verb the parse-time

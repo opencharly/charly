@@ -37,7 +37,7 @@ func TestConnectPluginByWordRefWithoutAProject(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(old) }()
 
-	if _, ok := connectPluginByWordRef(ClassDeployTarget, "exampledeploy", "", ""); !ok {
+	if _, ok := connectPluginByWordRef(ClassKind, "exampledeploy", "", "@github.com/opencharly/plugin-example-deploy/candy/plugin-example-deploy"); !ok {
 		t.Fatal("no provider for deploy:exampledeploy outside a project")
 	}
 }

@@ -41,7 +41,7 @@ func TestAddDeclaredDeployPluginWordsAddsOnlyDeclaredOutOfTreePluginCandies(t *t
 			plugin: true, source: "github.com/org/plugin-a/candy/plugin-a",
 			words: []string{"verb:alpha", "subcommand:beta"},
 		},
-		"plugin-local":   declaredPluginFake{plugin: true, source: "github.com/org/plugin-local/candy/plugin-local", words: []string{"step:gamma"}},
+		"plugin-local":   declaredPluginFake{plugin: true, source: "github.com/org/plugin-local/candy/plugin-local", words: []string{"kind:gamma"}},
 		"plain-candy":    declaredPluginFake{plugin: false},
 		"builtin-plugin": declaredPluginFake{plugin: true, source: "builtin", words: []string{"verb:builtin"}},
 		// Present in the scan, but NOTHING the deploy declares: it must stay unconnected.

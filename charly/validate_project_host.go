@@ -58,11 +58,8 @@ func hostBuildValidateWordSets(_ context.Context, req spec.ValidateWordSetsReque
 		if !ok {
 			continue
 		}
-		switch class {
-		case ClassVerb:
+		if class == ClassVerb {
 			registerDeclaredExternalVerb(word)
-		case ClassStep:
-			registerDeclaredExternalStep(word)
 		}
 	}
 

@@ -12,7 +12,7 @@ import (
 )
 
 // writeExternalProbeRepo stages a test-owned out-of-process plugin repository: a candy at
-// candy/plugin-example-deploy declaring deploy:exampledeploy, whose cmd/serve main serves the
+// candy/plugin-example-deploy declaring kind:exampledeploy, whose cmd/serve main serves the
 // released Charly method table over go-plugin gRPC. The module copies the host Go graph so the
 // test child always builds against the pinned sdk/spec wire with no fetched plugin release.
 func writeExternalProbeRepo(t *testing.T) string {
@@ -48,7 +48,7 @@ func writeExternalProbeRepo(t *testing.T) string {
   description: Test-owned external deploy probe.
   plugin:
     providers:
-      - deploy:exampledeploy
+      - kind:exampledeploy
     source: github.com/opencharly/plugin-example-deploy/candy/plugin-example-deploy
 `)
 	write(filepath.Join("schema", "exampledeploy.cue"), `#ExampledeployInput: { marker?: string }
@@ -72,7 +72,7 @@ import (
 var schemaFS embed.FS
 
 func NewMeta() *sdk.Meta {
-	return sdk.NewMeta([]sdk.ProvidedCapability{{Class: "deploy", Word: "exampledeploy", InputDef: "#ExampledeployInput"}}, schemaFS)
+	return sdk.NewMeta([]sdk.ProvidedCapability{{Class: "kind", Word: "exampledeploy", InputDef: "#ExampledeployInput"}}, schemaFS)
 }
 
 type server struct{ *sdk.Meta }
@@ -80,12 +80,13 @@ type server struct{ *sdk.Meta }
 func NewServer() pb.CharlyServer { return server{NewMeta()} }
 
 func (server) Resolve(_ context.Context, in *pb.ResolveInput) (*pb.ResolveOutput, error) {
-	var body map[string]any
+	var node spec.NodeInput
 	if len(in.GetResolve()) > 0 {
-		if err := json.Unmarshal(in.GetResolve(), &body); err != nil {
+		if err := json.Unmarshal(in.GetResolve(), &node); err != nil {
 			return nil, err
 		}
 	}
+	body := map[string]any(node.Body)
 	if body == nil {
 		body = map[string]any{}
 	}
@@ -126,7 +127,7 @@ func TestExternalProbeServesResolveRow(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	t.Setenv("CHARLY_TEST_HOST_LEAK", "host-environment-must-not-reach-a-plugin")
-	prov, ok := connectPluginByWordRef(ClassDeployTarget, "exampledeploy", "", "")
+	prov, ok := connectPluginByWordRef(ClassKind, "exampledeploy", "", "@github.com/opencharly/plugin-example-deploy/candy/plugin-example-deploy")
 	if !ok {
 		t.Fatal("the external probe did not connect")
 	}

@@ -29,7 +29,6 @@ type capMeta struct {
 	class            ProviderClass
 	word             string
 	inputDef         string                   // the CUE def a class:kind capability DECLARES for the entity body it serves (ProvidedCapability.input_def); "" for every non-kind class and for a kind declaring none
-	contract         *spec.StepContract       // set ONLY for a class:step capability declaring a StepContract (F3); nil otherwise
 	structural       bool                     // set ONLY for a class:kind capability that decodes a STRUCTURAL entity (F5)
 	validates        bool                     // set ONLY for a class:kind capability serving a deep opValidate check (F7/C8)
 	contents         bool                     // set ONLY for a class:kind capability serving opContent (owned content, M1)
@@ -76,15 +75,6 @@ func (m capMeta) CommandModel() *spec.CLIModel {
 	copy := *m.commandModel
 	copy.Leaves = append([]spec.CLILeaf(nil), m.commandModel.Leaves...)
 	return &copy
-}
-
-// DeclaredStepContract implements spec.StepContractCarrier — a class:step capability's
-// plugin-declared Scope/Venue/Gate/Emits (F3), nil/false for every other capability.
-func (m capMeta) DeclaredStepContract() (spec.StepContract, bool) {
-	if m.contract == nil {
-		return spec.StepContract{}, false
-	}
-	return *m.contract, true
 }
 
 // IsStructuralKind implements spec.StructuralKindCarrier — a class:kind capability whose decode
@@ -156,15 +146,6 @@ func buildCapMeta(c *pb.ProvidedCapability) (capMeta, error) {
 	// `spec`/`sdk`, and THIS one was missed, so a plugin declared the flag, the host saw `false`,
 	// and the step refused with "the deploying charly supplied no connected plugin set" — the
 	// failure was loud only because the step's own contract refuses rather than guesses.
-	if sc := c.GetStepContract(); m.class == ClassStep && sc != nil {
-		m.contract = &spec.StepContract{
-			Scope:       spec.ScopeFromName(sc.GetScope()),
-			Venue:       spec.Venue(sc.GetVenue()),
-			Gate:        spec.Gate(sc.GetGate()),
-			Emits:       sc.GetEmits(),
-			PluginPaths: sc.GetPluginPaths(),
-		}
-	}
 	// A class:kind capability may declare it decodes a STRUCTURAL entity (F5): runPluginKind folds
 	// its spec.Deploy reply into uf.Deploy instead of landing a flat body opaquely.
 	if m.class == ClassKind && c.GetStructural() {

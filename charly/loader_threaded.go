@@ -267,10 +267,11 @@ func loaderThreaded() spec.Threaded {
 		ExternalDeploySubstrates: map[string]bool{},
 	}
 	for _, p := range providerRegistry.allProviders() {
-		switch p.Class() {
-		case ClassKind:
-			t.Kinds[p.Reserved()] = true
-		case ClassDeployTarget:
+		if p.Class() != ClassKind {
+			continue
+		}
+		t.Kinds[p.Reserved()] = true
+		if dc, ok := p.(spec.DeployTraitsCarrier); ok && dc.DeclaredDeployTraits() != nil {
 			t.DeploySubstrates[p.Reserved()] = true
 		}
 	}

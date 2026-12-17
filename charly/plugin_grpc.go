@@ -54,10 +54,8 @@ type executorInvoker interface {
 // gRPC. It embeds capMeta and holds the dispensed connection and the plugin process id.
 type grpcProvider struct {
 	capMeta
-	conn       *transport.Conn
-	lifecycle  bool // set ONLY for a class:deploy capability bringing its OWN host-side venue lifecycle (F6)
-	preresolve bool // set ONLY for a class:deploy capability declaring a host-side preresolve step (F6)
-	pid        int
+	conn *transport.Conn
+	pid  int
 }
 
 // Invoke sends the operation's row to the plugin's Charly service.
@@ -100,15 +98,8 @@ func venueIdentity(op *Operation) string {
 // buildUnit lifts a connected plugin's Describe reply into a *PluginUnit: the gRPC-backed
 // Providers AND the served CUE schema (source + per-capability input defs).
 func buildUnit(conn *transport.Conn, caps *pb.Capabilities, pid int) (*PluginUnit, error) {
-	providers, inputDefs, err := liftCapabilities(caps.GetProvided(), "plugin", func(meta capMeta, c *pb.ProvidedCapability) Provider {
-		gp := &grpcProvider{capMeta: meta, conn: conn, pid: pid}
-		if meta.class == ClassDeployTarget && c.GetLifecycle() {
-			gp.lifecycle = true
-		}
-		if meta.class == ClassDeployTarget && c.GetPreresolve() {
-			gp.preresolve = true
-		}
-		return gp
+	providers, inputDefs, err := liftCapabilities(caps.GetProvided(), "plugin", func(meta capMeta, _ *pb.ProvidedCapability) Provider {
+		return &grpcProvider{capMeta: meta, conn: conn, pid: pid}
 	})
 	if err != nil {
 		return nil, err
