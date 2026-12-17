@@ -148,9 +148,9 @@ func (c *VersionCmd) Run() error {
 	return nil
 }
 
-// reapPlugins kills every connected out-of-process plugin server (each go-plugin
-// client.Kill via the registry's closers). The host's authoritative reaper: run
-// it on every charly exit path so a `__plugin serve` child is never orphaned.
+// reapPlugins kills every connected out-of-process plugin server (each clientCloser's bounded
+// shutdown via the registry). The host's authoritative reaper: run it on every charly exit path
+// so a plugin child is never orphaned.
 // Best-effort + idempotent (Registry.Close); safe to call from a signal handler,
 // a defer, and the explicit post-dispatch site.
 func reapPlugins() {

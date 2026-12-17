@@ -4,9 +4,9 @@ package main
 //
 // The defect was an UNBOUNDED wait, so the tests are written to fail on the wait, not merely on an
 // error string: a plugin that never becomes ready must return a NAMED error within the bound, and
-// the end-to-end fixture is the EXACT shape the issue reproduced — a plugin child that completes
-// the go-plugin handshake and then never answers Describe, where the pre-fix call was measured
-// still parked after 60s (TestConnectPluginReady_BoundsAStuckDescribe).
+// the end-to-end fixture is the EXACT shape the issue reproduced — a plugin child that binds its
+// CHARLY_PLUGIN_SOCKET and then never answers Describe, where the pre-fix call was measured
+// parked (TestConnectPluginReady_BoundsAStuckDescribe).
 
 import (
 	"context"
@@ -64,10 +64,10 @@ func TestLocalTransport_ReadyTimeoutDefaultsToTheReadyBound(t *testing.T) {
 }
 
 // TestConnectPluginReady_BoundsAStuckDescribe is THE charly#588 regression. The fixture child
-// completes the go-plugin handshake — so go-plugin's own StartTimeout is satisfied — and then never
-// answers Describe, which is precisely the state the issue found: host parked, child alive and idle,
-// no error, no summary.yml. Before the fix this call was still parked after 60s; now it fails FAST,
-// naming the plugin, its source, the phase and the bound.
+// binds its CHARLY_PLUGIN_SOCKET and then never answers Describe, which is precisely the state the
+// issue found: host parked, child alive and idle, no error, no summary.yml. Before the fix this
+// call was still parked; now it fails FAST, naming the plugin, its source, the phase and the
+// bound.
 func stuckPluginTransport(bound time.Duration) *LocalTransport {
 	// The host starts a plugin with an empty environment (D-PROTO-2), so the wrapper sets the
 	// helper marker and the test binary's pinned build cache itself.
@@ -108,12 +108,11 @@ func TestConnectPluginReady_BoundsAStuckDescribe(t *testing.T) {
 			t.Errorf("error %q does not contain %q — the next occurrence would not be diagnosable from the log alone", err, want)
 		}
 	}
-	// The measured window spans the child's spawn and go-plugin handshake as well as the
+	// The measured window spans the child's spawn and socket connect as well as the
 	// readiness read the bound covers, and a loaded runner legitimately stretches that
 	// prefix; the deadline error above is the mechanism's proof. The ceiling stays a real
 	// one — it catches a call that parks instead of returning — with a margin for the work
-	// outside the bound's scope. The margin is sized above a slow spawn/handshake and far
-	// below a park.
+	// outside the bound's scope.
 	const loadMargin = 2 * time.Minute
 	if elapsed > bound+loadMargin {
 		t.Errorf("the bound took %s to return; want the readiness read bounded at %s plus at most a slow spawn/handshake", elapsed, bound)
@@ -270,8 +269,8 @@ func TestPluginConnectCallSitesCarryNoBackgroundContext(t *testing.T) {
 	}
 }
 
-// TestConnectDeadlineHelperStuckPluginChild is the fixture child: it serves the real go-plugin wire
-// (so the parent's handshake succeeds) and its Describe NEVER answers. It is skipped unless the
+// TestConnectDeadlineHelperStuckPluginChild is the fixture child: it serves the real Charly
+// service on CHARLY_PLUGIN_SOCKET and its Describe NEVER answers. It is skipped unless the
 // parent re-execs this same test binary with stuckPluginChildEnv set — the standard helper-process
 // pattern, which keeps the fixture hermetic (no external binary, no network).
 func TestConnectDeadlineHelperStuckPluginChild(t *testing.T) {

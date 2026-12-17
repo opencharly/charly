@@ -359,8 +359,8 @@ func dispatchInProcCommand(prov Provider, d externalCommandDispatch, sub string)
 // dispatchExternalCommand resolves the command word's plugin binary (baked into the image, or
 // host-built from the candy source — the SAME resolver the loader uses) and REPLACES the charly
 // process with it via syscall.Exec, forwarding the parsed pass-through args. The plugin runs in
-// CLI mode (the handshake cookie is stripped from the env, so it does not enter go-plugin serve
-// mode) and inherits charly's stdin/stdout/stderr/TTY natively — so `charly mcp serve --stdio`
+// CLI mode (the plugin transport socket variables are stripped from the env, so it does not
+// enter serve mode) and inherits charly's stdin/stdout/stderr/TTY natively — so `charly mcp serve --stdio`
 // reaches a real terminal again, every external command gets real stdout/$EDITOR, and the
 // plugin BECOMES the process (a deployed `--listen` service has no wrapper and no
 // signal-forwarding hop). On success this never returns; only a PRE-exec failure (binary
@@ -379,7 +379,7 @@ func dispatchExternalCommand(d externalCommandDispatch, sub string) error {
 // externalCommandExecPlan is the testable half of dispatchExternalCommand (the syscall.Exec
 // itself replaces the process image and cannot be unit-tested): it reads the pass-through args
 // out of the kong-populated holder, resolves the plugin binary by word, and builds the exec
-// argv (binary + args) and env (charly's environ minus the go-plugin handshake cookie, plus
+// argv (binary + args) and env (charly's environ minus the plugin transport socket variables, plus
 // CHARLY_BIN).
 func externalCommandExecPlan(d externalCommandDispatch, sub string) (bin string, argv, env []string, err error) {
 	args := externalCommandArgs(d, sub)
@@ -598,17 +598,18 @@ func findCommandPluginCandy(candies map[string]spec.CandyReader, word, parent st
 	return "", nil
 }
 
-// commandExecEnv is charly's process environment with the go-plugin handshake cookie STRIPPED
+// commandExecEnv is charly's process environment with the D-PROTO-2 socket variables STRIPPED
 // (so the fork/exec'd plugin runs in CLI mode, not serve mode — see transport.IsServeMode) plus
 // CHARLY_BIN stamped with charly's own executable, so a command plugin that shells BACK to
 // charly (the MCP bridge fork/execs `charly __cli-model` + `charly <cmd>`) calls the SAME
 // binary that dispatched it, not whatever `charly` is on PATH — matching LocalTransport.
 func commandExecEnv(word string) []string {
-	cookie := transport.Handshake.MagicCookieKey + "="
+	pluginSock := transport.PluginSocketEnv + "="
+	hostSock := transport.HostSocketEnv + "="
 	src := os.Environ()
 	env := make([]string, 0, len(src)+1)
 	for _, e := range src {
-		if strings.HasPrefix(e, cookie) {
+		if strings.HasPrefix(e, pluginSock) || strings.HasPrefix(e, hostSock) {
 			continue
 		}
 		env = append(env, e)

@@ -11,13 +11,12 @@ import (
 // server/relay plumbing the registry spawns. Users never type it; the normal
 // verbs (charly check, charly deploy add, …) drive it invisibly.
 type PluginInternalCmd struct {
-	Serve PluginServeCmd `cmd:"" help:"serve the in-process providers over go-plugin gRPC (internal)"`
+	Serve PluginServeCmd `cmd:"" help:"serve the host service over the Unix-socket gRPC transport (internal)"`
 	List  PluginListCmd  `cmd:"" help:"list the registered providers and their capabilities"`
 }
 
-// PluginServeCmd serves the host service over go-plugin gRPC (the one Charly service, D-PROTO-1):
-// the rows core answers to a plugin. transport.Serve writes the handshake to stdout and blocks
-// serving; the host reaps it via client.Kill, and transport.Serve's parent-death watch
+// PluginServeCmd serves the host service on CHARLY_PLUGIN_SOCKET over the one Charly service
+// (D-PROTO-1, D-PROTO-2); transport.Serve blocks serving and its parent-death watch
 // self-terminates this process if the host dies without reaping.
 type PluginServeCmd struct{}
 

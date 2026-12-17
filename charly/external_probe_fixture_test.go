@@ -13,7 +13,7 @@ import (
 
 // writeExternalProbeRepo stages a test-owned out-of-process plugin repository: a candy at
 // candy/plugin-example-deploy declaring kind:exampledeploy, whose cmd/serve main serves the
-// released Charly method table over go-plugin gRPC. The module copies the host Go graph so the
+// released Charly method table over the D-PROTO-2 Unix-socket gRPC transport. The module copies the host Go graph so the
 // test child always builds against the pinned sdk/spec wire with no fetched plugin release.
 func writeExternalProbeRepo(t *testing.T) string {
 	t.Helper()
@@ -59,6 +59,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"fmt"
 	"os"
 
 	"github.com/opencharly/sdk"
@@ -92,6 +93,16 @@ func (server) Resolve(_ context.Context, in *pb.ResolveInput) (*pb.ResolveOutput
 	}
 	body["host_env"] = os.Getenv("CHARLY_TEST_HOST_LEAK")
 	body["host_socket_set"] = os.Getenv("CHARLY_HOST_SOCKET") != ""
+	pluginSock := os.Getenv("CHARLY_PLUGIN_SOCKET")
+	hostSock := os.Getenv("CHARLY_HOST_SOCKET")
+	body["plugin_socket_set"] = pluginSock != ""
+	body["env_count"] = len(os.Environ())
+	if fi, err := os.Stat(pluginSock); err == nil {
+		body["plugin_socket_mode"] = fmt.Sprintf("%04o", fi.Mode().Perm())
+	}
+	if fi, err := os.Stat(hostSock); err == nil {
+		body["host_socket_mode"] = fmt.Sprintf("%04o", fi.Mode().Perm())
+	}
 	value := spec.Opaque(body)
 	b, err := json.Marshal(value)
 	if err != nil {
@@ -115,7 +126,7 @@ func main() { transport.Main(NewServer(), CLIMain) }
 	return root
 }
 
-// TestExternalProbeServesResolveRow drives the test-owned plugin over go-plugin gRPC through the
+// TestExternalProbeServesResolveRow drives the test-owned plugin over the D-PROTO-2 socket transport through the
 // same on-demand connect path the host uses and asserts the released resolve row round-trips a
 // node body back as its resolved value.
 func TestExternalProbeServesResolveRow(t *testing.T) {
@@ -137,7 +148,7 @@ func TestExternalProbeServesResolveRow(t *testing.T) {
 		Params:   json.RawMessage(`{"marker":"ok"}`),
 	})
 	if err != nil {
-		t.Fatalf("resolve row over go-plugin: %v", err)
+		t.Fatalf("resolve row over the plugin socket: %v", err)
 	}
 	var got map[string]any
 	if err := json.Unmarshal(res.JSON, &got); err != nil {
@@ -151,5 +162,14 @@ func TestExternalProbeServesResolveRow(t *testing.T) {
 	}
 	if got["host_socket_set"] != true {
 		t.Fatalf("the plugin did not receive CHARLY_HOST_SOCKET: %v", got)
+	}
+	if got["plugin_socket_set"] != true {
+		t.Fatalf("the plugin did not receive CHARLY_PLUGIN_SOCKET: %v", got)
+	}
+	if got["env_count"] != float64(2) {
+		t.Fatalf("the plugin environment has %v variables, want exactly the two D-PROTO-2 socket variables", got["env_count"])
+	}
+	if got["plugin_socket_mode"] != "0600" || got["host_socket_mode"] != "0600" {
+		t.Fatalf("socket modes plugin=%v host=%v, want both 0600 (D-PROTO-2)", got["plugin_socket_mode"], got["host_socket_mode"])
 	}
 }

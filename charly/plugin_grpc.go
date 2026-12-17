@@ -15,9 +15,9 @@ import (
 )
 
 // plugin_grpc.go — the OUT-OF-PROCESS plugin placement over the one method-table service
-// (D-PROTO-1): a connected plugin is a pb.CharlyClient; the host reads its served capabilities and
-// schema over `describe` and sends typed rows (provider_rows.go). The handshake, dispense key and
-// go-plugin glue are spec/transport's.
+// (D-PROTO-1, D-PROTO-2): a connected plugin is a pb.CharlyClient on the plugin's Unix socket; the
+// host reads its served capabilities and schema over `describe` and sends typed rows
+// (provider_rows.go). The socket transport is spec/transport's.
 
 // describe reads a connected plugin's capability manifest over its Charly service.
 func describe(ctx context.Context, conn *transport.Conn) (*pb.Capabilities, error) {
@@ -25,10 +25,9 @@ func describe(ctx context.Context, conn *transport.Conn) (*pb.Capabilities, erro
 }
 
 // describeBounded is describe with THE readiness bound (charly#588): the caller's context is
-// context.Background() at every connect site, so a plugin child that completes the handshake and
-// then never answers would park this unary call forever. The deadline is applied HERE, after the
-// handshake, so a slow host go build before the connect and go-plugin's own spawn bound stay as
-// they were.
+// context.Background() at the connect seam, so a plugin child that binds its socket and then never
+// answers would park this unary call forever. The deadline is applied HERE, after the socket
+// connect, so a slow host go build before the connect stays as it was.
 func describeBounded(ctx context.Context, conn *transport.Conn, timeout time.Duration) (*pb.Capabilities, error) {
 	rctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -50,8 +49,8 @@ type executorInvoker interface {
 	InvokeWithExecutor(ctx context.Context, op *Operation, exec spec.DeployExecutor, build buildEngineContext, rebootable bool) (*Result, error)
 }
 
-// grpcProvider is a Provider backed by an out-of-process plugin's Charly service over go-plugin
-// gRPC. It embeds capMeta and holds the dispensed connection and the plugin process id.
+// grpcProvider is a Provider backed by an out-of-process plugin's Charly service over the
+// D-PROTO-2 Unix-socket gRPC transport. It embeds capMeta and holds the connection and process id.
 type grpcProvider struct {
 	capMeta
 	conn *transport.Conn

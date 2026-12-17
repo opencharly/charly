@@ -85,7 +85,7 @@ type TypedStepProvider interface {
 // `plugin:` verb's provider and renders the fragment via InvokeProvider(ops.OpEmit) UNIFORMLY (P8b — a state-provision
 // verb self-declares its act shell via EmitReply.ActScript, so there is no package-main
 // concrete-type branch), placement-agnostic: in-proc for a builtin implementing this
-// interface, over go-plugin gRPC for an external grpcProvider. A builtin verb implementing BuildEmitter therefore
+// interface, over the Unix-socket gRPC transport for an external grpcProvider. A builtin verb implementing BuildEmitter therefore
 // also "acts in build/deploy" (opActsInBuildDeploy) even though it is not a ProvisionActor.
 // The EXTERNAL placement of the same plugin is a grpcProvider — the host cannot type-assert
 // across the process boundary, so opActsInBuildDeploy recognizes that placement separately.

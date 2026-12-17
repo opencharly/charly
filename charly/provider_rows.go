@@ -18,7 +18,7 @@ import (
 // provider_rows.go — the ONE adapter between charly's internal Operation envelope and the
 // released method-table service (DESIGN §4.2, D-PROTO-1, D-ROLE-2): one row per method, typed
 // messages, the call header in header_json. A Provider in either placement (out-of-process
-// go-plugin connection, or compiled-in in-proc) holds a pb.CharlyClient and sends each
+// Unix-socket connection, or compiled-in in-proc) holds a pb.CharlyClient and sends each
 // Operation to the row its selector names.
 //
 // The selectors below are charly-internal: they never cross the wire (the wire carries the row).

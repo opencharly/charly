@@ -37,14 +37,12 @@ import (
 // entry below is exercised by real production or test code, reviewed here, not
 // invented.
 var allowedThirdPartyPrefixes = []string{
-	"cuelang.org/go",                 // CUE ingress-schema validation (cue_*.go)
-	"github.com/alecthomas/kong",     // the Kong CLI grammar (main.go, image.go, …)
-	"github.com/hashicorp/go-hclog",  // go-plugin's structured logger
-	"github.com/hashicorp/go-plugin", // the out-of-process plugin transport (gRPC broker)
-	"golang.org/x/term",              // terminal-detection (commands.go isTerminal)
-	"google.golang.org/grpc",         // the wire-broker gRPC transport (plugin_grpc.go, …)
-	"go.yaml.in/yaml/v4",             // comment-preserving *yaml.Node edits (tests, spec helpers)
-	"gopkg.in/yaml.v3",               // comment-preserving *yaml.Node edits (manifest decode)
+	"cuelang.org/go",             // CUE ingress-schema validation (cue_*.go)
+	"github.com/alecthomas/kong", // the Kong CLI grammar (main.go, image.go, …)
+	"golang.org/x/term",          // terminal-detection (main.go)
+	"google.golang.org/grpc",     // host service gRPC transport (internal/hostsvc, plugin_host_service.go)
+	"go.yaml.in/yaml/v4",         // comment-preserving *yaml.Node edits (tests, spec helpers)
+	"gopkg.in/yaml.v3",           // comment-preserving *yaml.Node edits (manifest decode)
 }
 
 // allowedOpencharlyPrefixes is the reviewed opencharly-module allowlist.
@@ -416,7 +414,7 @@ func TestZeroAliases_NoAliasFilesInCharlyCore(t *testing.T) {
 // `var schemaFS = sdkschema.FS` (cue_schema.go, 2 call sites) are the EXACT same re-export shape
 // TestNoAliasForms_ZeroPackageLevelReexports already catches for spec/spec, just spelled with
 // `const`/pointed at a sibling spec/* package — there was never a genuine wire-contract reason to
-// exempt them (both are plain intra-module renames, unlike the sdk Handshake/proto family, which
+// exempt them (both are plain intra-module renames, unlike the sdk Main/proto family, which
 // IS the real plugin-API wire contract and stays untouched by this gate). Both are now FULLY
 // repointed (0 remaining call sites, including the 4 files that needed a narrow, reviewed
 // team-lead fence exception to touch — see provider.go's comment). Narrowing by RESOLVED IMPORT

@@ -1092,7 +1092,7 @@ func pluginProvidesReferencedWord(providers []string, refs map[string]struct{}) 
 // in-proc host reverse channel (the SAME executorReverseServer path command:validate /
 // command:deploy drive, threaded on ctx via specexec.ContextWithExecutor) — so the deploykit
 // projection/overlay/merge lives INSIDE loaderkit, off charly core, and this read routes through
-// the loader broker exactly like every other dispatch reader of it. The in-proc executor reaches
+// the loader host executor exactly like every other dispatch reader of it. The in-proc executor reaches
 // only the compiled-in loader-* host legs (it never runs the
 // deploy-plugins-connect seam), so a PRE-CONNECT caller (deployNodePluginContext feeding
 // loadDeployPlugins BEFORE any out-of-process plugin connects) never recurses.

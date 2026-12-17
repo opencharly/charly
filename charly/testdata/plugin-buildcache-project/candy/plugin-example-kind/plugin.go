@@ -1,5 +1,5 @@
 // Package examplekind is the charly example class:kind plugin (F4) — an importable, dual-placement root package: it
-// serves the `examplekind` entity KIND over go-plugin gRPC. It proves PARSE-TIME kind prescan +
+// serves the `examplekind` entity KIND over the one Charly gRPC service. It proves PARSE-TIME kind prescan +
 // pre-load connect — a `kind: examplekind` entity whose plugin is NOT compiled in is RECOGNIZED
 // at parse, the plugin is CONNECTED before decode, and runPluginKind dispatches Invoke(OpLoad)
 // so the authored body lands in uf.PluginKinds["examplekind"][<name>]. The kind-class companion

@@ -13,8 +13,8 @@ import (
 // plugin_provider_common.go — the shared capability metadata + capability-lift loop the two
 // Provider placements build on. Everything byte-identical between the out-of-process grpcProvider
 // and the compiled-in inprocProvider lives here ONCE (R3); each placement keeps only its
-// transport-specific extras (grpcProvider: conn + broker + lifecycle/preresolve wiring + the
-// executorInvoker reverse channel; inprocProvider: the in-proc pb.ProviderServer invoke).
+// transport-specific extras (grpcProvider: conn + the in-proc executor wiring; inprocProvider:
+// the in-proc pb.ProviderServer invoke).
 
 // capMeta is the shared capability metadata every Provider carries regardless of placement — the
 // fields + carrier methods that are identical for grpcProvider and inprocProvider. Both EMBED it,
@@ -38,7 +38,7 @@ type capMeta struct {
 	subcmds          []climodel.CLISubcommand // set ONLY for a class:command capability declaring a subcommand catalog (F-CLI-NEST); empty → the flat pass-through holder
 	commandModel     *spec.CLIModel           // set ONLY for class:command; CUE-generated reflected leaf grammar
 	commandModelJSON []byte                   // exact validated transport payload, preserved across relays
-	interactive      bool                     // set ONLY for a class:command capability DECLARING it needs a real terminal (ProvidedCapability.interactive); false → the command dispatches over the broker-backed Invoke(OpRun) lane
+	interactive      bool                     // set ONLY for a class:command capability DECLARING it needs a real terminal (ProvidedCapability.interactive); false → the command dispatches over the run row (Invoke(OpRun))
 }
 
 func (m capMeta) Reserved() string     { return m.word }
@@ -177,7 +177,7 @@ func buildCapMeta(c *pb.ProvidedCapability) (capMeta, error) {
 		// `shell`, `logs -f`, `mcp serve --stdio`. The DECLARATION is what selects the dispatch
 		// lane — a declaring command keeps the process-replacing exec lane (its child becomes the
 		// process and inherits the terminal), and every non-declaring command dispatches over the
-		// broker-backed Invoke(OpRun) lane with the host reverse channel attached, so it behaves
+		// run row (Invoke(OpRun)) with the host executor attached, so it behaves
 		// IDENTICALLY compiled-in and runtime-loaded. Data-driven by design: no class-wide
 		// exemption, and no inference from plugin Go (opencharly/charly#1006).
 		if c.GetInteractive() {
