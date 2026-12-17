@@ -42,7 +42,6 @@ const (
 	opResolveGraphicsEndpoint = "resolve-graphics-endpoint"
 	opResolveImageLabel       = "resolve-image-label"
 	opDrainEndpointCleanups   = "drain-endpoint-cleanups"
-	opPreflight               = "preflight"
 )
 
 // callHeader is the #CallHeader core sends with every row call (D-PROTO-12): the call's id,
@@ -144,7 +143,7 @@ func invokeRow(ctx context.Context, client pb.CharlyClient, class ProviderClass,
 	case opLoad:
 		rowName = opResolve
 	case opEmit, opExecute, opContent, opReverse, opCollectContext, opPreresolve, opDeployDispatch,
-		opResolveEndpoint, opResolveGraphicsEndpoint, opResolveImageLabel, opDrainEndpointCleanups, opPreflight:
+		opResolveEndpoint, opResolveGraphicsEndpoint, opResolveImageLabel, opDrainEndpointCleanups:
 		return nil, fmt.Errorf("%s %s: operation %q has no row in the method table (DESIGN §4.2)", "charly", key, op)
 	}
 	if class == ClassKind && (rowName == opResolve || rowName == opValidate || rowName == "status" || rowName == "venue") {

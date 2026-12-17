@@ -290,13 +290,6 @@ func main() {
 		}
 	}
 
-	// Preflight-phase pre-pass: every PhasePreflight provider gets a chance to
-	// hard-refuse this invocation BEFORE any command dispatch — candy/plugin-doctor's
-	// verb:freshness-guard is the sole provider, folding the binary-freshness and stamped-binary
-	// checks into one Invoke. See
-	// preflight_phase.go + candy/plugin-doctor/freshness.go for the full rationale.
-	runPreflightPhase(ctx.Command())
-
 	// Sweep the charly temps that earlier SIGKILL'd invocations left behind (spec proc
 	// SweepStaleTemps: unheld, unopened, older than its safety floor).
 	//

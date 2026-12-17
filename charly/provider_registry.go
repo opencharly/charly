@@ -5,9 +5,6 @@ import (
 	"io"
 	"sort"
 	"sync"
-
-	"github.com/opencharly/spec/phase"
-	"github.com/opencharly/spec/spec"
 )
 
 // providerRegistry is the ONE process-wide registry of Providers — the unified
@@ -285,31 +282,6 @@ func (r *Registry) allProviders() []Provider {
 	out := make([]Provider, 0, len(keys))
 	for _, k := range keys {
 		out = append(out, r.byKey[k])
-	}
-	return out
-}
-
-// phaseOfProvider returns a provider's lifecycle phase (F9), defaulting to phase.PhaseRuntime for a
-// provider that declares none / is not a spec.PhaseCarrier. K4-C relocation from the deleted
-// install_plan.go — its sole caller (providersInPhase, below).
-func phaseOfProvider(p Provider) string {
-	if pc, ok := p.(spec.PhaseCarrier); ok {
-		if ph := pc.PluginPhase(); ph != "" {
-			return ph
-		}
-	}
-	return phase.PhaseRuntime
-}
-
-// providersInPhase returns every registered provider whose lifecycle phase (F9) equals phase, in
-// the stable registration order of allProviders. The preflight pre-pass enumerates PhasePreflight
-// providers at startup.
-func (r *Registry) providersInPhase(phase string) []Provider {
-	var out []Provider
-	for _, p := range r.allProviders() {
-		if phaseOfProvider(p) == phase {
-			out = append(out, p)
-		}
 	}
 	return out
 }
