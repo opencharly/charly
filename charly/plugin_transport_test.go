@@ -62,3 +62,25 @@ func TestPluginSocketDir_HeldUntilRemoved(t *testing.T) {
 		t.Fatalf("fresh socket directory %q missing: %v", next, err)
 	}
 }
+
+// TestStartHostSocketInRuntimeRoot proves the per-plugin host service socket lives under the
+// runtime root with mode 0600 (D-PROTO-2).
+func TestStartHostSocketInRuntimeRoot(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("CHARLY_RUNTIME_DIR", root)
+	path, stop, err := startHostSocket("probe")
+	if err != nil {
+		t.Fatalf("startHostSocket: %v", err)
+	}
+	defer stop()
+	if !strings.HasPrefix(path, root+string(filepath.Separator)) {
+		t.Fatalf("host socket %q is not under the runtime root %q", path, root)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat host socket: %v", err)
+	}
+	if got := fi.Mode().Perm(); got != 0o600 {
+		t.Fatalf("host socket mode = %04o, want 0600", got)
+	}
+}
