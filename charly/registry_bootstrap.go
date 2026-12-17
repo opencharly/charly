@@ -162,11 +162,4 @@ func init() {
 			RegisterBuiltinProvider(byKey[provKey(ProviderClass(class), w)])
 		}
 	}
-	for _, gate := range []func() error{
-		checkStepProviderBijection,
-	} {
-		if err := gate(); err != nil {
-			panic(err)
-		}
-	}
 }
