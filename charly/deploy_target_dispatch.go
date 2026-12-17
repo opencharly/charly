@@ -29,7 +29,7 @@ func dispatchDeployTarget(ctx context.Context, req spec.DeployTargetDispatchRequ
 	if err != nil {
 		return spec.DeployTargetDispatchReply{}, fmt.Errorf("deploy-dispatch %s: marshal request: %w", req.Op, err)
 	}
-	invokeCtx, release := inProcVenueContext(ctx, req.Name, exec)
+	invokeCtx, release := inProcVenueContext(ctx, req.Name, providerKey(prov.Class(), prov.Reserved(), ""), exec)
 	defer release()
 	res, err := prov.Invoke(invokeCtx, &Operation{Identity: req.Name, Reserved: "deploy", Op: opDeployDispatch, Params: reqJSON})
 	if err != nil {

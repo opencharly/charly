@@ -74,7 +74,7 @@ func (g *grpcProvider) Invoke(ctx context.Context, op *Operation) (*Result, erro
 // shared executorInvoker seam; the released host rows carry no host-build or step context.
 func (g *grpcProvider) InvokeWithExecutor(ctx context.Context, op *Operation, exec spec.DeployExecutor, _ buildEngineContext, _ bool) (*Result, error) {
 	if exec != nil {
-		release := hostVenues().Register(venueIdentity(op), exec)
+		release := hostVenues().Register(venueIdentity(op), providerKey(g.class, g.word, g.cmdParent), exec)
 		defer release()
 	}
 	return g.Invoke(ctx, op)

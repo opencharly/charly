@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/opencharly/sdk"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
 )
@@ -44,8 +45,54 @@ var (
 	hostCallerPlugins     = map[string]string{}            // caller identity -> logical plugin (candy) name
 	hostProjectNodes      = map[string]map[string]bool{}   // project digest -> node identities
 	hostProjectDeployKind = map[string]map[string]string{} // project digest -> deployment identity -> kind word
+	hostProjectRoots      = map[string]string{}            // project digest -> project directory
+	hostCoreCalls         = map[string]hostCoreCall{}      // core-issued call id -> call record
 	activeProjectDigest   string
 )
+
+// hostCoreCall is the core-derived record of one core-issued call (D-PROTO-12): the capability key
+// it called, its project digest and its node identity. A plugin-originated host request is judged
+// against the record for its call_id, never against identity or project fields the plugin asserts.
+type hostCoreCall struct {
+	Key      string
+	Project  string
+	Identity string
+}
+
+// recordCoreCall records one core-issued call. Called by rowHeader for every row core sends.
+func recordCoreCall(callID, key, project, identity string) {
+	if callID == "" {
+		return
+	}
+	hostAuthMu.Lock()
+	defer hostAuthMu.Unlock()
+	hostCoreCalls[callID] = hostCoreCall{Key: key, Project: project, Identity: identity}
+}
+
+// hostCoreCallByID returns the core-issued record for callID.
+func hostCoreCallByID(callID string) (hostCoreCall, bool) {
+	hostAuthMu.RLock()
+	defer hostAuthMu.RUnlock()
+	rec, ok := hostCoreCalls[callID]
+	return rec, ok
+}
+
+// recordProjectRoot records the directory a project digest was loaded from.
+func recordProjectRoot(project, dir string) {
+	if project == "" || dir == "" {
+		return
+	}
+	hostAuthMu.Lock()
+	defer hostAuthMu.Unlock()
+	hostProjectRoots[project] = dir
+}
+
+// hostProjectRoot returns the directory recorded for a project digest.
+func hostProjectRoot(project string) string {
+	hostAuthMu.RLock()
+	defer hostAuthMu.RUnlock()
+	return hostProjectRoots[project]
+}
 
 // recordPluginCandyAPIs records the api words a plugin candy lists under need: or use: for every
 // identity a request from that plugin can arrive under: the plugin name core uses for its
@@ -148,7 +195,12 @@ func hostCallScope(caller string, ctx context.Context) *statestore.Scope {
 	if caller == "" {
 		return nil
 	}
-	project := currentProjectDigest()
+	project := ""
+	if h, ok := sdk.CallHeaderFromContext(ctx); ok {
+		if rec, ok := hostCoreCallByID(string(h.CallID)); ok && rec.Project != "" {
+			project = rec.Project
+		}
+	}
 	if project == "" {
 		return nil
 	}
@@ -211,6 +263,24 @@ func authorizeHostRow(caller, row, key string, headerJSON, payload []byte) error
 	if len(parts) < 2 || len(parts) > 3 || parts[1] == "" {
 		return fmt.Errorf("denied: key %q is not <role>:<word>[:<parent>] (D-ROLE-6)", key)
 	}
+	var h struct {
+		CallID  string `json:"call_id"`
+		Project string `json:"project"`
+	}
+	_ = json.Unmarshal(headerJSON, &h)
+	rec, ok := hostCoreCallByID(h.CallID)
+	if !ok {
+		return fmt.Errorf("denied: call %q is not a core-issued call (D-PROTO-12)", h.CallID)
+	}
+	if rec.Project == "" {
+		return fmt.Errorf("denied: call %q carries no project", h.CallID)
+	}
+	if h.Project != "" && h.Project != rec.Project {
+		return fmt.Errorf("denied: call %q names project %q, core recorded %q", h.CallID, h.Project, rec.Project)
+	}
+	if caller == "" || !hostCallerProvides(caller, rec.Key) {
+		return fmt.Errorf("denied: caller %q does not serve the call's key %s", caller, rec.Key)
+	}
 	role, word := parts[0], parts[1]
 	if len(parts) == 3 && role != string(ClassCommand) {
 		return fmt.Errorf("denied: key %q carries a parent outside the subcommand role", key)
@@ -224,16 +294,44 @@ func authorizeHostRow(caller, row, key string, headerJSON, payload []byte) error
 		}
 		return fmt.Errorf("denied: caller %q does not list api:%s under need or use", caller, word)
 	case "kind":
-		var h struct {
-			Project string `json:"project"`
-		}
-		_ = json.Unmarshal(headerJSON, &h)
 		var node spec.NodeInput
 		_ = json.Unmarshal(payload, &node)
-		if h.Project != "" && node.Identity != "" && hostNodeInCallProject(h.Project, string(node.Identity)) {
+		if node.Identity != "" && hostNodeInCallProject(rec.Project, string(node.Identity)) {
 			return nil
 		}
 		return fmt.Errorf("denied: %s is not a kind method of a node in the call's project", key)
 	}
 	return fmt.Errorf("denied: a plugin may not call %s", key)
+}
+
+// hostExecAllowed authorizes a host `exec` request: the caller serves the venue's owning
+// capability key, and when the call header names a core-issued call, the venue identity is the
+// call's node or a node in its project (D-PROTO-12, DESIGN §4.6).
+func hostExecAllowed(caller string) func(ctx context.Context, identity, owner string, headerJSON []byte) bool {
+	return func(ctx context.Context, identity, owner string, headerJSON []byte) bool {
+		c := caller
+		if c == "" {
+			c = hostCallerFrom(ctx)
+		}
+		if c == "" || !hostCallerProvides(c, owner) {
+			return false
+		}
+		if len(headerJSON) == 0 {
+			return false
+		}
+		var h struct {
+			CallID string `json:"call_id"`
+		}
+		if err := json.Unmarshal(headerJSON, &h); err != nil || h.CallID == "" {
+			return false
+		}
+		rec, ok := hostCoreCallByID(h.CallID)
+		if !ok || rec.Project == "" {
+			return false
+		}
+		if rec.Identity != "" && rec.Identity == identity {
+			return true
+		}
+		return hostNodeInCallProject(rec.Project, identity)
+	}
 }

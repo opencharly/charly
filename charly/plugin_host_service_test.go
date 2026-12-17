@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opencharly/sdk"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
@@ -40,6 +41,17 @@ func TestRelayHostRowAuthorizesAndForwards(t *testing.T) {
 	payload, _ := json.Marshal(map[string]any{"identity": "web", "body": map[string]any{}, "reference": map[string]any{}})
 	header := []byte(`{"call_id":"c1","key":"kind:relaytest","project":"proj"}`)
 	ctx := withHostCaller(context.Background(), "plugin-record")
+	recordCoreCall("c1", "kind:relaytest", "proj", "web")
+	hostAuthMu.Lock()
+	hostCallerCaps["plugin-record"] = map[string]bool{"kind:relaytest": true}
+	hostAuthMu.Unlock()
+	t.Cleanup(func() {
+		hostAuthMu.Lock()
+		delete(hostCoreCalls, "c1")
+		delete(hostCallerCaps, "plugin-record")
+		delete(hostCallerPlugins, "plugin-record")
+		hostAuthMu.Unlock()
+	})
 
 	if _, err := relayHostRow(ctx, "resolve", "kind:relaytest", payload, header); err == nil || !strings.Contains(err.Error(), "denied") {
 		t.Fatalf("denied request: err = %v, want a D-ROLE-7 denial", err)
@@ -72,19 +84,22 @@ func TestRelayHostRowAuthorizesAndForwards(t *testing.T) {
 // whose candy provides the deployment's kind can get/put/commit its state, while another plugin
 // is answered PermissionDenied (D-PROTO-12, DESIGN §4.6).
 func TestHostCallScopeOwnsDeploymentKind(t *testing.T) {
-	oldDigest := currentProjectDigest()
 	t.Cleanup(func() {
-		setActiveProjectDigest(oldDigest)
 		hostAuthMu.Lock()
+		delete(hostCoreCalls, "c-state")
 		delete(hostCallerAPIs, "plugin-substrate")
 		delete(hostCallerCaps, "plugin-substrate")
+		delete(hostCallerPlugins, "plugin-substrate")
 		delete(hostCallerAPIs, "plugin-other")
 		delete(hostCallerCaps, "plugin-other")
+		delete(hostCallerPlugins, "plugin-other")
 		delete(hostProjectDeployKind, "scope-proj")
 		hostAuthMu.Unlock()
 	})
-	setActiveProjectDigest("scope-proj")
 	recordProjectDeployKinds("scope-proj", map[string]string{"app": "pod"})
+	recordCoreCall("c-state", "kind:pod", "scope-proj", "app")
+	callCtx := sdk.ContextWithCallHeader(context.Background(),
+		[]byte(`{"call_id":"c-state","key":"kind:pod","project":"scope-proj"}`))
 	recordPluginCandyAPIs("plugin-substrate", testCandy("substrate",
 		spec.CandyModel{}, spec.CandyView{IsPlugin: true, PluginProviders: []string{"kind:pod"}}))
 	recordPluginCandyAPIs("plugin-other", testCandy("other",
@@ -107,10 +122,10 @@ func TestHostCallScopeOwnsDeploymentKind(t *testing.T) {
 
 	// The owning plugin can put, get and commit its deployment's state.
 	owner := newServer("plugin-substrate")
-	if out, err := owner.Put(context.Background(), &pb.PutInput{Put: putBody}); err != nil || len(out.GetErrorJson()) != 0 {
+	if out, err := owner.Put(callCtx, &pb.PutInput{Put: putBody}); err != nil || len(out.GetErrorJson()) != 0 {
 		t.Fatalf("owner put: out=%+v err=%v", out, err)
 	}
-	if out, err := owner.Get(context.Background(), &pb.GetInput{Get: getBody}); err != nil || len(out.GetErrorJson()) != 0 {
+	if out, err := owner.Get(callCtx, &pb.GetInput{Get: getBody}); err != nil || len(out.GetErrorJson()) != 0 {
 		t.Fatalf("owner get: out=%+v err=%v", out, err)
 	}
 	rev, err := st.Revision("app")
@@ -118,15 +133,15 @@ func TestHostCallScopeOwnsDeploymentKind(t *testing.T) {
 		t.Fatalf("revision: %v", err)
 	}
 	commitBody, _ := json.Marshal(spec.StateCommitInput{Identity: "app", Revision: rev, Record: []spec.StateRecord{}})
-	if out, err := owner.Commit(context.Background(), &pb.CommitInput{Commit: commitBody}); err != nil || len(out.GetErrorJson()) != 0 {
+	if out, err := owner.Commit(callCtx, &pb.CommitInput{Commit: commitBody}); err != nil || len(out.GetErrorJson()) != 0 {
 		t.Fatalf("owner commit: out=%+v err=%v", out, err)
 	}
 
 	// Another plugin that does not own kind:pod is denied on all three rows.
 	other := newServer("plugin-other")
-	_, gerr := other.Get(context.Background(), &pb.GetInput{Get: getBody})
-	_, perr := other.Put(context.Background(), &pb.PutInput{Put: putBody})
-	_, cerr := other.Commit(context.Background(), &pb.CommitInput{Commit: commitBody})
+	_, gerr := other.Get(callCtx, &pb.GetInput{Get: getBody})
+	_, perr := other.Put(callCtx, &pb.PutInput{Put: putBody})
+	_, cerr := other.Commit(callCtx, &pb.CommitInput{Commit: commitBody})
 	for name, e := range map[string]error{"get": gerr, "put": perr, "commit": cerr} {
 		if status.Code(e) != codes.PermissionDenied {
 			t.Errorf("other %s: err=%v, want PermissionDenied", name, e)

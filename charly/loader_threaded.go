@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -528,6 +529,11 @@ func LoadUnified(dir string) (*spec.UnifiedFile, bool, error) {
 	if err == nil && present && uf != nil && digest != "" {
 		recordProjectNodes(digest, projectNodeIdentities(uf))
 		recordProjectDeployKinds(digest, projectDeployKinds(uf))
+		if abs, aerr := filepath.Abs(dir); aerr == nil {
+			recordProjectRoot(digest, abs)
+		} else {
+			recordProjectRoot(digest, dir)
+		}
 	}
 	return uf, present, err
 }

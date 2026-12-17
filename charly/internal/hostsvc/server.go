@@ -26,19 +26,24 @@ import (
 // choice) to the live venue executor of that dispatch. The old model threaded the executor per
 // dispatch; the exec row carries only the identity, so the host keeps this registry for the span
 // of a dispatch.
+type venueBinding struct {
+	ex    spec.DeployExecutor
+	owner string // the capability key whose core call bound this venue
+}
+
 type Venues struct {
 	mu     sync.RWMutex
-	byName map[string]spec.DeployExecutor
+	byName map[string]venueBinding
 }
 
 // NewVenues returns an empty registry.
-func NewVenues() *Venues { return &Venues{byName: map[string]spec.DeployExecutor{}} }
+func NewVenues() *Venues { return &Venues{byName: map[string]venueBinding{}} }
 
-// Register binds identity to its live venue executor and returns a release function that removes
-// the binding when the dispatch ends.
-func (v *Venues) Register(identity string, ex spec.DeployExecutor) (release func()) {
+// Register binds identity to its live venue executor and owning capability key, and returns a
+// release function that removes the binding when the dispatch ends.
+func (v *Venues) Register(identity, owner string, ex spec.DeployExecutor) (release func()) {
 	v.mu.Lock()
-	v.byName[identity] = ex
+	v.byName[identity] = venueBinding{ex: ex, owner: owner}
 	v.mu.Unlock()
 	return func() {
 		v.mu.Lock()
@@ -47,15 +52,18 @@ func (v *Venues) Register(identity string, ex spec.DeployExecutor) (release func
 	}
 }
 
-// Resolve returns the venue executor bound to identity.
-func (v *Venues) Resolve(identity string) (spec.DeployExecutor, error) {
+// Resolve returns the venue executor bound to identity when allowed accepts the binding's owner.
+func (v *Venues) Resolve(identity string, allowed func(owner string) bool) (spec.DeployExecutor, error) {
 	v.mu.RLock()
-	ex, ok := v.byName[identity]
+	b, ok := v.byName[identity]
 	v.mu.RUnlock()
-	if !ok || ex == nil {
+	if !ok || b.ex == nil {
 		return nil, fmt.Errorf("hostsvc: no venue registered for identity %q", identity)
 	}
-	return ex, nil
+	if allowed == nil || !allowed(b.owner) {
+		return nil, fmt.Errorf("hostsvc: the caller may not exec the venue %q (D-PROTO-12)", identity)
+	}
+	return b.ex, nil
 }
 
 // Server answers the rows core serves to plugins. The rows it does not serve are inherited from
@@ -68,6 +76,9 @@ type Server struct {
 	// Store and Scope serve `get`, `put` and `commit`. Scope is nil when the caller has no state
 	// permission; the statestore rows then deny (D-PROTO-12).
 	Store *statestore.Store
+	// ExecAllowed authorizes a caller to run an `exec` on identity through the venue owner
+	// (D-PROTO-12, DESIGN §4.6); a nil callback denies.
+	ExecAllowed func(ctx context.Context, identity, owner string, headerJSON []byte) bool
 	// ScopeFor derives the state scope of the calling socket/plugin — never from a wire field.
 	ScopeFor func(ctx context.Context) *statestore.Scope
 	// Relay forwards a row the host does not serve itself to the key's owner (relay.go); core
@@ -144,12 +155,14 @@ func (s *Server) Exec(stream pb.Charly_ExecServer) error {
 	if s.Venues == nil {
 		return errors.New("hostsvc: no venue registry")
 	}
-	ex, err := s.Venues.Resolve(in.Identity)
+	ctx := stream.Context()
+	ex, err := s.Venues.Resolve(in.Identity, func(owner string) bool {
+		return s.ExecAllowed != nil && s.ExecAllowed(ctx, in.Identity, owner, first.GetHeaderJson())
+	})
 	if err != nil {
 		return err
 	}
 	script := execScript(in.Command)
-	ctx := stream.Context()
 
 	// Stdin: the plugin may send stdin chunks; a non-empty stdin is delivered to the script's
 	// standard input through a temp file on the venue (the DeployExecutor runs scripts, not pipes).

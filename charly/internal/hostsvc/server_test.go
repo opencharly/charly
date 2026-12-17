@@ -112,8 +112,8 @@ func arms(t *testing.T, frames []*pb.TerminalFrame) (stdout, stderr string, exit
 
 func TestExecRunsAsDeploymentUser(t *testing.T) {
 	v := NewVenues()
-	v.Register("deploy:web", &fakeVenue{stdout: "hello\n", stderr: "warn\n", exit: 0})
-	s := &Server{Venues: v}
+	v.Register("deploy:web", "kind:pod", &fakeVenue{stdout: "hello\n", stderr: "warn\n", exit: 0})
+	s := &Server{Venues: v, ExecAllowed: func(context.Context, string, string, []byte) bool { return true }}
 	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "deploy:web", []string{"sh", "-c", "echo hello"}, "")}}
 	if err := s.Exec(st); err != nil {
 		t.Fatalf("Exec: %v", err)
@@ -127,8 +127,8 @@ func TestExecRunsAsDeploymentUser(t *testing.T) {
 func TestExecRunsAsRootAndCaptures(t *testing.T) {
 	v := NewVenues()
 	venue := &fakeVenue{files: map[string]string{}}
-	v.Register("deploy:web", venue)
-	s := &Server{Venues: v}
+	v.Register("deploy:web", "kind:pod", venue)
+	s := &Server{Venues: v, ExecAllowed: func(context.Context, string, string, []byte) bool { return true }}
 	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "deploy:web", []string{"sh", "-c", "id"}, "root")}}
 	if err := s.Exec(st); err != nil {
 		t.Fatalf("Exec: %v", err)
@@ -139,6 +139,24 @@ func TestExecRunsAsRootAndCaptures(t *testing.T) {
 	}
 	if !strings.Contains(venue.lastRootScript, "{ id ; }") {
 		t.Errorf("the script was not wrapped for root capture: %q", venue.lastRootScript)
+	}
+}
+
+func TestExecRefusesUnauthorizedVenue(t *testing.T) {
+	v := NewVenues()
+	v.Register("deploy:web", "kind:pod", &fakeVenue{stdout: "should-not-run\n"})
+	s := &Server{Venues: v, ExecAllowed: func(_ context.Context, identity, owner string, _ []byte) bool {
+		return identity == "deploy:web" && owner == "kind:vm"
+	}}
+	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "deploy:web", []string{"sh", "-c", "echo bad"}, "")}}
+	if err := s.Exec(st); err == nil {
+		t.Fatal("Exec ran a venue whose owning capability the caller does not serve")
+	}
+	if len(st.sent) != 0 {
+		t.Fatalf("denied Exec sent frames: %v", st.sent)
+	}
+	if err := (&Server{Venues: v}).Exec(&fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "deploy:web", []string{"sh", "-c", "echo bad"}, "")}}); err == nil {
+		t.Fatal("Exec ran a venue with no ExecAllowed policy")
 	}
 }
 

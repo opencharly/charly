@@ -72,13 +72,14 @@ func hostStateStore() *statestore.Store {
 func coreHostServer() *hostsvc.Server {
 	hostServerOnce.Do(func() {
 		hostServerInst = &hostsvc.Server{
-			Venues:    hostVenues(),
-			Store:     hostStateStore(),
-			ScopeFor:  func(ctx context.Context) *statestore.Scope { return hostCallScope(hostCallerFrom(ctx), ctx) },
-			Relay:     relayHostRow,
-			OnProject: hostProjectRow,
-			OnReport:  hostReportRow,
-			OnAudit:   hostAuditRow,
+			Venues:      hostVenues(),
+			Store:       hostStateStore(),
+			ExecAllowed: hostExecAllowed(""),
+			ScopeFor:    func(ctx context.Context) *statestore.Scope { return hostCallScope(hostCallerFrom(ctx), ctx) },
+			Relay:       relayHostRow,
+			OnProject:   hostProjectRow,
+			OnReport:    hostReportRow,
+			OnAudit:     hostAuditRow,
 		}
 	})
 	return hostServerInst
@@ -88,15 +89,18 @@ func coreHostServer() *hostsvc.Server {
 // (D-PROTO-12): the per-plugin socket for an out-of-process plugin, or the in-proc call.
 func coreHostServerFor(caller string) *hostsvc.Server {
 	return &hostsvc.Server{
-		Venues:   hostVenues(),
-		Store:    hostStateStore(),
-		ScopeFor: func(ctx context.Context) *statestore.Scope { return hostCallScope(caller, ctx) },
+		Venues:      hostVenues(),
+		Store:       hostStateStore(),
+		ExecAllowed: hostExecAllowed(caller),
+		ScopeFor:    func(ctx context.Context) *statestore.Scope { return hostCallScope(caller, ctx) },
 		Relay: func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 			return relayHostRow(withHostCaller(ctx, caller), row, key, payload, headerJSON)
 		},
-		OnProject: hostProjectRow,
-		OnReport:  hostReportRow,
-		OnAudit:   hostAuditRow,
+		OnProject: func(ctx context.Context, payload, headerJSON []byte) ([]byte, error) {
+			return hostProjectRow(withHostCaller(ctx, caller), payload, headerJSON)
+		},
+		OnReport: hostReportRow,
+		OnAudit:  hostAuditRow,
 	}
 }
 
@@ -112,11 +116,11 @@ func hostInProcCtx() context.Context { return inProcPluginContext(context.Backgr
 
 // inProcVenueContext returns ctx carrying an in-proc host executor whose calls run as identity,
 // with exec bound in the venues registry until release is called.
-func inProcVenueContext(ctx context.Context, identity string, exec spec.DeployExecutor) (context.Context, func()) {
+func inProcVenueContext(ctx context.Context, identity, owner string, exec spec.DeployExecutor) (context.Context, func()) {
 	if exec == nil || identity == "" {
 		return inProcPluginContext(ctx, identity), func() {}
 	}
-	release := hostVenues().Register(identity, exec)
+	release := hostVenues().Register(identity, owner, exec)
 	return inProcPluginContext(ctx, identity), release
 }
 
@@ -273,11 +277,29 @@ func hostAuditRow(_ context.Context, payload, headerJSON []byte) error {
 	return app.Append(h.CallID, in.Event)
 }
 
-// hostProjectRow answers the `project` host row: it loads the project named by
-// #ProjectInput.identity (the project directory, as sdk/loaderkit requests it) through core's
-// loader and answers the materialized document as a #Resolved value, whose opaque value is the
-// loader's materialized project envelope.
-func hostProjectRow(_ context.Context, payload, _ []byte) ([]byte, error) {
+// hostProjectRow answers the `project` host row for a core-issued call: it authorizes the
+// request against the call's project (D-PROTO-12, DESIGN §4.6), then answers either the
+// materialized project document for the project root directory (the form sdk/loaderkit requests
+// through Executor.Project) or the resolved value of a node in that project.
+func hostProjectRow(ctx context.Context, payload, headerJSON []byte) ([]byte, error) {
+	var h struct {
+		CallID string `json:"call_id"`
+	}
+	if err := json.Unmarshal(headerJSON, &h); err != nil {
+		return nil, fmt.Errorf("project: decode call header: %w", err)
+	}
+	rec, ok := hostCoreCallByID(h.CallID)
+	if !ok || rec.Project == "" {
+		return nil, fmt.Errorf("project: call %q is not a core-issued call with a project (D-PROTO-12)", h.CallID)
+	}
+	caller := hostCallerFrom(ctx)
+	if caller == "" || !hostCallerProvides(caller, rec.Key) {
+		return nil, fmt.Errorf("project: caller %q does not serve the call's key %s", caller, rec.Key)
+	}
+	root := hostProjectRoot(rec.Project)
+	if root == "" {
+		return nil, fmt.Errorf("project: no project root recorded for %s", rec.Project)
+	}
 	var in struct {
 		Identity string `json:"identity"`
 	}
@@ -287,12 +309,29 @@ func hostProjectRow(_ context.Context, payload, _ []byte) ([]byte, error) {
 	if strings.TrimSpace(in.Identity) == "" {
 		return nil, fmt.Errorf("project: #ProjectInput.identity is empty")
 	}
-	uf, present, err := LoadUnified(in.Identity)
+	isRoot := false
+	if abs, aerr := filepath.Abs(in.Identity); aerr == nil && abs == root {
+		isRoot = true
+	}
+	if !isRoot && !hostNodeInCallProject(rec.Project, in.Identity) {
+		return nil, fmt.Errorf("project: node %q is not in the call's project", in.Identity)
+	}
+	uf, present, err := LoadUnified(root)
 	if err != nil {
-		return nil, fmt.Errorf("project: load %q: %w", in.Identity, err)
+		return nil, fmt.Errorf("project: load %q: %w", root, err)
 	}
 	if !present || uf == nil {
 		return json.Marshal(spec.Resolved{})
+	}
+	if !isRoot {
+		res, found, nerr := projectNodeResolved(uf, in.Identity)
+		if nerr != nil {
+			return nil, fmt.Errorf("project: resolve node %q: %w", in.Identity, nerr)
+		}
+		if !found {
+			return nil, fmt.Errorf("project: node %q is not in the project", in.Identity)
+		}
+		return json.Marshal(res)
 	}
 	raw, err := requireProjectLoader().MarshalMaterialized(uf)
 	if err != nil {
