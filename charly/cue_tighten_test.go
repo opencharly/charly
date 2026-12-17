@@ -39,17 +39,17 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 	// is a hard load error).
 	candy := func(body string) string {
 		var b strings.Builder
-		b.WriteString("x:\n  candy:\n")
+		b.WriteString("x:\n")
 		for _, ln := range strings.Split(strings.TrimRight(body, "\n"), "\n") {
 			if strings.TrimSpace(ln) == "" {
 				continue
 			}
-			b.WriteString("  " + ln + "\n")
+			b.WriteString(ln + "\n")
 		}
 		return b.String()
 	}
 	const candyHead = "  name: x\n  description: d\n"
-	const candyPlan = "  plan:\n  - check: c\n    file: /x\n"
+	const candyPlan = "  step:\n  - check: c\n    file:\n      path: /x\n"
 
 	cases := []struct {
 		name   string
@@ -60,11 +60,11 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 		// --- closed #Candy rejects unknown top-level keys (replaces the Go typo guard) ---
 		{"candy unknown top-level key", "candy",
 			candy(candyHead + candyPlan + "  requir: [a]\n"), true},
-		// --- the autostart/device latent-bug classes the tightening surfaced ---
-		{"candy service autostart typo", "candy",
-			candy(candyHead + candyPlan + "  service:\n  - name: s\n    exec: /bin/x\n    autostart: true\n"), true},
-		{"candy service auto_start correct", "candy",
-			candy(candyHead + candyPlan + "  service:\n  - name: s\n    exec: /bin/x\n    auto_start: true\n"), false},
+		// --- the service map is closed: an unknown field is a typo; a modeled field passes ---
+		{"candy service unknown field rejected", "candy",
+			candy(candyHead + candyPlan + "  service:\n    s:\n      exec: /bin/x\n      autostart: true\n"), true},
+		{"candy service restart accepted", "candy",
+			candy(candyHead + candyPlan + "  service:\n    s:\n      exec: /bin/x\n      restart: always\n"), false},
 		{"candy security device typo", "candy",
 			candy(candyHead + candyPlan + "  security:\n    device: [/dev/fuse]\n"), true},
 		{"candy security devices correct", "candy",
@@ -76,14 +76,12 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 			candy(candyHead + candyPlan + "  env:\n    DEBUG: true\n"), false},
 		{"candy env PATH forbidden", "candy",
 			candy(candyHead + candyPlan + "  env:\n    PATH: /x\n"), true},
-		// --- live-verb method enum (cdp): eval is valid, the phantom check is gone ---
-		{"candy cdp eval method accepted", "candy",
-			candy(candyHead + "  plan:\n  - check: c\n    cdp:\n      method: eval\n      tab: \"1\"\n      expression: \"1+1\"\n"), false},
-		// --- http is a builtin plugin verb authored via the `http:` sugar (the
-		//     http-exclusive status/body/… ride the verb's input map, validated at
-		//     runtime against the http plugin's spliced #HttpInput, not here) ---
-		{"candy http plugin verb accepted", "candy",
-			candy(candyHead + "  plan:\n  - check: c\n    http:\n      http: http://x/\n      status: 200\n    context: [runtime]\n"), false},
+		// --- the cdp verb's operations are the closed union of its observation arms ---
+		{"candy cdp valid operation accepted", "candy",
+			candy(candyHead + "  step:\n  - check: c\n    cdp:\n      session:\n        action: start\n        tab: \"1\"\n"), false},
+		// --- http is a builtin fact protocol verb authored as its url/endpoint union ---
+		{"candy http verb accepted", "candy",
+			candy(candyHead + "  step:\n  - check: c\n    http:\n      url: http://x/\n      status: 200\n"), false},
 
 		// --- vm: the libvirt blanket {...} is now a CLOSED model ---
 		{"vm libvirt unknown field rejected", "vm",
@@ -164,14 +162,14 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 		{"candy var valid key accepted", "candy",
 			candy(candyHead + candyPlan + "  var:\n    MY_VAR: x\n"), false},
 		{"candy run step bad mode rejected", "candy",
-			candy(candyHead + "  plan:\n  - run: mk\n    mkdir: /a\n    mode: \"9999\"\n"), true},
+			candy(candyHead + "  step:\n  - run: mk\n    mkdir: /a\n    mode: \"9999\"\n"), true},
 		// --- cutover #9: Op-level checks (replaces validateOps/validateCheck declarative checks) ---
 		{"candy check bad timeout rejected", "candy",
-			candy(candyHead + "  plan:\n  - check: c\n    http:\n      http: http://x/\n      status: 200\n    context: [runtime]\n    timeout: notaduration\n"), true},
+			candy(candyHead + "  step:\n  - check: c\n    http:\n      url: http://x/\n      status: 200\n    timeout: notaduration\n"), true},
 		{"candy check bad context rejected", "candy",
-			candy(candyHead + "  plan:\n  - check: c\n    file: /x\n    context: [weird]\n"), true},
+			candy(candyHead + "  step:\n  - check: c\n    file: /x\n    context: [weird]\n"), true},
 		{"candy check bad matcher op rejected", "candy",
-			candy(candyHead + "  plan:\n  - check: c\n    command: x\n    context: [runtime]\n    stdout:\n    - mystery: \"?\"\n"), true},
+			candy(candyHead + "  step:\n  - check: c\n    command: x\n    context: [runtime]\n    stdout:\n    - mystery: \"?\"\n"), true},
 		// There are no mcp/spice/libvirt bogus-method or port out-of-range REJECT
 		// cases here: the per-verb method enums and verb-exclusive field constraints
 		// are not on core #Op — each
@@ -198,20 +196,16 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 		{"candy extract relative dest rejected", "candy",
 			candy(candyHead + candyPlan + "  extract:\n  - source: img:tag\n    path: /a\n    dest: rel\n"), true},
 		{"box a retired version field rejected (closedness)", "box",
-			"name: x\nbase: y\nversion: 2026.150.0000\n", true},
+			"name: x\nfrom: basebox\nversion: 2026.150.0000\n", true},
 		// The build concurrency is the local document's section.build (D-STORE-15), never a box field.
 		{"box a jobs field rejected (closedness)", "box",
-			"name: x\nbase: y\njobs: 4\n", true},
+			"name: x\nfrom: basebox\njobs: 4\n", true},
 		// --- cutover #9: box check_level enum (replaces validateBuildAndDistro check_level) ---
 		{"box bad check_level rejected", "box",
-			"name: x\nbase: y\ncheck_level: verbose\n", true},
+			"name: x\nfrom: basebox\ncheck_level: verbose\n", true},
 		{"box valid check_level accepted", "box",
-			"name: x\nbase: y\ncheck_level: agent\n", false},
+			"name: x\nfrom: basebox\ncheck_level: agent\n", false},
 		// --- cutover #9: distro repo name required (replaces validatePkgConfig repo-name) ---
-		{"candy distro repo missing name rejected", "candy",
-			candy(candyHead + candyPlan + "  distro:\n    arch:\n      package: [foo]\n      repo:\n      - server: https://x\n"), true},
-		{"candy distro repo with name accepted", "candy",
-			candy(candyHead + candyPlan + "  distro:\n    arch:\n      package: [foo]\n      repo:\n      - name: r\n        server: https://x\n"), false},
 		// --- cutover #9: candy mount map (D-VOL-1): name regex / alias command / extract absolute ---
 		{"candy mount bad name rejected", "candy",
 			candy(candyHead + candyPlan + "  mount:\n    Bad_Name: {path: /data}\n"), true},

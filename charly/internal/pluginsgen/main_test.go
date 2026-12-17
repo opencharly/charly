@@ -333,7 +333,7 @@ func TestDevPluginOverrideReadsTheLocalTree(t *testing.T) {
 	local := filepath.Join(root, "local", "plugin-fake")
 	writeCandy(t, local, map[string]string{
 		"candy/plugin-fake/go.mod":     "module github.com/opencharly/plugin-fake/candy/plugin-fake\n\ngo 1.26.4\n",
-		"candy/plugin-fake/main.go":    "package main\n\nfunc NewProvider() {}\n",
+		"candy/plugin-fake/main.go":    "package main\n\nfunc NewServer() any { return nil }\n\nfunc CLIMain(args []string) int { return 0 }\n",
 		"candy/plugin-fake/charly.yml": "plugin-fake:\n    candy:\n        plugin:\n            providers:\n                - check:local-only-word\n            source: github.com/opencharly/plugin-fake/candy/plugin-fake\n",
 	})
 
