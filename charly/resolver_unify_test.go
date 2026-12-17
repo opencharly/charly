@@ -23,19 +23,35 @@ func fixtureNamespacedProject(t *testing.T) (string, *spec.Config) {
 	root := t.TempDir()
 	writeFixture(t, root, "charly.yml", `import:
   - sub: ./sub.yml
+fedora-os:
+  os:
+    description: Fedora OS.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora image.
+    os: fedora-os
 app:
-  candy:
-    base: quay.io/fedora/fedora:43
-    build: [rpm]
-    distro: [fedora]
-    candy: []
+  description: app box
+  from: fedora-src
 `)
-	writeFixture(t, root, "sub.yml", `widget:
-  candy:
-    base: quay.io/fedora/fedora:43
-    build: [rpm]
-    distro: [fedora]
-    candy: []
+	writeFixture(t, root, "sub.yml", `fedora-os:
+  os:
+    description: Fedora OS.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora image.
+    os: fedora-os
+widget:
+  description: widget box
+  from: fedora-src
 `)
 	uf, _, err := LoadUnified(root)
 	if err != nil {
@@ -81,31 +97,41 @@ func TestWalkBaseChain_RootInternalOnly(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, "charly.yml", `import:
   - sub: ./sub.yml
+fedora-os:
+  os:
+    description: Fedora OS.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora image.
+    os: fedora-os
 parent:
-  candy:
-    base: quay.io/fedora/fedora:43
-    build: [rpm]
-    distro: [fedora]
-    candy: []
+  description: parent box
+  from: fedora-src
 child:
-  candy:
-    base: parent
-    build: [rpm]
-    distro: [fedora]
-    candy: []
+  description: child box
+  from: parent
 nschild:
-  candy:
-    base: sub.widget
-    build: [rpm]
-    distro: [fedora]
-    candy: []
+  description: namespaced child box
+  from: sub.widget
 `)
-	writeFixture(t, root, "sub.yml", `widget:
-  candy:
-    base: quay.io/fedora/fedora:43
-    build: [rpm]
-    distro: [fedora]
-    candy: []
+	writeFixture(t, root, "sub.yml", `fedora-os:
+  os:
+    description: Fedora OS.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora image.
+    os: fedora-os
+widget:
+  description: widget box
+  from: fedora-src
 `)
 	uf, _, err := LoadUnified(root)
 	if err != nil {

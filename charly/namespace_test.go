@@ -15,10 +15,20 @@ func TestImportList_Unmarshal(t *testing.T) {
 	writeFixture(t, root, "build.yml", `default:
   image_registry: flat.example
 `)
-	writeFixture(t, root, "sub.yml", `widget:
-  candy:
-    base: quay.io/fedora/fedora:43
-    distro: [fedora]
+	writeFixture(t, root, "sub.yml", `fedora-os:
+  os:
+    description: Fedora OS.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora image.
+    os: fedora-os
+widget:
+  description: widget box
+  from: fedora-src
 `)
 	uf, _, err := LoadUnified(root)
 	if err != nil {
@@ -54,17 +64,23 @@ func TestResolveImageRef_Qualified(t *testing.T) {
 	writeFixture(t, root, "charly.yml", `import:
   - sub: ./sub.yml
 app:
-  candy:
-    base: sub.widget
-    build: [rpm]
-    distro: [fedora]
-    candy: []
+  description: app box
+  from: sub.widget
 `)
-	writeFixture(t, root, "sub.yml", `widget:
-  candy:
-    base: quay.io/fedora/fedora:43
-    build: [rpm]
-    distro: [fedora]
+	writeFixture(t, root, "sub.yml", `fedora-os:
+  os:
+    description: Fedora OS.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora image.
+    os: fedora-os
+widget:
+  description: widget box
+  from: fedora-src
 `)
 	uf, _, err := LoadUnified(root)
 	if err != nil {
@@ -80,8 +96,8 @@ app:
 	if !ok {
 		t.Fatal("qualified ref 'sub.widget' did not resolve")
 	}
-	if wImg.From != "quay.io/fedora/fedora:43" {
-		t.Errorf("sub.widget base = %q", wImg.From)
+	if wImg.From != "fedora-src" {
+		t.Errorf("sub.widget from = %q, want fedora-src", wImg.From)
 	}
 	if wCfg == cfg {
 		t.Error("qualified ref should resolve in the sub-namespace Config, not root")
@@ -95,18 +111,25 @@ func TestImportNamespace_MutualCycle(t *testing.T) {
 	writeFixture(t, root, "charly.yml", `import:
   - sub: ./sub
 app:
-  candy:
-    base: sub.widget
-    build: [rpm]
-    distro: [fedora]
+  description: app box
+  from: sub.widget
 `)
 	writeFixture(t, root, "sub/charly.yml", `import:
   - up: ../
+fedora-os:
+  os:
+    description: Fedora OS.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora image.
+    os: fedora-os
 widget:
-  candy:
-    base: quay.io/fedora/fedora:43
-    build: [rpm]
-    distro: [fedora]
+  description: widget box
+  from: fedora-src
 `)
 	uf, _, err := LoadUnified(root)
 	if err != nil {

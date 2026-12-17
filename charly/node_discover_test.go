@@ -24,18 +24,28 @@ func TestLoadUnified_NodeForm_Discovery(t *testing.T) {
 	must(filepath.Join(dir, "charly.yml"), `discover:
   - candy
   - box
+fedora-os:
+  os:
+    description: Fedora OS.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora image.
+    os: fedora-os
 `)
 	must(filepath.Join(dir, "candy", "redis", "charly.yml"), `redis:
-  candy:
-    description: in-memory store
-    plan:
-      - check: the binary exists
-        file: /usr/bin/redis-server
+  description: in-memory store
+  step:
+    - check: the binary exists
+      command: test -x /usr/bin/redis-server
 `)
 	must(filepath.Join(dir, "box", "coder", "charly.yml"), `coder:
-  candy:
-    base: fedora
-    candy: [redis]
+  description: coder box
+  from: fedora-src
+  require: [redis]
 `)
 	uf, _, err := LoadUnified(dir)
 	if err != nil {

@@ -37,15 +37,14 @@ discover:
 `)
 	// The out-of-tree plugin candy whose go module FAILS to compile.
 	must(filepath.Join(dir, "candy", "broken-plugin", "charly.yml"), `broken-plugin:
-  candy:
-    description: a plugin candy whose go module fails to compile
-    plugin:
-      source: github.com/opencharly/broken-plugin
-      providers:
-        - verb:testverb
-    plan:
-      - check: the broken plugin is discovered
-        mkdir: /tmp/ok
+  description: a plugin candy whose go module fails to compile
+  plugin:
+    source: github.com/opencharly/broken-plugin
+    providers:
+      - verb:testverb
+  step:
+    - check: the broken plugin is discovered
+      command: mkdir -p /tmp/ok
 `)
 	// A go module that cannot build: an unterminated function body is a hard
 	// compile error (deterministic, no network).
