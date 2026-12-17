@@ -125,7 +125,7 @@ func TestFoldSubstrateKindCarriesMembersAsBytes(t *testing.T) {
 func TestFoldCandyKindMarshalsTheStandaloneBody(t *testing.T) {
 	t.Cleanup(snapshotProviderState())
 	prov := &captureCandyProv{}
-	pn := singleParsedNode(t, "mybox:\n  candy:\n    base: fedora\n")
+	pn := singleParsedNode(t, "mybox:\n  description: mybox\n  from: fedora\n")
 	var acc spec.MaterializedProject
 	if err := foldCandyKind(prov, pn, &acc); err != nil {
 		t.Fatalf("fold candy kind: %v", err)
