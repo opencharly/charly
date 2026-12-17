@@ -12,6 +12,13 @@ import (
 	"cuelang.org/go/cue/cuecontext"
 )
 
+// legacyExternalExampleDir selects the repo release matching the charly/go.mod
+// module pin v0.2026341.1711. Later releases serve Charly, not PluginMeta.
+func legacyExternalExampleDir(t *testing.T) string {
+	t.Helper()
+	return pluginModuleDirAt(t, "example-external", "v2026.341.1711")
+}
+
 // TestExternalPluginEndToEnd proves the FULL out-of-tree plugin lifecycle on real
 // code (the headline F1 capability): the reference external plugin (candy/
 // plugin-example-external, its OWN Go module serving via plugin/sdk) is built on
@@ -26,7 +33,7 @@ func TestExternalPluginEndToEnd(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	srcDir := pluginModuleDir(t, "example-external")
+	srcDir := legacyExternalExampleDir(t)
 	if _, err := os.Stat(filepath.Join(srcDir, "go.mod")); err != nil {
 		t.Fatalf("external plugin module not found at %s: %v", srcDir, err)
 	}
@@ -115,7 +122,7 @@ func TestPluginSchemaEmptyRejectedUnconditionally(t *testing.T) {
 // #ExternalprobeInput — a non-empty marker passes, an empty or missing marker is a
 // hard error (the `& !=""` / required constraint).
 func TestPluginSchemaSpliceValidation(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join(pluginModuleDir(t, "example-external"), "schema", "externalprobe.cue"))
+	src, err := os.ReadFile(filepath.Join(legacyExternalExampleDir(t), "schema", "externalprobe.cue"))
 	if err != nil {
 		t.Fatal(err)
 	}

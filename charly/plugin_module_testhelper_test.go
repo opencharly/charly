@@ -16,7 +16,12 @@ import (
 // at its newest tag and use the fetched candy/<name>/ dir as the build source.
 func pluginModuleDir(t *testing.T, name string) string {
 	t.Helper()
-	tag := newestPluginTag(t, name)
+	return pluginModuleDirAt(t, name, newestPluginTag(t, name))
+}
+
+// pluginModuleDirAt fetches the exact fixture release named by the caller.
+func pluginModuleDirAt(t *testing.T, name, tag string) string {
+	t.Helper()
 	dir, err := refs.DownloadRepo("github.com/opencharly/plugin-"+name, tag)
 	if err != nil {
 		t.Fatalf("fetch plugin-%s@%s: %v", name, tag, err)
