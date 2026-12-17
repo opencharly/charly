@@ -44,7 +44,7 @@ func TestNodeForm_KindNamedEntity(t *testing.T) {
 `)
 	// A box NAMED after the `kubernetes` kind keyword, in node-form (an image is a
 	// `candy:` node carrying `base:` — EDGE-INHERIT cutover D).
-	must(filepath.Join(dir, "box", "kubernetes", "charly.yml"), "kubernetes:\n  candy:\n    base: fedora\n")
+	must(filepath.Join(dir, "box", "kubernetes", "charly.yml"), "kubernetes:\n  description: kubernetes box\n  from: fedora\n")
 
 	uf, _, err := LoadUnified(dir)
 	if err != nil {

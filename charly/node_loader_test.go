@@ -19,23 +19,23 @@ import (
 func TestLoadUnified_NodeForm(t *testing.T) {
 	dir := t.TempDir()
 	doc := `redis:
-  candy:
-    description: in-memory store
-    status: working
-    plan:
-      - check: the binary exists
-        file: /usr/bin/redis-server
+  description: in-memory store
+  status: working
+  step:
+    - check: the binary exists
+      file:
+        path: /usr/bin/redis-server
 coder:
-  candy:
-    base: fedora
-    candy: [redis]
+  description: coder box
+  from: fedora
+  require: [redis]
 shop:
   pod:
     image: coder
   cache:
     pod:
       image: coder
-      plan:
+      step:
         - check: cache reaches itself
           command: "redis-cli ping"
 `

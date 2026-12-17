@@ -81,10 +81,10 @@ func TestScanRemoteCandies(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(candiesDir, "cuda", "charly.yml"), []byte("candy:\n  name: cuda\n  package:\n    - cuda-toolkit\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(candiesDir, "cuda", "charly.yml"), []byte("cuda:\n  description: CUDA toolkit\n  package: [cuda-toolkit]\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(candiesDir, "python-ml", "charly.yml"), []byte("candy:\n  name: python-ml\n  require:\n    - cuda\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(candiesDir, "python-ml", "charly.yml"), []byte("python-ml:\n  description: Python ML layer\n  require: [cuda]\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(candiesDir, "python-ml", "pixi.toml"), []byte("[project]\nname = \"python-ml\"\n"), 0644); err != nil {
