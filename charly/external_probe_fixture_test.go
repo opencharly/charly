@@ -59,6 +59,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"os"
 
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/sdk/storekit"
@@ -85,6 +86,11 @@ func (server) Resolve(_ context.Context, in *pb.ResolveInput) (*pb.ResolveOutput
 			return nil, err
 		}
 	}
+	if body == nil {
+		body = map[string]any{}
+	}
+	body["host_env"] = os.Getenv("CHARLY_TEST_HOST_LEAK")
+	body["host_socket_set"] = os.Getenv("CHARLY_HOST_SOCKET") != ""
 	value := spec.Opaque(body)
 	b, err := json.Marshal(value)
 	if err != nil {
@@ -119,6 +125,7 @@ func TestExternalProbeServesResolveRow(t *testing.T) {
 	t.Setenv(proc.RepoOverrideEnv, "opencharly/plugin-example-deploy="+repo)
 	t.Chdir(t.TempDir())
 
+	t.Setenv("CHARLY_TEST_HOST_LEAK", "host-environment-must-not-reach-a-plugin")
 	prov, ok := connectPluginByWordRef(ClassDeployTarget, "exampledeploy", "", "")
 	if !ok {
 		t.Fatal("the external probe did not connect")
@@ -137,5 +144,11 @@ func TestExternalProbeServesResolveRow(t *testing.T) {
 	}
 	if got["marker"] != "ok" {
 		t.Fatalf("resolve value = %v, want marker ok", got)
+	}
+	if got["host_env"] != "" {
+		t.Fatalf("the plugin inherited the host environment: CHARLY_TEST_HOST_LEAK=%v (D-PROTO-2)", got["host_env"])
+	}
+	if got["host_socket_set"] != true {
+		t.Fatalf("the plugin did not receive CHARLY_HOST_SOCKET: %v", got)
 	}
 }
