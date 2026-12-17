@@ -173,31 +173,44 @@ func (s *Server) Call(ctx context.Context, in *pb.CallInput) (*pb.CallOutput, er
 	return &pb.CallOutput{Call: out}, nil
 }
 
-// Project forwards the `project` row to the key's owner.
+// rowErrorJSON renders a host row's #Error reply.
+func rowErrorJSON(code, message string) []byte {
+	b, _ := json.Marshal(map[string]string{"code": code, "message": message})
+	return b
+}
+
+// Project answers the `project` host row (DESIGN §4.6): the resolved value of a node.
 func (s *Server) Project(ctx context.Context, in *pb.ProjectInput) (*pb.ProjectOutput, error) {
-	out, err := s.relay(ctx, "project", in.GetHeaderJson(), in.GetProject())
+	if s.OnProject == nil {
+		return &pb.ProjectOutput{ErrorJson: rowErrorJSON("unavailable", "the host does not serve the project row")}, nil
+	}
+	out, err := s.OnProject(ctx, in.GetProject(), in.GetHeaderJson())
 	if err != nil {
-		return nil, err
+		return &pb.ProjectOutput{ErrorJson: rowErrorJSON("unavailable", err.Error())}, nil
 	}
 	return &pb.ProjectOutput{Project: out}, nil
 }
 
-// Report forwards the `report` row to the key's owner.
+// Report answers the `report` host row (DESIGN §4.6): events, progress and diagnostics.
 func (s *Server) Report(ctx context.Context, in *pb.ReportInput) (*pb.ReportOutput, error) {
-	out, err := s.relay(ctx, "report", in.GetHeaderJson(), in.GetReport())
-	if err != nil {
-		return nil, err
+	if s.OnReport == nil {
+		return &pb.ReportOutput{ErrorJson: rowErrorJSON("unavailable", "the host does not serve the report row")}, nil
 	}
-	return &pb.ReportOutput{Report: out}, nil
+	if err := s.OnReport(ctx, in.GetReport(), in.GetHeaderJson()); err != nil {
+		return &pb.ReportOutput{ErrorJson: rowErrorJSON("unavailable", err.Error())}, nil
+	}
+	return &pb.ReportOutput{Report: []byte(`{}`)}, nil
 }
 
-// Audit forwards the `audit` row to the key's owner.
+// Audit answers the `audit` host row (DESIGN §4.6, D-AUDIT): appends one audit record.
 func (s *Server) Audit(ctx context.Context, in *pb.AuditInput) (*pb.AuditOutput, error) {
-	out, err := s.relay(ctx, "audit", in.GetHeaderJson(), in.GetAudit())
-	if err != nil {
-		return nil, err
+	if s.OnAudit == nil {
+		return &pb.AuditOutput{ErrorJson: rowErrorJSON("unavailable", "the host does not serve the audit row")}, nil
 	}
-	return &pb.AuditOutput{Audit: out}, nil
+	if err := s.OnAudit(ctx, in.GetAudit(), in.GetHeaderJson()); err != nil {
+		return &pb.AuditOutput{ErrorJson: rowErrorJSON("unavailable", err.Error())}, nil
+	}
+	return &pb.AuditOutput{Audit: []byte(`{}`)}, nil
 }
 
 var _ pb.CharlyServer = (*Server)(nil)

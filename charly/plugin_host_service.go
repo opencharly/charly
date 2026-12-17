@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/opencharly/sdk"
+	"github.com/opencharly/sdk/auditkit"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
@@ -68,10 +70,13 @@ func hostStateStore() *statestore.Store {
 func coreHostServer() *hostsvc.Server {
 	hostServerOnce.Do(func() {
 		hostServerInst = &hostsvc.Server{
-			Venues:   hostVenues(),
-			Store:    hostStateStore(),
-			ScopeFor: hostCallScope,
-			Relay:    relayHostRow,
+			Venues:    hostVenues(),
+			Store:     hostStateStore(),
+			ScopeFor:  hostCallScope,
+			Relay:     relayHostRow,
+			OnProject: hostProjectRow,
+			OnReport:  hostReportRow,
+			OnAudit:   hostAuditRow,
 		}
 	})
 	return hostServerInst
@@ -87,6 +92,9 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		Relay: func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 			return relayHostRow(withHostCaller(ctx, caller), row, key, payload, headerJSON)
 		},
+		OnProject: hostProjectRow,
+		OnReport:  hostReportRow,
+		OnAudit:   hostAuditRow,
 	}
 }
 
@@ -214,4 +222,38 @@ func startHostSocket(caller string) (path string, stop func(), err error) {
 		_ = os.RemoveAll(dir)
 	}
 	return path, stop, nil
+}
+
+// hostReportRow answers the `report` host row: events, progress and diagnostics are accepted
+// for the invocation (DESIGN §4.6: always permitted).
+func hostReportRow(context.Context, []byte, []byte) error { return nil }
+
+// hostAuditRow answers the `audit` host row: it appends one audit record to the state root's
+// audit log (D-AUDIT), keyed by the call id of the call it serves.
+func hostAuditRow(_ context.Context, payload, headerJSON []byte) error {
+	var h struct {
+		CallID string `json:"call_id"`
+	}
+	if len(headerJSON) > 0 {
+		_ = json.Unmarshal(headerJSON, &h)
+	}
+	if h.CallID == "" {
+		return fmt.Errorf("audit: the call header carries no call_id")
+	}
+	var in spec.AuditAppendInput
+	if err := json.Unmarshal(payload, &in); err != nil {
+		return fmt.Errorf("audit: decode #AuditAppendInput: %w", err)
+	}
+	app, err := auditkit.OpenDefault()
+	if err != nil {
+		return fmt.Errorf("audit: open the audit log: %w", err)
+	}
+	return app.Append(h.CallID, in.Event)
+}
+
+// hostProjectRow answers the `project` host row: the resolved value of a node in the call's
+// project. The resolved-project projection is wired when the core stage driver lands; until then
+// the row answers `unavailable` loudly rather than a guessed value.
+func hostProjectRow(context.Context, []byte, []byte) ([]byte, error) {
+	return nil, fmt.Errorf("project: the host does not serve the project row in this build")
 }

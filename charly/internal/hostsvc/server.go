@@ -73,6 +73,12 @@ type Server struct {
 	// Relay forwards a row the host does not serve itself to the key's owner (relay.go); core
 	// implements it over its registry and the D-ROLE-7 permission checks.
 	Relay Relay
+	// OnProject, OnReport and OnAudit answer the three host rows core owns (DESIGN §4.6) — never
+	// relayed. Each receives the row's payload JSON and the call header JSON; a nil callback
+	// answers the row `unavailable`.
+	OnProject func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)
+	OnReport  func(ctx context.Context, payload, headerJSON []byte) error
+	OnAudit   func(ctx context.Context, payload, headerJSON []byte) error
 }
 
 type execInput struct {
