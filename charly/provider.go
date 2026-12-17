@@ -137,14 +137,10 @@ type PluginUnit struct {
 	Requires []spec.PluginRequirement
 }
 
-// Operation selectors (op.Op) are read directly off github.com/opencharly/spec/ops
-// (opRun/opLoad/opValidate/opEmit/opExecute/opResolve/opBuild/
-// opCollectContext/opReverse) — the SINGLE SOURCE shared with compiled-in / out-of-tree
-// plugin candies, so a kind candy's Invoke can compare req.GetOp() against the same value (R3).
-// This file re-exports NO op constant: every call site in charly/ reads `ops.Op*` directly (the
-// ZERO-ALIASES rule, which TestNoAliasForms_ZeroPackageLevelReexports enforces for both the `var`
-// and `const` re-export forms). OpConfigWrite is not declared here: its consumer,
-// candy/plugin-deploy-pod, uses `sdk.OpConfigWrite`.
+// Operation selectors (Operation.Op) are charly-internal string constants defined in
+// provider_rows.go (`opRun`, `opLoad`, `opValidate`, ...); they never cross the wire —
+// provider_rows.go maps each selector to its method-table row (D-ROLE-2). This file re-exports
+// no op constant (the ZERO-ALIASES rule enforced by TestNoAliasForms_ZeroPackageLevelReexports).
 
 // marshalParams / unmarshalResult are the small helpers the in-proc adapters and
 // the gRPC stubs share so the envelope is built one way (R3).

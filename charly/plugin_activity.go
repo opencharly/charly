@@ -506,13 +506,13 @@ const opRebuildDispatch = "rebuild"
 // buildkitd does the work in ITS detached daemon (the plugin's own child is buildctl,
 // which shows no CPU). On the 90s probe window that dispatch was cancelled mid-build
 // and reached the user as a bare `signal: killed` (opencharly/charly#1322);
-// `CHARLY_PLUGIN_NO_PROGRESS=15m` made the same rebuild complete. Scoped to the OP,
-// not the whole deploy class: config/start/stop are fast and keep the probe window.
-func pluginInvokeNoProgressFor(class ProviderClass, op string) time.Duration {
+// `CHARLY_PLUGIN_NO_PROGRESS=15m` made the same rebuild complete. Scoped to the operation:
+// opRebuildDispatch uses the heavy per-attempt window; every other operation keeps the probe
+// window.
+func pluginInvokeNoProgressFor(_ ProviderClass, op string) time.Duration {
 	if op == opRebuildDispatch {
 		return loadedReadiness().PerAttemptHeavy
 	}
-	_ = class
 	return pluginInvokeNoProgress()
 }
 
