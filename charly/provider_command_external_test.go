@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/alecthomas/kong"
 
 	"github.com/opencharly/spec/climodel"
+	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/transport"
 )
 
@@ -520,4 +522,37 @@ func tableKeys(table map[string]externalCommandDispatch) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// TestCommandRunParams_RunInputConfig pins the first `run` TerminalFrame input: #RunInput carrying
+// the command's args and the host env as an object under config (DESIGN §4.2).
+func TestCommandRunParams_RunInputConfig(t *testing.T) {
+	const word = "zzruncfg"
+	field := exportedCommandField(word)
+	holder := externalCommandHolder(word, field, nil)
+	var cli struct{ kong.Plugins }
+	cli.Plugins = kong.Plugins{holder}
+	parser, err := kong.New(&cli, kong.Name("charly"))
+	if err != nil {
+		t.Fatalf("kong.New: %v", err)
+	}
+	if _, err := parser.Parse([]string{word, "nodes", "--wide"}); err != nil {
+		t.Fatalf("kong.Parse: %v", err)
+	}
+	d := externalCommandDispatch{word: word, holder: holder, field: field}
+	raw, err := commandRunParams(d, "")
+	if err != nil {
+		t.Fatalf("commandRunParams: %v", err)
+	}
+	var in spec.RunInput
+	if err := json.Unmarshal(raw, &in); err != nil {
+		t.Fatalf("params is not #RunInput: %v (%s)", err, raw)
+	}
+	args, _ := in.Config["args"].([]any)
+	if len(args) != 2 || args[0] != "nodes" || args[1] != "--wide" {
+		t.Errorf("config.args = %v, want [nodes --wide]", in.Config["args"])
+	}
+	if _, ok := in.Config["host_env"].(map[string]any); !ok {
+		t.Errorf("config.host_env = %T, want an object (not a JSON string)", in.Config["host_env"])
+	}
 }

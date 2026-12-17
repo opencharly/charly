@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/opencharly/spec/checkhost"
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/sshx"
 )
@@ -53,12 +54,10 @@ func (h *hostVerbResolver) resolveVerbGraphics(kind string) (graphicsEndpoint, e
 	// vnc CONTAINER leg: a non-VM venue publishes RFB on 5900; the ticket comes from the
 	// credential store. spice is VM-only (no container leg), so it skips straight to the vm plugin.
 	if kind == "vnc" {
-		reply, err := resolveCheckVenueReply(h.cc.Box(), h.cc.Instance())
-		if err != nil {
-			return graphicsEndpoint{}, err
-		}
-		if reply.Kind != "vm" {
-			ep, err := checkhost.EndpointForVenue(reply.Descriptor, 5900)
+		// A non-VM venue (container/shell) publishes RFB on 5900; a VM venue is an ssh executor.
+		desc := specexec.DescriptorFromExecutor(h.cc.Exec())
+		if desc.Kind != "ssh" {
+			ep, err := checkhost.EndpointForVenue(desc, 5900)
 			if err != nil {
 				return graphicsEndpoint{}, fmt.Errorf("VNC server not reachable (port 5900): %w", err)
 			}
