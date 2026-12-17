@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/opencharly/sdk"
+	"github.com/opencharly/sdk/storekit"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
@@ -57,11 +58,27 @@ func hostVenues() *hostsvc.Venues {
 func hostStateStore() *statestore.Store {
 	hostStoreOnce.Do(func() {
 		if st, err := statestore.OpenDefault(); err == nil {
-			hostStoreInst = st
+			hostStoreInst = bindHostContentStore(st, storekit.OpenStore)
 		}
 	})
 	return hostStoreInst
 }
+
+// bindHostContentStore attaches the existing image content store without making
+// deployment state or plugin records depend on the cache being available.
+func bindHostContentStore(state *statestore.Store, open func(string) (*storekit.Store, error)) *statestore.Store {
+	content, err := open(storekit.ImageStoreName)
+	if err != nil {
+		return state.WithContent(failedHostContentStore{err: fmt.Errorf("%w: %w", statestore.ErrContentUnavailable, err)})
+	}
+	return state.WithContent(content)
+}
+
+// failedHostContentStore answers content calls with the original opening error.
+type failedHostContentStore struct{ err error }
+
+func (s failedHostContentStore) PutBlob([]byte) (string, error)  { return "", s.err }
+func (s failedHostContentStore) ReadBlob(string) ([]byte, error) { return nil, s.err }
 
 // coreHostServer is the ONE host service core serves (in-proc to compiled-in plugins and on each
 // out-of-process plugin's socket).
