@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/opencharly/spec/ops"
@@ -12,13 +13,39 @@ import (
 	"cuelang.org/go/cue/cuecontext"
 )
 
-// TestExternalPluginEndToEnd proves the FULL out-of-tree plugin lifecycle on real
-// code (the headline F1 capability): the reference external plugin (candy/
-// plugin-example-external, its OWN Go module serving via plugin/sdk) is built on
-// the host, connected OUT-OF-PROCESS over go-plugin gRPC via LocalTransport, and
-// its `externalprobe` verb dispatched — with plugin_input.marker round-tripping
-// author → wire → external process → result. It ALSO proves the SCHEMA travels
-// over the same Describe channel (unit.Schema), the zero-distinction mechanism.
+const externalProbeFixture = "testdata/external-probe-fixture"
+
+// externalProbeModule stages the test-owned child with the active host Go graph.
+// No fetched plugin release determines which version of the wire it serves.
+func externalProbeModule(t *testing.T) string {
+	t.Helper()
+	dst := t.TempDir()
+	if err := os.CopyFS(dst, os.DirFS(externalProbeFixture)); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"go.mod", "go.sum"} {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name == "go.mod" {
+			_, rest, ok := strings.Cut(string(b), "\n")
+			if !ok {
+				t.Fatal("go.mod is missing its module directive")
+			}
+			b = []byte("module test.invalid/charly-external-probe\n" + rest)
+		}
+		if err := os.WriteFile(filepath.Join(dst, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dst
+}
+
+// TestExternalPluginEndToEnd checks the legacy host transport using a test-owned
+// child built by the production build cache. Describe carries the schema, and
+// LocalTransport routes the marker through the registry and child process.
+// S3's replacement tests cover the released external plugin on the new wire.
 func TestExternalPluginEndToEnd(t *testing.T) {
 	t.Cleanup(snapshotProviderState())
 	if testing.Short() {
@@ -26,7 +53,7 @@ func TestExternalPluginEndToEnd(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	srcDir := pluginModuleDir(t, "example-external")
+	srcDir := externalProbeModule(t)
 	if _, err := os.Stat(filepath.Join(srcDir, "go.mod")); err != nil {
 		t.Fatalf("external plugin module not found at %s: %v", srcDir, err)
 	}
@@ -115,7 +142,7 @@ func TestPluginSchemaEmptyRejectedUnconditionally(t *testing.T) {
 // #ExternalprobeInput — a non-empty marker passes, an empty or missing marker is a
 // hard error (the `& !=""` / required constraint).
 func TestPluginSchemaSpliceValidation(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join(pluginModuleDir(t, "example-external"), "schema", "externalprobe.cue"))
+	src, err := os.ReadFile(filepath.Join(externalProbeFixture, "cmd", "serve", "schema", "externalprobe.cue"))
 	if err != nil {
 		t.Fatal(err)
 	}
