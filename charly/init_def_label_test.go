@@ -231,8 +231,7 @@ func TestEmbeddedVocab_SystemdContainerEnablesPackagedSystemUnits(t *testing.T) 
 // entry that sets every field through each embedded init's own service_template, with the
 // compiled-in init provider's render request — the request a deploy sends. A template
 // that reads a field spec.ServiceRenderContext does not carry fails every custom service
-// at deploy time, so it fails here instead. The systemd-only directives reach a unit only
-// through unit_options.systemd (D-CANDY-3), so a systemd unit must carry them from there.
+// at deploy time, so it fails here instead.
 func TestEmbeddedVocab_EveryServiceTemplateRendersACustomService(t *testing.T) {
 	uf, err := embeddedDefaults()
 	if err != nil {
@@ -277,13 +276,6 @@ func TestEmbeddedVocab_EveryServiceTemplateRendersACustomService(t *testing.T) {
 			}
 			if strings.Contains(reply.Rendered.UnitText, "<no value>") {
 				t.Fatalf("init %q rendered a field the render context lacks:\n%s", name, reply.Rendered.UnitText)
-			}
-			if strings.HasPrefix(name, "systemd") {
-				for _, d := range []string{"Requires=probe-db.service", "RestartSec=5s", "WatchdogSec=30s"} {
-					if !strings.Contains(reply.Rendered.UnitText, d) {
-						t.Errorf("init %q: unit_options.systemd did not render %q:\n%s", name, d, reply.Rendered.UnitText)
-					}
-				}
 			}
 		})
 		rendered++

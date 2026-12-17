@@ -1220,50 +1220,22 @@ supervisord:
         service_schema:
             supports_packaged: false
             service_template: |
-                {{- if eq .Kind "eventlistener" -}}
-                [eventlistener:{{.Name}}]
+                {{- if eq .Restart "no" -}}
+                [program:{{.Name}}]
+                command={{.Exec}}
+                autostart=true
+                autorestart={{supervisordRestart .Restart}}
                 {{- else -}}
                 [program:{{.Name}}]
-                {{- end}}
-                {{- $wait := waitForScript .WaitFor}}
-                {{- if $wait}}
-                command=/bin/sh -c '{{$wait}}; exec {{.Exec}}'
-                {{- else}}
                 command={{.Exec}}
-                {{- end}}
-                {{- if eq .Kind "eventlistener" -}}
-                {{- if .Events}}
-                events={{.Events}}
-                {{- end -}}
-                {{- end}}
-                {{- if .AutoStart}}
-                autostart={{if derefBool .AutoStart}}true{{else}}false{{end}}
-                {{- else if not (eq .Kind "eventlistener")}}
                 autostart=true
-                {{- end}}
-                {{- if not (eq .Kind "eventlistener")}}
-                autorestart={{if eq .Restart "no"}}false{{else}}true{{end}}
-                {{- end}}
-                {{- if .StartRetries}}
-                startretries={{.StartRetries}}
-                {{- end}}
-                {{- if .StartSecs}}
-                startsecs={{.StartSecs}}
-                {{- end}}
-                {{- if .ExitCodes}}
-                exitcodes={{.ExitCodes}}
-                {{- end}}
-                {{- if .StopSignal}}
-                stopsignal={{.StopSignal}}
+                autorestart={{supervisordRestart .Restart}}
                 {{- end}}
                 {{- if .StopTimeout}}
                 stopwaitsecs={{.StopTimeout}}
                 {{- end}}
-                {{- if .Priority}}
-                priority={{.Priority}}
-                {{- end}}
-                {{- if .WorkingDirectory}}
-                directory={{.WorkingDirectory}}
+                {{- if .WorkingDir}}
+                directory={{.WorkingDir}}
                 {{- end}}
                 {{- if .User}}
                 user={{.User}}
@@ -1271,14 +1243,7 @@ supervisord:
                 {{- if .EnvList}}
                 environment={{range $i, $kv := .EnvList}}{{if $i}},{{end}}{{$kv.Key}}="{{$kv.Value}}"{{end}}
                 {{- end}}
-                stdout_logfile={{supervisordLog .Stdout}}
-                stdout_logfile_maxbytes={{supervisordLogMaxbytes .Stdout}}
-                {{- if not (eq .Kind "eventlistener")}}
                 redirect_stderr=true
-                {{- else}}
-                stderr_logfile=/dev/fd/2
-                stderr_logfile_maxbytes=0
-                {{- end}}
 
 systemd:
     init:
@@ -1354,62 +1319,28 @@ systemd:
                 {{- range .After}}
                 After={{.}}
                 {{- end}}
-                {{- range .Before}}
-                Before={{.}}
-                {{- end}}
 
                 [Service]
-                {{- if .Type}}
-                Type={{.Type}}
-                {{- else}}
                 Type=simple
-                {{- end}}
-                {{- $wait := waitForScript .WaitFor}}
-                {{- if $wait}}
-                ExecStartPre=/bin/sh -c '{{$wait}}'
-                {{- end}}
-                {{- range .ExecStartPre}}
-                ExecStartPre={{.}}
-                {{- end}}
                 ExecStart={{.Exec}}
-                {{- range .ExecStartPost}}
-                ExecStartPost={{.}}
-                {{- end}}
-                {{- if eq .Restart "no"}}
-                Restart=no
-                {{- else if eq .Restart "on-failure"}}
-                Restart=on-failure
-                {{- else}}
-                Restart=always
-                {{- end}}
+                Restart={{systemdRestart .Restart}}
                 {{- if .StopTimeout}}
                 TimeoutStopSec={{.StopTimeout}}
                 {{- end}}
                 {{- if .User}}
                 User={{.User}}
                 {{- end}}
-                {{- if .WorkingDirectory}}
-                WorkingDirectory={{.WorkingDirectory}}
+                {{- if .WorkingDir}}
+                WorkingDirectory={{.WorkingDir}}
                 {{- end}}
                 {{- if .EnvList}}
                 {{- range .EnvList}}
                 Environment="{{.Key}}={{.Value}}"
                 {{- end}}
                 {{- end}}
-                {{- if .Stdout}}
-                StandardOutput={{systemdStdout .Stdout}}
-                StandardError={{systemdStdout .Stdout}}
-                {{- end}}
-                {{- range initDirectives .UnitOptions "systemd"}}
-                {{.Key}}={{.Value}}
-                {{- end}}
 
                 [Install]
-                {{- if .WantedBy}}
-                {{- range .WantedBy}}
-                WantedBy={{.}}
-                {{- end}}
-                {{- else if eq .Scope "user"}}
+                {{- if eq .Scope "user"}}
                 WantedBy=default.target
                 {{- else}}
                 WantedBy=multi-user.target
