@@ -28,12 +28,12 @@ func TestCandySkillsDeclaration_LoadGate(t *testing.T) {
     - path: candy
       recursive: true
 postgresql:
-    candy:
-        description: Postgres 16 + contrib.
-        skills:
-            - .agents/skills
-        plan:
-            - check: /usr/bin/postgres exists
+    description: Postgres 16 + contrib.
+    skills:
+        - .agents/skills
+    step:
+        - check: /usr/bin/postgres exists
+          command: test -x /usr/bin/postgres
 `
 	if err := os.WriteFile(filepath.Join(dir, spec.UnifiedFileName), []byte(rootYAML), 0o644); err != nil {
 		t.Fatal(err)

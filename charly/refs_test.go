@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -316,11 +318,39 @@ func TestCollectRemoteRefsOptsRequestedBoxes(t *testing.T) {
 	})
 }
 
+// stubLocalKind resolves a kind:local template body to the spec.ResolvedLocal it already holds,
+// standing in for candy/plugin-substrate's resolve row when no project plugin is connected.
+type stubLocalKind struct{}
+
+func (stubLocalKind) Reserved() string     { return "local" }
+func (stubLocalKind) Class() ProviderClass { return ClassKind }
+func (stubLocalKind) Invoke(_ context.Context, op *Operation) (*Result, error) {
+	var req spec.SubstrateTemplateResolveRequest
+	if err := json.Unmarshal(op.Params, &req); err != nil {
+		return nil, err
+	}
+	var resolved spec.ResolvedLocal
+	if req.Local != nil {
+		if err := json.Unmarshal(req.Local.Local, &resolved); err != nil {
+			return nil, err
+		}
+	}
+	out, err := json.Marshal(spec.LocalResolveReply{Resolved: &resolved})
+	if err != nil {
+		return nil, err
+	}
+	return &Result{JSON: out}, nil
+}
+
 func TestCollectRemoteRefsLocalTemplate(t *testing.T) {
 	// kind:local template candy: lists must feed the same remote-ref collection
 	// path as image candy: lists (regression guard for the 2026-05 CachyOS
 	// migration, where the charly-cachyos kind:local template composes 30 remote
 	// @-ref candies — previously invisible to CollectRemoteRefs).
+	t.Cleanup(snapshotProviderState())
+	if err := providerRegistry.register(stubLocalKind{}, "test:stublocalkind"); err != nil {
+		t.Fatal(err)
+	}
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"myapp": {

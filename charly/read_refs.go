@@ -241,7 +241,10 @@ func (rc *remoteRefCollector) collectLocalTemplates(c *spec.Config, nsPath strin
 	defer leave()
 	for tplName, body := range c.Local {
 		r, rerr := resolveLocalViaPlugin(body)
-		if rerr != nil || r == nil {
+		if rerr != nil {
+			return fmt.Errorf("resolving kind:local template %q: %w", tplName, rerr)
+		}
+		if r == nil {
 			continue
 		}
 		scope := spec.KindLocalScope(joinScopeName(nsPath, tplName))
