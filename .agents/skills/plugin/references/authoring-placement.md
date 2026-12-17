@@ -53,3 +53,25 @@ compiled-in provider must not collide with it); the in-proc reverse channel is t
 inline. This is the general foundation the "every builtin routes through the reverse channel" direction needs;
 its first consumer is the `build` class.
 
+
+## Carry a safe error on a failed unary RPC
+
+**When:** A unary RPC must report a known failure using the shared `#Error` contract.
+
+**Do:** Match the failure at the boundary using its explicit classification. Return the matching
+non-OK gRPC status with a sanitized `#Error` status detail, not a response body. Use only the
+public code and message for that failure. Keep the underlying diagnostic on the host. An
+unclassified backend error stays generic; a backend returning the same gRPC code does not classify it.
+
+**Done when:** Run the generated client against the generated server. A direct call is not a
+wire test: a failed unary RPC delivers a status, not its response body. Test all four cases:
+
+- Explicitly unavailable: the client sees the matching status and decodes the approved code and
+  message. Inject a recognizable diagnostic into the server-side error and assert that neither the
+  outer status nor the details contain it.
+- Do not add a detail to an existing error outcome unless the row defines one. Check the three
+  controls against their existing status contract:
+  - Unknown backend failure: even if its own status says `Unavailable`, the client sees only a
+    generic failure.
+  - Malformed request: the caller gets an invalid-input error.
+  - Missing object: a valid request for an absent object gets a missing-object error.

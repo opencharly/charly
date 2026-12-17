@@ -25,6 +25,11 @@ export TMPDIR=/var/tmp/g<2 chars> GOTMPDIR=/var/tmp/g<2 chars>
   fails, unchanged.
 - **One directory per lane**, because golangci-lint's lock lives at
   `$TMPDIR/golangci-lint.lock` and parallel lanes on one `TMPDIR` collide on it.
+- **A test that binds a unix socket holds a short base of its own**, because `t.TempDir()`
+  includes the test's own name: a socket under it can exceed the 107-byte `sun_path` limit even
+  with a short `TMPDIR` and `GOTMPDIR`. The test creates a short temporary base
+  (`os.MkdirTemp("/tmp", ...)`, removed by `t.Cleanup`) and sets `TMPDIR` to it; skipping on the
+  condition hides the behaviour the test proves.
 
 ## How each failure presents
 
