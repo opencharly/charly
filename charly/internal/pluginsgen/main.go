@@ -9,7 +9,7 @@
 // coexist path). "which plugins are in the binary" is therefore a normal
 // candy-inclusion choice, expressed in charly.yml.
 //
-// It imports only the stdlib + gopkg.in/yaml.v3 + spec/refs (the contract module's
+// It imports only the stdlib + go.yaml.in/yaml/v4 + spec/refs (the contract module's
 // standalone fetch) and NEVER imports the candy modules (it string-templates their
 // import paths from each compiled plugin's module path — github.com/opencharly/<name>/
 // candy/<name>, the standalone convention), so it builds and runs without a pre-built
@@ -54,7 +54,7 @@ import (
 	"unicode"
 
 	"github.com/opencharly/spec/refs"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 func main() {
@@ -497,16 +497,10 @@ func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, g
 		g.WriteString(")\n\n")
 		g.WriteString("func init() {\n")
 		for _, e := range entries {
-			switch e.shape {
-			case "kit":
-				// kit-shape: host-coupled check verb, compiled-in-only — register through the
-				// kit adapter, reading schema + input-defs from the candy's shared NewMeta
-				// (the SAME Describe the pb shape below uses; no exported SchemaFS/InputDefs trio).
-				fmt.Fprintf(&g, "\tregisterCompiledCheckVerb(%s.NewCheckVerb(), %s.NewMeta())\n", e.alias, e.alias)
-			default:
-				// pb-shape: dual-placement plugin — in-proc via the served Describe channel.
-				fmt.Fprintf(&g, "\tregisterCompiledPlugin(%s.NewProvider(), %s.NewMeta())\n", e.alias, e.alias)
-			}
+			// Every compiled-in plugin serves the one method-table service: it exports
+			// NewServer() pb.CharlyServer (the same value an out-of-process plugin serves through
+			// transport.Main) and CLIMain(args) int for command-mode dispatch in-process.
+			fmt.Fprintf(&g, "\tregisterCompiledPlugin(%s.NewServer(), %s.CLIMain)\n", e.alias, e.alias)
 		}
 		g.WriteString("}\n")
 	}
@@ -1065,29 +1059,42 @@ func requirePluginBlock(path string) error {
 	return nil
 }
 
-// detectShape reports a candy's plugin shape from a textual scan of its Go at codegen
-// time (never runtime; avoids importing the candy module, keeping pluginsgen stdlib+yaml
-// only): "kit" if it exports `func NewCheckVerb(` (a host-coupled check verb WITH a
-// schema, compiled-in-only), else "pb" (a dual-placement NewProvider/NewMeta plugin).
+// detectShape guards that a compiled-in plugin exports the method-table constructors from a
+// textual scan of its Go at codegen time (never runtime; avoids importing the candy module,
+// keeping pluginsgen stdlib+yaml only): NewServer() pb.CharlyServer and CLIMain(args []string) int.
+// A compiled_plugins entry that lacks either is not on the released transport and is refused here
+// with the missing name.
 func detectShape(candyDir string) (string, error) {
-	shape := "pb"
+	var hasServer, hasCLI bool
 	err := filepath.WalkDir(candyDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") {
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 		b, rerr := os.ReadFile(path)
 		if rerr != nil {
 			return rerr
 		}
-		if bytes.Contains(b, []byte("func NewCheckVerb(")) {
-			shape = "kit"
+		if bytes.Contains(b, []byte("func NewServer(")) {
+			hasServer = true
+		}
+		if bytes.Contains(b, []byte("func CLIMain(")) {
+			hasCLI = true
 		}
 		return nil
 	})
-	return shape, err
+	if err != nil {
+		return "", err
+	}
+	if !hasServer {
+		return "", fmt.Errorf("plugin exports no NewServer() pb.CharlyServer — it is not on the released method-table service")
+	}
+	if !hasCLI {
+		return "", fmt.Errorf("plugin exports no CLIMain(args []string) int — every compiled-in plugin carries its command-mode entry")
+	}
+	return "server", nil
 }
 
 // goAlias turns a candy dir name into a stable, valid Go import alias (cp_<sanitized>).

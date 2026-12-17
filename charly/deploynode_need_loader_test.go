@@ -18,7 +18,7 @@ func TestDeployNode_NeedRoundTrip_Loader(t *testing.T) {
 	dir := t.TempDir()
 	src := `gpu-pod:
     pod:
-        image: foo
+        from: foo
         need:
             gpu:
                 amd:

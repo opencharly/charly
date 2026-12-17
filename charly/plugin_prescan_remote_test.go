@@ -12,15 +12,14 @@ import (
 // The two are unrelated: the remote leg reads @github plugin refs, discover: walks
 // in-repo directories. While the leg sat behind `len(doc.Discover) == 0`, a project that
 // pins a plugin remotely and discovers nothing locally never prescanned that plugin, so
-// its `plugin: primary:` never reached the parse and the scalar shorthand was rejected —
-// for a candy that declares exactly that field, and fatally for the whole document.
+// its declared kind word never reached the parse.
 //
 // The repo resolution is stubbed so the test asserts the ROUTING (does the leg run) with
 // no network: that is precisely what regressed.
 func TestPrescanRemoteLegRunsWithoutDiscoverBlock(t *testing.T) {
-	const word = "prescanremoteverb"
-	if _, ok := pluginPrimaries[word]; ok {
-		t.Fatalf("precondition: %q must not already have a registered primary", word)
+	const word = "prescanremotekind"
+	if isDeclaredExternalKind(word) {
+		t.Fatalf("precondition: %q must not already be a declared kind", word)
 	}
 
 	// A fetched plugin repo, as the resolver would hand back: <root>/candy/plugin-<name>/charly.yml.
@@ -31,19 +30,11 @@ func TestPrescanRemoteLegRunsWithoutDiscoverBlock(t *testing.T) {
 	}
 	manifest := `plugin-prescanremote:
     candy:
-        description: a prescan test plugin candy declaring a scalar-sugar primary.
+        description: a prescan test plugin candy declaring a kind word.
         plugin:
             source: github.com/opencharly/plugin-prescanremote/candy/plugin-prescanremote
             providers:
-                - verb:` + word + `
-            primary:
-                ` + word + `: method
-        plan:
-            - check: command=true
-              id: prescanremote-check
-              context:
-                  - build
-              command: "true"
+                - kind:` + word + `
 `
 	if err := os.WriteFile(filepath.Join(candyDir, "charly.yml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
@@ -71,7 +62,7 @@ func TestPrescanRemoteLegRunsWithoutDiscoverBlock(t *testing.T) {
 	if !resolved {
 		t.Fatal("the remote leg never ran: a root manifest with no discover: block skipped it")
 	}
-	if got := pluginPrimaries[word]; got != "method" {
-		t.Fatalf("primary for %q = %q, want %q — the remote candy's plugin.primary: never reached the parse", word, got, "method")
+	if !isDeclaredExternalKind(word) {
+		t.Fatalf("kind %q is not declared — the remote candy's provider list never reached the parse", word)
 	}
 }

@@ -26,6 +26,15 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
+// deployKeysForAcc lists the deploy keys a materialization folded into acc.Deploy.
+func deployKeysForAcc(acc *spec.MaterializedProject) []string {
+	out := make([]string, 0, len(acc.Deploy))
+	for k := range acc.Deploy {
+		out = append(out, k)
+	}
+	return out
+}
+
 // the minimal imageless repro: ONE pod node, no image, no member sibling.
 const imagelessAgentProvisionedMinimalDoc = `agent-live:
     pod:
@@ -113,7 +122,7 @@ func TestSubstrateKind_ImagelessAgentProvisionedWithSiblingStillFolds(t *testing
             env: {}
     watcher:
         pod:
-            image: watcher-img
+            from: watcher-img
 `
 	pn := singleParsedNode(t, doc)
 	prov, ok := providerRegistry.ResolveKind("pod")

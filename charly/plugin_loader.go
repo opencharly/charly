@@ -192,16 +192,6 @@ func registerPluginUnitSchema(name string, s PluginSchema) error {
 		if d.Err() != nil {
 			return fmt.Errorf("plugin %q: provides %s but its schema defines no %s: %w", name, key, def, d.Err())
 		}
-		// primary cross-check: a verb declaring a scalar-sugar primary must
-		// define that field in its served input def, or the shorthand would
-		// desugar to a key the closed def rejects.
-		if word, ok := strings.CutPrefix(key, string(ClassVerb)+":"); ok {
-			if prim, has := pluginPrimaryFor(word); has {
-				if !cueDefHasField(d, prim) {
-					return fmt.Errorf("plugin %q: verb %q declares primary %q but %s defines no such field", name, word, prim, def)
-				}
-			}
-		}
 	}
 	pluginSchemas.units = merged
 	pluginSchemas.srcSeen[s.CueSource] = true
@@ -617,7 +607,7 @@ func discoverBakedPluginWords() {
 // binary that never answers leaves the host parked forever otherwise, and this path has NO user
 // timeout above it — the whole dispatch simply never returns.
 func loadBakedPluginBinary(bin string) bool {
-	unit, closer, err := connectPluginReady(&LocalTransport{BinPath: bin}, filepath.Base(bin), bin)
+	unit, closer, err := connectPluginReady(&LocalTransport{BinPath: bin, Caller: filepath.Base(bin)}, filepath.Base(bin), bin)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: baked plugin: %v\n", err)
 		return false
@@ -674,35 +664,10 @@ func connectBakedPlugin(class ProviderClass, word, parent string) (Provider, boo
 //
 // `class` is a DELIBERATE generic-seam parameter, not dead weight: the F11 uniform-API gate
 // (uniform_api_gate_test.go) documents this as the generic host-subsystem connect entry point a host
-// adapter MAY call with any ProviderClass. Its callers now span classes — the credential/vm/kube/tunnel
-// VERB out-calls (ClassVerb) AND dispatchLifecycleTarget's on-demand DEPLOY-substrate connect
-// (ClassDeployTarget) for a `charly shell`/`cmd`/`logs` on an unconfigured image — so `class` genuinely
-// varies and needs no unparam suppression.
+// adapter MAY call with any DESIGN role. Its callers span roles — the credential/vm/kube/tunnel
+// verb out-calls (ClassVerb) and the on-demand kind connect (ClassKind).
 func connectPluginByWord(class ProviderClass, word string) (Provider, bool) {
 	return connectPluginByWordRef(class, word, "", "")
-}
-
-// ensureDeployProviderConnected makes the out-of-process deploy-SUBSTRATE provider for `target`
-// reachable in the registry before any deploy resolution routes to it. It is THE one connect step
-// every deploy path shares — `config`/`start`/`stop`/… (dispatchLifecycleTarget), `charly update`,
-// and `charly deploy add`/`del` (ResolveTarget) — so a deploy name that is NOT already a node in
-// the merged project tree still connects its substrate. Before this, only
-// deployNodePluginContext's auto-inject connected a substrate, and that helper resolves a NAME to
-// a node: a NEW name returned no node, so no substrate ref was injected and ResolveTarget's
-// registry lookup failed with "known substrate but its deploy provider is not connected"
-// (charly#1038) while `config` on the same binary worked.
-//
-// Idempotent by construction: a registry hit is the whole operation, and
-// connectPluginByWordRef re-checks the registry before its baked leg and again before the
-// project scan. It is a no-op for an in-process substrate and for an already-connected plugin.
-func ensureDeployProviderConnected(target string) {
-	if target == "" {
-		return
-	}
-	if _, ok := providerRegistry.ResolveDeploy(target); ok {
-		return
-	}
-	connectPluginByWord(ClassDeployTarget, target)
 }
 
 // connectPluginByWordRef is THE one on-demand plugin-connect entry point for a capability
@@ -752,7 +717,7 @@ func connectPluginByWordRef(class ProviderClass, word, parent, extraRef string) 
 	}
 	ref := extraRef
 	if ref == "" {
-		ref = canonicalProviderRef(class, word, parent, "")
+		ref = canonicalProviderRef(class, word, parent)
 	}
 	passes := []spec.ResolveOpts{{}}
 	if ref != "" {
@@ -999,7 +964,7 @@ func loadPluginUnit(ctx context.Context, name string, source string, srcDir stri
 	// line (#587) stays FIRST so the provenance of a connect is logged before the wait begins —
 	// including the override root whenever the seam reported one.
 	reportPluginServed(name, srcDir, bin, overrideRoot)
-	unit, closer, err := connectPluginReady(&LocalTransport{BinPath: bin}, name, source)
+	unit, closer, err := connectPluginReady(&LocalTransport{BinPath: bin, Caller: name}, name, source)
 	if err != nil {
 		return err
 	}
@@ -1035,8 +1000,8 @@ func loadPluginUnit(ctx context.Context, name string, source string, srcDir stri
 //     Op.Plugin words in its FLATTENED bed plan — see deployNodePluginContext).
 //
 // The EXTERNALIZED detection-builders (cargo/npm/pixi/aur) are NOT collected here: their
-// build-time multi-stage ops.OpResolve leg (C10) AND their deploy-time ops.OpCollectContext/
-// ops.OpReverse legs are connected PRECISELY + on-demand at the moment of first Invoke, via
+// build-time multi-stage opResolve leg (C10) AND their deploy-time opCollectContext/
+// opReverse legs are connected PRECISELY + on-demand at the moment of first Invoke, via
 // InvokeProvider's own connectPluginByWordRef fallback carrying the builder's canonical ref
 // (ops.InvokeProviderOpts.ExtraRef — one fallback, not a separate host-side pre-pass). Either
 // way the
@@ -1059,27 +1024,21 @@ func collectReferencedPluginWords(candies map[string]spec.CandyReader, boxes spe
 	for _, w := range extra {
 		add(w)
 	}
-	// addStep references a step's explicit plugin: word AND its closed-#Op verb discriminator. A
-	// closed-#Op EXTERNAL check verb (libvirt/spice/kube) authored in a candy/box PLAN
-	// is NOT a plugin: word, so without op.Kind() the perf-scoping never connects the candy serving
-	// it — e.g. a bed's `libvirt:` assertion lives in its candy
-	// plan, and its plugin must load at BOTH the deploy and check-live. This MIRRORS the
-	// op.Kind() surfacing deployNodePluginContext already does for the deploy NODE's plan (R3).
-	// Over-load safe: a builtin verb's candy is already registered; a non-plugin verb has no candy.
-	addStep := func(op *spec.Op) {
-		add(op.Plugin)
-		if v, err := op.Kind(); err == nil {
-			add(v)
-		}
+	// addStep references a step's verb word (D-VERB-5: a check step carries exactly one verb).
+	// A verb whose plugin candy is not declared as a plugin: word still has to connect for the
+	// perf-scoping to load the candy serving it. Over-load safe: a compiled-in verb's candy is
+	// already registered; a non-plugin verb has no candy.
+	addStep := func(st *spec.Step) {
+		add(st.Verb)
 	}
 	for _, candy := range candies {
 		if candy == nil {
 			continue
 		}
 		add(candy.GetExternalBuilder())
-		plan := candy.PlanSteps()
-		for i := range plan {
-			addStep(&plan[i].Op)
+		steps := candy.Steps()
+		for i := range steps {
+			addStep(&steps[i])
 		}
 	}
 	for _, raw := range boxes {
@@ -1087,8 +1046,8 @@ func collectReferencedPluginWords(candies map[string]spec.CandyReader, boxes spe
 		if !ok {
 			continue
 		}
-		for i := range box.Plan {
-			addStep(&box.Plan[i].Op)
+		for i := range box.Step {
+			addStep(&box.Step[i])
 		}
 	}
 	return refs
@@ -1133,7 +1092,7 @@ func pluginProvidesReferencedWord(providers []string, refs map[string]struct{}) 
 // in-proc host reverse channel (the SAME executorReverseServer path command:validate /
 // command:deploy drive, threaded on ctx via specexec.ContextWithExecutor) — so the deploykit
 // projection/overlay/merge lives INSIDE loaderkit, off charly core, and this read routes through
-// the loader broker exactly like every other dispatch reader of it. The in-proc executor reaches
+// the loader host executor exactly like every other dispatch reader of it. The in-proc executor reaches
 // only the compiled-in loader-* host legs (it never runs the
 // deploy-plugins-connect seam), so a PRE-CONNECT caller (deployNodePluginContext feeding
 // loadDeployPlugins BEFORE any out-of-process plugin connects) never recurses.
@@ -1265,33 +1224,12 @@ func deployNodePluginContext(cfg *spec.Config, dir, name string) (addCandy []spe
 			// still loads it from this word; one that does not is connected lazily at resolution.
 			refWords = append(refWords, n.Target)
 		}
-		for i := range n.Plan {
-			op := &n.Plan[i].Op
-			if w := op.Plugin; w != "" {
+		for i := range n.Step {
+			// Surface each step's verb word: a check step carries exactly one verb (D-VERB-5),
+			// and the loader connects the plugin candy serving it (a plugin: word is that verb).
+			if w := n.Step[i].Verb; w != "" {
 				refWords = append(refWords, w)
 			}
-			// Also surface each step's VERB discriminator. A closed-#Op EXTERNAL check verb
-			// (libvirt/spice/kube) is NOT a `plugin:` word, so without this the
-			// loader never build-connects the out-of-process plugin candy serving it — e.g. a
-			// bed's `libvirt: list` step would SKIP with "unknown verb". Over-load safe: a
-			// compiled-in verb's candy is already registered, and a non-plugin verb has none.
-			if v, err := op.Kind(); err == nil && v != "" {
-				refWords = append(refWords, v)
-			}
-		}
-		// Also surface each INSTRUMENT's capture verb AND pipeline verbs (Cutover A): an
-		// instrument entry's desugared `plugin:` word (e.g. `spice` for a
-		// `spice: {method: session}` screen capture) and its pipeline words (e.g.
-		// `transcode` for a `- transcode: {to: mp4}` stage) are NOT in the plan — they
-		// are separate deploy-node fields — so without this the loader never build-connects
-		// the out-of-process plugin candies serving them, and the instrument live-start /
-		// evidence phase fail with "no provider registered for plugin verb spice/transcode"
-		// (the baked search path is empty under CHARLY_PLUGIN_ONLY=1). Same over-load-safe
-		// rule: a compiled-in verb's candy is already registered. The serving plugin CANDIES
-		// are declared by the BED itself via add_candy (the bed knows which instruments it
-		// runs) — core only collects the VERB WORDS here, never maps a verb to a plugin.
-		for i := range n.Instrument {
-			refWords = append(refWords, instrumentVerbs(&n.Instrument[i])...)
 		}
 		for _, m := range n.InSubstrateMembers() {
 			visit(m.Node)
@@ -1471,6 +1409,7 @@ func loadProjectPlugins(ctx context.Context, candies map[string]spec.CandyReader
 		if candy == nil || !candy.IsPluginCandy() {
 			continue
 		}
+		recordPluginCandyAPIs(name, candy)
 		// Builtins are gated above (their schemas) and registered at init() (their
 		// providers); only out-of-tree sources need build + connect + register.
 		src := candy.GetPluginSource()
@@ -1579,21 +1518,6 @@ func pluginAlreadyConnected(name string, source string, providers []string) (boo
 		return true, nil
 	}
 	return allDeclaredCovered, nil
-}
-
-// cueDefHasField reports whether the def value declares a (possibly optional)
-// field with the given label.
-func cueDefHasField(d cue.Value, field string) bool {
-	it, err := d.Fields(cue.Optional(true), cue.Definitions(false))
-	if err != nil {
-		return false
-	}
-	for it.Next() {
-		if it.Selector().Unquoted() == field {
-			return true
-		}
-	}
-	return false
 }
 
 // pluginScopedOut records out-of-tree plugin candies that loadProjectPlugins SKIPPED because
@@ -1717,24 +1641,3 @@ func explainUnresolvedPluginWord(class ProviderClass, word, parent string) strin
 }
 
 // worktree plugin loading: see plugin_loader.go
-
-// instrumentVerbs returns every verb an instrument entry dispatches: its capture verb
-// (the desugared plugin word) plus its pipeline verbs. The instrument's capture and
-// pipeline are SEPARATE plugin-reference surfaces from the plan steps — the deploy
-// node's plan scan never sees them (RCA 2026-09-06) — so these words must surface for
-// the plugin-connect scan.
-func instrumentVerbs(in *spec.Instrument) []string {
-	var out []string
-	if in == nil {
-		return out
-	}
-	if in.Plugin != "" {
-		out = append(out, in.Plugin)
-	}
-	for i := range in.Pipeline {
-		if w := in.Pipeline[i].Plugin; w != "" {
-			out = append(out, w)
-		}
-	}
-	return out
-}

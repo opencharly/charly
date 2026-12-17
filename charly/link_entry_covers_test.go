@@ -16,25 +16,25 @@ import (
 // publication, though neither the box nor the deployment names it as an entry.
 func TestLinkNodeDefaults_EntryDefaultExpandsOverProvidedEndpoint(t *testing.T) {
 	uf := loadDefaultsFixture(t, `pagecandy:
-  candy:
-    description: a candy that provides the page endpoint
-    plan:
-      - run: echo page
-    provide:
-      endpoint:
-        page:
-          port: 8080
-          protocol: http
+  description: a candy that provides the page endpoint
+  step:
+    - check: echo page
+      command: "true"
+  provide:
+    endpoint:
+      page:
+        port: 8080
+        protocol: http
 pagebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: [pagecandy]
-    default:
-      publish:
-        default: {}
+  description: page box
+  from: fedora-src
+  require: [pagecandy]
+  default:
+    publish:
+      default: {}
 mypod:
   pod:
-    image: pagebox
+    from: pagebox
 `)
 	dn, ok := uf.Deploy["mypod"]
 	if !ok {
@@ -53,21 +53,21 @@ mypod:
 // `mount: {default: {type: bind}}` yields a `cache` entry carrying the default's fields.
 func TestLinkNodeDefaults_EntryDefaultExpandsOverDeclaredMount(t *testing.T) {
 	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", `cachecandy:
-  candy:
-    description: a candy that declares the cache mount point
-    plan:
-      - run: echo cache
-    mount:
-      cache:
-        path: /var/cache/web
+	writeFixture(t, root, "charly.yml", fedoraSourceNodes+`cachecandy:
+  description: a candy that declares the cache mount point
+  step:
+    - check: echo cache
+      command: "true"
+  mount:
+    cache:
+      path: /var/cache/web
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: [cachecandy]
+  description: basebox
+  from: fedora-src
+  require: [cachecandy]
 mypod:
   pod:
-    image: basebox
+    from: basebox
     mount:
       default:
         type: bind
@@ -110,29 +110,29 @@ mypod:
 // sibling declaration is expanded beside it.
 func TestLinkNodeDefaults_AuthoredEntryWinsOverDeclaredExpansion(t *testing.T) {
 	uf := loadDefaultsFixture(t, `pagecandy:
-  candy:
-    description: a candy that provides two endpoints
-    plan:
-      - run: echo page
-    provide:
-      endpoint:
-        page:
-          port: 8080
-          protocol: http
-        api:
-          port: 8081
-          protocol: http
+  description: a candy that provides two endpoints
+  step:
+    - check: echo page
+      command: "true"
+  provide:
+    endpoint:
+      page:
+        port: 8080
+        protocol: http
+      api:
+        port: 8081
+        protocol: http
 pagebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: [pagecandy]
-    default:
-      publish:
-        default:
-          address: "0.0.0.0"
+  description: page box
+  from: fedora-src
+  require: [pagecandy]
+  default:
+    publish:
+      default:
+        address: "0.0.0.0"
 mypod:
   pod:
-    image: pagebox
+    from: pagebox
     publish:
       page:
         port: 9999
@@ -184,7 +184,7 @@ func TestExpandEntryDefaults_UnmarkedMapCoversNothing(t *testing.T) {
 func resolvedPodBody(t *testing.T, doc, name string) map[string]any {
 	t.Helper()
 	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", doc)
+	writeFixture(t, root, "charly.yml", fedoraSourceNodes+doc)
 	absentLocalDocument(t)
 	data, err := os.ReadFile(filepath.Join(root, "charly.yml"))
 	if err != nil {
@@ -208,19 +208,19 @@ func resolvedPodBody(t *testing.T, doc, name string) map[string]any {
 }
 
 const schemaStepCandies = `cachecandy:
-  candy:
-    description: a candy that declares two mount points
-    plan:
-      - run: echo cache
-    mount:
-      cache:
-        path: /var/cache/web
-      data:
-        path: /var/lib/web
+  description: a candy that declares two mount points
+  step:
+    - check: echo cache
+      command: "true"
+  mount:
+    cache:
+      path: /var/cache/web
+    data:
+      path: /var/lib/web
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: [cachecandy]
+  description: basebox
+  from: fedora-src
+  require: [cachecandy]
 `
 
 // TestLinkNodeDefaults_SchemaStepMountsEveryDeclaredMountPoint proves the schema's own step of the
@@ -229,7 +229,7 @@ basebox:
 func TestLinkNodeDefaults_SchemaStepMountsEveryDeclaredMountPoint(t *testing.T) {
 	pod := resolvedPodBody(t, schemaStepCandies+`mypod:
   pod:
-    image: basebox
+    from: basebox
 `, "mypod")
 	mount, ok := pod["mount"].(map[string]any)
 	if !ok {
@@ -251,7 +251,7 @@ func TestLinkNodeDefaults_SchemaStepMountsEveryDeclaredMountPoint(t *testing.T) 
 func TestLinkNodeDefaults_SchemaStepUnderAuthoredMount(t *testing.T) {
 	pod := resolvedPodBody(t, schemaStepCandies+`mypod:
   pod:
-    image: basebox
+    from: basebox
     mount:
       cache:
         type: bind
@@ -271,17 +271,17 @@ func TestLinkNodeDefaults_SchemaStepUnderAuthoredMount(t *testing.T) {
 // declarations only: a pod whose box declares no mount point resolves no `mount:`.
 func TestLinkNodeDefaults_SchemaStepAddsNothingWithoutMountPoints(t *testing.T) {
 	pod := resolvedPodBody(t, `plaincandy:
-  candy:
-    description: a candy with no mount point
-    plan:
-      - run: echo plain
+  description: a candy with no mount point
+  step:
+    - check: echo plain
+      command: "true"
 plainbox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: [plaincandy]
+  description: plain box
+  from: fedora-src
+  require: [plaincandy]
 mypod:
   pod:
-    image: plainbox
+    from: plainbox
 `, "mypod")
 	if m, ok := pod["mount"].(map[string]any); ok && len(m) > 0 {
 		t.Fatalf("mount = %v, want none for a box with no mount point", m)

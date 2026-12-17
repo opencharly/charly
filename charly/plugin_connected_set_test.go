@@ -26,14 +26,14 @@ func TestConnectedPluginSetRecordsWhatTheLoaderServed(t *testing.T) {
 		"plugin-firecracker",
 		"/home/op/.cache/charly/plugin-build/views/plugin-firecracker-0123456789abcdef",
 		"",
-		[]string{"command:firecracker"},
+		[]string{"subcommand:firecracker"},
 	)
 	// A re-load of the SAME served bytes is not a second plugin.
 	recordConnectedPluginFromLoad(
 		"plugin-firecracker",
 		"/home/op/.cache/charly/plugin-build/views/plugin-firecracker-0123456789abcdef",
 		"",
-		[]string{"command:firecracker"},
+		[]string{"subcommand:firecracker"},
 	)
 
 	got := connectedPluginSet.snapshot()

@@ -3,8 +3,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // builtinProviderInstances supplies every compiled-in Provider INSTANCE — verbs,
@@ -58,27 +57,9 @@ var builtinProviderInstances = []Provider{
 	// EMPTY, and every kind resolves via its ClassKind
 	// provider — providerRegistry.ResolveKind, threaded to the loader plugin's Materializer seam as
 	// the spec.Threaded.Kinds snapshot.
-	// deploy targets (ClassDeployTarget) — ALL self-register from their dedicated
-	// plugin_deploy_<name>.go files (the externalizable dedicated-provider pattern):
-	// local, pod, vm, kubernetes.
-	// steps (ClassStep) — there is no in-proc StepProvider: the ExternalPlugin kind's EmitOCI
-	// dispatch is served by the compiled-in class:step plugin. EVERY builtin step kind's BUILD-emit
-	// dispatch DECISION
-	// lives in the compiled-in class:step plugin candy/plugin-installstep's "oci-dispatch" word,
-	// routed by pluginEmitStepWords for 12 kinds (the PURE file/shell-hook/shell-snippet/
-	// service-packaged/service-custom/repo-change/apk-install plus reboot — apk-install & reboot are
-	// no-op-emit, Emits=false — format their fragment directly from the step VIEW; the HOST-COUPLED
-	// SystemPackages, Builder, LocalPkgInstall and Op render directly
-	// against the plugin's OWN "resolved-project"-built deploykit.Generator, no host round-trip)
-	// and by an unconditional Go-level type-switch arm for the 13th kind (ExternalPlugin —
-	// dispatched to its class:verb provider via InvokeProvider, no registry entry needed). Their
-	// deploy leg stays sdk/kit.WalkPlans (reboot's is the host-side guest reboot over RunHostStep →
-	// rebootVenueAndWait).
-	// builders (ClassBuilder) — the four detection-builders (aur/pixi/cargo/npm) are EXTERNAL
-	// out-of-process plugin candies (candy/plugin-builder-<word>): their build-time multi-stage
-	// is resolved by the plugin's ops.OpResolve leg (C10, kit.BuilderResolve, spliced by
-	// deploykit EmitBuilderStages), while their deploy-time IR shim
-	// (per-candy stage context + teardown ops) is served over ops.OpCollectContext/ops.OpReverse and
+	// Deployment kinds are kind role providers (ClassKind); other kinds register through the
+	// same role word. A builder word is a kind:builder node, not a provider class.
+
 	// resolved in the host-side build pre-pass (candy/plugin-fleet/builder_preresolve.go). No
 	// in-proc BuilderProvider exists here; the registry resolves a builder word to its connected
 	// grpcProvider.
@@ -161,14 +142,6 @@ func init() {
 	for class, words := range manifest {
 		for _, w := range words {
 			RegisterBuiltinProvider(byKey[provKey(ProviderClass(class), w)])
-		}
-	}
-	for _, gate := range []func() error{
-		func() error { return checkVerbProviderBijection(spec.OpVerbs) },
-		checkStepProviderBijection,
-	} {
-		if err := gate(); err != nil {
-			panic(err)
 		}
 	}
 }

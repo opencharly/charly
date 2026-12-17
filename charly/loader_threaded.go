@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -174,10 +175,8 @@ func hostWalkSeams() spec.WalkSeams {
 			connectDeclaredKindPlugins(bdir)
 			return nil
 		},
-		Threaded: loaderThreaded,
-		ResolveRef: func(ref, baseDir string) (string, string, error) {
-			return requireProjectLoader().CanonicalRef(hostInProcCtx(), ref, baseDir)
-		},
+		Threaded:   loaderThreaded,
+		ResolveRef: coreCanonicalRef,
 		GateDoc: func(label string, raw []byte) error {
 			// `default` is the document's default directive (D-DEF-2): a top-level entity of that
 			// name is read as the directive and fails later with a shape error. Refuse it here,
@@ -264,15 +263,15 @@ func loaderThreaded() spec.Threaded {
 		StructuralKinds:          map[string]bool{},
 		StructuralDeclaredFields: map[string]map[string]bool{},
 		DeployDeclaredFields:     map[string]map[string]bool{},
-		Primaries:                map[string]string{},
 		DeployTraits:             map[string]*spec.DeployTraits{},
 		ExternalDeploySubstrates: map[string]bool{},
 	}
 	for _, p := range providerRegistry.allProviders() {
-		switch p.Class() {
-		case ClassKind:
-			t.Kinds[p.Reserved()] = true
-		case ClassDeployTarget:
+		if p.Class() != ClassKind {
+			continue
+		}
+		t.Kinds[p.Reserved()] = true
+		if dc, ok := p.(spec.DeployTraitsCarrier); ok && dc.DeclaredDeployTraits() != nil {
 			t.DeploySubstrates[p.Reserved()] = true
 		}
 	}
@@ -348,9 +347,6 @@ func loaderThreaded() spec.Threaded {
 	// The DECLARED GATES: each recognized kind word's served CUE, so a loader-side fill resolves
 	// a plugin-owned body through the schema the SERVING plugin shipped (sdk 0.2026319.104).
 	t.KindGates = pluginSchemas.kindGates(t.Kinds)
-	for w, f := range snapshotPluginPrimaries() {
-		t.Primaries[w] = f
-	}
 	// K1-LOADER RELOCATION: snapshot each recognized kind/substrate word's DECLARED #DeployTraits
 	// (the SAME deployTraitsFor the loader's per-node descent stamp, loaderkit.StampFleetDescents, calls) so the
 	// venue-hop descent stamp reads DATA, never the registry. A word whose deployTraitsFor is nil
@@ -526,7 +522,21 @@ func noCharlyYmlErr(dir string) error {
 // in loaderkit, driven by the plugin.
 func LoadUnified(dir string) (*spec.UnifiedFile, bool, error) {
 	loadUnifiedCalls.Add(1)
-	return requireProjectLoader().LoadUnified(dir, hostLoaderExecutor{})
+	digest := projectDigestForDir(dir)
+	if digest != "" {
+		setActiveProjectDigest(digest)
+	}
+	uf, present, err := requireProjectLoader().LoadUnified(dir, hostLoaderExecutor{})
+	if err == nil && present && uf != nil && digest != "" {
+		recordProjectNodes(digest, projectNodeIdentities(uf))
+		recordProjectDeployKinds(digest, projectDeployKinds(uf))
+		if abs, aerr := filepath.Abs(dir); aerr == nil {
+			recordProjectRoot(digest, abs)
+		} else {
+			recordProjectRoot(digest, dir)
+		}
+	}
+	return uf, present, err
 }
 
 // loadUnifiedCalls counts this process's full project loads. Each one walks and materializes the
@@ -568,11 +578,9 @@ func LoadDefaultBuildConfig(dir string) (*spec.DistroConfig, *spec.BuilderConfig
 	return LoadBuildConfigForBox(dir)
 }
 
-// ResolveProjectRepo forwards the `--repo` clone-and-cache resolve to the seam. The LOGIC (spec
-// normalization, default-branch resolve, the fetch) relocated into candy/plugin-loader with the rest
-// of the fetch orchestration; charly/main_repo.go is deleted.
+// ResolveProjectRepo resolves a `--repo` spec through core's own Read-stage ref work (read_refs.go).
 func ResolveProjectRepo(repoSpec string) (string, error) {
-	return requireProjectLoader().ResolveProjectRepo(hostInProcCtx(), repoSpec)
+	return coreResolveProjectRepo(repoSpec)
 }
 
 // ApplyDiscover walks every flat scan spec on uf.Discover and registers each entity it finds. Each

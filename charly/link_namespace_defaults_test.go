@@ -4,8 +4,8 @@ import "testing"
 
 // namespacedCandy is a candy whose `default:` sets one env value.
 func namespacedCandy(name, key string) string {
-	return name + ":\n  candy:\n    description: " + name + "\n    plan:\n      - run: echo " + name +
-		"\n    default:\n      env: {" + key + ": " + name + "}\n"
+	return name + ":\n  description: " + name + "\n  step:\n    - check: echo " + name +
+		"\n      command: \"true\"\n  default:\n    env: {" + key + ": " + name + "}\n"
 }
 
 // TestLinkNodeDefaults_ImportedBox proves a deployment of a box in an imported namespace takes the
@@ -16,27 +16,27 @@ func namespacedCandy(name, key string) string {
 func TestLinkNodeDefaults_ImportedBox(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, "base/charly.yml", namespacedCandy("low", "FROM_BASE")+`root:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: [low]
+  description: root box
+  from: basebox
+  require: [low]
 `)
 	writeFixture(t, root, "repo/charly.yml", "import:\n  - base: ../base/charly.yml\n"+namespacedCandy("own", "FROM_CANDY")+`app:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: [own]
+  description: app box
+  from: basebox
+  require: [own]
 `)
 	writeFixture(t, root, "charly.yml", `import:
   - repo: ./repo/charly.yml
   - again: ./base/charly.yml
 one:
   pod:
-    image: repo.app
+    from: repo.app
 two:
   pod:
-    image: again.root
+    from: again.root
 three:
   pod:
-    image: repo.base.root
+    from: repo.base.root
 `)
 	uf, _, err := LoadUnified(root)
 	if err != nil {

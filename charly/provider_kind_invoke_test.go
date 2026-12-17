@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // e3KindTestProv is a fake EXTERNAL kind provider (a Provider that is NOT a

@@ -11,7 +11,7 @@ import (
 // in the kernel.
 //
 // The validate ENGINE lives in the compiled-in candy/plugin-box, which fetches the error-tolerant
-// resolved-project envelope from candy/plugin-build's `build:project` word (ops.OpValidate) and runs
+// resolved-project envelope from candy/plugin-build's `build:project` word (opValidate) and runs
 // every rule over it. This file serves no `validate-project-checks` HostBuild seam:
 // re-loading the project host-side (LoadConfig +
 // projectLoad.scanCandies + LoadUnified + ApplyDiscover) would be the boundary law's named
@@ -40,9 +40,9 @@ const validateWordSetsBuilderKind = "validate-word-sets"
 //     checks each `source: builtin` candy's declared providers against it.
 //   - ActCapableVerbs — the subset of req.PluginWords whose act form has a build/deploy install
 //     path, computed by running the SAME opActsInBuildDeploy the core validator used (so builtin
-//     ProvisionActor / TypedStep / BuildEmitter rejection is preserved byte-for-byte).
+//     ProvisionActor / TypedStep rejection is preserved byte-for-byte).
 //   - ContentKinds — the kind words whose capability declares `contents` (they serve
-//     ops.OpContent), sorted: the set the build kit asks for owned content (sdk deploykit
+//     opContent), sorted: the set the build kit asks for owned content (sdk deploykit
 //     owned_content.go), and the set plugin-box asks to diagnose in project scope.
 //
 // req.ExternalProviders carries the `plugin.providers:` capability strings of the project's
@@ -58,11 +58,8 @@ func hostBuildValidateWordSets(_ context.Context, req spec.ValidateWordSetsReque
 		if !ok {
 			continue
 		}
-		switch class {
-		case ClassVerb:
+		if class == ClassVerb {
 			registerDeclaredExternalVerb(word)
-		case ClassStep:
-			registerDeclaredExternalStep(word)
 		}
 	}
 
@@ -82,7 +79,7 @@ func hostBuildValidateWordSets(_ context.Context, req spec.ValidateWordSetsReque
 			continue
 		}
 		seen[word] = true
-		if opActsInBuildDeploy(&spec.Op{Plugin: word}) {
+		if opActsInBuildDeploy(&spec.Step{Verb: word}) {
 			reply.ActCapableVerbs = append(reply.ActCapableVerbs, word)
 		}
 	}

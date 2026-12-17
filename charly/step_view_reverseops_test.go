@@ -15,7 +15,7 @@ import (
 // candy/plugin-fleet's prepareReverseState does on the live venue (S3b).
 func TestStepToView_CapturesReverseOps(t *testing.T) {
 	t.Run("file step → rm-file-system", func(t *testing.T) {
-		v := spec.StepToView(&spec.FileStep{Source: "/tmp/src", Dest: "/etc/marker", CandyName: "x"})
+		v := spec.StepToView(&spec.FileStep{Dest: "/etc/marker", File: spec.File{Copy: "/tmp/src"}, CandyName: "x"})
 		if len(v.ReverseOps) != 1 {
 			t.Fatalf("FileStep view ReverseOps = %d, want 1", len(v.ReverseOps))
 		}

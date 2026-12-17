@@ -39,7 +39,7 @@ import (
 	"strings"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // defaultKey is the directive every document step of the chain is written under (D-DEF-1).
@@ -741,9 +741,7 @@ func (idx defaultsIndex) composedCandy(ref string) (*spec.ParsedNode, defaultsIn
 // fetchRemoteRepo is the local directory of a remote repository at a version: the fetch the scan
 // and the plugin prescan make (CHARLY_REPO_OVERRIDE, the cache, a mutable ref's refresh). It is a
 // package var so a unit test resolves a reference to a fixture directory without a network.
-var fetchRemoteRepo = func(repoPath, version string) (string, error) {
-	return requireProjectLoader().EnsureRepoDownloaded(hostInProcCtx(), repoPath, version)
-}
+var fetchRemoteRepo = coreEnsureRepoDownloaded
 
 // remoteCandy fetches the candy a remote reference names and keeps it in the index under the bare
 // reference, so two remote candies whose references end in the same segment stay distinct. The
@@ -830,8 +828,7 @@ func remoteManifestCandyBody(path string) (map[string]any, error) {
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	node, _ := doc[ly.Name].(map[string]any)
-	body, ok := node["candy"].(map[string]any)
+	body, ok := doc[ly.Name].(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("%s: no candy body under %q", path, ly.Name)
 	}

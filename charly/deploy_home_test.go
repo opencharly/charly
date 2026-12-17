@@ -1,59 +1,10 @@
 package main
 
 import (
-	"context"
-	"os"
 	"testing"
 
 	"github.com/opencharly/spec/spec"
 )
-
-// recordingExec is a DeployExecutor that records PutFile calls (destination +
-// staged content) and returns configurable values for RunCapture/ResolveHome.
-// GetFile reports not-found so managed-block writes start from empty.
-type recordingExec struct {
-	homeReturn       string
-	runCaptureReturn string
-	putDest          string
-	putContent       string
-	sysScripts       []string // RunSystem scripts (host-engine SystemPackages / act-OpStep arms)
-	userScripts      []string // RunUser scripts
-}
-
-func (e *recordingExec) Venue() string { return "rec://test" }
-func (e *recordingExec) RunSystem(_ context.Context, script string, _ spec.EmitOpts) error {
-	e.sysScripts = append(e.sysScripts, script)
-	return nil
-}
-func (e *recordingExec) RunUser(_ context.Context, script string, _ spec.EmitOpts) error {
-	e.userScripts = append(e.userScripts, script)
-	return nil
-}
-func (e *recordingExec) RunBuilder(context.Context, spec.BuilderRunOpts) ([]byte, error) {
-	return nil, nil
-}
-func (e *recordingExec) PutFile(_ context.Context, localPath, remotePath string, _ uint32, _ bool, _ spec.EmitOpts) error {
-	e.putDest = remotePath
-	b, _ := os.ReadFile(localPath)
-	e.putContent = string(b)
-	return nil
-}
-func (e *recordingExec) GetFile(context.Context, string, bool, spec.EmitOpts) ([]byte, error) {
-	return nil, os.ErrNotExist
-}
-func (e *recordingExec) RunInteractive(context.Context, string) (int, error) {
-	return -1, spec.ErrNotSupported
-}
-func (e *recordingExec) RunStream(context.Context, string) (int, error) {
-	return -1, spec.ErrNotSupported
-}
-func (e *recordingExec) RunCapture(context.Context, string) (string, string, int, error) {
-	return e.runCaptureReturn, "", 0, nil
-}
-func (e *recordingExec) Kind() string { return "rec" }
-func (e *recordingExec) ResolveHome(context.Context, string) (string, error) {
-	return e.homeReturn, nil
-}
 
 // TestCompileShellHookStepDefersHome relocated to candy/plugin-fleet (#55 decoupling, Batch
 // A) — it asserted deploykit.CompileShellHookStep directly, zero charly coupling.
@@ -66,7 +17,7 @@ func TestResolveHomeSubstitutesAcrossSteps(t *testing.T) {
 		&spec.ShellHookStep{EnvVars: map[string]string{"P": "{{.Home}}/.npm-global"}, PathAdd: []string{"{{.Home}}/bin"}},
 		&spec.ShellSnippetStep{Snippet: "export X={{.Home}}/y", Destination: "{{.Home}}/.bashrc", PathAppend: []string{"{{.Home}}/bin"}},
 		&spec.FileStep{Dest: "{{.Home}}/.config/foo"},
-		&spec.OpStep{Op: &spec.Op{Command: "echo {{.Home}}", Copy: "wrapper"}, To: "{{.Home}}/.local/bin/wrapper"},
+		&spec.RunStep{Step: &spec.Step{Run: "echo", Command: "echo {{.Home}}"}, ResolvedUser: "root"},
 	}}
 	spec.ResolveHome(plan, "/home/cachy")
 
@@ -82,15 +33,9 @@ func TestResolveHomeSubstitutesAcrossSteps(t *testing.T) {
 	if fs.Dest != "/home/cachy/.config/foo" {
 		t.Errorf("FileStep.Dest = %q", fs.Dest)
 	}
-	ts := plan.Steps[3].(*spec.OpStep)
-	if ts.Op.Command != "echo {{.Home}}" {
-		t.Errorf("OpStep.Op.Command should be untouched (runtime $HOME), got %q", ts.Op.Command)
-	}
-	// The copy/download dest IS resolved — it's the PutFile target (single-quoted
-	// under sudo, so it can't shell-expand). A literal "${HOME}" dest would make
-	// PutFile create a "/home/cachy/${HOME}/..." dir under sudo (HOME=/root).
-	if ts.To != "/home/cachy/.local/bin/wrapper" {
-		t.Errorf("OpStep.To (copy dest) = %q, want /home/cachy/.local/bin/wrapper", ts.To)
+	ts := plan.Steps[3].(*spec.RunStep)
+	if ts.Step.Command != "echo {{.Home}}" {
+		t.Errorf("RunStep command should be untouched (runtime $HOME), got %q", ts.Step.Command)
 	}
 
 	// Idempotent: a second call (token already gone) is a no-op.

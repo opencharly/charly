@@ -42,11 +42,20 @@ func TestResolveBoxImageRegistryName_TheDocumentNamesTheRegistry(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, "charly.yml", `default:
   image_registry: ghcr.io/example
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora 43 image.
+    os: fedora-os
+fedora-os:
+  os:
+    description: Fedora 43.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
 mybox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    build: [rpm]
-    distro: [fedora]
+  description: A box fixture.
+  from: fedora-src
 `)
 	cfg, err := LoadConfig(root)
 	if err != nil {
@@ -68,12 +77,21 @@ func TestLoad_ABoxAuthoringRegistryIsRejected(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, "charly.yml", `default:
   image_registry: ghcr.io/example
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora 43 image.
+    os: fedora-os
+fedora-os:
+  os:
+    description: Fedora 43.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
 mybox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    build: [rpm]
-    distro: [fedora]
-    registry: ghcr.io/other
+  description: A box fixture.
+  from: fedora-src
+  registry: ghcr.io/other
 `)
 	_, err := LoadConfig(root)
 	if err == nil {

@@ -231,8 +231,7 @@ func TestEmbeddedVocab_SystemdContainerEnablesPackagedSystemUnits(t *testing.T) 
 // entry that sets every field through each embedded init's own service_template, with the
 // compiled-in init provider's render request — the request a deploy sends. A template
 // that reads a field spec.ServiceRenderContext does not carry fails every custom service
-// at deploy time, so it fails here instead. The systemd-only directives reach a unit only
-// through unit_options.systemd (D-CANDY-3), so a systemd unit must carry them from there.
+// at deploy time, so it fails here instead.
 func TestEmbeddedVocab_EveryServiceTemplateRendersACustomService(t *testing.T) {
 	uf, err := embeddedDefaults()
 	if err != nil {
@@ -248,26 +247,17 @@ func TestEmbeddedVocab_EveryServiceTemplateRendersACustomService(t *testing.T) {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {
-			entry := &spec.ServiceEntry{
-				Name:             "probe",
-				Exec:             "/usr/local/bin/probe --serve",
-				Env:              spec.StrMap{"PROBE_MODE": "serve"},
-				After:            []string{"network.target"},
-				Before:           []string{"probe-client"},
-				Restart:          "on-failure",
-				StopTimeout:      "30s",
-				User:             "probe",
-				WorkingDirectory: "/var/lib/probe",
-				Stdout:           "journal",
-				Scope:            "system",
-				Enable:           true,
-				UnitOptions: map[string]map[string]any{"systemd": {
-					"Requires":    []any{"probe-db.service"},
-					"RestartSec":  "5s",
-					"WatchdogSec": "30s",
-				}},
+			svc := &spec.Service{
+				Exec:        "/usr/local/bin/probe --serve",
+				Env:         map[string]string{"PROBE_MODE": "serve"},
+				After:       spec.NameSet{"network.target"},
+				Restart:     "on-failure",
+				StopTimeout: "30s",
+				User:        "probe",
+				WorkingDir:  "/var/lib/probe",
+				Scope:       "system",
 			}
-			ctx := spec.BuildServiceRenderContext(entry, spec.ServiceRenderContext{Candy: "probe", SystemUnitDir: "/etc/systemd/system"})
+			ctx := spec.BuildServiceRenderContext("probe", svc, spec.ServiceRenderContext{Candy: "probe", SystemUnitDir: "/etc/systemd/system"})
 			out, err := invokeInitResolve(spec.InitResolveRequest{Render: &spec.ServiceRenderInput{Init: def.Raw, Ctx: ctx}})
 			if err != nil {
 				t.Fatalf("render a custom service through init %q: %v", name, err)
@@ -286,13 +276,6 @@ func TestEmbeddedVocab_EveryServiceTemplateRendersACustomService(t *testing.T) {
 			}
 			if strings.Contains(reply.Rendered.UnitText, "<no value>") {
 				t.Fatalf("init %q rendered a field the render context lacks:\n%s", name, reply.Rendered.UnitText)
-			}
-			if strings.HasPrefix(name, "systemd") {
-				for _, d := range []string{"Requires=probe-db.service", "RestartSec=5s", "WatchdogSec=30s"} {
-					if !strings.Contains(reply.Rendered.UnitText, d) {
-						t.Errorf("init %q: unit_options.systemd did not render %q:\n%s", name, d, reply.Rendered.UnitText)
-					}
-				}
 			}
 		})
 		rendered++

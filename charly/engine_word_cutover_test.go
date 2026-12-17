@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/container"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // TestEngineVocabularyIsContainerd — the pinned spec's closed engine vocabulary

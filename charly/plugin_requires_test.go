@@ -110,7 +110,7 @@ func TestRegisterPluginUnitRequires_NestedIdentityResolvesParent(t *testing.T) {
 	if err == nil {
 		t.Fatal("a nested requirement must not be satisfied by the top-level same-word twin")
 	}
-	if !strings.Contains(err.Error(), "command:zzreqnested:zzreqbox") {
+	if !strings.Contains(err.Error(), "subcommand:zzreqnested:zzreqbox") {
 		t.Fatalf("the error must name the nested IDENTITY, got %q", err.Error())
 	}
 }
@@ -128,12 +128,12 @@ func TestLiftRequirements_RejectsMalformed(t *testing.T) {
 	if rs, err := liftRequirements(nil, "test"); err != nil || rs != nil {
 		t.Errorf("no requirements must lift to (nil,nil), got (%v,%v)", rs, err)
 	}
-	rs, err := liftRequirements([]*pb.PluginRequirement{{Class: "command", Word: "feature", CommandParent: "box", Source: "gh/x", Optional: true}}, "test")
+	rs, err := liftRequirements([]*pb.PluginRequirement{{Class: "subcommand", Word: "feature", CommandParent: "box", Source: "gh/x", Optional: true}}, "test")
 	if err != nil || len(rs) != 1 {
 		t.Fatalf("lift one: %v %v", rs, err)
 	}
-	if rs[0].Capability != "command:feature:box" || rs[0].Source != "gh/x" || !rs[0].Optional {
-		t.Fatalf("lifted requirement = %+v, want the parented identity command:feature:box", rs[0])
+	if rs[0].Capability != "subcommand:feature:box" || rs[0].Source != "gh/x" || !rs[0].Optional {
+		t.Fatalf("lifted requirement = %+v, want the parented identity subcommand:feature:box", rs[0])
 	}
 }
 

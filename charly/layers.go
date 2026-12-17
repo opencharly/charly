@@ -174,11 +174,9 @@ func scanCandyFromLocal(localScanned map[string]spec.ScannedCandy, cfg *spec.Con
 func scanSeamsFor(cfg *spec.Config, opts spec.ResolveOpts) spec.ScanSeams {
 	return spec.ScanSeams{
 		CollectRemoteRefs: func(localScanned map[string]spec.ScannedCandy) ([]spec.RemoteDownload, error) {
-			return requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, requireProjectLoader().FinalizeScannedCandies(localScanned, nil), spec.WithLocalRawRefs(opts, localScanned))
+			return coreCollectRemoteRefsOpts(cfg, requireProjectLoader().FinalizeScannedCandies(localScanned, nil), spec.WithLocalRawRefs(opts, localScanned))
 		},
-		EnsureRepo: func(repoPath, version string) (string, error) {
-			return requireProjectLoader().EnsureRepoDownloaded(hostInProcCtx(), repoPath, version)
-		},
+		EnsureRepo: coreEnsureRepoDownloaded,
 		ScanRemote: func(cacheDir, repoPath string, wantRefs map[string]bool) (map[string]spec.ScannedCandy, error) {
 			return requireCandyScanner().ScanRemoteCandy(cacheDir, repoPath, wantRefs, parseCandyYAML)
 		},
@@ -189,10 +187,3 @@ func scanSeamsFor(cfg *spec.Config, opts spec.ResolveOpts) spec.ScanSeams {
 // to sdk/loaderkit (candy_version.go) as spec.CandyCandidate /
 // loaderkit.PickCandyVersion — a kind-blind MECHANISM (boundary-law clause M)
 // with zero core coupling. scanCandyFromLocal above calls it directly.
-
-// Inject the VerbCatalog-coupled op-context classifier (planrun_adapter.go's opInContext) into
-// spec's swappable seam (spec holds no VerbCatalog — that vocabulary is core,
-// reserved_registry.go; the seam var moved to spec so the fabric libraries read it without
-// a deploykit import, #55 import-purity cone-render). Hosted here (not beside the grammar in
-// planrun_adapter.go) so this bootstrap init needs no slices/spec-grammar imports (K3, #39).
-func init() { spec.OpInContext = opInContext }

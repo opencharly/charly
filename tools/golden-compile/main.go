@@ -58,8 +58,6 @@ import (
 	"github.com/opencharly/spec/refs"
 	"github.com/opencharly/spec/spec"
 	"gopkg.in/yaml.v3"
-
-	"google.golang.org/grpc"
 )
 
 const goldenOutputRelPath = "charly/testdata/deploy_compile_parity_golden.json"
@@ -510,58 +508,13 @@ func desugarOneCommandStep(step *yaml.Node) {
 	}
 }
 
-// spec.OpInContext is a package-level DI hook deploykit.CompileOpSteps calls; this standalone
-// binary links no charly core (which normally wires it at init), so it's wired here. Pure —
-// spec.VerbCatalog is static data + the op's own declared Context, no registry consult. Ported
-// verbatim from charly/planrun_adapter.go's opInContext/opEffectiveContexts (the same port
-// candy/plugin-fleet's own test binary carries — each standalone binary needs its own copy).
-func init() {
-	spec.OpInContext = opInContext
-}
-
-func opEffectiveContexts(c *spec.Op) []spec.ExecContext {
-	if len(c.Context) > 0 {
-		out := make([]spec.ExecContext, 0, len(c.Context))
-		for _, s := range c.Context {
-			out = append(out, spec.ExecContext(s))
-		}
-		return out
-	}
-	if verb, err := c.Kind(); err == nil {
-		if vs, ok := spec.VerbCatalog[verb]; ok {
-			return vs.Contexts
-		}
-	}
-	return nil
-}
-
-func opInContext(c *spec.Op, ctx spec.ExecContext) bool {
-	for _, e := range opEffectiveContexts(c) {
-		if e == ctx {
-			return true
-		}
-	}
-	return false
-}
-
-// stubExecutorClient is the minimal pb.ExecutorServiceClient double this tool needs: every fixture
-// candy's `run:` steps are either non-plugin install verbs (no wire call at all) or the `plugin:
-// command` sugar (dev-tools' cmd: task), whose ONLY host-reaching leg is the "construct-step"
-// HostBuild seam — answering an empty reply (no special typed step) falls the compiler back to its
-// pure buildGenericOpStep path, the correct answer here (no builtin TypedStepProvider is
-// reachable standalone anyway). Ported from candy/plugin-fleet/deploy_test_helpers_test.go's
-// nopSeamExecutorClient (same constraint, same fixed answer).
-type stubExecutorClient struct{ pb.ExecutorServiceClient }
-
-func (stubExecutorClient) HostBuild(_ context.Context, in *pb.HostBuildRequest, _ ...grpc.CallOption) (*pb.HostBuildReply, error) {
-	if in.GetKind() == "construct-step" {
-		return &pb.HostBuildReply{ResultJson: []byte("{}")}, nil
-	}
-	return nil, fmt.Errorf("stubExecutorClient: HostBuild(%q) not implemented", in.GetKind())
-}
+// stubExecutorClient is the minimal pb.CharlyClient double this tool needs: every fixture
+// candy's plan compiles without a live plugin call (fixture services have no ActiveInit to
+// render), so an embedded nil CharlyClient fails loudly if a fixture ever reaches a wire row.
+type stubExecutorClient struct{ pb.CharlyClient }
 
 func stubExecutor() (context.Context, *sdk.Executor) {
-	return context.Background(), sdk.NewInProcExecutor(stubExecutorClient{})
+	return context.Background(), sdk.NewInProcExecutor(stubExecutorClient{}, "golden-compile")
 }
 
 // newestCandyTag resolves a standalone candy repo's newest v-calver tag via git ls-remote.

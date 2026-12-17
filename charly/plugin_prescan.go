@@ -37,7 +37,7 @@ import (
 
 	"github.com/opencharly/spec/loader"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // declaredDeploySubstrates holds the external DEPLOY-provider words a project's
@@ -56,15 +56,8 @@ var (
 	// build-emit-capable WITHOUT building+connecting the plugin (standalone `charly box
 	// validate`). Additive, best-effort, no-false-negatives: an over-broad recognition is
 	// harmless — a verb that turns out non-build-emit-capable fails loudly at build via
-	// candy/plugin-build's plugin-verb ops.OpEmit (InvokeProvider) empty-fragment guard. Shares declaredDeployMu (the one lock).
+	// shared post-scan declared-word state. Shares declaredDeployMu (the one lock).
 	declaredExternalVerb = map[string]bool{}
-	// declaredExternalStep holds the external (out-of-tree) STEP words a project's candy plugin
-	// declarations name — learned POST-SCAN alongside the verbs (registerExternalVerbsFromCandies),
-	// so a `run: plugin: <step-word>` step (a class:step plugin — F3's external step KIND) validates
-	// as a DEPLOY-capable act in standalone `charly box validate` WITHOUT connecting the plugin
-	// (hostBuildConstructStep lowers it to an externalStep at deploy). Same additive/best-effort contract as
-	// declaredExternalVerb; shares declaredDeployMu.
-	declaredExternalStep = map[string]bool{}
 	// declaredExternalCommand holds the external (out-of-tree) COMMAND words a project's candy
 	// plugin declarations name — learned by the SAME byte-gated prescan, but consumed EARLY
 	// (in main, before kong.Parse) so an external command plugin's CLI word reaches the Kong
@@ -100,7 +93,7 @@ var (
 type kindConnectAttempt struct{ word, dir string }
 
 // recognizedStructuralKind reports whether `word` resolves to a CONNECTED provider that decodes a
-// STRUCTURAL entity (F5) — a plugin kind whose ops.OpLoad reply is a spec.Deploy member tree the host
+// STRUCTURAL entity (F5) — a plugin kind whose opLoad reply is a spec.Deploy member tree the host
 // folds into uf.Deploy. Precisely EXCLUDES FLAT plugin kinds and the tier-1 kinds (distro/builder/
 // init/target/agent/module/sidecar/package-group), which are registered providers but NOT structural.
 func recognizedStructuralKind(word string) bool {
@@ -362,16 +355,6 @@ func isExternalDeploySubstrate(target string) bool {
 	return recognizedDeploySubstrate(target)
 }
 
-// registerDeclaredDeploySubstrate records one declared external deploy word.
-func registerDeclaredDeploySubstrate(word string) {
-	if word == "" {
-		return
-	}
-	declaredDeployMu.Lock()
-	declaredDeploySubstrate[word] = true
-	declaredDeployMu.Unlock()
-}
-
 // isDeclaredExternalVerb reports whether word was registered as an external verb a
 // plugin candy declares (registerExternalVerbsFromCandies, post-scan) — used by
 // opActsInBuildDeploy ONLY when the verb does NOT resolve in the registry (standalone
@@ -391,26 +374,6 @@ func registerDeclaredExternalVerb(word string) {
 	}
 	declaredDeployMu.Lock()
 	declaredExternalVerb[word] = true
-	declaredDeployMu.Unlock()
-}
-
-// isDeclaredExternalStep reports whether word was registered as an external STEP a plugin candy
-// declares — used by opActsInBuildDeploy when the step word does NOT resolve in the registry
-// (standalone `charly box validate`, plugins not connected). A `run: plugin: <step-word>` lowers
-// to an externalStep at deploy (F3), so it is a real DEPLOY act.
-func isDeclaredExternalStep(word string) bool {
-	declaredDeployMu.RLock()
-	defer declaredDeployMu.RUnlock()
-	return declaredExternalStep[word]
-}
-
-// registerDeclaredExternalStep records one declared external step word.
-func registerDeclaredExternalStep(word string) {
-	if word == "" {
-		return
-	}
-	declaredDeployMu.Lock()
-	declaredExternalStep[word] = true
 	declaredDeployMu.Unlock()
 }
 
@@ -661,7 +624,7 @@ var resolveImportedProject = func(name, ref, baseDir string) (string, error) {
 	}
 	// Otherwise the pinned ref, WITH its version: stripping the pin would prescan the import's
 	// default branch instead of the commit the project actually composes.
-	_, cachePath, err := requireProjectLoader().CanonicalRef(hostInProcCtx(), "@"+ref, baseDir)
+	_, cachePath, err := coreCanonicalRef("@"+ref, baseDir)
 	return cachePath, err
 }
 
@@ -678,7 +641,7 @@ var remotePrescanRefRe = regexp.MustCompile(`@github\.com/opencharly/([a-zA-Z0-9
 // manifests that declare external deploy/kind/command words live in the STANDALONE repos. The
 // project's root charly.yml require:/candy: lists pin them via @github.com/opencharly/... refs,
 // so this leg fetches each pinned repo (the same standalone fetch the runtime scan uses —
-// requireProjectLoader().EnsureRepoDownloaded) and prescans the fetched candy/<name>/charly.yml
+// coreEnsureRepoDownloaded) and prescans the fetched candy/<name>/charly.yml
 // manifests, registering their declared words at parse time — restoring the pre-cutover
 // parse-time recognition that the in-repo discover walk provided. Best-effort: an unfetchable
 // ref or a non-plugin manifest is skipped, never fatal.
@@ -708,7 +671,7 @@ func builtinOnlyInvocation() bool {
 // exactly what regressed when the leg sat behind the discover: early return. A test
 // substitutes a local directory here and asserts the declared words get registered.
 var resolveRemotePluginRepo = func(repoPath, baseDir string) (string, error) {
-	_, cachePath, err := requireProjectLoader().CanonicalRef(hostInProcCtx(), "@"+repoPath, baseDir)
+	_, cachePath, err := coreCanonicalRef("@"+repoPath, baseDir)
 	return cachePath, err
 }
 
@@ -768,8 +731,7 @@ func prescanPluginManifest(path string) {
 	}
 }
 
-// prescanPluginManifestData reads ONE manifest's `plugin: providers:` declarations (and its
-// `plugin: primary:` scalar-sugar map) FROM BYTES the caller already holds, and registers each
+// prescanPluginManifestData reads ONE manifest's `plugin: providers:` declarations FROM BYTES the caller already holds, and registers each
 // external DEPLOY substrate word (the PARSE-time loader recognition that lets a root-charly.yml bed
 // using an external deploy substrate as its entity discriminator LOAD before the provider
 // connects) AND each external COMMAND word (the CLI-grammar recognition that lets `charly <word>`
@@ -790,47 +752,16 @@ func prescanPluginManifestData(data []byte) {
 	}
 	var providers []string
 	collectPluginProviders(root, &providers)
-	collectPluginPrimaries(root)
 	for _, p := range providers {
 		class, word, parent, ok := splitCapability(p)
 		if !ok {
 			continue
 		}
 		switch class {
-		case ClassDeployTarget:
-			registerDeclaredDeploySubstrate(word)
 		case ClassCommand:
 			registerDeclaredExternalCommand(word, parent)
 		case ClassKind:
 			registerDeclaredKind(word)
-		}
-	}
-}
-
-// collectPluginPrimaries recursively registers every `plugin: { primary: {word:
-// field} }` scalar-sugar declaration in a decoded manifest — the byte-gated
-// prescan twin of the served ProvidedCapability.Primary, needed BEFORE the
-// out-of-process provider connects (the parse-time desugar runs pre-connect).
-func collectPluginPrimaries(v any) {
-	switch t := v.(type) {
-	case map[string]any:
-		if pv, ok := t["plugin"].(map[string]any); ok {
-			if prim, ok := pv["primary"].(map[string]any); ok {
-				for word, field := range prim {
-					if f, ok := field.(string); ok && f != "" {
-						// best-effort: a collision registers nothing (the provider
-						// registration gate reports it loudly later)
-						_ = registerPluginPrimary(word, f)
-					}
-				}
-			}
-		}
-		for _, cv := range t {
-			collectPluginPrimaries(cv)
-		}
-	case []any:
-		for _, cv := range t {
-			collectPluginPrimaries(cv)
 		}
 	}
 }

@@ -33,15 +33,15 @@ func (f declaredPluginFake) GetPluginProviders() []string { return f.words }
 // The plan-scoping half reads these two on EVERY scanned candy, so a fake used across both
 // halves must answer them: no external builder, no plan steps.
 func (f declaredPluginFake) GetExternalBuilder() string { return "" }
-func (f declaredPluginFake) PlanSteps() []spec.Step     { return nil }
+func (f declaredPluginFake) Steps() []spec.Step         { return nil }
 
 func TestAddDeclaredDeployPluginWordsAddsOnlyDeclaredOutOfTreePluginCandies(t *testing.T) {
 	candyMap := map[string]spec.CandyReader{
 		"github.com/org/plugin-a/candy/plugin-a": declaredPluginFake{
 			plugin: true, source: "github.com/org/plugin-a/candy/plugin-a",
-			words: []string{"verb:alpha", "command:beta"},
+			words: []string{"verb:alpha", "subcommand:beta"},
 		},
-		"plugin-local":   declaredPluginFake{plugin: true, source: "github.com/org/plugin-local/candy/plugin-local", words: []string{"step:gamma"}},
+		"plugin-local":   declaredPluginFake{plugin: true, source: "github.com/org/plugin-local/candy/plugin-local", words: []string{"kind:gamma"}},
 		"plain-candy":    declaredPluginFake{plugin: false},
 		"builtin-plugin": declaredPluginFake{plugin: true, source: "builtin", words: []string{"verb:builtin"}},
 		// Present in the scan, but NOTHING the deploy declares: it must stay unconnected.
@@ -76,7 +76,7 @@ func TestAddDeclaredDeployPluginWordsAddsOnlyDeclaredOutOfTreePluginCandies(t *t
 func TestDeployConnectRefsJoinsBothHalves(t *testing.T) {
 	candyMap := map[string]spec.CandyReader{
 		"planned-plugin":  declaredPluginFake{plugin: true, source: "github.com/org/planned/candy/planned-plugin", words: []string{"verb:planned"}},
-		"declared-plugin": declaredPluginFake{plugin: true, source: "github.com/org/declared/candy/declared-plugin", words: []string{"command:venuecli"}},
+		"declared-plugin": declaredPluginFake{plugin: true, source: "github.com/org/declared/candy/declared-plugin", words: []string{"subcommand:venuecli"}},
 	}
 	// refWords is what the PLAN references; the declared list is what the deploy CARRIES.
 	refs := deployConnectRefs(&spec.Config{}, candyMap, []string{"planned"}, []spec.ExtraCandyRef{{Ref: "declared-plugin"}})

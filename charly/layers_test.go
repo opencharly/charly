@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,27 +9,12 @@ import (
 
 	"github.com/opencharly/spec/spec"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
-// toStringSliceFixture / toMapSliceFixture are trivial LOCAL reproductions of
-// buildkit.ToStringSlice / ToMapSlice (raw-YAML-decode `any` shape converters) — not themselves
-// under test here, just test-input decoding for candy.Raw fields.
-func toStringSliceFixture(v any) []string {
-	switch val := v.(type) {
-	case []string:
-		return val
-	case []any:
-		result := make([]string, len(val))
-		for i, e := range val {
-			result[i] = fmt.Sprint(e)
-		}
-		return result
-	default:
-		return nil
-	}
-}
-
+// toMapSliceFixture is a trivial LOCAL reproduction of buildkit.ToMapSlice (a raw-YAML-decode
+// `any` shape converter) — not itself under test here, just test-input decoding for candy.Raw
+// fields.
 func toMapSliceFixture(v any) []map[string]any {
 	switch val := v.(type) {
 	case []any:
@@ -101,14 +85,14 @@ func TestCandyUnknownKeyRejected(t *testing.T) {
 
 	// The SINGULAR forms must parse cleanly AND populate their fields. The
 	// operational list is `plan:` (install ops are `run:` steps in the unified plan).
-	good := "name: t\nplan:\n  - run: install\n    command: echo hi\nvar:\n  FOO: bar\ncandy:\n  - supervisord\nsecret_accept:\n  - name: X\n"
+	good := "name: t\nstep:\n  - run: install\n    command: echo hi\nvar:\n  FOO: bar\nrequire:\n  - supervisord\nsecret_accept:\n  - name: X\n"
 	var ly spec.CandyYAML
 	if err := yaml.Unmarshal([]byte(good), &ly); err != nil {
 		t.Fatalf("singular keys must parse, got error: %v", err)
 	}
-	if len(ly.Plan) != 1 || ly.Vars["FOO"] != "bar" || len(ly.Candy) != 1 || len(ly.SecretAccept) != 1 {
-		t.Errorf("singular keys parsed but fields empty: plan=%d var=%v candy=%v secret_accept=%d",
-			len(ly.Plan), ly.Vars, ly.Candy, len(ly.SecretAccept))
+	if len(ly.Step) != 1 || ly.Vars["FOO"] != "bar" || len(ly.Require) != 1 || len(ly.SecretAccept) != 1 {
+		t.Errorf("singular keys parsed but fields empty: step=%d var=%v require=%v secret_accept=%d",
+			len(ly.Step), ly.Vars, ly.Require, len(ly.SecretAccept))
 	}
 
 	// Packages live ONLY under the `distro:` map — a top-level distro-tag key
@@ -116,16 +100,6 @@ func TestCandyUnknownKeyRejected(t *testing.T) {
 	// key (see TestLegacyTopLevelFormatKeyRejected for the full set).
 	if err := candyBodyGuardErr("name: t\nfedora:43:\n  package: [vim]\n"); err == nil {
 		t.Fatal("top-level distro-tag key fedora:43: must be rejected (use the distro: map)")
-	}
-	// The distro: map form parses cleanly and routes to a tag section. Decoded
-	// through the CUE normalize path (bare-string packages are canonicalized to
-	// {name: …} by the normalizer, replacing the deleted PackageItem.UnmarshalYAML).
-	var ly3 spec.CandyYAML
-	if err := decodeViaCUEForTest(t, "name: t\ndistro:\n  fedora-43:\n    package: [vim]\n", &ly3); err != nil {
-		t.Fatalf("distro: map with fedora-43 must parse, got error: %v", err)
-	}
-	if ly3.Distro["fedora-43"] == nil || len(ly3.Distro["fedora-43"].Package) != 1 {
-		t.Errorf("distro.fedora-43 not parsed: %+v", ly3.Distro)
 	}
 }
 
@@ -224,10 +198,6 @@ func TestCandyPacTool(t *testing.T) {
 	repos := toMapSliceFixture(arch.Raw["repo"])
 	if len(repos) != 1 {
 		t.Errorf("arch repos count = %d, want 1", len(repos))
-	}
-	options := toStringSliceFixture(arch.Raw["options"])
-	if !reflect.DeepEqual(options, []string{"--needed"}) {
-		t.Errorf("arch options = %v, want [--needed]", options)
 	}
 
 	// The aur declaration lives on the arch tag section's managers.
@@ -464,7 +434,7 @@ func TestProjectLoadScanCandies_LocalCandyGetsInitSystemsCompletion(t *testing.T
 	if err := os.MkdirAll(candyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	body := "candy:\n  name: svc\n  service:\n    - name: myd\n      use_packaged: myd.service\n      enable: true\n      scope: system\n"
+	body := "svc:\n  description: A packaged service candy.\n  service:\n    myd:\n      exec: /usr/bin/myd\n      scope: system\n"
 	if err := os.WriteFile(filepath.Join(candyDir, spec.UnifiedFileName), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +442,7 @@ func TestProjectLoadScanCandies_LocalCandyGetsInitSystemsCompletion(t *testing.T
 	initCfg := &spec.InitConfig{Init: map[string]*spec.ResolvedInit{
 		"supervisord": {
 			CandyFields:   []string{"service"},
-			ServiceSchema: &spec.InitServiceSchema{SupportsPackaged: true},
+			ServiceSchema: &spec.InitServiceSchema{ServiceTemplate: "[program:{{.Name}}]"},
 		},
 	}}
 

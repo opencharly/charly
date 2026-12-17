@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/opencharly/spec/ops"
 
 	"github.com/opencharly/spec/spec"
 )
@@ -38,7 +37,7 @@ func invokeVmPlugin(vmOp, vmName, uri string) (json.RawMessage, bool) {
 
 // invokeVmPluginEnv is the full-env variant (lifecycle ops carry Force/DeleteDisk).
 func invokeVmPluginEnv(env spec.VmPluginEnv) (json.RawMessage, bool) {
-	prov, ok := connectPluginByWordRef(ClassVerb, "libvirt", "", canonicalProviderRef(ClassVerb, "libvirt", "", ""))
+	prov, ok := connectPluginByWordRef(ClassVerb, "libvirt", "", canonicalProviderRef(ClassVerb, "libvirt", ""))
 	if !ok {
 		return nil, false
 	}
@@ -46,7 +45,7 @@ func invokeVmPluginEnv(env spec.VmPluginEnv) (json.RawMessage, bool) {
 	if err != nil {
 		return nil, false
 	}
-	out, err := prov.Invoke(context.Background(), &Operation{Reserved: "libvirt", Op: ops.OpRun, Env: envJSON})
+	out, err := prov.Invoke(context.Background(), &Operation{Reserved: "libvirt", Op: opRun, Env: envJSON})
 	if err != nil || out == nil {
 		return nil, false
 	}

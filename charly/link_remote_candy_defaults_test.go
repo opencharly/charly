@@ -31,8 +31,8 @@ func stubRemoteRepos(t *testing.T, repos map[string]map[string]string) {
 
 // remoteCandy is a manifest holding one candy whose `default:` sets update_gate.
 func remoteCandy(name, gate string) string {
-	return name + ":\n  candy:\n    description: remote " + name + "\n    plan:\n      - run: echo " + name +
-		"\n    default:\n      update_gate: " + gate + "\n"
+	return name + ":\n  description: remote " + name + "\n  step:\n    - check: echo " + name +
+		"\n      command: \"true\"\n  default:\n    update_gate: " + gate + "\n"
 }
 
 // TestLinkNodeDefaults_RemotelyComposedCandyDefault proves a candy a box composes by a remote
@@ -42,12 +42,12 @@ func TestLinkNodeDefaults_RemotelyComposedCandyDefault(t *testing.T) {
 		"github.com/opencharly/layer-tool@v2026.1.1": {filepath.Join("candy", "tool", "charly.yml"): remoteCandy("tool", gateRestart)},
 	})
 	uf := loadDefaultsFixture(t, `basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: ['@github.com/opencharly/layer-tool/candy/tool:v2026.1.1']
+  description: basebox
+  from: fedora-src
+  require: ['@github.com/opencharly/layer-tool/candy/tool:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	if got := uf.Deploy["mypod"].UpdateGate; got != gateRestart {
 		t.Fatalf("UpdateGate = %q, want the remote candy's default %q", got, gateRestart)
@@ -62,12 +62,12 @@ func TestLinkNodeDefaults_RepoRootRemoteCandy(t *testing.T) {
 		"github.com/opencharly/layer-svc@v2026.1.1": {"charly.yml": "repo: github.com/opencharly/layer-svc\n\n" + remoteCandy("svc", gateFull)},
 	})
 	uf := loadDefaultsFixture(t, `basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: ['@github.com/opencharly/layer-svc:v2026.1.1']
+  description: basebox
+  from: fedora-src
+  require: ['@github.com/opencharly/layer-svc:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	if got := uf.Deploy["mypod"].UpdateGate; got != gateFull {
 		t.Fatalf("UpdateGate = %q, want the repo-root candy's default %q", got, gateFull)
@@ -82,14 +82,14 @@ func TestLinkNodeDefaults_SameLastSegmentRemoteCandies(t *testing.T) {
 		"github.com/opencharly/layer-b@v2026.1.1": {filepath.Join("candy", "tool", "charly.yml"): remoteCandy("tool", gateRestart)},
 	})
 	uf := loadDefaultsFixture(t, `basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy:
-      - '@github.com/opencharly/layer-a/candy/tool:v2026.1.1'
-      - '@github.com/opencharly/layer-b/candy/tool:v2026.1.1'
+  description: basebox
+  from: fedora-src
+  require:
+    - '@github.com/opencharly/layer-a/candy/tool:v2026.1.1'
+    - '@github.com/opencharly/layer-b/candy/tool:v2026.1.1'
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	if got := uf.Deploy["mypod"].UpdateGate; got != gateRestart {
 		t.Fatalf("UpdateGate = %q, want the later candy's default %q", got, gateRestart)
@@ -101,13 +101,13 @@ mypod:
 func TestLinkNodeDefaults_UnfetchableRemoteCandyFails(t *testing.T) {
 	stubRemoteRepos(t, nil)
 	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", `basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: ['@github.com/opencharly/layer-gone/candy/gone:v2026.1.1']
+	writeFixture(t, root, "charly.yml", fedoraSourceNodes+`basebox:
+  description: basebox
+  from: fedora-src
+  require: ['@github.com/opencharly/layer-gone/candy/gone:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	absentLocalDocument(t)
 	_, _, err := LoadUnified(root)
@@ -123,16 +123,19 @@ func TestLinkNodeDefaults_RootManifestWithSeveralCandies(t *testing.T) {
 	stubRemoteRepos(t, map[string]map[string]string{
 		"github.com/opencharly/pod-multi@v2026.1.1": {"charly.yml": remoteCandy("first", gateRestart) + remoteCandy("second", gateFull)},
 	})
-	uf := loadDefaultsFixture(t, `basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: ['@github.com/opencharly/pod-multi:v2026.1.1']
+	root := t.TempDir()
+	writeFixture(t, root, "charly.yml", fedoraSourceNodes+`basebox:
+  description: basebox
+  from: fedora-src
+  require: ['@github.com/opencharly/pod-multi:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
-	if got := uf.Deploy["mypod"].UpdateGate; got != gateRestart {
-		t.Fatalf("UpdateGate = %q, want the first candy's default %q", got, gateRestart)
+	absentLocalDocument(t)
+	_, _, err := LoadUnified(root)
+	if err == nil || !strings.Contains(err.Error(), "declares 2 candies") {
+		t.Fatalf("LoadUnified err = %v, want the single-candy manifest refusal naming both candies", err)
 	}
 }
 
@@ -146,12 +149,12 @@ func TestLinkNodeDefaults_ProjectRepoRootRef(t *testing.T) {
 		},
 	})
 	uf := loadDefaultsFixture(t, `basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: ['@github.com/opencharly/layer-proj:v2026.1.1']
+  description: basebox
+  from: fedora-src
+  require: ['@github.com/opencharly/layer-proj:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	if got := uf.Deploy["mypod"].UpdateGate; got != gateFull {
 		t.Fatalf("UpdateGate = %q, want the project repo's candy default %q", got, gateFull)
@@ -160,15 +163,15 @@ mypod:
 
 // remoteProviding is a manifest holding one candy that declares an endpoint and a mount point.
 const remoteProviding = `tool:
-  candy:
-    description: remote tool
-    plan:
-      - run: echo tool
-    provide:
-      endpoint:
-        port-8080: {port: 8080}
-    mount:
-      data: {path: /data}
+  description: remote tool
+  step:
+    - check: echo tool
+      command: "true"
+  provide:
+    endpoint:
+      port-8080: {port: 8080}
+  mount:
+    data: {path: /data}
 `
 
 // TestLinkNodeDefaults_EntryDefaultCoversRemoteCandy proves an entry default expands over the
@@ -176,12 +179,12 @@ const remoteProviding = `tool:
 func TestLinkNodeDefaults_EntryDefaultCoversRemoteCandy(t *testing.T) {
 	stubRemoteRepos(t, map[string]map[string]string{"github.com/opencharly/layer-tool@v2026.1.1": {"charly.yml": remoteProviding}})
 	uf := loadDefaultsFixture(t, `basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: ['@github.com/opencharly/layer-tool:v2026.1.1']
+  description: basebox
+  from: fedora-src
+  require: ['@github.com/opencharly/layer-tool:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
     publish:
       default: {}
     mount:
@@ -200,16 +203,16 @@ mypod:
 // of the same repository at the same version, for both the default steps and the covered names.
 func TestLinkNodeDefaults_RemoteCandySibling(t *testing.T) {
 	stubRemoteRepos(t, map[string]map[string]string{"github.com/opencharly/layer-fam@v2026.1.1": {
-		filepath.Join("candy", "top", "charly.yml"):  "top:\n  candy:\n    description: top\n    plan:\n      - run: echo top\n    candy: [leaf]\n",
-		filepath.Join("candy", "leaf", "charly.yml"): remoteProviding + "    default:\n      update_gate: restart-only\n",
+		filepath.Join("candy", "top", "charly.yml"):  "top:\n  description: top\n  step:\n    - check: echo top\n      command: \"true\"\n  require: [leaf]\n",
+		filepath.Join("candy", "leaf", "charly.yml"): remoteProviding + "  default:\n    update_gate: restart-only\n",
 	}})
 	uf := loadDefaultsFixture(t, `basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: ['@github.com/opencharly/layer-fam/candy/top:v2026.1.1']
+  description: basebox
+  from: fedora-src
+  require: ['@github.com/opencharly/layer-fam/candy/top:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
     publish:
       default: {}
 `)

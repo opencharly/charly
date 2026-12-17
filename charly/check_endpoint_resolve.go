@@ -4,92 +4,18 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/opencharly/spec/ops"
+	"github.com/opencharly/spec/checkhost"
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
-// check_endpoint_resolve.go — the generic host-endpoint reverse-legs (H part 2): the fixed
-// reverse-RPC SERVICE surface. The resolution work itself (venue-classify + checkhost.EndpointForVenue
-// / container image-label read) is candy/plugin-check's (resolve_endpoint.go), compiled-in-REQUIRED
-// placement class — that file's header carries the placement rationale. A live ssh -L forward's
-// cleanup closure cannot cross any Invoke wire, compiled-in or not (the wire is JSON bytes only —
-// charly/provider.go's Operation.Params/Result), so the plugin tracks its OWN pending-cleanup state
-// and closes it on a separate drain signal.
-//
-// What remains here:
-//   - resolveVerbEndpointFor/resolveImageLabelFor — now thin wire forwards to verb:check-resolve's
-//     OpResolveEndpoint/OpResolveImageLabel, mirroring resolveCheckVenueReply's (already-existing)
-//     resolve+invoke shape.
-//   - the CheckContext interface methods (ResolveEndpoint/ResolveGraphicsEndpoint/
-//     ResolveImageLabel) — the fixed reverse-RPC service surface every out-of-process
-//     live-container verb (cdp/wl/vnc/dbus/mcp) dials back into; genuinely core-only, since
-//     hostVerbResolver.RunVerb wraps providerRegistry.ResolveVerb, a core-private M-mechanism no
-//     out-of-process dispatch can bypass.
-//   - runEndpointCleanups — now drains hostVerbResolver's OWN list (still populated by
-//     check_graphics_endpoint.go's resolveVerbGraphics, UNCHANGED permanent STAY — a genuinely
-//     different live-handle constraint, x/crypto/ssh containment, see that file's header) AND
-//     signals candy/plugin-check to drain ITS OWN pending list (OpDrainEndpointCleanups) —
-//     the SAME per-Invoke ordering guarantee (open during resolve, drained after the verb's
-//     Invoke returns), split across two owners that both fire from this ONE call site.
-
-// resolveVerbEndpointFor resolves a check target's venue-relative TCP port into a host-reachable
-// "host:port" via verb:check-resolve's OpResolveEndpoint leg (the resolution work is
-// candy/plugin-check/resolve_endpoint.go's; this is a thin wire forward). Any opened
-// forward is tracked plugin-side, closed on the LATER drainVerbEndpointCleanups call this same
-// Invoke's runEndpointCleanups makes — never returned here.
-func resolveVerbEndpointFor(box, instance string, mode spec.CheckRunMode, port int) (addr string, err error) {
-	prov, ok := providerRegistry.resolve(ClassVerb, "check-resolve")
-	if !ok {
-		return "", fmt.Errorf("check-resolve: plugin-check (verb:check-resolve) not registered — charly built without the plugin-check candy")
-	}
-	ctx := hostInProcCtx()
-	reply, err := invokeTyped[spec.CheckEndpointResolveRequest, spec.CheckEndpointResolveReply](
-		ctx, prov, "check-resolve", ops.OpResolveEndpoint,
-		spec.CheckEndpointResolveRequest{Box: box, Instance: instance, Mode: runModeName(mode), Port: port})
-	if err != nil {
-		return "", err
-	}
-	return reply.Addr, nil
-}
-
-// resolveImageLabelFor reads one raw OCI label off a check target's live image via
-// verb:check-resolve's OpResolveImageLabel leg (thin wire forward; the resolution work is
-// candy/plugin-check/resolve_endpoint.go's).
-func resolveImageLabelFor(box, instance string, mode spec.CheckRunMode, label string) (string, error) {
-	prov, ok := providerRegistry.resolve(ClassVerb, "check-resolve")
-	if !ok {
-		return "", fmt.Errorf("check-resolve: plugin-check (verb:check-resolve) not registered — charly built without the plugin-check candy")
-	}
-	ctx := hostInProcCtx()
-	reply, err := invokeTyped[spec.CheckImageLabelResolveRequest, spec.CheckImageLabelResolveReply](
-		ctx, prov, "check-resolve", ops.OpResolveImageLabel,
-		spec.CheckImageLabelResolveRequest{Box: box, Instance: instance, Mode: runModeName(mode), Label: label})
-	if err != nil {
-		return "", err
-	}
-	return reply.Value, nil
-}
-
-// drainVerbEndpointCleanups signals candy/plugin-check to close every forward its
-// OpResolveEndpoint leg opened since the last drain — the plugin-side drain, scoped to only the
-// endpoint leg's own tracked forwards (check_graphics_endpoint.go's own entries stay in
-// hostVerbResolver.endpointCleanups, drained separately by runEndpointCleanups in the SAME call).
-func drainVerbEndpointCleanups() {
-	prov, ok := providerRegistry.resolve(ClassVerb, "check-resolve")
-	if !ok {
-		return
-	}
-	ctx := hostInProcCtx()
-	_, _ = invokeTyped[spec.CheckDrainEndpointCleanupsRequest, struct{}](
-		ctx, prov, "check-resolve", ops.OpDrainEndpointCleanups, spec.CheckDrainEndpointCleanupsRequest{})
-}
-
-// resolveVerbEndpoint resolves the current check target's venue (container / VM / ssh /
-// local) and returns a host-reachable "host:port" for an in-venue TCP port. Empty addr + nil err
-// = no live venue (box-mode / no-box) — the verb's own no-endpoint skip then fires.
-func (h *hostVerbResolver) resolveVerbEndpoint(port int) (string, error) {
-	return resolveVerbEndpointFor(h.cc.Box(), h.cc.Instance(), h.cc.Mode(), port)
-}
+// check_endpoint_resolve.go — the host-side CheckContext legs for an IN-PROC (compiled-in) check
+// verb: ResolveEndpoint resolves an in-venue TCP port to a host-reachable address through
+// spec/checkhost from the live venue's descriptor (the same checkhost.EndpointForVenue an
+// out-of-process verb calls plugin-side from its #CheckInput venue, D-VENUE-5, D-VERB-9), and the
+// cleanup list closes any ssh -L forward the verb opened when the Invoke returns. ResolveImageLabel
+// is retired (D-VENUE-5/D-VERB-8): a protocol verb reaches its provided endpoint by name through
+// #CheckInput.endpoint.
 
 // graphicsEndpoint is the host-resolved dialable VM graphics endpoint (the in-proc twin of
 // spec.CheckGraphicsEndpoint). Exactly one of Addr / Socket is set; Skip=true means no such device.
@@ -99,9 +25,7 @@ type graphicsEndpoint struct {
 	SkipMessage            string
 }
 
-// runEndpointCleanups closes every forward opened during the verb's Invoke: hostVerbResolver's
-// OWN list (LIFO — check_graphics_endpoint.go's resolveVerbGraphics entries, unchanged) AND
-// candy/plugin-check's tracked endpoint-leg forwards (via the drain signal). Called by
+// runEndpointCleanups closes every forward opened during the verb's Invoke (LIFO). Called by
 // invokeVerbProvider after the Invoke returns — the forward must outlive the plugin's dial.
 func (h *hostVerbResolver) runEndpointCleanups() {
 	for i := len(h.endpointCleanups) - 1; i >= 0; i-- {
@@ -110,13 +34,27 @@ func (h *hostVerbResolver) runEndpointCleanups() {
 		}
 	}
 	h.endpointCleanups = nil
-	drainVerbEndpointCleanups()
 }
 
-// ResolveEndpoint is the in-process CheckContext leg — a compiled-in kit verb reaches the
-// SAME generic endpoint resolution an out-of-process one gets over CheckContextService.
-func (c hostCheckContext) ResolveEndpoint(_ context.Context, port int) (string, error) {
-	return c.h.resolveVerbEndpoint(port)
+// ResolveEndpoint resolves the current check target's venue-relative TCP port into a
+// host-reachable "host:port" from the live venue executor.
+func (h *hostVerbResolver) ResolveEndpoint(_ context.Context, port int) (string, error) {
+	de := h.cc.Exec()
+	if de == nil {
+		return "", fmt.Errorf("no live venue to resolve port %d", port)
+	}
+	desc := specexec.DescriptorFromExecutor(de)
+	ep, err := checkhost.EndpointForVenue(desc, port)
+	if err != nil {
+		return "", err
+	}
+	h.endpointCleanups = append(h.endpointCleanups, ep.Close)
+	return ep.Addr, nil
+}
+
+// ResolveEndpoint is the in-process spec.CheckContext leg.
+func (c hostCheckContext) ResolveEndpoint(ctx context.Context, port int) (string, error) {
+	return c.h.ResolveEndpoint(ctx, port)
 }
 
 // ResolveGraphicsEndpoint is the in-process CheckContext leg for VM graphics endpoints.
@@ -128,25 +66,16 @@ func (c hostCheckContext) ResolveGraphicsEndpoint(_ context.Context, kind string
 	return spec.CheckGraphicsEndpoint{Addr: ge.Addr, Socket: ge.Socket, Password: ge.Password, Skip: ge.Skip, SkipMessage: ge.SkipMessage}, nil
 }
 
-// resolveImageLabel reads one raw OCI label off the deployment-under-test's image. It is the
-// host-side leg for CheckContext.ResolveImageLabel — the out-of-process mcp verb needs the
-// baked ai.opencharly.mcp_provide label but cannot reach the podman engine / OCI metadata.
-// Empty value (no live deployment, or the label absent) is a valid result.
-func (h *hostVerbResolver) resolveImageLabel(label string) (string, error) {
-	return resolveImageLabelFor(h.cc.Box(), h.cc.Instance(), h.cc.Mode(), label)
-}
-
-// ResolveImageLabel is the in-process CheckContext leg for a baked OCI label.
-func (c hostCheckContext) ResolveImageLabel(_ context.Context, label string) (string, error) {
-	return c.h.resolveImageLabel(label)
+// ResolveImageLabel is retired (D-VENUE-5/D-VERB-8): a verb reaches its provided endpoint by name
+// through #CheckInput.endpoint.
+func (c hostCheckContext) ResolveImageLabel(context.Context, string) (string, error) {
+	return "", fmt.Errorf("ResolveImageLabel is retired by DESIGN D-VENUE-5/D-VERB-8: a protocol verb reaches the provided endpoint by its name through #CheckInput's endpoint map")
 }
 
 // resolveVNCPassword resolves a deployment's VNC ticket from the credential store (the
 // VNC_PASSWORD env override first, then the instance-specific then image-level key). It stays
-// HOST-side — the out-of-process plugin cannot
-// reach the credential store; resolveVerbGraphics hands the resolved password to the plugin via
-// the reverse-leg reply. wayvnc auth itself is provisioned at DEPLOY time (the wayvnc /
-// sway-desktop-vnc candy), not by the check verb.
+// HOST-side — the out-of-process plugin cannot reach the credential store; the credential is
+// provisioned at DEPLOY time (the wayvnc / sway-desktop-vnc candy), not by the check verb.
 func resolveVNCPassword(boxName, instance string) string {
 	if instance != "" {
 		key := boxName + "-" + instance

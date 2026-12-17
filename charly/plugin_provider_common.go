@@ -13,13 +13,13 @@ import (
 // plugin_provider_common.go — the shared capability metadata + capability-lift loop the two
 // Provider placements build on. Everything byte-identical between the out-of-process grpcProvider
 // and the compiled-in inprocProvider lives here ONCE (R3); each placement keeps only its
-// transport-specific extras (grpcProvider: conn + broker + lifecycle/preresolve wiring + the
-// executorInvoker reverse channel; inprocProvider: the in-proc pb.ProviderServer invoke).
+// transport-specific extras (grpcProvider: conn + the in-proc executor wiring; inprocProvider:
+// the in-proc pb.ProviderServer invoke).
 
 // capMeta is the shared capability metadata every Provider carries regardless of placement — the
 // fields + carrier methods that are identical for grpcProvider and inprocProvider. Both EMBED it,
 // so the carrier interfaces (spec.StepContractCarrier / spec.StructuralKindCarrier /
-// spec.ValidatingKindCarrier / spec.PhaseCarrier / primaryCarrier, plus the package-local
+// spec.ValidatingKindCarrier / spec.PhaseCarrier, plus the package-local
 // kindInputDefCarrier) are satisfied ONCE for both placements via method promotion. The carrier
 // interfaces + StepContract live in sdk/spec (K4-C relocation, provider_carriers.go) — an
 // interface with an unexported method can only be satisfied by a type in the SAME package as the
@@ -29,18 +29,16 @@ type capMeta struct {
 	class            ProviderClass
 	word             string
 	inputDef         string                   // the CUE def a class:kind capability DECLARES for the entity body it serves (ProvidedCapability.input_def); "" for every non-kind class and for a kind declaring none
-	contract         *spec.StepContract       // set ONLY for a class:step capability declaring a StepContract (F3); nil otherwise
 	structural       bool                     // set ONLY for a class:kind capability that decodes a STRUCTURAL entity (F5)
-	validates        bool                     // set ONLY for a class:kind capability serving a deep ops.OpValidate check (F7/C8)
-	contents         bool                     // set ONLY for a class:kind capability serving ops.OpContent (owned content, M1)
+	validates        bool                     // set ONLY for a class:kind capability serving a deep opValidate check (F7/C8)
+	contents         bool                     // set ONLY for a class:kind capability serving opContent (owned content, M1)
 	phase            string                   // the plugin lifecycle phase (F9; sdk.Phase*, normalized — "" → runtime)
-	primary          string                   // set ONLY for a class:verb capability declaring a scalar-sugar primary input field
 	traits           *spec.DeployTraits       // set ONLY for a SUBSTRATE class:kind capability declaring #DeployTraits (P9); nil otherwise
 	cmdParent        string                   // set for a class:command capability NESTING under a parent command word (e.g. "box" for `charly box generate`), read from the DECLARED wire ProvidedCapability.command_parent; "" → a top-level command
 	subcmds          []climodel.CLISubcommand // set ONLY for a class:command capability declaring a subcommand catalog (F-CLI-NEST); empty → the flat pass-through holder
 	commandModel     *spec.CLIModel           // set ONLY for class:command; CUE-generated reflected leaf grammar
 	commandModelJSON []byte                   // exact validated transport payload, preserved across relays
-	interactive      bool                     // set ONLY for a class:command capability DECLARING it needs a real terminal (ProvidedCapability.interactive); false → the command dispatches over the broker-backed Invoke(OpRun) lane
+	interactive      bool                     // set ONLY for a class:command capability DECLARING it needs a real terminal (ProvidedCapability.interactive); false → the command dispatches over the run row (Invoke(OpRun))
 }
 
 func (m capMeta) Reserved() string     { return m.word }
@@ -79,28 +77,15 @@ func (m capMeta) CommandModel() *spec.CLIModel {
 	return &copy
 }
 
-func (m capMeta) commandModelPayload() []byte {
-	return append([]byte(nil), m.commandModelJSON...)
-}
-
-// DeclaredStepContract implements spec.StepContractCarrier — a class:step capability's
-// plugin-declared Scope/Venue/Gate/Emits (F3), nil/false for every other capability.
-func (m capMeta) DeclaredStepContract() (spec.StepContract, bool) {
-	if m.contract == nil {
-		return spec.StepContract{}, false
-	}
-	return *m.contract, true
-}
-
 // IsStructuralKind implements spec.StructuralKindCarrier — a class:kind capability whose decode
 // returns a spec.Deploy member tree (-> uf.Deploy) rather than a flat body (F5).
 func (m capMeta) IsStructuralKind() bool { return m.structural }
 
 // IsValidatingKind implements spec.ValidatingKindCarrier — a class:kind capability serving a deep
-// ops.OpValidate check the host dispatches at load (F7/C8).
+// opValidate check the host dispatches at load (F7/C8).
 func (m capMeta) IsValidatingKind() bool { return m.validates }
 
-// IsContentKind implements spec.ContentKindCarrier — a class:kind capability serving ops.OpContent,
+// IsContentKind implements spec.ContentKindCarrier — a class:kind capability serving opContent,
 // whose word the host publishes in the envelope's content_kinds.
 func (m capMeta) IsContentKind() bool { return m.contents }
 
@@ -115,10 +100,6 @@ func (m capMeta) IsCandyKind() bool { return m.class == ClassKind && m.word == "
 // this capability in (F9; normalized, never empty).
 func (m capMeta) PluginPhase() string { return m.phase }
 
-// primaryInput implements primaryCarrier — a class:verb capability's declared scalar-sugar primary
-// input field (empty for every other capability).
-func (m capMeta) primaryInput() string { return m.primary }
-
 // DeclaredDeployTraits implements spec.DeployTraitsCarrier — a SUBSTRATE class:kind capability's
 // declared #DeployTraits (P9), nil for every other capability. deployTraitsFor reads it off the
 // registry so kit.StampDescent can stamp node.Descent BY TRAIT, never by kind-word switch.
@@ -130,7 +111,7 @@ func (m capMeta) DeclaredDeployTraits() *spec.DeployTraits { return m.traits }
 func (m capMeta) declaredSubcommands() []climodel.CLISubcommand { return m.subcmds }
 
 // buildCapMeta lifts one advertised pb.ProvidedCapability into the shared capMeta both provider
-// twins embed — the class/word plus the class-gated contract/structural/validates/phase/primary
+// twins embed — the class/word plus the class-gated contract/structural/validates/phase
 // flags, applied IDENTICALLY regardless of placement (R3). The caller (liftCapabilities) has
 // already validated the class + word are well-formed.
 func buildCapMeta(c *pb.ProvidedCapability) (capMeta, error) {
@@ -165,33 +146,21 @@ func buildCapMeta(c *pb.ProvidedCapability) (capMeta, error) {
 	// `spec`/`sdk`, and THIS one was missed, so a plugin declared the flag, the host saw `false`,
 	// and the step refused with "the deploying charly supplied no connected plugin set" — the
 	// failure was loud only because the step's own contract refuses rather than guesses.
-	if sc := c.GetStepContract(); m.class == ClassStep && sc != nil {
-		m.contract = &spec.StepContract{
-			Scope:       spec.ScopeFromName(sc.GetScope()),
-			Venue:       spec.Venue(sc.GetVenue()),
-			Gate:        spec.Gate(sc.GetGate()),
-			Emits:       sc.GetEmits(),
-			PluginPaths: sc.GetPluginPaths(),
-		}
-	}
 	// A class:kind capability may declare it decodes a STRUCTURAL entity (F5): runPluginKind folds
 	// its spec.Deploy reply into uf.Deploy instead of landing a flat body opaquely.
 	if m.class == ClassKind && c.GetStructural() {
 		m.structural = true
 	}
-	// A class:kind capability may declare a deep ops.OpValidate check (F7/C8).
+	// A class:kind capability may declare a deep opValidate check (F7/C8).
 	if m.class == ClassKind && c.GetValidates() {
 		m.validates = true
 	}
-	// A class:kind capability may declare it serves ops.OpContent (owned content, M1).
+	// A class:kind capability may declare it serves opContent (owned content, M1).
 	if m.class == ClassKind && c.GetContents() {
 		m.contents = true
 	}
 	// Every capability declares a lifecycle PHASE (F9; normalized, default runtime).
 	m.phase = phase.NormalizePhase(c.GetPhase())
-	if m.class == ClassVerb {
-		m.primary = c.GetPrimary()
-	}
 	// A class:command capability may DECLARE a one-level-deep subcommand catalog (F-CLI-NEST):
 	// collectExternalCommandPlugins builds a REAL nested Kong holder from it instead of the flat
 	// pass-through, and buildCLIModel synthesizes a "<word>.<name>" leaf per entry for MCP.
@@ -208,7 +177,7 @@ func buildCapMeta(c *pb.ProvidedCapability) (capMeta, error) {
 		// `shell`, `logs -f`, `mcp serve --stdio`. The DECLARATION is what selects the dispatch
 		// lane — a declaring command keeps the process-replacing exec lane (its child becomes the
 		// process and inherits the terminal), and every non-declaring command dispatches over the
-		// broker-backed Invoke(OpRun) lane with the host reverse channel attached, so it behaves
+		// run row (Invoke(OpRun)) with the host executor attached, so it behaves
 		// IDENTICALLY compiled-in and runtime-loaded. Data-driven by design: no class-wide
 		// exemption, and no inference from plugin Go (opencharly/charly#1006).
 		if c.GetInteractive() {

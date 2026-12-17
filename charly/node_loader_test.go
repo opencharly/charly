@@ -19,23 +19,23 @@ import (
 func TestLoadUnified_NodeForm(t *testing.T) {
 	dir := t.TempDir()
 	doc := `redis:
-  candy:
-    description: in-memory store
-    status: working
-    plan:
-      - check: the binary exists
-        file: /usr/bin/redis-server
+  description: in-memory store
+  status: working
+  step:
+    - check: the binary exists
+      file:
+        path: /usr/bin/redis-server
 coder:
-  candy:
-    base: fedora
-    candy: [redis]
+  description: coder box
+  from: fedora
+  require: [redis]
 shop:
   pod:
-    image: coder
+    from: coder
   cache:
     pod:
-      image: coder
-      plan:
+      from: coder
+      step:
         - check: cache reaches itself
           command: "redis-cli ping"
 `
@@ -51,8 +51,8 @@ shop:
 	}
 	if coder, ok := uf.BoxConfig("coder"); !ok {
 		t.Errorf("box coder not loaded; boxes=%v", boxKeys(uf.Box))
-	} else if coder.Base != "fedora" {
-		t.Errorf("box coder base = %q", coder.Base)
+	} else if coder.From != "fedora" {
+		t.Errorf("box coder from = %q", coder.From)
 	}
 	shop, ok := uf.Deploy["shop"]
 	if !ok {
@@ -65,17 +65,17 @@ shop:
 	if cache == nil {
 		t.Fatalf("shop members wrong: %v", memberNames(shop.Member))
 	}
-	if shop.Image != "coder" {
-		t.Errorf("shop primary box=%q, want coder (the promoted first member's body)", shop.Image)
+	if shop.From != "coder" {
+		t.Errorf("shop primary box=%q, want coder (the promoted first member's body)", shop.From)
 	}
 	// Post-cutover: flattenVenuesByPosition HOISTS the member's step into the root
 	// deploy Plan, stamping venue from tree position, and CLEARS the member's own
 	// Plan. So the cache member's step now lives in shop.Plan with venue "cache".
-	if len(cache.Node.Plan) != 0 {
-		t.Errorf("cache member Plan should be cleared after hoist, got %d", len(cache.Node.Plan))
+	if len(cache.Node.Step) != 0 {
+		t.Errorf("cache member Step should be cleared after hoist, got %d", len(cache.Node.Step))
 	}
 	foundCacheVenue := false
-	for _, s := range shop.Plan {
+	for _, s := range shop.Step {
 		if s.Venue == "cache" {
 			foundCacheVenue = true
 		}

@@ -10,135 +10,31 @@
 package main
 
 import (
-	cp_plugin_addr "github.com/opencharly/plugin-addr/candy/plugin-addr"
-	cp_plugin_agent_pi "github.com/opencharly/plugin-agent-pi/candy/plugin-agent-pi"
-	cp_plugin_agent "github.com/opencharly/plugin-agent/candy/plugin-agent"
-	cp_plugin_agentteams "github.com/opencharly/plugin-agentteams/candy/plugin-agentteams"
-	cp_plugin_alias "github.com/opencharly/plugin-alias/candy/plugin-alias"
-	cp_plugin_authoring "github.com/opencharly/plugin-authoring/candy/plugin-authoring"
-	cp_plugin_box "github.com/opencharly/plugin-box/candy/plugin-box"
-	cp_plugin_build "github.com/opencharly/plugin-build/candy/plugin-build"
 	cp_plugin_builder "github.com/opencharly/plugin-builder/candy/plugin-builder"
-	cp_plugin_cache "github.com/opencharly/plugin-cache/candy/plugin-cache"
 	cp_plugin_candy_kind "github.com/opencharly/plugin-candy-kind/candy/plugin-candy-kind"
-	cp_plugin_candy "github.com/opencharly/plugin-candy/candy/plugin-candy"
-	cp_plugin_check "github.com/opencharly/plugin-check/candy/plugin-check"
-	cp_plugin_clean "github.com/opencharly/plugin-clean/candy/plugin-clean"
-	cp_plugin_cmd "github.com/opencharly/plugin-cmd/candy/plugin-cmd"
-	cp_plugin_command "github.com/opencharly/plugin-command/candy/plugin-command"
 	cp_plugin_distro "github.com/opencharly/plugin-distro/candy/plugin-distro"
-	cp_plugin_dns "github.com/opencharly/plugin-dns/candy/plugin-dns"
-	cp_plugin_doctor "github.com/opencharly/plugin-doctor/candy/plugin-doctor"
-	cp_plugin_dsh "github.com/opencharly/plugin-dsh/candy/plugin-dsh"
-	cp_plugin_egress "github.com/opencharly/plugin-egress/candy/plugin-egress"
-	cp_plugin_enc "github.com/opencharly/plugin-enc/candy/plugin-enc"
-	cp_plugin_example_bootstrap "github.com/opencharly/plugin-example-bootstrap/candy/plugin-example-bootstrap"
-	cp_plugin_example_command "github.com/opencharly/plugin-example-command/candy/plugin-example-command"
 	cp_plugin_example_external "github.com/opencharly/plugin-example-external/candy/plugin-example-external"
 	cp_plugin_example "github.com/opencharly/plugin-example/candy/plugin-example"
-	cp_plugin_examplerunverb "github.com/opencharly/plugin-examplerunverb/candy/plugin-examplerunverb"
-	cp_plugin_feature "github.com/opencharly/plugin-feature/candy/plugin-feature"
-	cp_plugin_file "github.com/opencharly/plugin-file/candy/plugin-file"
-	cp_plugin_fleet "github.com/opencharly/plugin-fleet/candy/plugin-fleet"
-	cp_plugin_gpu "github.com/opencharly/plugin-gpu/candy/plugin-gpu"
 	cp_plugin_harness_kind "github.com/opencharly/plugin-harness-kind/candy/plugin-harness-kind"
-	cp_plugin_http "github.com/opencharly/plugin-http/candy/plugin-http"
 	cp_plugin_init "github.com/opencharly/plugin-init/candy/plugin-init"
-	cp_plugin_installstep "github.com/opencharly/plugin-installstep/candy/plugin-installstep"
-	cp_plugin_interface "github.com/opencharly/plugin-interface/candy/plugin-interface"
-	cp_plugin_k8sgen "github.com/opencharly/plugin-k8sgen/candy/plugin-k8sgen"
-	cp_plugin_kernel_param "github.com/opencharly/plugin-kernel-param/candy/plugin-kernel-param"
 	cp_plugin_loader "github.com/opencharly/plugin-loader/candy/plugin-loader"
-	cp_plugin_matching "github.com/opencharly/plugin-matching/candy/plugin-matching"
-	cp_plugin_migrate "github.com/opencharly/plugin-migrate/candy/plugin-migrate"
-	cp_plugin_mount "github.com/opencharly/plugin-mount/candy/plugin-mount"
-	cp_plugin_oci "github.com/opencharly/plugin-oci/candy/plugin-oci"
-	cp_plugin_ollama "github.com/opencharly/plugin-ollama/candy/plugin-ollama"
-	cp_plugin_package "github.com/opencharly/plugin-package/candy/plugin-package"
-	cp_plugin_pod "github.com/opencharly/plugin-pod/candy/plugin-pod"
-	cp_plugin_port "github.com/opencharly/plugin-port/candy/plugin-port"
-	cp_plugin_preempt "github.com/opencharly/plugin-preempt/candy/plugin-preempt"
 	cp_plugin_process "github.com/opencharly/plugin-process/candy/plugin-process"
-	cp_plugin_refs "github.com/opencharly/plugin-refs/candy/plugin-refs"
 	cp_plugin_resource "github.com/opencharly/plugin-resource/candy/plugin-resource"
-	cp_plugin_service "github.com/opencharly/plugin-service/candy/plugin-service"
-	cp_plugin_settings "github.com/opencharly/plugin-settings/candy/plugin-settings"
 	cp_plugin_sidecar "github.com/opencharly/plugin-sidecar/candy/plugin-sidecar"
-	cp_plugin_ssh "github.com/opencharly/plugin-ssh/candy/plugin-ssh"
-	cp_plugin_status "github.com/opencharly/plugin-status/candy/plugin-status"
-	cp_plugin_substrate "github.com/opencharly/plugin-substrate/candy/plugin-substrate"
-	cp_plugin_task "github.com/opencharly/plugin-task/candy/plugin-task"
-	cp_plugin_tmux "github.com/opencharly/plugin-tmux/candy/plugin-tmux"
-	cp_plugin_tunnel "github.com/opencharly/plugin-tunnel/candy/plugin-tunnel"
-	cp_plugin_unix_group "github.com/opencharly/plugin-unix-group/candy/plugin-unix-group"
-	cp_plugin_user "github.com/opencharly/plugin-user/candy/plugin-user"
-	cp_plugin_vm "github.com/opencharly/plugin-vm/candy/plugin-vm"
 )
 
 func init() {
-	registerCompiledPlugin(cp_plugin_example.NewProvider(), cp_plugin_example.NewMeta())
-	registerCompiledPlugin(cp_plugin_example_external.NewProvider(), cp_plugin_example_external.NewMeta())
-	registerCompiledPlugin(cp_plugin_example_command.NewProvider(), cp_plugin_example_command.NewMeta())
-	registerCompiledPlugin(cp_plugin_example_bootstrap.NewProvider(), cp_plugin_example_bootstrap.NewMeta())
-	registerCompiledPlugin(cp_plugin_egress.NewProvider(), cp_plugin_egress.NewMeta())
-	registerCompiledPlugin(cp_plugin_k8sgen.NewProvider(), cp_plugin_k8sgen.NewMeta())
-	registerCompiledPlugin(cp_plugin_gpu.NewProvider(), cp_plugin_gpu.NewMeta())
-	registerCompiledPlugin(cp_plugin_preempt.NewProvider(), cp_plugin_preempt.NewMeta())
-	registerCompiledPlugin(cp_plugin_enc.NewProvider(), cp_plugin_enc.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_port.NewCheckVerb(), cp_plugin_port.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_process.NewCheckVerb(), cp_plugin_process.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_interface.NewCheckVerb(), cp_plugin_interface.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_addr.NewCheckVerb(), cp_plugin_addr.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_dns.NewCheckVerb(), cp_plugin_dns.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_examplerunverb.NewCheckVerb(), cp_plugin_examplerunverb.NewMeta())
-	registerCompiledPlugin(cp_plugin_matching.NewProvider(), cp_plugin_matching.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_http.NewCheckVerb(), cp_plugin_http.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_kernel_param.NewCheckVerb(), cp_plugin_kernel_param.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_mount.NewCheckVerb(), cp_plugin_mount.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_user.NewCheckVerb(), cp_plugin_user.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_unix_group.NewCheckVerb(), cp_plugin_unix_group.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_file.NewCheckVerb(), cp_plugin_file.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_command.NewCheckVerb(), cp_plugin_command.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_service.NewCheckVerb(), cp_plugin_service.NewMeta())
-	registerCompiledCheckVerb(cp_plugin_package.NewCheckVerb(), cp_plugin_package.NewMeta())
-	registerCompiledPlugin(cp_plugin_init.NewProvider(), cp_plugin_init.NewMeta())
-	registerCompiledPlugin(cp_plugin_agent.NewProvider(), cp_plugin_agent.NewMeta())
-	registerCompiledPlugin(cp_plugin_agent_pi.NewProvider(), cp_plugin_agent_pi.NewMeta())
-	registerCompiledPlugin(cp_plugin_builder.NewProvider(), cp_plugin_builder.NewMeta())
-	registerCompiledPlugin(cp_plugin_distro.NewProvider(), cp_plugin_distro.NewMeta())
-	registerCompiledPlugin(cp_plugin_resource.NewProvider(), cp_plugin_resource.NewMeta())
-	registerCompiledPlugin(cp_plugin_sidecar.NewProvider(), cp_plugin_sidecar.NewMeta())
-	registerCompiledPlugin(cp_plugin_substrate.NewProvider(), cp_plugin_substrate.NewMeta())
-	registerCompiledPlugin(cp_plugin_candy_kind.NewProvider(), cp_plugin_candy_kind.NewMeta())
-	registerCompiledPlugin(cp_plugin_harness_kind.NewProvider(), cp_plugin_harness_kind.NewMeta())
-	registerCompiledPlugin(cp_plugin_build.NewProvider(), cp_plugin_build.NewMeta())
-	registerCompiledPlugin(cp_plugin_installstep.NewProvider(), cp_plugin_installstep.NewMeta())
-	registerCompiledPlugin(cp_plugin_tunnel.NewProvider(), cp_plugin_tunnel.NewMeta())
-	registerCompiledPlugin(cp_plugin_tmux.NewProvider(), cp_plugin_tmux.NewMeta())
-	registerCompiledPlugin(cp_plugin_migrate.NewProvider(), cp_plugin_migrate.NewMeta())
-	registerCompiledPlugin(cp_plugin_ssh.NewProvider(), cp_plugin_ssh.NewMeta())
-	registerCompiledPlugin(cp_plugin_cmd.NewProvider(), cp_plugin_cmd.NewMeta())
-	registerCompiledPlugin(cp_plugin_clean.NewProvider(), cp_plugin_clean.NewMeta())
-	registerCompiledPlugin(cp_plugin_settings.NewProvider(), cp_plugin_settings.NewMeta())
-	registerCompiledPlugin(cp_plugin_loader.NewProvider(), cp_plugin_loader.NewMeta())
-	registerCompiledPlugin(cp_plugin_refs.NewProvider(), cp_plugin_refs.NewMeta())
-	registerCompiledPlugin(cp_plugin_candy.NewProvider(), cp_plugin_candy.NewMeta())
-	registerCompiledPlugin(cp_plugin_cache.NewProvider(), cp_plugin_cache.NewMeta())
-	registerCompiledPlugin(cp_plugin_doctor.NewProvider(), cp_plugin_doctor.NewMeta())
-	registerCompiledPlugin(cp_plugin_feature.NewProvider(), cp_plugin_feature.NewMeta())
-	registerCompiledPlugin(cp_plugin_vm.NewProvider(), cp_plugin_vm.NewMeta())
-	registerCompiledPlugin(cp_plugin_fleet.NewProvider(), cp_plugin_fleet.NewMeta())
-	registerCompiledPlugin(cp_plugin_pod.NewProvider(), cp_plugin_pod.NewMeta())
-	registerCompiledPlugin(cp_plugin_alias.NewProvider(), cp_plugin_alias.NewMeta())
-	registerCompiledPlugin(cp_plugin_box.NewProvider(), cp_plugin_box.NewMeta())
-	registerCompiledPlugin(cp_plugin_authoring.NewProvider(), cp_plugin_authoring.NewMeta())
-	registerCompiledPlugin(cp_plugin_oci.NewProvider(), cp_plugin_oci.NewMeta())
-	registerCompiledPlugin(cp_plugin_status.NewProvider(), cp_plugin_status.NewMeta())
-	registerCompiledPlugin(cp_plugin_check.NewProvider(), cp_plugin_check.NewMeta())
-	registerCompiledPlugin(cp_plugin_task.NewProvider(), cp_plugin_task.NewMeta())
-	registerCompiledPlugin(cp_plugin_agentteams.NewProvider(), cp_plugin_agentteams.NewMeta())
-	registerCompiledPlugin(cp_plugin_dsh.NewProvider(), cp_plugin_dsh.NewMeta())
-	registerCompiledPlugin(cp_plugin_ollama.NewProvider(), cp_plugin_ollama.NewMeta())
+	registerCompiledPlugin(cp_plugin_init.NewServer(), cp_plugin_init.CLIMain)
+	registerCompiledPlugin(cp_plugin_loader.NewServer(), cp_plugin_loader.CLIMain)
+	registerCompiledPlugin(cp_plugin_builder.NewServer(), cp_plugin_builder.CLIMain)
+	registerCompiledPlugin(cp_plugin_sidecar.NewServer(), cp_plugin_sidecar.CLIMain)
+	registerCompiledPlugin(cp_plugin_candy_kind.NewServer(), cp_plugin_candy_kind.CLIMain)
+	registerCompiledPlugin(cp_plugin_distro.NewServer(), cp_plugin_distro.CLIMain)
+	registerCompiledPlugin(cp_plugin_harness_kind.NewServer(), cp_plugin_harness_kind.CLIMain)
+	registerCompiledPlugin(cp_plugin_process.NewServer(), cp_plugin_process.CLIMain)
+	registerCompiledPlugin(cp_plugin_resource.NewServer(), cp_plugin_resource.CLIMain)
+	registerCompiledPlugin(cp_plugin_example.NewServer(), cp_plugin_example.CLIMain)
+	registerCompiledPlugin(cp_plugin_example_external.NewServer(), cp_plugin_example_external.CLIMain)
 }
 
 // devRepoOverrideEntries are this build's OUT-OF-PROCESS -dev-plugin overrides, as

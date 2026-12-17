@@ -23,9 +23,9 @@ func validateBoxEntityCUE(t *testing.T, yaml string) error {
 }
 
 func TestBoxCUESchema_Readiness(t *testing.T) {
-	// A minimal concrete box sets `base:` (collapses the base/from disjunction) so
-	// the readiness block is the ONLY variable across these cases.
-	const head = "box:\n  name: testbox\n  base: fedora\n"
+	// A minimal box names its starting point so the readiness block is the ONLY variable
+	// across these cases.
+	const head = "box:\n  description: testbox\n  from: fedora\n"
 
 	// ACCEPT: a fully-populated, valid readiness block. FAILS without #Readiness.
 	valid := head + "  readiness:\n" +

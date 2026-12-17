@@ -148,9 +148,9 @@ func (c *VersionCmd) Run() error {
 	return nil
 }
 
-// reapPlugins kills every connected out-of-process plugin server (each go-plugin
-// client.Kill via the registry's closers). The host's authoritative reaper: run
-// it on every charly exit path so a `__plugin serve` child is never orphaned.
+// reapPlugins kills every connected out-of-process plugin server (each clientCloser's bounded
+// shutdown via the registry). The host's authoritative reaper: run it on every charly exit path
+// so a plugin child is never orphaned.
 // Best-effort + idempotent (Registry.Close); safe to call from a signal handler,
 // a defer, and the explicit post-dispatch site.
 func reapPlugins() {
@@ -290,13 +290,6 @@ func main() {
 		}
 	}
 
-	// Preflight-phase pre-pass: every PhasePreflight provider gets a chance to
-	// hard-refuse this invocation BEFORE any command dispatch — candy/plugin-doctor's
-	// verb:freshness-guard is the sole provider, folding the binary-freshness and stamped-binary
-	// checks into one Invoke. See
-	// preflight_phase.go + candy/plugin-doctor/freshness.go for the full rationale.
-	runPreflightPhase(ctx.Command())
-
 	// Sweep the charly temps that earlier SIGKILL'd invocations left behind (spec proc
 	// SweepStaleTemps: unheld, unopened, older than its safety floor).
 	//
@@ -312,7 +305,7 @@ func main() {
 	defer reapPlugins()
 
 	// A dynamic command plugin's command has no Run() method, so dispatch it manually:
-	// dispatchCommand routes by placement — a COMPILED-IN command candy in-proc via Invoke(ops.OpRun),
+	// dispatchCommand routes by placement — a COMPILED-IN command candy in-proc via Invoke(opRun),
 	// an OUT-OF-PROCESS one by syscall.Exec (F8) — with the pass-through args; everything else runs
 	// through Kong's normal ctx.Run(). resolveCommandDispatch (not a bare table lookup) because a
 	// capability that declares a subcommand catalog (F-CLI-NEST) renders ONE extra Kong path token

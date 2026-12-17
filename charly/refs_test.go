@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -79,10 +81,10 @@ func TestScanRemoteCandies(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(candiesDir, "cuda", "charly.yml"), []byte("candy:\n  name: cuda\n  package:\n    - cuda-toolkit\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(candiesDir, "cuda", "charly.yml"), []byte("cuda:\n  description: CUDA toolkit\n  package: [cuda-toolkit]\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(candiesDir, "python-ml", "charly.yml"), []byte("candy:\n  name: python-ml\n  require:\n    - cuda\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(candiesDir, "python-ml", "charly.yml"), []byte("python-ml:\n  description: Python ML layer\n  require: [cuda]\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(candiesDir, "python-ml", "pixi.toml"), []byte("[project]\nname = \"python-ml\"\n"), 0644); err != nil {
@@ -161,7 +163,7 @@ func TestCollectRemoteRefs(t *testing.T) {
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"myapp": {
-				Candy: []string{
+				Require: []string{
 					"pixi",
 					"@github.com/opencharly/ml-layers/candy/cuda:v1.0.0",
 				},
@@ -186,7 +188,7 @@ func TestCollectRemoteRefs(t *testing.T) {
 		}}),
 	}
 
-	downloads, err := requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, layers, spec.ResolveOpts{})
+	downloads, err := coreCollectRemoteRefsOpts(cfg, layers, spec.ResolveOpts{})
 	if err != nil {
 		t.Fatalf("CollectRemoteRefs() error = %v", err)
 	}
@@ -216,14 +218,14 @@ func TestCollectRemoteRefs(t *testing.T) {
 func TestCollectRemoteRefsOptsExtraCandyRefs(t *testing.T) {
 	// An image config that references NOTHING remote — proves the add_candy ref is
 	// collected via ExtraCandyRefs, not via any image-closure edge.
-	cfg := &spec.Config{Box: boxMapOf(map[string]spec.BoxConfig{"arch": {Candy: []string{"pixi"}}})}
+	cfg := &spec.Config{Box: boxMapOf(map[string]spec.BoxConfig{"arch": {Require: []string{"pixi"}}})}
 	layers := map[string]spec.CandyReader{"pixi": testCandy("pixi", spec.CandyModel{}, spec.CandyView{})}
 
 	pluginRef := "@github.com/opencharly/charly/candy/plugin-spice:v2026.174.0425"
 	// Typed refs carrying a REAL box scope, the way a deploy's add_candy refs are tagged
 	// (spec.ScopedExtraCandyRefs) — never a constant label (#739).
 	opts := spec.ResolveOpts{ExtraCandyRefs: spec.ScopedExtraCandyRefs(spec.BoxScope("check-group"), pluginRef)}
-	downloads, err := requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, layers, opts)
+	downloads, err := coreCollectRemoteRefsOpts(cfg, layers, opts)
 	if err != nil {
 		t.Fatalf("CollectRemoteRefsOpts() error = %v", err)
 	}
@@ -245,7 +247,7 @@ func TestCollectRemoteRefsOptsExtraCandyRefs(t *testing.T) {
 
 	// A LOCAL ExtraCandyRef is a no-op (already covered by ScanCandy): collecting it
 	// adds no remote download.
-	localOnly, err := requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, layers, spec.ResolveOpts{ExtraCandyRefs: spec.ScopedExtraCandyRefs(spec.BoxScope("check-group"), "plugin-spice")})
+	localOnly, err := coreCollectRemoteRefsOpts(cfg, layers, spec.ResolveOpts{ExtraCandyRefs: spec.ScopedExtraCandyRefs(spec.BoxScope("check-group"), "plugin-spice")})
 	if err != nil {
 		t.Fatalf("CollectRemoteRefsOpts(local extra) error = %v", err)
 	}
@@ -265,8 +267,8 @@ func TestCollectRemoteRefsOptsRequestedBoxes(t *testing.T) {
 	fedoraCfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"check-pod": {
-				Base: "quay.io/fedora/fedora-minimal:43",
-				Candy: []string{
+				From: "quay.io/fedora/fedora-minimal:43",
+				Require: []string{
 					"@github.com/opencharly/charly/candy/check-base-layer:v2026.201.0706",
 				},
 			},
@@ -275,13 +277,13 @@ func TestCollectRemoteRefsOptsRequestedBoxes(t *testing.T) {
 	// The root project has its OWN image (unrelated to fedora.check-pod — no base/builder edge
 	// reaches the fedora namespace at all), plus the fedora namespace import.
 	cfg := &spec.Config{
-		Box:        boxMapOf(map[string]spec.BoxConfig{"myapp": {Candy: []string{"pixi"}}}),
+		Box:        boxMapOf(map[string]spec.BoxConfig{"myapp": {Require: []string{"pixi"}}}),
 		Namespaces: map[string]*spec.Config{"fedora": fedoraCfg},
 	}
 	layers := map[string]spec.CandyReader{"pixi": testCandy("pixi", spec.CandyModel{}, spec.CandyView{})}
 
 	t.Run("unreachable namespaced target is NOT collected without RequestedBoxes", func(t *testing.T) {
-		downloads, err := requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, layers, spec.ResolveOpts{})
+		downloads, err := coreCollectRemoteRefsOpts(cfg, layers, spec.ResolveOpts{})
 		if err != nil {
 			t.Fatalf("CollectRemoteRefsOpts() error = %v", err)
 		}
@@ -293,7 +295,7 @@ func TestCollectRemoteRefsOptsRequestedBoxes(t *testing.T) {
 	})
 
 	t.Run("explicitly requested namespaced target IS collected", func(t *testing.T) {
-		downloads, err := requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, layers, spec.ResolveOpts{RequestedBoxes: []string{"fedora.check-pod"}})
+		downloads, err := coreCollectRemoteRefsOpts(cfg, layers, spec.ResolveOpts{RequestedBoxes: []string{"fedora.check-pod"}})
 		if err != nil {
 			t.Fatalf("CollectRemoteRefsOpts() error = %v", err)
 		}
@@ -316,15 +318,43 @@ func TestCollectRemoteRefsOptsRequestedBoxes(t *testing.T) {
 	})
 }
 
+// stubLocalKind resolves a kind:local template body to the spec.ResolvedLocal it already holds,
+// standing in for candy/plugin-substrate's resolve row when no project plugin is connected.
+type stubLocalKind struct{}
+
+func (stubLocalKind) Reserved() string     { return "local" }
+func (stubLocalKind) Class() ProviderClass { return ClassKind }
+func (stubLocalKind) Invoke(_ context.Context, op *Operation) (*Result, error) {
+	var req spec.SubstrateTemplateResolveRequest
+	if err := json.Unmarshal(op.Params, &req); err != nil {
+		return nil, err
+	}
+	var resolved spec.ResolvedLocal
+	if req.Local != nil {
+		if err := json.Unmarshal(req.Local.Local, &resolved); err != nil {
+			return nil, err
+		}
+	}
+	out, err := json.Marshal(spec.LocalResolveReply{Resolved: &resolved})
+	if err != nil {
+		return nil, err
+	}
+	return &Result{JSON: out}, nil
+}
+
 func TestCollectRemoteRefsLocalTemplate(t *testing.T) {
 	// kind:local template candy: lists must feed the same remote-ref collection
 	// path as image candy: lists (regression guard for the 2026-05 CachyOS
 	// migration, where the charly-cachyos kind:local template composes 30 remote
 	// @-ref candies — previously invisible to CollectRemoteRefs).
+	t.Cleanup(snapshotProviderState())
+	if err := providerRegistry.register(stubLocalKind{}, "test:stublocalkind"); err != nil {
+		t.Fatal(err)
+	}
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"myapp": {
-				Candy: []string{
+				Require: []string{
 					"@github.com/opencharly/charly/layers/pixi:v1.0.0",
 				},
 			},
@@ -340,7 +370,7 @@ func TestCollectRemoteRefsLocalTemplate(t *testing.T) {
 	}
 	layers := map[string]spec.CandyReader{}
 
-	downloads, err := requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, layers, spec.ResolveOpts{})
+	downloads, err := coreCollectRemoteRefsOpts(cfg, layers, spec.ResolveOpts{})
 	if err != nil {
 		t.Fatalf("CollectRemoteRefs() error = %v", err)
 	}
@@ -370,7 +400,7 @@ func TestCollectRemoteRefsOptsIncludeDisabled(t *testing.T) {
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"debian-builder": {
 				Enabled: new(false),
-				Candy: []string{
+				Require: []string{
 					"@github.com/opencharly/charly/layers/pixi:v1.0.0",
 				},
 			},
@@ -379,7 +409,7 @@ func TestCollectRemoteRefsOptsIncludeDisabled(t *testing.T) {
 	layers := map[string]spec.CandyReader{}
 
 	// Default opts (enabled-only) → the disabled image is skipped, no downloads.
-	if dls, err := requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, layers, spec.ResolveOpts{}); err != nil {
+	if dls, err := coreCollectRemoteRefsOpts(cfg, layers, spec.ResolveOpts{}); err != nil {
 		t.Fatalf("CollectRemoteRefs() error = %v", err)
 	} else if len(dls) != 0 {
 		t.Fatalf("default opts: len(downloads) = %d, want 0 (disabled image skipped)", len(dls))
@@ -387,7 +417,7 @@ func TestCollectRemoteRefsOptsIncludeDisabled(t *testing.T) {
 
 	// Scoped --include-disabled debian-builder → the ref IS collected.
 	opts := spec.ResolveOpts{IncludeDisabled: true, IncludeDisabledNames: map[string]bool{"debian-builder": true}}
-	dls, err := requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, layers, opts)
+	dls, err := coreCollectRemoteRefsOpts(cfg, layers, opts)
 	if err != nil {
 		t.Fatalf("CollectRemoteRefsOpts() error = %v", err)
 	}
@@ -402,9 +432,9 @@ func TestCollectRemoteRefsOptsIncludeDisabled(t *testing.T) {
 	// A DIFFERENT disabled image must stay filtered under the scoped opts.
 	cfg.SetBox("other-disabled", spec.BoxConfig{
 		Enabled: new(false),
-		Candy:   []string{"@github.com/myorg/other/layers/x:v3.0.0"},
+		Require: []string{"@github.com/myorg/other/layers/x:v3.0.0"},
 	})
-	dls2, err := requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, layers, opts)
+	dls2, err := coreCollectRemoteRefsOpts(cfg, layers, opts)
 	if err != nil {
 		t.Fatalf("CollectRemoteRefsOpts() error = %v", err)
 	}
@@ -424,18 +454,17 @@ func TestCollectRemoteRefsBuilderTransitiveCandies(t *testing.T) {
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"bazzite": {
-				Base:    "ghcr.io/ublue-os/bazzite:stable", // external base
-				Candy:   []string{"@github.com/opencharly/charly/layers/foo:v1.0.0"},
-				Builder: spec.BuilderMap{"pixi": "charly.fedora-builder"},
+				From:       "ghcr.io/ublue-os/bazzite:stable", // external base
+				Require:    []string{"@github.com/opencharly/charly/layers/foo:v1.0.0"},
+				Build_with: map[string]spec.Ref{"pixi": "charly.fedora-builder"},
 			},
 		}),
 		Namespaces: map[string]*spec.Config{
 			"charly": {
 				Box: boxMapOf(map[string]spec.BoxConfig{
 					"fedora-builder": {
-						Base:    "quay.io/fedora/fedora:43",
-						Produce: []string{"pixi"},
-						Candy:   []string{"@github.com/buildorg/build-layers/layers/rpmfusion:v1.0.0"},
+						From:    "quay.io/fedora/fedora:43",
+						Require: []string{"@github.com/buildorg/build-layers/layers/rpmfusion:v1.0.0"},
 					},
 				}),
 			},
@@ -443,7 +472,7 @@ func TestCollectRemoteRefsBuilderTransitiveCandies(t *testing.T) {
 	}
 	layers := map[string]spec.CandyReader{}
 
-	downloads, err := requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, layers, spec.ResolveOpts{})
+	downloads, err := coreCollectRemoteRefsOpts(cfg, layers, spec.ResolveOpts{})
 	if err != nil {
 		t.Fatalf("CollectRemoteRefs() error = %v", err)
 	}
@@ -474,7 +503,7 @@ func TestCollectRemoteRefsSameCandyBothTagsCollected(t *testing.T) {
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"myapp": {
-				Candy: []string{
+				Require: []string{
 					"@github.com/org/repo/layers/cuda:v2.0.0",
 				},
 			},
@@ -486,7 +515,7 @@ func TestCollectRemoteRefsSameCandyBothTagsCollected(t *testing.T) {
 		}}),
 	}
 
-	downloads, err := requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, layers, spec.ResolveOpts{})
+	downloads, err := coreCollectRemoteRefsOpts(cfg, layers, spec.ResolveOpts{})
 	if err != nil {
 		t.Fatalf("CollectRemoteRefs() unexpected error: %v", err)
 	}
@@ -508,7 +537,7 @@ func TestCollectRemoteRefsDifferentCandiesSameRepo(t *testing.T) {
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"myapp": {
-				Candy: []string{
+				Require: []string{
 					"@github.com/org/repo/layers/cuda:v1.0.0",
 					"@github.com/org/repo/layers/python:v2.0.0",
 				},
@@ -517,7 +546,7 @@ func TestCollectRemoteRefsDifferentCandiesSameRepo(t *testing.T) {
 	}
 	layers := map[string]spec.CandyReader{}
 
-	downloads, err := requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, layers, spec.ResolveOpts{})
+	downloads, err := coreCollectRemoteRefsOpts(cfg, layers, spec.ResolveOpts{})
 	if err != nil {
 		t.Fatalf("CollectRemoteRefs() unexpected error: %v", err)
 	}
@@ -543,7 +572,7 @@ func TestCollectRemoteRefsDifferentCandiesSameRepo(t *testing.T) {
 func TestEnsureRepoDownloaded_Override(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv(proc.RepoOverrideEnv, "github.com/foo/bar="+dir)
-	got, err := requireProjectLoader().EnsureRepoDownloaded(hostInProcCtx(), "github.com/foo/bar", "v9999.1.1")
+	got, err := coreEnsureRepoDownloaded("github.com/foo/bar", "v9999.1.1")
 	if err != nil {
 		t.Fatalf("override should resolve offline, got err: %v", err)
 	}

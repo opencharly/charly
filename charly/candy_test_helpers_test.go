@@ -1,14 +1,10 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
-	"testing"
 
-	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -48,10 +44,11 @@ func (a *testCandyReader) Reboot() bool         { return a.m.Reboot }
 func (a *testCandyReader) GetRemote() bool      { return a.v.Remote }
 func (a *testCandyReader) GetRepoPath() string  { return a.v.RepoPath }
 
-func (a *testCandyReader) Vars() map[string]string { return a.m.Vars }
-func (a *testCandyReader) PlanSteps() []spec.Step  { return a.m.Plan }
-func (a *testCandyReader) TopPackages() []string   { return a.m.TopPackages }
-func (a *testCandyReader) ServiceFiles() []string  { return a.m.ServiceFiles }
+func (a *testCandyReader) Vars() map[string]string    { return a.m.Vars }
+func (a *testCandyReader) Steps() []spec.Step         { return a.m.Step }
+func (a *testCandyReader) TopPackages() []string      { return a.m.TopPackages }
+func (a *testCandyReader) ServiceFiles() []string     { return a.m.ServiceFiles }
+func (a *testCandyReader) File() map[string]spec.File { return a.m.File }
 
 // decodeRawSlice / decodeRawPtr decode the RawBody sub-shapes back into the spec types a reader
 // returns. The spec's authored-def extraction left CandyView/CandyModel fields as opaque json
@@ -103,8 +100,8 @@ func rawTemplateMap[T any](m map[string]*T) map[string]json.RawMessage {
 	return out
 }
 
-func (a *testCandyReader) RunOps() []spec.Op { return a.m.RunOps }
-func (a *testCandyReader) HasTasks() bool    { return len(a.m.RunOps) > 0 }
+func (a *testCandyReader) RunOps() []spec.Step { return a.m.RunOps }
+func (a *testCandyReader) HasTasks() bool      { return len(a.m.RunOps) > 0 }
 func (a *testCandyReader) HasExtract() bool {
 	return len(decodeRawSlice[spec.CandyExtract](a.m.Extract)) > 0
 }
@@ -128,8 +125,8 @@ func (a *testCandyReader) EnvConfig() (*spec.EnvConfig, error) { return a.m.Env,
 func (a *testCandyReader) HasRoute() bool                      { return a.m.Route != nil }
 func (a *testCandyReader) Route() (*spec.RouteConfig, error)   { return a.m.Route, nil }
 func (a *testCandyReader) Shell() *spec.Shell                  { return a.m.Shell }
-func (a *testCandyReader) Service() []spec.CandyService {
-	return decodeRawSlice[spec.CandyService](a.m.Service)
+func (a *testCandyReader) Service() map[string]spec.Service {
+	return decodeRawMap[spec.Service](a.m.Service)
 }
 
 func (a *testCandyReader) GetIncludedCandy() []spec.CandyRefEntry {
@@ -239,6 +236,10 @@ func (a *testCandyReader) GetPluginRequires() []spec.PluginRequirement {
 	return a.v.PluginRequires
 }
 
+// RawCandy exposes the underlying model/view pair, mirroring deploykit.specCandyAdapter's escape
+// hatch so tests exercise recordPluginCandyAPIs against the real concrete shape.
+func (a *testCandyReader) RawCandy() (spec.CandyModel, spec.CandyView) { return a.m, a.v }
+
 func (a *testCandyReader) AgentProvide() []spec.AgentRuntimeCapability { return a.v.AgentProvide }
 func (a *testCandyReader) HasAgentProvides() bool                      { return len(a.v.AgentProvide) > 0 }
 func (a *testCandyReader) TerminalProfiles() map[string]spec.TerminalProfile {
@@ -246,108 +247,6 @@ func (a *testCandyReader) TerminalProfiles() map[string]spec.TerminalProfile {
 }
 
 var _ spec.CandyReader = (*testCandyReader)(nil)
-
-// testConstructStepExecutor returns the SAME in-proc reverse-channel executor
-// the invokeOpCompile helper (deploy_compile_parity_test.go) threads onto the ctx it hands
-// command:deploy's OpCompile (K5-A item 1, compile-seam ctx-threading): a test
-// exercising charly's own construct-step routing directly (in-process, package
-// main) needs a REAL executor reaching the provider registry for any `run: plugin:
-// <word>` op, exactly as the real compile path does — the "construct-step" HostBuild
-// seam has no other way to be reached from a plain function call.
-func testConstructStepExecutor() (context.Context, *specexec.Executor) {
-	ex := specexec.NewInProcExecutor(&inprocExecutorClient{srv: &executorReverseServer{}})
-	return specexec.ContextWithExecutor(context.Background(), ex), ex
-}
-
-// testCompileOpSteps drives the REAL "construct-step" host builder (hostBuildConstructStep,
-// host_build_construct_step.go) over the layer's build/deploy-context run: steps — the SAME
-// registry-consult decision sdk/deploykit's CompileOpSteps reaches via the "construct-step"
-// HostBuild seam, called here DIRECTLY (in-proc, no wire round-trip) since this test binary
-// IS the host. This is intentionally NOT a port of sdk/deploykit's CompileOpSteps/
-// constructOpStep/buildGenericOpStep machinery (that would be R3 duplication of the compiler
-// engine, already covered by sdk/deploykit/plan_compile_test.go's stub-driven mechanics
-// coverage) — it exercises exactly the one genuinely charly-side decision these tests assert:
-// which REAL registered provider a `run: plugin: <word>` op resolves to, and whether that
-// provider's TypedStepProvider lowers it to a typed step (SystemPackagesStep/
-// ServicePackagedStep) instead of a generic OpStep. The context-filter (build/deploy vs
-// runtime-only) mirrors CompileOpSteps' own filter using the SAME spec.OpInContext DI hook
-// production wires (charly/layers.go's init()); the non-plugin / empty-reply generic-OpStep
-// fallback is a MINIMAL literal construction (only the fields these tests assert on), not the
-// full buildGenericOpStep (whose ResolveUserSpec-driven RunAs resolution is already unit-tested
-// directly in sdk/deploykit/tasks_emit_test.go::TestResolveUserSpec — re-deriving it here would
-// be redundant coverage, not a loss).
-func testCompileOpSteps(t *testing.T, layer spec.CandyReader) []spec.InstallStep {
-	t.Helper()
-	var out []spec.InstallStep
-	steps := layer.PlanSteps()
-	for i := range steps {
-		step := &steps[i]
-		kw, err := step.StepKind()
-		if err != nil || kw != spec.KwRun {
-			continue
-		}
-		op := &step.Op
-		if spec.OpInContext(op, spec.CtxRuntime) && !spec.OpInContext(op, spec.CtxBuild) && !spec.OpInContext(op, spec.CtxDeploy) {
-			continue
-		}
-		s, err := testConstructOpStep(t, op, layer)
-		if err != nil {
-			t.Fatalf("construct-step: %v", err)
-		}
-		if s != nil {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-// testConstructOpStep mirrors deploykit.constructOpStep's dispatch: a non-`plugin:` verb (or a
-// `plugin:` verb the real construct-step handler declines) lowers to a minimal literal OpStep;
-// a `plugin:` verb the handler recognizes as a TypedStepProvider decodes to the real typed step
-// via the SAME spec.StepFromView the wire seam uses.
-func testConstructOpStep(t *testing.T, op *spec.Op, layer spec.CandyReader) (spec.InstallStep, error) {
-	t.Helper()
-	verb, err := op.Kind()
-	if err != nil {
-		return nil, nil
-	}
-	if verb == "plugin" {
-		req := spec.ConstructStepRequest{
-			Op:           *op,
-			CandyName:    layer.GetName(),
-			ResolvedUser: testResolveRunAsUser(op.RunAs),
-			PkgFormat:    "rpm",
-			DistroTags:   []string{"all", "rpm"},
-		}
-		reply, err := hostBuildConstructStep(context.Background(), req, buildEngineContext{})
-		if err != nil {
-			return nil, err
-		}
-		if reply.Step != nil {
-			return spec.StepFromView(*reply.Step)
-		}
-	}
-	return &spec.OpStep{
-		Op:           op,
-		CandyName:    layer.GetName(),
-		CandyDir:     layer.GetSourceDir(),
-		CtxPath:      layer.GetSourceDir(),
-		ResolvedUser: testResolveRunAsUser(op.RunAs),
-	}, nil
-}
-
-// testResolveRunAsUser is a minimal test-local stand-in for the real ResolveUserSpec
-// (sdk/deploykit/tasks_emit.go, already directly unit-tested in
-// sdk/deploykit/tasks_emit_test.go::TestResolveUserSpec) — it covers only the root/0/empty
-// scope-collapse case these fixtures exercise, never the full ${USER}/numeric/colon
-// substitution the real function handles.
-func testResolveRunAsUser(runAs string) string {
-	u := strings.TrimSpace(runAs)
-	if u == "" || u == "root" || u == "0" {
-		return "0"
-	}
-	return u
-}
 
 // testCompileServiceSteps (the deploykit.CompileServiceSteps-driving twin of testCompileOpSteps
 // above) relocated to candy/plugin-fleet (#55 decoupling, Batch A) with its own copy — its

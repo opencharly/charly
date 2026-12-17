@@ -1,4 +1,4 @@
 python:
-    candy:
-        require:
-            - pixi
+    description: Test fixture candy.
+    require:
+        - pixi

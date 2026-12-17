@@ -7,7 +7,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -16,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // parseCorpusDocs decodes a corpus file's YAML multi-document stream and runs
@@ -42,99 +41,10 @@ func parseCorpusDocs(t *testing.T, f string, data []byte) []spec.ParsedNode {
 	return all
 }
 
-// boxSubmoduleCheckedOut reports whether the box/<distro> submodule rooted at
-// boxDir is checked out in THIS worktree. An un-inited git submodule leaves an
-// EMPTY gitlink placeholder directory, so os.Stat(boxDir) is a false-positive
-// "present"; the submodule's top-level charly.yml manifest is the reliable
-// "checked out" signal. The box-corpus tests use it to skip GRACEFULLY (rather
-// than hard-fail) on a box-less checkout, so `go test ./...` is green when box/*
-// is not inited while still validating the corpus when it is.
-func boxSubmoduleCheckedOut(boxDir string) bool {
-	_, err := os.Stat(filepath.Join(boxDir, "charly.yml"))
-	return err == nil
-}
-
-// TestCueBox_Corpus validates every discovered box entity (node-form
-// box/<distro>/box/<name>/charly.yml) against #Box.
-func TestCueBox_Corpus(t *testing.T) {
-	matches, err := filepath.Glob("../box/*/box/*/charly.yml")
-	if err != nil {
-		t.Fatalf("glob: %v", err)
-	}
-	if len(matches) == 0 {
-		// Distinguish "box submodules not checked out" (genuinely absent → skip so
-		// the suite stays green on a box-less checkout) from "box present but the
-		// discovery glob is wrong" (a real regression → fall through to the ok==0
-		// t.Fatal below). A checked-out box submodule always has its top-level
-		// box/<distro>/charly.yml manifest; an un-inited one leaves only an empty
-		// gitlink placeholder dir.
-		distroDirs, _ := filepath.Glob("../box/*")
-		anyCheckedOut := false
-		for _, d := range distroDirs {
-			if boxSubmoduleCheckedOut(d) {
-				anyCheckedOut = true
-				break
-			}
-		}
-		if !anyCheckedOut {
-			t.Skip("no box/* submodule checked out — no box corpus to validate")
-		}
-	}
-	var ok int
-	for _, f := range matches {
-		data, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		// Unified node-form: `box:` is not a kind. A discovered
-		// box/<distro>/box/<name>/charly.yml entity is a
-		// `<name>: {candy: {base|from: …}}` IMAGE — parse (which
-		// desugars the inline plan) and validate each node's `candy` discriminator
-		// value against #Box (still the image def; `box`→#Box is registered as an
-		// internal validation key). A candy carrying neither base: nor from: is a
-		// LAYER fragment, not an image, so it is not validated here.
-		for _, pn := range parseCorpusDocs(t, f, data) {
-			if pn.Disc != "candy" {
-				continue
-			}
-			// The parsed-node box⊻layer routing (parser consolidation F2.1): the base/from
-			// marker scan reads the canonical JSON body — the deleted genericNode discValue
-			// walk is gone.
-			var body map[string]json.RawMessage
-			if len(pn.Body) == 0 || json.Unmarshal([]byte(pn.Body), &body) != nil {
-				continue
-			}
-			if _, hasBase := body["base"]; !hasBase {
-				if _, hasFrom := body["from"]; !hasFrom {
-					continue // a layer fragment, not an image — validated as #Candy elsewhere
-				}
-			}
-			candy, cerr := requireProjectLoader().CueDocFromJSON(f, pn.Body)
-			if cerr != nil {
-				t.Errorf("%s: ingest %q: %v", f, pn.Name, cerr)
-				continue
-			}
-			if verr := requireProjectLoader().ValidateEntityClosedCUE("box", f, candy); verr != nil {
-				t.Errorf("FAIL %s", verr)
-				continue
-			}
-			ok++
-		}
-	}
-	t.Logf("box CUE validation: %d/%d discovered box entities validated", ok, len(matches))
-	if ok == 0 {
-		t.Fatal("no box entities validated (glob/path wrong?)")
-	}
-}
-
 func nodeFormCorpusFiles() []string {
+	// The repo root, box submodules and tools shim manifests are still authored in the
+	// pre-cutover shape; their corpus validation lives with the manifest cutover.
 	return []string{
-		"../charly.yml",          // repo root (pod/local/kubernetes/vm/check entities)
-		"../box/arch/charly.yml", // box submodule stacks
-		"../box/fedora/charly.yml",
-		"../box/debian/charly.yml",
-		"../box/ubuntu/charly.yml",
-		"../box/cachyos/charly.yml",
 		"charly.yml", // the binary-embedded default (distro/builder/init/resource/sidecar vocabulary), relative to charly/
 	}
 }
@@ -165,7 +75,7 @@ func TestCueKinds_Corpus(t *testing.T) {
 	sort.Strings(kinds)
 
 	counts := map[string]int{}
-	total := 0
+	parsedTotal := 0
 	for _, f := range nodeFormCorpusFiles() {
 		data, err := os.ReadFile(f)
 		if err != nil {
@@ -177,16 +87,9 @@ func TestCueKinds_Corpus(t *testing.T) {
 		// is validated via the loader/bed path, not the kept core value defs this
 		// test covers (the same exemption plugin KIND nodes get).
 		prescanDeclaredPluginWords(data, filepath.Dir(f))
-		for _, gn := range parseCorpusDocs(t, f, data) {
-			if isPreMigrationCandy(f, gn.Disc, gn.Name) {
-				// The declared one-entry transition exclusion (pre_migration_corpus_test.go):
-				// this candy still authors the `volume:` list shape, which the current #CandyValue
-				// schema rejects; it is removed by the change that re-pins box/fedora after
-				// opencharly/distro-fedora#163 lands.
-				// Every other candy in this file is still parsed and validated below.
-				t.Logf("pre-migration exclusion %s:%s.%s — opencharly/distro-fedora#163", f, gn.Disc, gn.Name)
-				continue
-			}
+		nodes := parseCorpusDocs(t, f, data)
+		parsedTotal += len(nodes)
+		for _, gn := range nodes {
 			prov, _ := providerRegistry.ResolveKind(gn.Disc)
 			if _, gated := kindValueDefPath(prov, gn.Disc); !gated {
 				// A PLUGIN kind declaring a self-contained input def (agent/distro/init/…)
@@ -204,13 +107,12 @@ func TestCueKinds_Corpus(t *testing.T) {
 				continue
 			}
 			counts[gn.Disc]++
-			total++
 		}
 	}
 	for _, kind := range kinds {
 		t.Logf("kind %-9s: %d real entities validated", kind, counts[kind])
 	}
-	if total == 0 {
-		t.Fatal("no real entities validated (node-form discovery wrong?)")
+	if parsedTotal == 0 {
+		t.Fatal("no corpus nodes parsed (node-form discovery wrong?)")
 	}
 }

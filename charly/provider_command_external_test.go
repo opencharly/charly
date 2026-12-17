@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/alecthomas/kong"
 
 	"github.com/opencharly/spec/climodel"
+	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/transport"
 )
 
@@ -16,8 +18,8 @@ import (
 // dynamic Kong subcommand built by externalCommandHolder parses a command line, and
 // externalCommandExecPlan reads the parsed pass-through args (flags included, via passthrough),
 // resolves the plugin binary by word (a baked binary here), and builds the exec argv + env —
-// the plan dispatchExternalCommand then hands to syscall.Exec. The env must STRIP the go-plugin
-// handshake cookie (so the plugin runs in CLI mode, not serve mode) and stamp CHARLY_BIN.
+// the plan dispatchExternalCommand then hands to syscall.Exec. The env must STRIP the D-PROTO-2
+// socket variables (so the plugin runs in CLI mode, not serve mode) and stamp CHARLY_BIN.
 func TestExternalCommandExecPlan_PassthroughArgs(t *testing.T) {
 	const word = "zzexeccmd"
 	assertExternalCommandExecPlan(t, word, "/fake/plugins/"+word,
@@ -46,9 +48,10 @@ func TestExternalCommandExecPlan_Udev(t *testing.T) {
 // assertCommandEnv). Shared by the passthrough/udev/vm exec-plan tests (R3).
 func assertExternalCommandExecPlan(t *testing.T, word, bakedBin string, parse, wantTail []string) {
 	t.Helper()
-	// Set the go-plugin handshake cookie so the strip is non-trivial (assertCommandEnv checks
-	// it is absent from the built exec env — otherwise the plugin would enter serve mode).
-	t.Setenv(transport.Handshake.MagicCookieKey, transport.Handshake.MagicCookieValue)
+	// Set the D-PROTO-2 socket variables so the strip is non-trivial (assertCommandEnv checks
+	// they are absent from the built exec env — otherwise the plugin would enter serve mode).
+	t.Setenv(transport.PluginSocketEnv, "/tmp/fake-plugin.sock")
+	t.Setenv(transport.HostSocketEnv, "/tmp/fake-host.sock")
 	bakedPluginBinaries[provKey(ClassCommand, word)] = bakedBin
 	defer delete(bakedPluginBinaries, provKey(ClassCommand, word))
 
@@ -249,16 +252,17 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-// assertCommandEnv checks commandExecEnv stripped the go-plugin handshake cookie (so the
+// assertCommandEnv checks commandExecEnv stripped the two D-PROTO-2 socket variables (so the
 // fork/exec'd plugin runs in CLI mode, not serve mode — transport.IsServeMode) and stamped CHARLY_BIN.
 func assertCommandEnv(t *testing.T, env []string, word string) {
 	t.Helper()
-	cookie := transport.Handshake.MagicCookieKey + "="
+	pluginSock := transport.PluginSocketEnv + "="
+	hostSock := transport.HostSocketEnv + "="
 	hasBin := false
 	hasWord := false
 	for _, e := range env {
-		if strings.HasPrefix(e, cookie) {
-			t.Fatalf("env must NOT carry the go-plugin handshake cookie %q (the plugin would enter serve mode): %q", cookie, e)
+		if strings.HasPrefix(e, pluginSock) || strings.HasPrefix(e, hostSock) {
+			t.Fatalf("env must NOT carry a plugin transport socket variable (the plugin would enter serve mode): %q", e)
 		}
 		if strings.HasPrefix(e, "CHARLY_BIN=") {
 			hasBin = true
@@ -520,4 +524,37 @@ func tableKeys(table map[string]externalCommandDispatch) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// TestCommandRunParams_RunInputConfig pins the first `run` TerminalFrame input: #RunInput carrying
+// the command's args and the host env as an object under config (DESIGN §4.2).
+func TestCommandRunParams_RunInputConfig(t *testing.T) {
+	const word = "zzruncfg"
+	field := exportedCommandField(word)
+	holder := externalCommandHolder(word, field, nil)
+	var cli struct{ kong.Plugins }
+	cli.Plugins = kong.Plugins{holder}
+	parser, err := kong.New(&cli, kong.Name("charly"))
+	if err != nil {
+		t.Fatalf("kong.New: %v", err)
+	}
+	if _, err := parser.Parse([]string{word, "nodes", "--wide"}); err != nil {
+		t.Fatalf("kong.Parse: %v", err)
+	}
+	d := externalCommandDispatch{word: word, holder: holder, field: field}
+	raw, err := commandRunParams(d, "")
+	if err != nil {
+		t.Fatalf("commandRunParams: %v", err)
+	}
+	var in spec.RunInput
+	if err := json.Unmarshal(raw, &in); err != nil {
+		t.Fatalf("params is not #RunInput: %v (%s)", err, raw)
+	}
+	args, _ := in.Config["args"].([]any)
+	if len(args) != 2 || args[0] != "nodes" || args[1] != "--wide" {
+		t.Errorf("config.args = %v, want [nodes --wide]", in.Config["args"])
+	}
+	if _, ok := in.Config["host_env"].(map[string]any); !ok {
+		t.Errorf("config.host_env = %T, want an object (not a JSON string)", in.Config["host_env"])
+	}
 }

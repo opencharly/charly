@@ -23,7 +23,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 const (
@@ -518,14 +518,11 @@ func TestCharlyDevCandyDeclared(t *testing.T) {
 func TestInlineCandySourceDirIsProjectRoot(t *testing.T) {
 	root := t.TempDir()
 	manifest := "inline-copy-candy:\n" +
-		"    candy:\n" +
-		"        description: |-\n" +
-		"            Inline candy carrying a relative copy: path, the charly-dev shape.\n" +
-		"        plan:\n" +
-		"            - run: copy=bin/charly\n" +
-		"              copy: bin/charly\n" +
-		"              to: /usr/bin/charly\n" +
-		"              mode: \"0755\"\n"
+		"    description: Inline candy carrying a relative copy path, the charly-dev shape.\n" +
+		"    file:\n" +
+		"        /usr/bin/charly:\n" +
+		"            copy: bin/charly\n" +
+		"            mode: \"0755\"\n"
 	if err := os.WriteFile(filepath.Join(root, spec.UnifiedFileName), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}

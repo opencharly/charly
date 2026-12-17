@@ -21,16 +21,16 @@ func TestCollectReferencedPluginWords_Scoping(t *testing.T) {
 	// plugin's declared providers directly as []string — a candy's OWN Plugin: declaration plays no
 	// part in either, so the fixtures below carry only what each function actually reads.
 	stepPlugin := []string{"verb:examplestep"}
-	builderPlugin := []string{"builder:examplebuilder"}
+	builderPlugin := []string{"kind:examplebuilder"}
 	addedPlugin := []string{"verb:spice"}
-	deployPlugin := []string{"deploy:exampledeploy"}
+	deployPlugin := []string{"kind:exampledeploy"}
 	boxVerbPlugin := []string{"verb:boxverb"}
 	unrefdPlugin := []string{"verb:unusedverb"}
 
 	candies := map[string]spec.CandyReader{
 		// A consumer candy whose run-step references the examplestep verb (the build-emit leg).
-		"examplestep-consumer": testCandy("examplestep-consumer", spec.CandyModel{Plan: []spec.Step{
-			{Run: "bake at build", Op: spec.Op{Plugin: "examplestep"}},
+		"examplestep-consumer": testCandy("examplestep-consumer", spec.CandyModel{Step: []spec.Step{
+			{Check: "bake at build", Verb: "examplestep"},
 		}}, spec.CandyView{}),
 		// A consumer candy that selects an external builder via external_builder.
 		"examplebuilder-consumer": testCandy("examplebuilder-consumer", spec.CandyModel{ExternalBuilder: "examplebuilder"}, spec.CandyView{}),
@@ -46,7 +46,7 @@ func TestCollectReferencedPluginWords_Scoping(t *testing.T) {
 	// A box whose baked plan authors a plugin check verb directly (boxverb) — the
 	// box-plan reference site (a baked plan runs at check live).
 	boxes := boxMapOf(map[string]spec.BoxConfig{
-		"some-box": {Plan: []spec.Step{{Check: "probe via boxverb", Op: spec.Op{Plugin: "boxverb"}}}},
+		"some-box": {Step: []spec.Step{{Check: "probe via boxverb", Verb: "boxverb"}}},
 	})
 	// The deploy node's OWN references (deployNodePluginContext output): the inline
 	// `spice` bed-plan verb (its plugin came via add_candy) + the external deploy
@@ -92,10 +92,10 @@ func TestCollectReferencedPluginWords_Scoping(t *testing.T) {
 func TestCollectReferencedPluginWords_ClassAgnostic(t *testing.T) {
 	// `shared` is referenced as a verb in a candy plan; a plugin provides it as a STEP.
 	candies := map[string]spec.CandyReader{
-		"consumer": testCandy("consumer", spec.CandyModel{Plan: []spec.Step{{Run: "use shared", Op: spec.Op{Plugin: "shared"}}}}, spec.CandyView{}),
+		"consumer": testCandy("consumer", spec.CandyModel{Step: []spec.Step{{Check: "use shared", Verb: "shared"}}}, spec.CandyView{}),
 	}
 	refs := collectReferencedPluginWords(candies, nil, nil)
-	stepProvider := []string{"step:shared"}
+	stepProvider := []string{"verb:shared"}
 	if !pluginProvidesReferencedWord(stepProvider, refs) {
 		t.Fatalf("a word referenced in one class must select a plugin providing it in another (class-agnostic, no under-load)")
 	}

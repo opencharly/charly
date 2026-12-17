@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -15,7 +14,7 @@ import (
 
 // gpuProbeReply resolves verb:gpu and Invokes it with the action-multiplexed input.
 func gpuProbeReply(in spec.GpuProbeInput) spec.GpuProbeReply {
-	return hostInvokeOr[spec.GpuProbeInput, spec.GpuProbeReply](context.Background(), ClassVerb, "gpu", ops.OpRun, in, "gpu probe "+in.Action)
+	return hostInvokeOr[spec.GpuProbeInput, spec.GpuProbeReply](context.Background(), ClassVerb, "gpu", opRun, in, "gpu probe "+in.Action)
 }
 
 // DetectVFIO probes the host for IOMMU readiness + passthrough-capable GPUs (package var for

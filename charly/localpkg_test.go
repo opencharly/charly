@@ -13,54 +13,15 @@ import (
 // sdk/deploykit/localpkg_test.go — they exercise ONLY
 // deploykit.CandyModel/buildkit.ResolvedBox-adjacent SDK types, no
 // *Config/registry. The source-build half lives plugin-side, so the plugin builds the package.
-// What stays HERE needs the loader (LoadBuildConfigForBox), the live *Candy
-// concrete type, or a core-only entry point (ociEmitStep).
+// What stays HERE needs the loader (LoadBuildConfigForBox).
 
 // TestCompileLocalPkgStep / TestBuildDeployPlanLocalPkgOrdering live in
 // candy/plugin-fleet — they assert
-// deploykit.CompileLocalPkgStep/BuildDeployPlan directly, zero charly dep. testPacDistroDef
-// (which wraps testPacLocalPkgDef below into a *spec.ResolvedDistro) lives with them; it has
-// no other charly consumer. testPacLocalPkgDef has its OWN copy there too (a
-// plugin-fleet-local copy, since this out-of-module package can't share unexported test
-// helpers with charly) — the copy here stays because charly's own build_target_oci_test.go
-// (outside this batch) also depends on it directly.
-
-// testPacLocalPkgDef returns a spec.LocalPkg mirroring build.yml's `pac.local_pkg`
-// block — the config that drives the localpkg mechanism. Tests use it so they
-// exercise the SAME config-driven path the loader produces, without parsing YAML.
-// The source-build fields (pkg_glob/source_sentinel/build_template/dep_builder)
-// are GONE (Phase 0a — the plugin builds now); only the install/download/probe
-// machinery remains.
-func testPacLocalPkgDef() *spec.LocalPkg {
-	return &spec.LocalPkg{
-		InstallTemplate:  "pacman -U --noconfirm {{.StageDir}}/{{.Glob}}",
-		Probe:            "command -v pacman",
-		DownloadTemplate: "https://opencharly.github.io/charly-arch/${ARCH}/charly-${ARCH}.pkg.tar.zst",
-	}
-}
+// deploykit.CompileLocalPkgStep/BuildDeployPlan directly, zero charly dep.
 
 // TestLocalPkgInstallStepIR relocated to spec/spec/install_step_vocab_test.go
 // (K3 cone2 test closure): pure IR-contract assertion on spec.LocalPkgInstallStep
 // (Kind/Scope/Venue/RequiresGate/Reverse), zero charly-core dependency.
-
-// TestOCITargetLocalPkgNilContractEmitsNothing proves a localpkg step with NO LocalPkg
-// contract (LocalPkg==nil — a distro with no localpkg-capable format) renders nothing at image
-// build. The build-emit routes through the FULL plugin chain (ociEmitStep → dispatchOCIStep →
-// candy/plugin-installstep's "oci-dispatch" → pluginEmitStepWords[LocalPkgInstall]="local-pkg-install" →
-// InvokeProvider("step","local-pkg-install") →
-// candy/plugin-installstep ops.OpEmit → deploykit.RenderLocalPkgImageInstall, called directly — a
-// pure function of the step + the BuildEnv scalars, no project structure needed), which returns
-// "" for a nil LocalPkg — so ociEmitStep succeeds and returns nothing.
-func TestOCITargetLocalPkgNilContractEmitsNothing(t *testing.T) {
-	step := &spec.LocalPkgInstallStep{CandyName: "charly"}
-	frag, err := ociEmitStep(step, &spec.InstallPlan{}, nil, buildEngineContext{})
-	if err != nil {
-		t.Fatalf("ociEmitStep(LocalPkgInstallStep, nil LocalPkg) = %v, want nil", err)
-	}
-	if frag != "" {
-		t.Errorf("ociEmitStep emitted %q for a nil-LocalPkg localpkg step; should emit nothing", frag)
-	}
-}
 
 // TestLocalPkgMapRejectsScalar (the candy-manifest localpkg: field is REMOVED — nFPM cutover —
 // a candy carrying it is a hard schema violation) relocated to sdk/loaderkit/decode_entity_test.go

@@ -160,7 +160,7 @@ func TestTaskStepScopeFromResolvedUser(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.user, func(t *testing.T) {
-			s := &spec.OpStep{ResolvedUser: tc.user, Op: cmdOpP("true")}
+			s := &spec.RunStep{ResolvedUser: tc.user, Step: cmdOpP("true")}
 			if got := s.Scope(); got != tc.want {
 				t.Errorf("Scope() = %v, want %v", got, tc.want)
 			}
@@ -170,17 +170,17 @@ func TestTaskStepScopeFromResolvedUser(t *testing.T) {
 
 func TestTaskStepCmdGate(t *testing.T) {
 	// root cmd task is gated
-	s := &spec.OpStep{ResolvedUser: "root", Op: cmdOpP("dnf install -y foo")}
+	s := &spec.RunStep{ResolvedUser: "root", Step: cmdOpP("dnf install -y foo")}
 	if got := s.RequiresGate(); got != spec.GateAllowRootTasks {
 		t.Errorf("root cmd gate = %v, want allow-root-tasks", got)
 	}
-	// root structured task (mkdir) is NOT gated
-	s = &spec.OpStep{ResolvedUser: "root", Op: &spec.Op{Mkdir: "/etc/foo"}}
-	if got := s.RequiresGate(); got != spec.GateNone {
+	// root file step (not a command) is NOT gated
+	f := &spec.FileStep{Dest: "/etc/foo", File: spec.File{Dir: true}}
+	if got := f.RequiresGate(); got != spec.GateNone {
 		t.Errorf("root mkdir gate = %v, want none", got)
 	}
 	// user cmd task is NOT gated
-	s = &spec.OpStep{ResolvedUser: "1000:1000", Op: cmdOpP("pixi install")}
+	s = &spec.RunStep{ResolvedUser: "1000:1000", Step: cmdOpP("pixi install")}
 	if got := s.RequiresGate(); got != spec.GateNone {
 		t.Errorf("user cmd gate = %v, want none", got)
 	}
@@ -207,15 +207,13 @@ func TestPathIsSystemScoped(t *testing.T) {
 func TestServicePackagedStepReverse(t *testing.T) {
 	// With enable + overrides + priorEnabled → all three ops.
 	s := &spec.ServicePackagedStep{
-		Unit:          "postgresql.service",
-		TargetScope:   spec.ScopeSystem,
-		Enable:        true,
-		OverridesText: "[Service]\nEnvironment=FOO=bar\n",
-		OverridesPath: "/etc/systemd/system/postgresql.service.d/charly-pg.conf",
-		PriorEnabled:  true,
+		Unit:         "postgresql.service",
+		TargetScope:  spec.ScopeSystem,
+		Enable:       true,
+		PriorEnabled: true,
 	}
 	ops := s.Reverse()
-	wantKinds := []spec.ReverseOpKind{spec.ReverseOpServiceDisable, spec.ReverseOpRestoreEnabled, spec.ReverseOpRemoveDropin}
+	wantKinds := []spec.ReverseOpKind{spec.ReverseOpServiceDisable, spec.ReverseOpRestoreEnabled}
 	if len(ops) != len(wantKinds) {
 		t.Fatalf("Reverse() len = %d, want %d; got %+v", len(ops), len(wantKinds), ops)
 	}
@@ -273,8 +271,8 @@ func TestInstallPlanStepsByVenue(t *testing.T) {
 		Steps: []spec.InstallStep{
 			&spec.SystemPackagesStep{Format: "rpm", Phase: spec.PhaseInstall, Packages: []string{"a"}},
 			&spec.SystemPackagesStep{Format: "rpm", Phase: spec.PhaseInstall, Packages: []string{"b"}},
-			&spec.OpStep{ResolvedUser: "root", Op: &spec.Op{Mkdir: "/etc/foo"}},
-			&spec.OpStep{ResolvedUser: "1000:1000", Op: &spec.Op{Mkdir: "$HOME/bin"}},
+			&spec.RunStep{ResolvedUser: "root", Step: cmdOpP("mkdir /etc/foo")},
+			&spec.RunStep{ResolvedUser: "1000:1000", Step: cmdOpP("mkdir $HOME/bin")},
 			&spec.BuilderStep{Builder: "pixi"},
 		},
 	}

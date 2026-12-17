@@ -15,9 +15,12 @@ import (
 // deploy node the host hands the deploy target.
 func TestDeployMount_Loads(t *testing.T) {
 	dir := t.TempDir()
-	src := `app:
+	src := fedoraSourceNodes + `appbox:
+    description: app image
+    from: fedora-src
+app:
     pod:
-        image: docker.io/library/fedora:43
+        from: appbox
         mount:
             db: {path: /var/lib/db}
             models: {path: /models, writable: false}

@@ -429,10 +429,6 @@ func (a *pluginActivity) observe(wake <-chan struct{}, last procWork, lastAttemp
 // reach the SAME clock without a global.
 type pluginActivityKey struct{}
 
-func withPluginActivity(ctx context.Context, a *pluginActivity) context.Context {
-	return context.WithValue(ctx, pluginActivityKey{}, a)
-}
-
 func pluginActivityFrom(ctx context.Context) *pluginActivity {
 	a, _ := ctx.Value(pluginActivityKey{}).(*pluginActivity)
 	return a
@@ -510,10 +506,11 @@ const opRebuildDispatch = "rebuild"
 // buildkitd does the work in ITS detached daemon (the plugin's own child is buildctl,
 // which shows no CPU). On the 90s probe window that dispatch was cancelled mid-build
 // and reached the user as a bare `signal: killed` (opencharly/charly#1322);
-// `CHARLY_PLUGIN_NO_PROGRESS=15m` made the same rebuild complete. Scoped to the OP,
-// not the whole deploy class: config/start/stop are fast and keep the probe window.
-func pluginInvokeNoProgressFor(class ProviderClass, op string) time.Duration {
-	if class == ClassStep || op == opRebuildDispatch {
+// `CHARLY_PLUGIN_NO_PROGRESS=15m` made the same rebuild complete. Scoped to the operation:
+// opRebuildDispatch uses the heavy per-attempt window; every other operation keeps the probe
+// window.
+func pluginInvokeNoProgressFor(_ ProviderClass, op string) time.Duration {
+	if op == opRebuildDispatch {
 		return loadedReadiness().PerAttemptHeavy
 	}
 	return pluginInvokeNoProgress()
@@ -941,13 +938,6 @@ var charlyDaemonPidsFn = charlyDaemonPids
 // whole duration. The plugin is blocked in the RPC and its own CPU is frozen then, so the
 // LEG'S duration is the signal.
 func withActivityHeartbeat[T any](a *pluginActivity, fn func() (T, error)) (T, error) {
-	stop := startPluginActivityHeartbeat(a)
-	defer stop()
-	return fn()
-}
-
-// withActivityHeartbeatErr is withActivityHeartbeat for an error-only operation.
-func withActivityHeartbeatErr(a *pluginActivity, fn func() error) error {
 	stop := startPluginActivityHeartbeat(a)
 	defer stop()
 	return fn()

@@ -31,7 +31,7 @@ func TestDiscoverBakedPluginWordsThreadsKindWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The real manifest shape plugin-pipeline ships: a command, a verb and a kind from one plugin.
-	if err := os.WriteFile(bin+".providers", []byte("command:zzfront\nverb:zzfront\nkind:zzfront\n"), 0o644); err != nil {
+	if err := os.WriteFile(bin+".providers", []byte("subcommand:zzfront\nverb:zzfront\nkind:zzfront\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CHARLY_PLUGIN_DIR", dir)
@@ -70,7 +70,7 @@ func TestDiscoverBakedPluginWordsThreadsKindWords(t *testing.T) {
 	// The pre-existing eager surfaces are unchanged: recording is not registering for the other
 	// classes, and neither must a kind word leak into them.
 	if _, registered := declaredExternalCommand[providerKey(ClassCommand, "zzfront", "")]; !registered {
-		t.Error("the baked `command:zzfront` word stopped being registered in the kong grammar")
+		t.Error("the baked `subcommand:zzfront` word stopped being registered in the kong grammar")
 	}
 	if !isDeclaredExternalVerb("zzfront") {
 		t.Error("the baked `verb:zzfront` word stopped being registered")

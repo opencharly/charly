@@ -5,9 +5,6 @@ import (
 	"io"
 	"sort"
 	"sync"
-
-	"github.com/opencharly/spec/phase"
-	"github.com/opencharly/spec/spec"
 )
 
 // providerRegistry is the ONE process-wide registry of Providers — the unified
@@ -80,20 +77,11 @@ func (r *Registry) register(p Provider, origin string) error {
 		return fmt.Errorf("provider (class %q): empty reserved word", class)
 	}
 	if class == ClassVerb {
-		// The schema-compaction collision gate: a plugin verb word that equals an
-		// authored #Op field could never be reached by the parse-time sugar rule
-		// (the key would classify as a builtin modifier), so registering one is a
-		// hard error at the source.
+		// A plugin verb word that equals a step arm key or intent keyword could
+		// never be a check step's verb (the one key the arm does not own), so
+		// registering one is a hard error at the source.
 		if authoredOpFieldSet[word] {
-			return fmt.Errorf("provider verb word %q collides with an authored #Op field — the `<word>: <input>` sugar could never dispatch it; pick a non-colliding word", word)
-		}
-		// A declared scalar-sugar primary registers into the parse-time desugar.
-		if pc, ok := p.(primaryCarrier); ok {
-			if prim := pc.primaryInput(); prim != "" {
-				if err := registerPluginPrimary(word, prim); err != nil {
-					return err
-				}
-			}
+			return fmt.Errorf("provider verb word %q collides with a step keyword or arm key — a check step could never dispatch it; pick a non-colliding word", word)
 		}
 	}
 	// Registry uniqueness keys by the provider's declared IDENTITY — providerKey(class,
@@ -197,8 +185,7 @@ func (r *Registry) RegisterPluginProviders(ps []Provider, origin string, conn io
 		if err := r.register(p, origin); err != nil {
 			return err
 		}
-		// F6 (S3b): a class:deploy provider's lifecycle/preresolve flags (gp.lifecycle/
-		// gp.preresolve, set from its Describe capability in buildUnit) need NO separate
+		// Deployment kind behavior is served by the kind role's methods; there is no separate
 		// registration here anymore — pluginDeployTarget (unified_targets.go) reads them directly
 		// off the resolved *grpcProvider in ResolveTarget, and candy/plugin-fleet reaches the
 		// substrate's OpPrepareVenue/OpPreresolve itself via specexec.Executor.InvokeProvider. This
@@ -243,46 +230,11 @@ func (r *Registry) resolveCommand(word, parent string) (Provider, bool) {
 }
 
 // Typed resolvers — what the call sites use. They never branch on transport.
-func (r *Registry) ResolveVerb(word string) (Provider, bool) { return r.resolve(ClassVerb, word) }
-func (r *Registry) ResolveKind(word string) (Provider, bool) { return r.resolve(ClassKind, word) }
-func (r *Registry) ResolveDeploy(word string) (Provider, bool) {
-	return r.resolve(ClassDeployTarget, word)
-}
-func (r *Registry) ResolveStep(word string) (Provider, bool)    { return r.resolve(ClassStep, word) }
-func (r *Registry) ResolveBuilder(word string) (Provider, bool) { return r.resolve(ClassBuilder, word) }
+func (r *Registry) ResolveVerb(word string) (Provider, bool)   { return r.resolve(ClassVerb, word) }
+func (r *Registry) ResolveKind(word string) (Provider, bool)   { return r.resolve(ClassKind, word) }
+func (r *Registry) ResolveDeploy(word string) (Provider, bool) { return r.resolve(ClassKind, word) }
 
-// ResolveEngine resolves a container-engine provider word (podman/docker/containerd).
-func (r *Registry) ResolveEngine(word string) (Provider, bool) { return r.resolve(ClassEngine, word) }
-
-// allServedUnits expresses every in-proc provider as PluginUnits for
-// `charly __plugin serve`: each builtin plugin unit (carrying its self-contained
-// schema) plus a single schema-less unit wrapping the remaining core providers
-// (cdp/box/local/… — their params live in the base #Op/#Box, not a splice-on
-// schema). So a charly served out-of-process advertises plugin schemas over
-// Describe byte-identically to an external plugin.
-func (r *Registry) allServedUnits() []PluginUnit {
-	inUnit := map[string]bool{}
-	units := make([]PluginUnit, 0, len(builtinPluginUnits)+1)
-	for _, u := range builtinPluginUnits {
-		units = append(units, u)
-		for _, p := range u.Providers {
-			inUnit[providerIdentity(p)] = true
-		}
-	}
-	var rest []Provider
-	for _, p := range r.allProviders() {
-		if !inUnit[providerIdentity(p)] {
-			rest = append(rest, p)
-		}
-	}
-	if len(rest) > 0 {
-		units = append(units, PluginUnit{Providers: rest})
-	}
-	return units
-}
-
-// allProviders returns every registered provider (sorted by key) — used by
-// `charly __plugin serve` to expose the in-proc set over gRPC.
+// allProviders returns every registered provider (sorted by key).
 func (r *Registry) allProviders() []Provider {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -298,35 +250,8 @@ func (r *Registry) allProviders() []Provider {
 	return out
 }
 
-// phaseOfProvider returns a provider's lifecycle phase (F9), defaulting to phase.PhaseRuntime for a
-// provider that declares none / is not a spec.PhaseCarrier. K4-C relocation from the deleted
-// install_plan.go — its sole caller (providersInPhase, below).
-func phaseOfProvider(p Provider) string {
-	if pc, ok := p.(spec.PhaseCarrier); ok {
-		if ph := pc.PluginPhase(); ph != "" {
-			return ph
-		}
-	}
-	return phase.PhaseRuntime
-}
-
-// providersInPhase returns every registered provider whose lifecycle phase (F9) equals phase, in
-// the stable registration order of allProviders. The kernel uses it to load/invoke plugins phase
-// by phase — the bootstrap pre-pass enumerates PhaseBootstrap providers (compiled-in, registered
-// at init) before config validation.
-func (r *Registry) providersInPhase(phase string) []Provider {
-	var out []Provider
-	for _, p := range r.allProviders() {
-		if phaseOfProvider(p) == phase {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-// Close shuts down every connected plugin (each go-plugin client.Kill sends the
-// gRPC Shutdown that stops the plugin server, then terminates the child — see
-// plugin_transport.go's clientCloser). The host MUST run this on exit and on a
+// Close shuts down every connected plugin (each closer sends the gRPC Shutdown that stops the
+// plugin server, then terminates the child — see plugin_transport.go's clientCloser). The host MUST run this on exit and on a
 // shutdown signal, else the plugin servers orphan; main wires it as a deferred
 // reap, an explicit post-dispatch reap, and a RegisterShutdownHook. Idempotent:
 // closers are taken under the lock and nilled, so a second call is a no-op.
@@ -343,8 +268,3 @@ func (r *Registry) Close() error {
 	}
 	return firstErr
 }
-
-// primaryCarrier exposes a class:verb capability's declared scalar-sugar
-// primary input field (ProvidedCapability.Primary), carried by both provider
-// placements (in-proc + grpc) for placement parity.
-type primaryCarrier interface{ primaryInput() string }

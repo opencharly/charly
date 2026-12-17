@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/opencharly/spec/ops"
-	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/storeroot"
 )
 
@@ -27,56 +25,31 @@ func withoutDaemonDiscovery(t *testing.T) {
 	t.Cleanup(func() { charlyDaemonPidsFn = old })
 }
 
-// progressThenReturnProvider performs host-visible progress on the shared per-call
-// clock for a while (the shape of a long rebuild whose host child is alive), then
-// returns successfully — like check-omarchy-iso-vm's [update]: ~13min of a running
-// install, far past the old 10m total cap, with NO idle gap.
-type progressThenReturnProvider struct{}
-
-func (progressThenReturnProvider) Reserved() string     { return "progress" }
-func (progressThenReturnProvider) Class() ProviderClass { return ClassVerb }
-func (progressThenReturnProvider) Invoke(ctx context.Context, _ *Operation) (*Result, error) {
-	// A real peer's progress is its HOST-visible reverse legs (which touch s.activity);
-	// here we touch the same clock the host threaded onto our ctx, standing in for
-	// those legs. Steady progress across 3x the no-progress window, then success.
-	clock := pluginActivityFrom(ctx)
-	window := pluginInvokeNoProgress()
-	deadline := time.Now().Add(3 * window)
-	for time.Now().Before(deadline) {
-		clock.touch()
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(window / 4):
-		}
-	}
-	return &Result{JSON: []byte(`{}`)}, nil
-}
-
-// TestInvokeProvider_ProgressingLongCallIsNotKilled is THE regression guard for the
-// real defect: a plugin call that keeps performing host-visible work must survive
-// LONGER than the old fixed 10m total cap. The former code killed it at exactly the
-// cap (`context deadline exceeded`) though it was progressing; the idle bound must
-// let it finish.
-func TestInvokeProvider_ProgressingLongCallIsNotKilled(t *testing.T) {
-	withoutDaemonDiscovery(t)
+// TestProgressingLongCallIsNotKilled is THE regression guard for the real defect: a call that
+// keeps performing host-visible work (heartbeated, or touching the clock) must survive LONGER than
+// an idle window; only a call with no progress is cancelled by the idle bound.
+func TestProgressingLongCallIsNotKilled(t *testing.T) {
 	old := pluginInvokeNoProgressOverride
 	pluginInvokeNoProgressOverride = 200 * time.Millisecond
 	defer func() { pluginInvokeNoProgressOverride = old }()
 
-	RegisterBuiltinProvider(progressThenReturnProvider{})
-	srv := &executorReverseServer{}
+	a := newPluginActivity(0)
+	ctx, cancel := idleBoundedContext(context.Background(), pluginInvokeNoProgress(), a)
+	defer cancel()
+	stop := startPluginActivityHeartbeat(a)
+	defer stop()
 
-	start := time.Now()
-	// 600ms of steady progress — well past the 200ms idle window, the shape of a
-	// 13min install vs the old 10min cap.
-	if _, err := srv.InvokeProvider(context.Background(), &pb.InvokeProviderRequest{
-		Class: "verb", Reserved: "progress", Op: string(ops.OpRun),
-	}); err != nil {
-		t.Fatalf("a progressing long call must NOT be killed by the idle bound: %v", err)
+	// 600ms of steady progress — well past the 200ms idle window.
+	deadline := time.Now().Add(600 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("a progressing long call must NOT be killed by the idle bound: %v", context.Cause(ctx))
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
-	if elapsed := time.Since(start); elapsed < 500*time.Millisecond {
-		t.Fatalf("expected the call to run its full duration (~600ms), got %s", elapsed)
+	if ctx.Err() != nil {
+		t.Fatalf("idle bound fired on a progressing call: %v", context.Cause(ctx))
 	}
 }
 

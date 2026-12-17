@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -130,75 +133,59 @@ func TestResolveLocalImageRef_ShortNameNoMatch(t *testing.T) {
 	}
 }
 
-// --- live-container verb box-mode skip ---
-
-// TestLiveVerb_SkipsUnderBoxMode drives the PRODUCTION seam (command:check's OpVerifyChecks,
-// dispatchCheckOpsMode → dispatchVerifyChecks): it asserts CHARLY's OWN dispatch (the
-// context-vs-mode skip gate, opInContext), not a kit-only semantic. dispatchVerifyChecks is
-// test-only code (checkrun_helpers_test.go) and drives a single-step Plan; RunOne is the per-step
-// primitive either way, so this assertion is unaffected.
-func TestLiveVerb_SkipsUnderBoxMode(t *testing.T) {
-	// A live verb's runtime-context legality rides the AUTHORED `context:` since
-	// the live-verb externalization (the generic `plugin` verb itself is
-	// context-permissive) — a wl step authors context: [runtime], exactly as the
-	// real candies do.
-	res := dispatchCheckOpsMode(t, "box", []spec.Op{
-		{Plugin: "wl", PluginInput: map[string]any{"method": "status"}, Context: []string{"runtime"}},
-	})
-	if len(res) != 1 || res[0].Status != spec.StatusSkip {
-		t.Fatalf("expected skip under box mode, got %+v", res[0])
-	}
-	// A runtime-context step is skipped in box mode by the context-vs-mode
-	// gate (the unified-Op replacement for the per-verb "needs a running
-	// container" skip).
-	if !strings.Contains(res[0].Message, "not active in box mode") {
-		t.Errorf("expected context-not-active skip message, got %q", res[0].Message)
-	}
-}
-
-// --- §D validation tests ---
-
-// The in-proc live-verb validation tests do not exist: unknown-method + build-context
-// rejection are CUE concerns (the per-verb
-// #*Method enums + the #Op context rules — see TestCueTightening_RejectsAndAccepts
-// "candy cdp bogus method rejected" and the mcp/spice/libvirt bogus-method cases),
-// and the required-modifier check lives in the plugin (candy/plugin-wl/methods_test.go's
-// TestCheckRequiredModifiers). The box-mode skip stays covered by
-// TestLiveVerb_SkipsUnderBoxMode above.
-
-// --- Check.Kind() classifies every live verb via the generic plugin envelope ---
-
+// Check names are the actual reserved verb key, not the retired generic
+// "plugin" envelope. Exercise encoding and the compiled adapter dispatch;
+// plugin-specific method behavior is tested in the owning candy.
 func TestCheckKind_NewVerbsDispatched(t *testing.T) {
 	cases := []struct {
-		name string
-		c    spec.Op
-		verb string
+		word  string
+		input map[string]any
 	}{
-		{"cdp", spec.Op{Plugin: "cdp", PluginInput: map[string]any{"method": "status"}}, "plugin"},
-		{"wl", spec.Op{Plugin: "wl", PluginInput: map[string]any{"method": "screenshot", "artifact": "/tmp/x"}}, "plugin"},
-		{"dbus", spec.Op{Plugin: "dbus", PluginInput: map[string]any{"method": "list"}}, "plugin"},
-		{"vnc", spec.Op{Plugin: "vnc", PluginInput: map[string]any{"method": "status"}}, "plugin"},
-		{"record", spec.Op{Plugin: "record", PluginInput: map[string]any{"method": "list"}}, "plugin"},
-		{"spice", spec.Op{Plugin: "spice", PluginInput: map[string]any{"method": "status"}}, "plugin"},
-		{"libvirt", spec.Op{Plugin: "libvirt", PluginInput: map[string]any{"method": "info"}}, "plugin"},
+		{"cdp", map[string]any{"method": "status"}},
+		{"wl", map[string]any{"method": "screenshot", "artifact": "/tmp/x"}},
+		{"dbus", map[string]any{"method": "list"}},
+		{"vnc", map[string]any{"method": "status"}},
+		{"record", map[string]any{"method": "list"}},
+		{"spice", map[string]any{"method": "status"}},
+		{"libvirt", map[string]any{"method": "info"}},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := tc.c.Kind()
+		t.Run(tc.word, func(t *testing.T) {
+			const phase = "deployment"
+			src := spec.Step{Check: "observe " + tc.word, Phase: phase, Verb: tc.word, Input: tc.input}
+			wire, err := json.Marshal(src)
 			if err != nil {
-				t.Fatalf("Kind() error: %v", err)
+				t.Fatal(err)
 			}
-			if got != tc.verb {
-				t.Errorf("expected verb %q, got %q", tc.verb, got)
+			var row map[string]json.RawMessage
+			if err := json.Unmarshal(wire, &row); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := row[tc.word]; !ok || row["plugin"] != nil || row["plugin_input"] != nil {
+				t.Fatalf("check verb did not encode as one typed key: %s", wire)
+			}
+			var step spec.Step
+			if err := json.Unmarshal(wire, &step); err != nil {
+				t.Fatal(err)
+			}
+
+			exec := &fakeExecutor{}
+			useCheckDispatchRegistry(t, kitVerbAdapter{kv: typedDispatchTestVerb{
+				word: tc.word,
+				run: func(cc spec.CheckContext, got *spec.Step) spec.CheckOutput {
+					kind, err := got.StepKind()
+					if got != &step || err != nil || kind != spec.KwCheck || got.Verb != tc.word ||
+						got.CheckPhase() != phase || !reflect.DeepEqual(got.Input, tc.input) || cc.Exec() != exec {
+						t.Fatalf("adapter lost check, verb input, phase, or host context: %+v", got)
+					}
+					return spec.CheckOutput{Stdout: "observation"}
+				},
+			}})
+			r := hostVerbResolverFor(exec, spec.CheckModeLive)
+			out, ok, err := r.RunVerb(context.Background(), &step)
+			if err != nil || !ok || out.ExitStatus != 0 || out.Stdout != "observation" {
+				t.Fatalf("dispatch = %+v, %t, %v", out, ok, err)
 			}
 		})
 	}
 }
-
-// TestShortNameMatchesRef tests kit's unexported shortNameMatchesRef in
-// sdk/kit/local_image_test.go.
-
-// TestPosKubeRaw_JsonFlagThreaded does not exist: posKubeRaw (the `charly check kube raw` argv
-// builder) is candy/plugin-kube's, with the rest of the kube verb. The `json: true` step modifier is read
-// directly off the Op by candy/plugin-kube's runRaw (op.JSON → the full JSON List
-// document vs the `<namespace>/<name>` line form).

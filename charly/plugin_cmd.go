@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/opencharly/spec/transport"
@@ -10,24 +11,21 @@ import (
 // server/relay plumbing the registry spawns. Users never type it; the normal
 // verbs (charly check, charly deploy add, …) drive it invisibly.
 type PluginInternalCmd struct {
-	Serve PluginServeCmd `cmd:"" help:"serve the in-process providers over go-plugin gRPC (internal)"`
+	Serve PluginServeCmd `cmd:"" help:"serve the host service over the Unix-socket gRPC transport (internal)"`
 	List  PluginListCmd  `cmd:"" help:"list the registered providers and their capabilities"`
 }
 
-// PluginServeCmd exposes this charly instance's in-proc providerRegistry over
-// go-plugin gRPC. Used out-of-process for crash isolation and as the in-venue
-// server the ExecutorTransport reattaches to. transport.Serve writes the handshake to
-// stdout and blocks serving; the host reaps it via client.Kill (the gRPC Shutdown
-// RPC), and transport.Serve's parent-death watch self-terminates this process if the
-// host dies without reaping (the orphan backstop).
+// PluginServeCmd serves the host service on CHARLY_PLUGIN_SOCKET over the one Charly service
+// (D-PROTO-1, D-PROTO-2); transport.Serve blocks serving and its parent-death watch
+// self-terminates this process if the host dies without reaping.
 type PluginServeCmd struct{}
 
 func (c *PluginServeCmd) Run() error {
-	if err := loadBuiltinPluginUnits(); err != nil {
-		return fmt.Errorf("__plugin serve: builtin schema gate: %w", err)
+	srv := coreHostServer()
+	if srv == nil {
+		return errors.New("__plugin serve: the host service is unavailable")
 	}
-	set := newServedSet(CharlyVersion(), providerRegistry.allServedUnits())
-	transport.Serve(&providerGRPCServer{set: set}, &metaGRPCServer{set: set})
+	transport.Serve(srv)
 	return nil
 }
 

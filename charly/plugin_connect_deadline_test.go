@@ -4,9 +4,9 @@ package main
 //
 // The defect was an UNBOUNDED wait, so the tests are written to fail on the wait, not merely on an
 // error string: a plugin that never becomes ready must return a NAMED error within the bound, and
-// the end-to-end fixture is the EXACT shape the issue reproduced — a plugin child that completes
-// the go-plugin handshake and then never answers Describe, where the pre-fix call was measured
-// still parked after 60s (TestConnectPluginReady_BoundsAStuckDescribe).
+// the end-to-end fixture is the EXACT shape the issue reproduced — a plugin child that binds its
+// CHARLY_PLUGIN_SOCKET and then never answers Describe, where the pre-fix call was measured
+// parked (TestConnectPluginReady_BoundsAStuckDescribe).
 
 import (
 	"context"
@@ -64,20 +64,28 @@ func TestLocalTransport_ReadyTimeoutDefaultsToTheReadyBound(t *testing.T) {
 }
 
 // TestConnectPluginReady_BoundsAStuckDescribe is THE charly#588 regression. The fixture child
-// completes the go-plugin handshake — so go-plugin's own StartTimeout is satisfied — and then never
-// answers Describe, which is precisely the state the issue found: host parked, child alive and idle,
-// no error, no summary.yml. Before the fix this call was still parked after 60s; now it fails FAST,
-// naming the plugin, its source, the phase and the bound.
+// binds its CHARLY_PLUGIN_SOCKET and then never answers Describe, which is precisely the state the
+// issue found: host parked, child alive and idle, no error, no summary.yml. Before the fix this
+// call was still parked; now it fails FAST, naming the plugin, its source, the phase and the
+// bound.
+func stuckPluginTransport(bound time.Duration) *LocalTransport {
+	// The host starts a plugin with an empty environment (D-PROTO-2), so the wrapper sets the
+	// helper marker and the test binary's pinned build cache itself.
+	script := "GOCACHE=\"$1\"; export GOCACHE; " +
+		stuckPluginChildEnv + "=stuck-describe; export " + stuckPluginChildEnv + "; " +
+		"exec \"$0\" -test.run=TestConnectDeadlineHelperStuckPluginChild"
+	return &LocalTransport{
+		BinPath:      "/bin/sh",
+		Args:         []string{"-c", script, os.Args[0], os.Getenv("GOCACHE")},
+		ReadyTimeout: bound,
+	}
+}
+
 func TestConnectPluginReady_BoundsAStuckDescribe(t *testing.T) {
-	t.Setenv(stuckPluginChildEnv, "stuck-describe")
 	const bound = 5 * time.Second
 	start := time.Now()
 	unit, closer, err := connectPluginReady(
-		&LocalTransport{
-			BinPath:      os.Args[0],
-			Args:         []string{"-test.run=TestConnectDeadlineHelperStuckPluginChild"},
-			ReadyTimeout: bound,
-		},
+		stuckPluginTransport(bound),
 		"plugin-kube", "github.com/opencharly/plugin-kube")
 	elapsed := time.Since(start)
 	if err == nil {
@@ -100,15 +108,41 @@ func TestConnectPluginReady_BoundsAStuckDescribe(t *testing.T) {
 			t.Errorf("error %q does not contain %q — the next occurrence would not be diagnosable from the log alone", err, want)
 		}
 	}
-	// The measured window spans the child's spawn and go-plugin handshake as well as the
+	// The measured window spans the child's spawn and socket connect as well as the
 	// readiness read the bound covers, and a loaded runner legitimately stretches that
 	// prefix; the deadline error above is the mechanism's proof. The ceiling stays a real
 	// one — it catches a call that parks instead of returning — with a margin for the work
-	// outside the bound's scope. The margin is sized above a slow spawn/handshake and far
-	// below a park.
+	// outside the bound's scope.
 	const loadMargin = 2 * time.Minute
 	if elapsed > bound+loadMargin {
 		t.Errorf("the bound took %s to return; want the readiness read bounded at %s plus at most a slow spawn/handshake", elapsed, bound)
+	}
+}
+
+// TestConnectPluginReady_StartWaitIsNotBoundedByReadyTimeout proves a slow spawn is bounded by
+// the resolved readiness start bound, not the short describe readiness bound (the CI regression on
+// head 346d5e79: a loaded runner took >5s to exec the child, and the socket wait wrongly failed in
+// the start phase). The wrapper delays one second before serving; the describe read still uses the
+// 300ms ReadyTimeout and reports the describe phase.
+func TestConnectPluginReady_StartWaitIsNotBoundedByReadyTimeout(t *testing.T) {
+	const readBound = 300 * time.Millisecond
+	script := "sleep 1; GOCACHE=\"$1\"; export GOCACHE; " +
+		stuckPluginChildEnv + "=stuck-describe; export " + stuckPluginChildEnv + "; " +
+		"exec \"$0\" -test.run=TestConnectDeadlineHelperStuckPluginChild"
+	start := time.Now()
+	_, _, err := connectPluginReady(&LocalTransport{
+		BinPath:      "/bin/sh",
+		Args:         []string{"-c", script, os.Args[0], os.Getenv("GOCACHE")},
+		ReadyTimeout: readBound,
+	}, "plugin-kube", "github.com/opencharly/plugin-kube")
+	if err == nil {
+		t.Fatal("a stuck Describe returned no error")
+	}
+	if !strings.Contains(err.Error(), "describe phase") {
+		t.Fatalf("err = %v, want a describe-phase failure (the 1s spawn must not consume the %s describe bound)", err, readBound)
+	}
+	if elapsed := time.Since(start); elapsed < time.Second {
+		t.Fatalf("connect returned after %s, before the 1s delayed child could serve", elapsed)
 	}
 }
 
@@ -116,7 +150,6 @@ func TestConnectPluginReady_BoundsAStuckDescribe(t *testing.T) {
 // caller's context instead of replacing it: a caller that cancels must abort the readiness read
 // immediately, and the bound must not then claim the timeout as its own.
 func TestConnectPluginReady_HonorsACallerCancellation(t *testing.T) {
-	t.Setenv(stuckPluginChildEnv, "stuck-describe")
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		time.Sleep(300 * time.Millisecond)
@@ -124,11 +157,7 @@ func TestConnectPluginReady_HonorsACallerCancellation(t *testing.T) {
 	}()
 	defer cancel()
 	start := time.Now()
-	_, _, err := (&LocalTransport{
-		BinPath:      os.Args[0],
-		Args:         []string{"-test.run=TestConnectDeadlineHelperStuckPluginChild"},
-		ReadyTimeout: 30 * time.Second, // far longer than the cancellation, so only the cancel can end it
-	}).Connect(ctx)
+	_, _, err := stuckPluginTransport(30 * time.Second).Connect(ctx)
 	elapsed := time.Since(start)
 	if err == nil {
 		t.Fatal("a cancelled connect returned no error")
@@ -267,24 +296,21 @@ func TestPluginConnectCallSitesCarryNoBackgroundContext(t *testing.T) {
 	}
 }
 
-// TestConnectDeadlineHelperStuckPluginChild is the fixture child: it serves the real go-plugin wire
-// (so the parent's handshake succeeds) and its Describe NEVER answers. It is skipped unless the
+// TestConnectDeadlineHelperStuckPluginChild is the fixture child: it serves the real Charly
+// service on CHARLY_PLUGIN_SOCKET and its Describe NEVER answers. It is skipped unless the
 // parent re-execs this same test binary with stuckPluginChildEnv set — the standard helper-process
 // pattern, which keeps the fixture hermetic (no external binary, no network).
 func TestConnectDeadlineHelperStuckPluginChild(t *testing.T) {
 	if os.Getenv(stuckPluginChildEnv) != "stuck-describe" {
 		t.Skip("helper process for the charly#588 connect-deadline tests")
 	}
-	transport.Serve(&stuckDescribeProvider{}, &stuckDescribeMeta{})
+	transport.Serve(&stuckDescribeServer{})
 }
 
-type stuckDescribeMeta struct {
-	pb.UnimplementedPluginMetaServer
-}
+// stuckDescribeServer serves the one Charly service with a Describe that never answers: the
+// stuck-plugin shape charly#588 hung on (host parked, child idle, no error). Handling the request
+// on a goroutine that never returns leaves the gRPC connection healthy and the RPC unanswered —
+// the wait only a deadline can end.
+type stuckDescribeServer struct{ pb.UnimplementedCharlyServer }
 
-// Describe never answers: the stuck-plugin shape charly#588 hung on (host parked, child idle, no
-// error). Handling the request on a goroutine that never returns leaves the gRPC connection healthy
-// and the RPC unanswered — the wait only a deadline can end.
-func (*stuckDescribeMeta) Describe(context.Context, *pb.Empty) (*pb.Capabilities, error) { select {} }
-
-type stuckDescribeProvider struct{ pb.UnimplementedProviderServer }
+func (*stuckDescribeServer) Describe(context.Context, *pb.Empty) (*pb.Capabilities, error) { select {} }

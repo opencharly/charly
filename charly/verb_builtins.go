@@ -53,6 +53,6 @@ import (
 type pluginVerb struct{ builtinVerbBase }
 
 func (pluginVerb) Reserved() string { return "plugin" }
-func (pluginVerb) RunVerb(ctx context.Context, h *hostVerbResolver, op *spec.Op) spec.CheckResult {
-	return h.runPluginVerb(ctx, op)
+func (pluginVerb) RunVerb(ctx context.Context, h *hostVerbResolver, step *spec.Step) spec.CheckResult {
+	return h.runPluginVerb(ctx, step)
 }

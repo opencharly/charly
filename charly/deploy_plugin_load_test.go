@@ -80,31 +80,3 @@ func TestResolveDeployNodeByPath(t *testing.T) {
 		}
 	}
 }
-
-// TestDeploySubstrateCanonicalRef proves the substrate→canonical-plugin-candy mapping
-// ensureDeployProviderConnected uses to connect an externalized substrate word on demand (the
-// project-scan leg of connectPluginByWordRef). A non-externalized substrate has NO ref. The ref
-// and the set are BOTH projections of the generated index — there is no bijection gate — so this
-// test is the in-tree consistency check between them: both read the ONE
-// class-agnostic lookup (canonicalProviderRef).
-func TestDeploySubstrateCanonicalRef(t *testing.T) {
-	want := map[string]string{
-		"vm":         "@github.com/opencharly/plugin-deploy-vm/candy/plugin-deploy-vm",
-		"pod":        "@github.com/opencharly/plugin-deploy-pod/candy/plugin-deploy-pod",
-		"local":      "@github.com/opencharly/plugin-deploy-local/candy/plugin-deploy-local",
-		"kubernetes": "@github.com/opencharly/plugin-kube/candy/plugin-kube",
-	}
-	for word, exp := range want {
-		got := canonicalProviderRef(ClassDeployTarget, word, "", "")
-		if got != exp {
-			t.Errorf("canonicalProviderRef(deploy, %q) = %q, want %q", word, got, exp)
-		}
-	}
-	// Every externalized substrate MUST have a plugin ref (else a submodule can't discover
-	// it) — the two are projections of the SAME index, so their domains must coincide.
-	for word := range externalizedDeploySubstrates {
-		if canonicalProviderRef(ClassDeployTarget, word, "", "") == "" {
-			t.Errorf("externalized substrate %q has no plugin-candy ref", word)
-		}
-	}
-}

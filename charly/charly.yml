@@ -18,26 +18,6 @@ providers:
     deploy: []
     step: []
     builder: []
-# verb_primaries — the compiled-in PLATFORM-verb scalar-sugar primaries (verb word ->
-# PRIMARY input field), the DATA replacement for the deleted frozen 11-entry table
-# (parser consolidation F2.6). The 11 live-container verbs are served OUT-OF-PROCESS, so
-# their served ProvidedCapability.Primary cannot be read from a compiled-in unit at init —
-# THIS embedded declaration carries them, and init() seeds the parse-time desugar table
-# from it (parse-time determinism preserved BY DATA; node_desugar_test.go asserts the
-# parity). A connected plugin re-registers the same value; a NEW external verb declares its
-# primary in its candy manifest's plugin.primary map (prescanned pre-parse) instead.
-verb_primaries:
-    cdp: method
-    wl: method
-    dbus: method
-    vnc: method
-    mcp: method
-    record: method
-    spice: method
-    libvirt: method
-    kube: method
-
-
 # compiled_plugins — the plugin CANDIES compiled INTO this charly binary (in-proc
 # placement). Read by the pluginsgen generator (charly/internal/pluginsgen, run by
 # `scripts/bootstrap-charly.sh` before `go build`) to emit charly/plugins_generated.go (one
@@ -49,69 +29,17 @@ verb_primaries:
 # (the coexist path). "which plugins are in the binary" is a normal candy-inclusion
 # choice; a consumer overrides it by pointing pluginsgen at its own charly.yml.
 compiled_plugins:
+    - plugin-init
+    - plugin-loader
+    - plugin-builder
+    - plugin-sidecar
+    - plugin-candy-kind
+    - plugin-distro
+    - plugin-harness-kind
+    - plugin-process
+    - plugin-resource
     - plugin-example
     - plugin-example-external
-    - plugin-example-command
-    - plugin-example-bootstrap
-    - plugin-egress
-    - plugin-k8sgen
-    - plugin-gpu
-    - plugin-preempt
-    - plugin-enc
-    - plugin-port
-    - plugin-process
-    - plugin-interface
-    - plugin-addr
-    - plugin-dns
-    - plugin-examplerunverb
-    - plugin-matching
-    - plugin-http
-    - plugin-kernel-param
-    - plugin-mount
-    - plugin-user
-    - plugin-unix-group
-    - plugin-file
-    - plugin-command
-    - plugin-service
-    - plugin-package
-    - plugin-init
-    - plugin-agent
-    - plugin-agent-pi
-    - plugin-builder
-    - plugin-distro
-    - plugin-resource
-    - plugin-sidecar
-    - plugin-substrate
-    - plugin-candy-kind
-    - plugin-harness-kind
-    - plugin-build
-    - plugin-installstep
-    - plugin-tunnel
-    - plugin-tmux
-    - plugin-migrate
-    - plugin-ssh
-    - plugin-cmd
-    - plugin-clean
-    - plugin-settings
-    - plugin-loader
-    - plugin-refs
-    - plugin-candy
-    - plugin-cache
-    - plugin-doctor
-    - plugin-feature
-    - plugin-vm
-    - plugin-fleet
-    - plugin-pod
-    - plugin-alias
-    - plugin-box
-    - plugin-authoring
-    - plugin-oci
-    - plugin-status
-    - plugin-check
-    - plugin-task
-    - plugin-agentteams
-    - plugin-dsh
-    - plugin-ollama
 # context_ignore_baseline — the built-in build-context ignore patterns (VCS/binary
 # excludes + cache-hygiene globs), formerly the Go var baselineContextIgnore. Read by
 # generate.go to emit .containerignore / .dockerignore; a project's
@@ -1227,11 +1155,7 @@ ubuntu:
             install_cmd: ""
             package: []
             cache_mount: []
-        base_user:
-            name: ubuntu
-            uid: 1000
-            gid: 1000
-            home: /home/ubuntu
+        base_user: ubuntu
         debootstrap:
             suite: resolute
             mirror: http://archive.ubuntu.com/ubuntu
@@ -1296,50 +1220,22 @@ supervisord:
         service_schema:
             supports_packaged: false
             service_template: |
-                {{- if eq .Kind "eventlistener" -}}
-                [eventlistener:{{.Name}}]
+                {{- if eq .Restart "no" -}}
+                [program:{{.Name}}]
+                command={{.Exec}}
+                autostart=true
+                autorestart={{supervisordRestart .Restart}}
                 {{- else -}}
                 [program:{{.Name}}]
-                {{- end}}
-                {{- $wait := waitForScript .WaitFor}}
-                {{- if $wait}}
-                command=/bin/sh -c '{{$wait}}; exec {{.Exec}}'
-                {{- else}}
                 command={{.Exec}}
-                {{- end}}
-                {{- if eq .Kind "eventlistener" -}}
-                {{- if .Events}}
-                events={{.Events}}
-                {{- end -}}
-                {{- end}}
-                {{- if .AutoStart}}
-                autostart={{if derefBool .AutoStart}}true{{else}}false{{end}}
-                {{- else if not (eq .Kind "eventlistener")}}
                 autostart=true
-                {{- end}}
-                {{- if not (eq .Kind "eventlistener")}}
-                autorestart={{if eq .Restart "no"}}false{{else}}true{{end}}
-                {{- end}}
-                {{- if .StartRetries}}
-                startretries={{.StartRetries}}
-                {{- end}}
-                {{- if .StartSecs}}
-                startsecs={{.StartSecs}}
-                {{- end}}
-                {{- if .ExitCodes}}
-                exitcodes={{.ExitCodes}}
-                {{- end}}
-                {{- if .StopSignal}}
-                stopsignal={{.StopSignal}}
+                autorestart={{supervisordRestart .Restart}}
                 {{- end}}
                 {{- if .StopTimeout}}
                 stopwaitsecs={{.StopTimeout}}
                 {{- end}}
-                {{- if .Priority}}
-                priority={{.Priority}}
-                {{- end}}
-                {{- if .WorkingDirectory}}
-                directory={{.WorkingDirectory}}
+                {{- if .WorkingDir}}
+                directory={{.WorkingDir}}
                 {{- end}}
                 {{- if .User}}
                 user={{.User}}
@@ -1347,14 +1243,7 @@ supervisord:
                 {{- if .EnvList}}
                 environment={{range $i, $kv := .EnvList}}{{if $i}},{{end}}{{$kv.Key}}="{{$kv.Value}}"{{end}}
                 {{- end}}
-                stdout_logfile={{supervisordLog .Stdout}}
-                stdout_logfile_maxbytes={{supervisordLogMaxbytes .Stdout}}
-                {{- if not (eq .Kind "eventlistener")}}
                 redirect_stderr=true
-                {{- else}}
-                stderr_logfile=/dev/fd/2
-                stderr_logfile_maxbytes=0
-                {{- end}}
 
 systemd:
     init:
@@ -1430,62 +1319,28 @@ systemd:
                 {{- range .After}}
                 After={{.}}
                 {{- end}}
-                {{- range .Before}}
-                Before={{.}}
-                {{- end}}
 
                 [Service]
-                {{- if .Type}}
-                Type={{.Type}}
-                {{- else}}
                 Type=simple
-                {{- end}}
-                {{- $wait := waitForScript .WaitFor}}
-                {{- if $wait}}
-                ExecStartPre=/bin/sh -c '{{$wait}}'
-                {{- end}}
-                {{- range .ExecStartPre}}
-                ExecStartPre={{.}}
-                {{- end}}
                 ExecStart={{.Exec}}
-                {{- range .ExecStartPost}}
-                ExecStartPost={{.}}
-                {{- end}}
-                {{- if eq .Restart "no"}}
-                Restart=no
-                {{- else if eq .Restart "on-failure"}}
-                Restart=on-failure
-                {{- else}}
-                Restart=always
-                {{- end}}
+                Restart={{systemdRestart .Restart}}
                 {{- if .StopTimeout}}
                 TimeoutStopSec={{.StopTimeout}}
                 {{- end}}
                 {{- if .User}}
                 User={{.User}}
                 {{- end}}
-                {{- if .WorkingDirectory}}
-                WorkingDirectory={{.WorkingDirectory}}
+                {{- if .WorkingDir}}
+                WorkingDirectory={{.WorkingDir}}
                 {{- end}}
                 {{- if .EnvList}}
                 {{- range .EnvList}}
                 Environment="{{.Key}}={{.Value}}"
                 {{- end}}
                 {{- end}}
-                {{- if .Stdout}}
-                StandardOutput={{systemdStdout .Stdout}}
-                StandardError={{systemdStdout .Stdout}}
-                {{- end}}
-                {{- range initDirectives .UnitOptions "systemd"}}
-                {{.Key}}={{.Value}}
-                {{- end}}
 
                 [Install]
-                {{- if .WantedBy}}
-                {{- range .WantedBy}}
-                WantedBy={{.}}
-                {{- end}}
-                {{- else if eq .Scope "user"}}
+                {{- if eq .Scope "user"}}
                 WantedBy=default.target
                 {{- else}}
                 WantedBy=multi-user.target

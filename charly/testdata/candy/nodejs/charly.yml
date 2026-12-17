@@ -1,5 +1,5 @@
 nodejs:
-    candy:
-        package:
-            - nodejs
-            - npm
+    description: Test fixture candy.
+    package:
+        - nodejs
+        - npm

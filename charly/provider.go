@@ -8,32 +8,25 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// Provider is the ONE extension abstraction. Every reserved word — every kind,
-// every verb, and the deploy-target / step / builder classes — is served by a
-// Provider, which may be IN-PROCESS (a built-in, registered from init() wrapping
-// today's handler funcs) or OUT-OF-PROCESS (a plugin, served over go-plugin gRPC).
-// The registry, the bijection gate, and every call site treat both identically —
-// the transport is invisible above the registry (see registry.go).
+// Provider is the ONE extension abstraction. Every role word of DESIGN §4.2 — kind,
+// verb, subcommand, type, api and host — is served by a Provider, which may be
+// IN-PROCESS (a compiled-in plugin) or OUT-OF-PROCESS (a plugin served over the one
+// Charly method-table service). The registry and every call site treat both
+// identically — the transport is invisible above the registry (see registry.go).
 //
-// The unified shape mirrors the CUE-single-source model: a reserved word maps to
-// a handler taking CUE-generated params. `Invoke` is the wire-aligned form (it is
-// exactly the proto Provider.Invoke envelope), so an out-of-proc plugin and an
-// in-proc built-in are the same shape. Built-ins MAY additionally satisfy a typed
-// fast-path adapter per class so an in-proc call skips JSON (added per class as
-// the switch cutovers C1–C5 migrate each handler).
+// `Invoke` is core's internal call into a Provider; provider_rows.go sends the
+// matching typed method-table row (D-ROLE-2).
 type Provider interface {
 	// Reserved is the reserved word this provider serves ("exampleprobe","cdp",
 	// "box","local","pixi"). It is the registry key within the provider's Class.
 	Reserved() string
-	// Class is which extension family the reserved word belongs to. A word may
-	// exist in two classes (e.g. "kubernetes" is both a kind and a verb), so the registry
-	// keys on (Class, Reserved), never Reserved alone.
+	// Class is the DESIGN §4.2 role the reserved word belongs to. A word may exist in two
+	// roles (e.g. "kubernetes" is both a kind and a verb), so the registry keys on
+	// (Class, Reserved), never Reserved alone.
 	Class() ProviderClass
-	// Invoke runs one operation. op.Op selects the operation for the class
-	// (run/load/validate/emit/render/resolve); op.Params carries the CUE-typed
-	// params; op.Env carries the serializable invocation context. The returned
-	// Result.JSON is the class-appropriate payload (a CheckResult for a verb, an
-	// InstallPlan for a deploy, Diagnostics for a kind validate, …).
+	// Invoke runs one operation. op.Op names the method-table row or a charly-internal
+	// selector; op.Params carries the row's payload JSON. Result.JSON is the reply's
+	// payload JSON.
 	Invoke(ctx context.Context, op *Operation) (*Result, error)
 }
 
@@ -42,59 +35,25 @@ type Provider interface {
 type ProviderClass string
 
 const (
-	ClassKind         ProviderClass = "kind"
-	ClassVerb         ProviderClass = "verb"
-	ClassDeployTarget ProviderClass = "deploy"
-	ClassStep         ProviderClass = "step"
-	ClassBuilder      ProviderClass = "builder"
-	ClassCommand      ProviderClass = "command"
-	// ClassBuild serves the BUILD-ENGINE DISPATCH words (build:box, build:generate): a
-	// compiled-in plugin whose Invoke calls back the F10 HostBuild seam so the image-build /
-	// generate engine runs host-side in-proc (the engine is I/O-bound with unexported state +
-	// a huge blast radius, so it STAYS core — only a wire envelope crosses). See candy/plugin-build.
-	ClassBuild ProviderClass = "build"
-	// ClassLoader serves the unified-config PARSE (the single word "loader"): a compiled-in
-	// plugin whose ops.OpLoad parses the project (file read → import resolution → the #NodeDoc CUE
-	// gate → reserved-word node decomposition → discover walk) into a generic, sdk-expressible
-	// ParsedProject the host MATERIALIZES into the typed *spec.UnifiedFile. Registered at init()
-	// before the first LoadUnified call — no bootstrap cycle (the registry seed reads the
-	// embedded providers: manifest via a plain yaml.Unmarshal, never LoadUnified). See
-	// candy/plugin-loader (P6).
-	ClassLoader ProviderClass = "loader"
-	// ClassRefs serves the remote-repo FETCH BACKEND (the single word "refs"): a compiled-in
-	// plugin implementing kit.RefsDownloader, whose Download turns a (repoPath, version) into a
-	// populated local cache tree. The host dispatches every cache-miss remote-candy fetch through
-	// the registered downloader, so an alternative refs plugin (OCI/S3) can swap the backend. The
-	// host keeps the fetch orchestration (override/cache/migrate). See candy/plugin-refs (P7).
-	ClassRefs ProviderClass = "refs"
-	// ClassEngine serves the container-engine PROVIDER family (engine:podman, engine:docker
-	// compiled-in; engine:containerd out-of-process). Each provider answers the engine op envelope
-	// (spec/schema/engine.cue): describe/binary/gpu_args/start_plan/unit_emit/network_ensure.
-	// The op BODIES are pure and live once in spec/container.InvokeEngineOp, so a compiled-in
-	// provider and an out-of-process plugin serve identical behavior. Compiled-in for the same
-	// bootstrap reasoning as ClassLoader/ClassRefs (the engine is needed early). The host
-	// consumes it through hostEngineBinary (the overlay base-image probe).
-	ClassEngine ProviderClass = "engine"
-	// ClassAgentRuntime is a structured agent-session runtime (Pi, a terminal
-	// adapter, or another implementation). Core resolves this class generically.
-	ClassAgentRuntime ProviderClass = "agent-runtime"
-	// ClassTerminal is an application-neutral terminal process capability. tmux
-	// is the first provider word, not a core transport special case.
-	ClassTerminal ProviderClass = "terminal"
+	// The six role words of DESIGN §4.2 (_role): every registry key is one of these roles.
+	ClassKind    ProviderClass = "kind"
+	ClassVerb    ProviderClass = "verb"
+	ClassCommand ProviderClass = "subcommand"
+	ClassType    ProviderClass = "type"
+	ClassAPI     ProviderClass = "api"
+	ClassHost    ProviderClass = "host"
 )
 
-// providerClasses is the closed set, used by the loader to validate a plugin's
-// `provides:` entries and by the bijection gate. DERIVED from spec.ProviderClasses — the ONE
-// CUE-owned provider-class vocabulary (#ProviderClassNames, spec/schema/candy.cue) — instead of
-// a hand-maintained map (F4.2 parser consolidation). The typed constants above stay as the
-// kernel's Go API; this membership set is what actually gates.
-var providerClasses = func() map[ProviderClass]bool {
-	m := make(map[ProviderClass]bool, len(spec.ProviderClasses))
-	for _, c := range spec.ProviderClasses {
-		m[ProviderClass(c)] = true
-	}
-	return m
-}()
+// providerClasses is the closed set of DESIGN §4.2 role words (D-ROLE-6): a plugin's
+// `provides:` entry and every registry key carry one of these roles.
+var providerClasses = map[ProviderClass]bool{
+	ClassKind:    true,
+	ClassVerb:    true,
+	ClassCommand: true,
+	ClassType:    true,
+	ClassAPI:     true,
+	ClassHost:    true,
+}
 
 // splitCapability parses a capability IDENTITY string "<class>:<word>[:<parent>]" as
 // authored in a candy's `plugin.providers:` list. The optional THIRD segment exists ONLY
@@ -136,18 +95,19 @@ func providerKey(class ProviderClass, word, parent string) string {
 	return string(class) + ":" + word
 }
 
-// Operation is the uniform invocation envelope (wire-aligned with proto
-// InvokeRequest). Params and Env are JSON so the generated `spec` structs stay
-// the single source of truth — there is no parallel proto type system (R3).
+// Operation is core's internal invocation envelope for a Provider. The provider's row adapter
+// (provider_rows.go) turns it into one typed row of the method-table service (DESIGN §4.2):
+// Params is the operation's payload JSON and Identity the authored node identity a kind row takes
+// (#NodeInput.identity). Op is a charly-internal selector and never crosses the wire.
 type Operation struct {
-	Reserved string          `json:"reserved"` // the reserved word
-	Op       string          `json:"op"`       // operation selector for the word's class
-	Params   json.RawMessage `json:"params"`   // CUE-typed params (Op for verbs/steps; entity for kinds)
-	Env      json.RawMessage `json:"env"`      // snapshotCheckEnv / venue descriptor
+	Reserved string          `json:"reserved"`           // the reserved word
+	Op       string          `json:"op"`                 // internal selector for the operation
+	Params   json.RawMessage `json:"params"`             // operation payload JSON
+	Env      json.RawMessage `json:"env"`                // operation context (unused by the typed rows)
+	Identity string          `json:"identity,omitempty"` // the authored node identity (kind rows)
 }
 
-// Result is the uniform invocation result (wire-aligned with proto InvokeReply /
-// Frame). JSON is the class-appropriate payload, decoded by the call site.
+// Result is a provider call's reply: the row's payload JSON, decoded by the call site.
 type Result struct {
 	JSON json.RawMessage `json:"json"`
 }
@@ -177,14 +137,10 @@ type PluginUnit struct {
 	Requires []spec.PluginRequirement
 }
 
-// Operation selectors (op.Op) are read directly off github.com/opencharly/spec/ops
-// (ops.OpRun/ops.OpLoad/ops.OpValidate/ops.OpEmit/ops.OpExecute/ops.OpResolve/ops.OpBuild/
-// ops.OpCollectContext/ops.OpReverse) — the SINGLE SOURCE shared with compiled-in / out-of-tree
-// plugin candies, so a kind candy's Invoke can compare req.GetOp() against the same value (R3).
-// This file re-exports NO op constant: every call site in charly/ reads `ops.Op*` directly (the
-// ZERO-ALIASES rule, which TestNoAliasForms_ZeroPackageLevelReexports enforces for both the `var`
-// and `const` re-export forms). OpConfigWrite is not declared here: its consumer,
-// candy/plugin-deploy-pod, uses `sdk.OpConfigWrite`.
+// Operation selectors (Operation.Op) are charly-internal string constants defined in
+// provider_rows.go (`opRun`, `opLoad`, `opValidate`, ...); they never cross the wire —
+// provider_rows.go maps each selector to its method-table row (D-ROLE-2). This file re-exports
+// no op constant (the ZERO-ALIASES rule enforced by TestNoAliasForms_ZeroPackageLevelReexports).
 
 // marshalParams / unmarshalResult are the small helpers the in-proc adapters and
 // the gRPC stubs share so the envelope is built one way (R3).

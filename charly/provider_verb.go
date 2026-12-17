@@ -19,7 +19,7 @@ import (
 // form), so the dispatch only ever deals with in-proc CheckVerbProviders here.
 type CheckVerbProvider interface {
 	Provider
-	RunVerb(ctx context.Context, h *hostVerbResolver, op *spec.Op) spec.CheckResult
+	RunVerb(ctx context.Context, h *hostVerbResolver, step *spec.Step) spec.CheckResult
 }
 
 // The EXTERNAL-CHARLY-VERBS kube/spice/mcp/record/cdp/vnc/dbus/wl/libvirt are
@@ -37,7 +37,7 @@ type CheckVerbProvider interface {
 // implement it; runProvisionAct resolves the verb and type-asserts ProvisionActor —
 // the per-verb act switch is gone (C1b).
 type ProvisionActor interface {
-	RenderProvisionScript(op *spec.Op, distros []string) (string, bool)
+	RenderProvisionScript(op *spec.Step, distros []string) (string, bool)
 }
 
 // stepConstructCtx is the narrow, pre-resolved envelope TypedStepProvider.ConstructStep
@@ -75,25 +75,7 @@ type stepConstructCtx struct {
 type TypedStepProvider interface {
 	Provider
 	LowersTo() spec.StepKind
-	ConstructStep(op *spec.Op, ctx stepConstructCtx) spec.InstallStep
-}
-
-// BuildEmitter is the build-context act half of a verb provider that renders its
-// install timeline as a verbatim Containerfile FRAGMENT via Invoke(ops.OpEmit) — neither
-// a RenderProvisionScript shell string (ProvisionActor) nor a typed InstallStep
-// (TypedStepProvider). The build render (candy/plugin-build's deploykit.EmitTasks) resolves a
-// `plugin:` verb's provider and renders the fragment via InvokeProvider(ops.OpEmit) UNIFORMLY (P8b — a state-provision
-// verb self-declares its act shell via EmitReply.ActScript, so there is no package-main
-// concrete-type branch), placement-agnostic: in-proc for a builtin implementing this
-// interface, over go-plugin gRPC for an external grpcProvider. A builtin verb implementing BuildEmitter therefore
-// also "acts in build/deploy" (opActsInBuildDeploy) even though it is not a ProvisionActor.
-// The EXTERNAL placement of the same plugin is a grpcProvider — the host cannot type-assert
-// across the process boundary, so opActsInBuildDeploy recognizes that placement separately.
-type BuildEmitter interface {
-	Provider
-	// BuildEmits marks the capability — it always returns true; the fragment itself is
-	// produced by Invoke(ops.OpEmit), not here. (A marker method, like LowersTo names a kind.)
-	BuildEmits() bool
+	ConstructStep(op *spec.Step, ctx stepConstructCtx) spec.InstallStep
 }
 
 // builtinVerbBase supplies the in-proc-only Provider half (Class + a stub Invoke)
@@ -105,35 +87,4 @@ type builtinVerbBase struct{}
 func (builtinVerbBase) Class() ProviderClass { return ClassVerb }
 func (builtinVerbBase) Invoke(context.Context, *Operation) (*Result, error) {
 	return nil, fmt.Errorf("built-in verb is in-process only (no out-of-proc Invoke)")
-}
-
-// checkVerbProviderBijection asserts every CUE-declared verb (spec.OpVerbs) has a
-// registered in-proc CheckVerbProvider — the registry generalization of the
-// VerbCatalog⇄spec.OpVerbs gate. Extra ClassVerb providers (out-of-tree plugin
-// verbs, not in spec.OpVerbs) are ALLOWED — a plugin contributes new verbs. Runs
-// at init() alongside the other bijection gates.
-func checkVerbProviderBijection(verbs []string) error {
-	var missing []string
-	for _, v := range verbs {
-		// Pure-install verbs (mkdir/copy/write/link/download/setcap/build) render
-		// ONLY to install steps — runOne never check-dispatches them (it skips an
-		// install verb authored as a check), so they need no CheckVerbProvider.
-		// (`command` is not a check-dispatched installVerb: it is not in spec.OpVerbs, so
-		// this loop does not see it.)
-		if spec.InstallVerbs[v] {
-			continue
-		}
-		p, ok := providerRegistry.resolve(ClassVerb, v)
-		if !ok {
-			missing = append(missing, v)
-			continue
-		}
-		if _, ok := p.(CheckVerbProvider); !ok {
-			missing = append(missing, v+" (registered but not a CheckVerbProvider)")
-		}
-	}
-	if len(missing) > 0 {
-		return fmt.Errorf("reserved-word registry: check-dispatch verbs in spec.OpVerbs with no in-proc CheckVerbProvider: %v", missing)
-	}
-	return nil
 }

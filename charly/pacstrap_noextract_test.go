@@ -8,7 +8,7 @@ import (
 	"testing"
 	"text/template"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // archImagePacmanConf is the shape of the archlinux base image's /etc/pacman.conf that the

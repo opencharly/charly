@@ -173,11 +173,11 @@ func TestCandyCutoverSweep_NoBareMovedRefs(t *testing.T) {
 }
 
 // TestCandyCutoverSweep_AllRemotePinsResolve asserts every @github.com/opencharly/...
-// pin in the tree resolves at its pinned tag via the CANONICAL loader path
-// (requireProjectLoader().EnsureRepoDownloaded → loaderkit.EnsureRepoDownloaded),
-// the same path runtime resolution uses. FAILS on any dangling pin — the
-// double-v-tag bug class. The repo cache makes repeat runs fast; a cold cache
-// downloads each unique repo+tag once.
+// pin in the tree resolves at its pinned tag via the Core Read stage's canonical
+// fetch (coreEnsureRepoDownloaded → loaderkit.EnsureRepoDownloaded), the same path
+// runtime resolution uses. FAILS on any dangling pin — the double-v-tag bug class.
+// The repo cache makes repeat runs fast; a cold cache downloads each unique
+// repo+tag once.
 func TestCandyCutoverSweep_AllRemotePinsResolve(t *testing.T) {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -189,8 +189,6 @@ func TestCandyCutoverSweep_AllRemotePinsResolve(t *testing.T) {
 		t.Skip("no remote pins in tree — cutover not started")
 	}
 
-	ctx := hostInProcCtx()
-	loader := requireProjectLoader()
 	unique := map[string]bool{}
 	var failures []string
 
@@ -229,7 +227,7 @@ func TestCandyCutoverSweep_AllRemotePinsResolve(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := range ch {
-				path, err := loader.EnsureRepoDownloaded(ctx, j.repo, j.version)
+				path, err := coreEnsureRepoDownloaded(j.repo, j.version)
 				mu.Lock()
 				if err != nil {
 					failures = append(failures, fmt.Sprintf("%s: %v", j.pin, err))

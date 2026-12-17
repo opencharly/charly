@@ -1,27 +1,41 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
 
 // TestTerminalAgentCandiesExposeGeneratedProfiles asserts the claude-code/codex terminal
-// profiles + agent_provide wiring survive the candy de-submodule cutover (Phase 4): the in-repo
-// candy dirs are deleted, so the manifests are resolved from the STANDALONE repos via the
-// canonical loader fetch (requireProjectLoader().EnsureRepoDownloaded — the same fetch the
-// runtime scan uses), and parsed with the same parseCandyYAML seam.
+// profile and agent_provide wiring survives parsing in the node form the standalone layer
+// repositories publish: each manifest is parsed with the same parseCandyYAML seam the scan uses.
 func TestTerminalAgentCandiesExposeGeneratedProfiles(t *testing.T) {
 	for _, name := range []string{"claude-code", "codex"} {
-		repo := "layer-" + name
-		tag := "v2026.237.456"
-		if name == "codex" {
-			tag = "v2026.237.556"
-		}
-		dir, err := requireProjectLoader().EnsureRepoDownloaded(hostInProcCtx(), "github.com/opencharly/"+repo, tag)
-		if err != nil {
-			t.Fatalf("%s: fetch %s@%s: %v", name, repo, tag, err)
-		}
+		dir := t.TempDir()
 		manifest := filepath.Join(dir, "charly.yml")
+		body := name + `:
+  description: Terminal agent candy.
+  agent_provide:
+    - provider: tmux
+      protocol_version: 2
+      profiles: [` + name + `]
+      interaction_modes: [terminal]
+      persistence: required
+      semantic_completion: true
+  terminal_profile:
+    ` + name + `:
+      name: ` + name + `
+      entrypoint: [` + name + `]
+      cols: 120
+      rows: 40
+      semantic_adapter: ` + name + `
+      keys: [enter, escape, tab, ctrl-c]
+      persistence: required
+      transcript: both
+`
+		if err := os.WriteFile(manifest, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		candy, _, err := parseCandyYAML(manifest)
 		if err != nil {
 			t.Fatalf("%s: parse %s: %v", name, manifest, err)

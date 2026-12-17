@@ -55,7 +55,7 @@ func resolveCheckRunnerContext(box string, proj projectLoad, cfg *spec.Config) c
 	// (canonicalProviderRef), the SAME lookup every other class uses; harmless for non-VM beds
 	// (loadProjectPlugins build-connects it only if the plan references libvirt), and in a bed
 	// CHARLY_REPO_OVERRIDE resolves the ref to the local superproject under development.
-	if ref := canonicalProviderRef(ClassVerb, "libvirt", "", ""); ref != "" {
+	if ref := canonicalProviderRef(ClassVerb, "libvirt", ""); ref != "" {
 		// A PROVIDER ref resolved for a word — it belongs to no box, so EMPTY scope (an independent
 		// composition the arbiter treats as SILENT). Never a constant label (#739).
 		addCandy = append(addCandy, spec.ExtraCandyRef{Ref: ref})

@@ -9,18 +9,10 @@ import (
 
 // A project's `import:` namespaces resolve to WHOLE PROJECTS — a distro repo, or the local
 // box/<name> submodule the ref maps to — and an imported box's beds author plugin-verb steps
-// exactly like the root file's do. The scalar shorthand (`cstream: status`) desugars at PARSE
-// time, before any provider can connect, from the primary the prescan registers.
+// exactly like the root file's do. The prescan registers the plugin words a project declares
+// at PARSE time, before any provider can connect.
 //
-// The prescan walked the root file and its `discover:` paths and NOT the imports, so a verb
-// used only by an imported box never had its primary registered. The result was an asymmetry
-// that reads as a broken bed when the bed is fine: the SAME manifest validated at exit 0 from
-// its own repo root (where it IS the root file) and failed composed into charly with
-//
-//	parse: node "check-cstream-pod": plan[29] plugin verb "cstream" takes a MAP input
-//	(it declares no primary field for the scalar shorthand)
-//
-// It took `charly box validate` on charly's own main to exit 1.
+// The prescan walks the root file and its `discover:` paths AND the imports.
 func TestPrescan_ImportedProjectManifestIsPrescanned(t *testing.T) {
 	dir := t.TempDir()
 	imported := filepath.Join(dir, "box", "somedistro")
@@ -64,7 +56,7 @@ func TestPrescan_ImportedProjectManifestIsPrescanned(t *testing.T) {
 // The parse reads an imported box from its LOCAL submodule checkout when one exists (a failing
 // box names box/<name>/charly.yml, not a cache dir). The prescan must read the SAME tree: the
 // gitlink and the import pin drift routinely, and prescanning the pinned cache would register
-// primaries from a different manifest than the one whose steps are about to be desugared.
+// words from a different manifest than the one about to be parsed.
 func TestResolveImportedProject_PrefersLocalCheckout(t *testing.T) {
 	dir := t.TempDir()
 	local := filepath.Join(dir, "box", "mydistro")
@@ -117,19 +109,16 @@ func TestPrescan_LocalPathImportWalksItsDiscoverTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	pluginManifest := `plug:
-    candy:
-        description: a fixture plugin candy declaring a command and a kind word.
-        plugin:
-            source: github.com/opencharly/plug/candy/plug
-            providers:
-                - command:` + cmdWord + `
-                - kind:` + kindWord + `
-        plan:
-            - check: command=true
-              id: plug-check
-              context:
-                  - build
-              command: "true"
+    description: a fixture plugin candy declaring a command and a kind word.
+    plugin:
+        source: github.com/opencharly/plug/candy/plug
+        providers:
+            - subcommand:` + cmdWord + `
+            - kind:` + kindWord + `
+    step:
+        - check: command=true
+          id: plug-check
+          command: "true"
 `
 	if err := os.WriteFile(filepath.Join(pluginRepo, "candy", "plug", "charly.yml"), []byte(pluginManifest), 0o644); err != nil {
 		t.Fatal(err)
@@ -192,7 +181,7 @@ func TestPrescan_RepeatedAndCyclicImportsTerminate(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(candyDir, "charly.yml"), []byte(
-			"candy:\n    description: a cycle fixture candy.\n    plugin:\n        providers:\n            - kind:"+providerWord+"\n"), 0o644); err != nil {
+			candyName+":\n    description: a cycle fixture candy.\n    plugin:\n        providers:\n            - kind:"+providerWord+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -264,7 +253,7 @@ func TestPrescan_FlatImportDoesNotAbortTheWalk(t *testing.T) {
 	// A flat sibling file imported by bare name (the per-kind split shape). It carries its
 	// OWN plugin declaration — the word `flatprobe` is reachable ONLY by reading this file.
 	if err := os.WriteFile(filepath.Join(dir, "vm.yml"), []byte(
-		"flat-vm:\n    candy:\n        plugin:\n            providers:\n                - kind:flatprobe\n"), 0o644); err != nil {
+		"flat-vm:\n    description: a flat import fixture candy.\n    plugin:\n        providers:\n            - kind:flatprobe\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// A discovered candy manifest that declares a DIFFERENT external kind word.
@@ -273,7 +262,7 @@ func TestPrescan_FlatImportDoesNotAbortTheWalk(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(candy, "charly.yml"), []byte(
-		"decl:\n    candy:\n        plugin:\n            providers:\n                - kind:prescanprobe\n"), 0o644); err != nil {
+		"decl:\n    description: a discovered fixture candy.\n    plugin:\n        providers:\n            - kind:prescanprobe\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

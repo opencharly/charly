@@ -7,24 +7,12 @@
 // summary.yml for 25+ minutes. The unbounded wait is the readiness READ that follows the handshake:
 // describe() → conn.Meta.Describe(ctx, …) (plugin_grpc.go), a plain gRPC unary call issued on the
 // loader's context, which is context.Background() at every call site — so a plugin child that
-// completes the go-plugin handshake and then never answers leaves that call parked FOREVER.
+// binds its CHARLY_PLUGIN_SOCKET and then never answers leaves that call parked FOREVER.
 //
-// The other legs are already bounded, which is why the bound belongs HERE and not around the whole
-// connect: go-plugin bounds the spawn→handshake leg with StartTimeout (client.go:
-// `timeout := time.After(c.config.StartTimeout)`, set from the resolved readiness
-// per_attempt — plugin_transport.go's localPluginClientConfig), and the build BEFORE the connect is
-// legitimately slow (a cold `go build` of a candy plus its module graph takes minutes), so it must
-// not be bounded by a readiness deadline at all. Reproduced before the fix, and kept as a
-// regression test (plugin_connect_deadline_test.go): LocalTransport.Connect against a child whose
-// Describe never returns was still parked after 60s, while the identical connect under this bound
-// returned in ~the bound with "plugin describe: rpc error: code = DeadlineExceeded".
-//
-// WHY A FIXED CONSTANT AND NOT the resolved readiness per_attempt: the two govern different legs.
-// The per_attempt knob governs the SPAWN leg (go-plugin's StartTimeout), while this constant
-// governs only the post-handshake READ, which is a sub-second operation for a healthy plugin (its
-// schema is a CUE string already in the child's memory) — so raising per_attempt for a heavy
-// roster still moves what it always moved, and the read keeps one bound that only a plugin that
-// is genuinely not answering can reach.
+// The build BEFORE the connect is legitimately slow (a cold `go build` of a candy plus its module
+// graph takes minutes), so it must not be bounded by a readiness deadline at all. The bound here
+// covers the socket connect and Describe read; a stuck child still returns in ~the bound with
+// "readiness read timed out after ...: code = DeadlineExceeded" (plugin_connect_deadline_test.go).
 package main
 
 import (
@@ -32,32 +20,25 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"time"
-
-	plugin "github.com/hashicorp/go-plugin"
 )
 
 const (
-	// pluginReadyTimeout bounds the readiness READ a connect performs after the go-plugin
-	// handshake (describe → the plugin's capability manifest + CUE schema). It exists because
-	// that leg had NO deadline while every other leg did (see the file header): without it a
-	// plugin that accepts the handshake and then never answers parks the host forever. Two
-	// minutes is ~three orders of magnitude above the healthy cost and is the same order as the
-	// default readiness per_attempt, so a healthy plugin cannot fail here — the bound
-	// only ever fires on a plugin that is genuinely not answering.
+	// pluginReadyTimeout bounds the readiness READ a connect performs (describe → the plugin's
+	// capability manifest + CUE schema). Two minutes is ~three orders of magnitude above the
+	// healthy cost, so it only ever fires on a plugin that is genuinely not answering.
 	pluginReadyTimeout = 2 * time.Minute
 
-	// pluginTeardownGrace bounds EACH half of a failed connect's teardown: the graceful
-	// Client.Kill() attempt and, for a peer that never answered it, the force reap.
+	// pluginTeardownGrace bounds EACH half of a teardown: the shutdown RPC / SIGTERM wait and
+	// the forced SIGKILL reap.
 	pluginTeardownGrace = 5 * time.Second
 )
 
 // pluginConnectPhaseError records WHICH phase of a connect a failure came from, so a bounded
 // connect can name the wait that never finished (charly#588 ask #2: identify the culprit from the
-// log alone). The phases are the legs of connectAndDescribe: "start/handshake" (go-plugin spawn +
-// handshake), "dispense", "describe" (the readiness READ this file bounds), and "protocol-gate"
-// (buildUnit's version check).
+// log alone). The phases are the legs of connectAndDescribe: "start" (spawn and socket
+// connect), "describe" (the readiness READ this file bounds), and "protocol-gate" (the unit
+// gate).
 type pluginConnectPhaseError struct {
 	phase string
 	err   error
@@ -112,7 +93,12 @@ func connectPluginReady(t PluginTransport, name, source string) (*PluginUnit, io
 // carries one (LocalTransport.readyTimeout), else the package default. The error names the bound
 // that ACTUALLY applied, so an overridden transport (the regression tests, or a future caller with
 // a tighter bound) is reported truthfully instead of being described with the default.
-func pluginConnectBound(t PluginTransport) time.Duration {
+func pluginConnectBound(t PluginTransport, phase string) time.Duration {
+	if phase == "start" {
+		if b, ok := t.(interface{ startTimeout() time.Duration }); ok {
+			return b.startTimeout()
+		}
+	}
 	if b, ok := t.(interface{ readyTimeout() time.Duration }); ok {
 		return b.readyTimeout()
 	}
@@ -126,27 +112,9 @@ func pluginConnectError(t PluginTransport, name, source string, err error) error
 	phase := pluginConnectPhase(err)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Errorf("plugin %s did not become ready within %s (%s phase, source %s): %w",
-			name, pluginConnectBound(t), phase, source, err)
+			name, pluginConnectBound(t, phase), phase, source, err)
 	}
 	return fmt.Errorf("plugin %s (%s phase, source %s): %w", name, phase, source, err)
-}
-
-// killPluginClient tears down a plugin client AND its child process under pluginTeardownGrace.
-//
-// It exists because go-plugin's own Client.Kill() can itself park forever: Kill's graceful half
-// asks the plugin to stop over an RPC sent on GRPCClient's doneCtx (grpc_client.go: Close →
-// controller.Shutdown(c.doneCtx)), a Background-derived context with NO deadline — so a peer that
-// completes the HTTP/2 connection and then never answers the Shutdown RPC would swallow the very
-// error a bounded connect just produced (exactly the charly#588 shape: host parked, child alive
-// and idle, nothing printed). The graceful attempt runs first and keeps its semantics; only when it
-// has not returned within the grace do we SIGKILL the child, which unblocks the parked RPC and lets
-// the caller report the failure.
-func killPluginClient(client *plugin.Client, cmd *exec.Cmd) {
-	boundedTeardown(client.Kill, func() {
-		if cmd != nil && cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-	}, pluginTeardownGrace)
 }
 
 // boundedTeardown runs kill and returns as soon as it completes; if it is still running after

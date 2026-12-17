@@ -42,15 +42,6 @@ func deployTraitsFor(word string) *spec.DeployTraits {
 	return nil
 }
 
-// deployTraitDescent resolves a substrate word's DECLARED traits from the registry and returns
-// the derived descent descriptor (P9), for the consult sites that hold only a substrate word (not
-// a node — every node-holding consult site reads node.Descent directly, already stamped by the
-// loader; a plugin-side node is always Descent-stamped, per candy/plugin-check/venue.go's own
-// registry-free twin). Never nil.
-func deployTraitDescent(word string) *spec.DescentDescriptor {
-	return spec.DescentFromTraits(deployTraitsFor(word))
-}
-
 // NestedContainerName computes the podman container name used when
 // a container node is nested under a dotted path. Path segments are
 // joined with underscores so the result is a legal podman name.

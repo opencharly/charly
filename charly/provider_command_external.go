@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"reflect"
@@ -11,7 +12,6 @@ import (
 	"github.com/alecthomas/kong"
 
 	"github.com/opencharly/spec/climodel"
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/transport"
 )
@@ -243,7 +243,7 @@ func nestedSubcommandType(subcommands []climodel.CLISubcommand) reflect.Type {
 //     `logs -f`, `mcp serve --stdio`) keeps the process-replacing EXEC lane:
 //     dispatchExternalCommand syscall.Exec's the plugin, the child BECOMES the process and
 //     inherits charly's stdin/stdout/stderr/TTY, and the plugin's own CLI face is the program;
-//   - EVERY other command dispatches over its provider's Invoke(ops.OpRun) lane, with the host
+//   - EVERY other command dispatches over its provider's Invoke(opRun) lane, with the host
 //     reverse channel attached — in-proc through hostInProcCtx(), out-of-process through
 //     *grpcProvider.InvokeWithHostReverse — so the same handler in either placement reaches the
 //     host REGISTRY (InvokeProvider / HostBuild / DescribeProvider) identically.
@@ -294,7 +294,7 @@ func dispatchCommand(d externalCommandDispatch, sub string) error {
 	return dispatchInProcCommand(prov, d, sub)
 }
 
-// commandRunParams builds the ops.OpRun envelope a command dispatch sends to its provider — the ONE
+// commandRunParams builds the opRun envelope a command dispatch sends to its provider — the ONE
 // construction shared by both placements (R2), so a compiled-in and an out-of-process command candy
 // receive byte-identical params.
 func commandRunParams(d externalCommandDispatch, sub string) ([]byte, error) {
@@ -304,7 +304,13 @@ func commandRunParams(d externalCommandDispatch, sub string) ([]byte, error) {
 	// command plugin receives it verbatim. Class-generic, no provider word (F11-safe):
 	// a command that needs it (command:deploy's from-box pod path, which forwards HostEnvJSON into
 	// deploy:pod's PodConfigSetupRequest) reads it; the rest ignore the extra key.
-	params, err := marshalJSON(map[string]any{"args": externalCommandArgs(d, sub), "host_env_json": hostEnvJSON()})
+	// The first `run` TerminalFrame input_json is #RunInput{config} (DESIGN §4.2): the command's
+	// args and the host env as an object under config.
+	var hostEnv any
+	if raw := hostEnvJSON(); len(raw) > 0 {
+		_ = json.Unmarshal(raw, &hostEnv)
+	}
+	params, err := marshalJSON(spec.RunInput{Config: spec.Opaque{"args": externalCommandArgs(d, sub), "host_env": hostEnv}})
 	if err != nil {
 		return nil, fmt.Errorf("command %q: marshal args: %w", d.word, err)
 	}
@@ -321,22 +327,22 @@ func dispatchConnectedCommand(inv *grpcProvider, d externalCommandDispatch, sub 
 	if err != nil {
 		return err
 	}
-	if _, err := inv.InvokeWithHostReverse(context.Background(), &Operation{Reserved: d.word, Op: ops.OpRun, Params: params}); err != nil {
+	if _, err := inv.InvokeWithHostReverse(context.Background(), &Operation{Reserved: d.word, Op: opRun, Params: params}); err != nil {
 		return fmt.Errorf("command %q: %w", d.word, err)
 	}
 	return nil
 }
 
 // dispatchInProcCommand forwards a compiled-in command's parsed pass-through args to its in-proc
-// provider via Invoke(ops.OpRun) — the candy's ops.OpRun handler runs in charly's process (it owns
+// provider via Invoke(opRun) — the candy's opRun handler runs in charly's process (it owns
 // os.Stdout/Stderr/TTY natively), mirroring the OUT-OF-PROCESS plugin's pass-through `{"args":[…]}`
-// envelope (the ops.OpRun contract), so a command candy behaves identically in either placement.
+// envelope (the opRun contract), so a command candy behaves identically in either placement.
 func dispatchInProcCommand(prov Provider, d externalCommandDispatch, sub string) error {
 	params, err := commandRunParams(d, sub)
 	if err != nil {
 		return err
 	}
-	// Thread the in-proc reverse channel so a compiled-in command's Invoke(ops.OpRun) can call back
+	// Thread the in-proc reverse channel so a compiled-in command's Invoke(opRun) can call back
 	// HostBuild / InvokeProvider (the command-class analogue of how a compiled-in build/vm-build
 	// drive gets its own in-proc reverse channel — candy/plugin-box's dispatchBuild,
 	// candy/plugin-vm's resolveVmBuild). Generic: every compiled-in command benefits, so a
@@ -344,7 +350,7 @@ func dispatchInProcCommand(prov Provider, d externalCommandDispatch, sub string)
 	// HostBuild) instead of forwarding the whole command to a hidden `__<cmd>` core handler. The
 	// executor carries no venue — a command's HostBuild legs reconstruct their engine host-side.
 	ctx := hostInProcCtx()
-	if _, err := prov.Invoke(ctx, &Operation{Reserved: d.word, Op: ops.OpRun, Params: params}); err != nil {
+	if _, err := prov.Invoke(ctx, &Operation{Reserved: d.word, Op: opRun, Params: params}); err != nil {
 		return fmt.Errorf("command %q: %w", d.word, err)
 	}
 	return nil
@@ -353,8 +359,8 @@ func dispatchInProcCommand(prov Provider, d externalCommandDispatch, sub string)
 // dispatchExternalCommand resolves the command word's plugin binary (baked into the image, or
 // host-built from the candy source — the SAME resolver the loader uses) and REPLACES the charly
 // process with it via syscall.Exec, forwarding the parsed pass-through args. The plugin runs in
-// CLI mode (the handshake cookie is stripped from the env, so it does not enter go-plugin serve
-// mode) and inherits charly's stdin/stdout/stderr/TTY natively — so `charly mcp serve --stdio`
+// CLI mode (the plugin transport socket variables are stripped from the env, so it does not
+// enter serve mode) and inherits charly's stdin/stdout/stderr/TTY natively — so `charly mcp serve --stdio`
 // reaches a real terminal again, every external command gets real stdout/$EDITOR, and the
 // plugin BECOMES the process (a deployed `--listen` service has no wrapper and no
 // signal-forwarding hop). On success this never returns; only a PRE-exec failure (binary
@@ -373,7 +379,7 @@ func dispatchExternalCommand(d externalCommandDispatch, sub string) error {
 // externalCommandExecPlan is the testable half of dispatchExternalCommand (the syscall.Exec
 // itself replaces the process image and cannot be unit-tested): it reads the pass-through args
 // out of the kong-populated holder, resolves the plugin binary by word, and builds the exec
-// argv (binary + args) and env (charly's environ minus the go-plugin handshake cookie, plus
+// argv (binary + args) and env (charly's environ minus the plugin transport socket variables, plus
 // CHARLY_BIN).
 func externalCommandExecPlan(d externalCommandDispatch, sub string) (bin string, argv, env []string, err error) {
 	args := externalCommandArgs(d, sub)
@@ -592,17 +598,18 @@ func findCommandPluginCandy(candies map[string]spec.CandyReader, word, parent st
 	return "", nil
 }
 
-// commandExecEnv is charly's process environment with the go-plugin handshake cookie STRIPPED
+// commandExecEnv is charly's process environment with the D-PROTO-2 socket variables STRIPPED
 // (so the fork/exec'd plugin runs in CLI mode, not serve mode — see transport.IsServeMode) plus
 // CHARLY_BIN stamped with charly's own executable, so a command plugin that shells BACK to
 // charly (the MCP bridge fork/execs `charly __cli-model` + `charly <cmd>`) calls the SAME
 // binary that dispatched it, not whatever `charly` is on PATH — matching LocalTransport.
 func commandExecEnv(word string) []string {
-	cookie := transport.Handshake.MagicCookieKey + "="
+	pluginSock := transport.PluginSocketEnv + "="
+	hostSock := transport.HostSocketEnv + "="
 	src := os.Environ()
 	env := make([]string, 0, len(src)+1)
 	for _, e := range src {
-		if strings.HasPrefix(e, cookie) {
+		if strings.HasPrefix(e, pluginSock) || strings.HasPrefix(e, hostSock) {
 			continue
 		}
 		env = append(env, e)

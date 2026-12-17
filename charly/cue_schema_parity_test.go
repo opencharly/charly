@@ -64,7 +64,10 @@ func baseSchemaFields(t *testing.T, v cue.Value) map[string]string {
 	out := map[string]string{}
 	for it.Next() {
 		sel := it.Selector()
-		rendered, err := format.Node(it.Value().Syntax())
+		// Raw renders the value itself. The simplified export path fails on a hidden
+		// definition whose label is a reference, and its diagnostic embeds the module's
+		// language version, which would compare composition metadata rather than the schema.
+		rendered, err := format.Node(it.Value().Syntax(cue.Raw()))
 		if err != nil {
 			t.Fatalf("rendering %s: %v", sel, err)
 		}

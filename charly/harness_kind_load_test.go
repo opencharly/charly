@@ -23,21 +23,16 @@ func TestSkillKind_CompiledInStackedNodes(t *testing.T) {
     - path: candy
       recursive: true
 postgresql:
-    candy:
-        description: Postgres 16 + contrib.
-        plan:
-            - check: /usr/bin/postgres exists
+    description: Postgres 16 + contrib.
+    step:
+        - check: /usr/bin/postgres exists
+          file:
+            path: /usr/bin/postgres
 postgresql-skill:
     skill:
-        name: postgresql
+        description: Use when working with postgresql.
         family: charly-infrastructure
         owner: postgresql
-        description: Use when working with postgresql.
-        content: |
-            # Postgresql
-            Start, configure, and probe a postgresql service.
-        triggers:
-            - "postgres / postgresql / pg"
 `
 	if err := os.WriteFile(filepath.Join(dir, "charly.yml"), []byte(rootYAML), 0o644); err != nil {
 		t.Fatal(err)
@@ -59,7 +54,7 @@ postgresql-skill:
 		t.Fatalf("skill entity postgresql-skill not decoded; have %v", byName)
 	}
 	body := string(got)
-	for _, want := range []string{"postgresql", "charly-infrastructure", "# Postgresql", "postgres / postgresql / pg"} {
+	for _, want := range []string{"postgresql", "charly-infrastructure", "Use when working with postgresql."} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("decoded skill body missing %q:\n%s", want, body)
 		}
