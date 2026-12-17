@@ -236,6 +236,10 @@ func (a *testCandyReader) GetPluginRequires() []spec.PluginRequirement {
 	return a.v.PluginRequires
 }
 
+// RawCandy exposes the underlying model/view pair, mirroring deploykit.specCandyAdapter's escape
+// hatch so tests exercise recordPluginCandyAPIs against the real concrete shape.
+func (a *testCandyReader) RawCandy() (spec.CandyModel, spec.CandyView) { return a.m, a.v }
+
 func (a *testCandyReader) AgentProvide() []spec.AgentRuntimeCapability { return a.v.AgentProvide }
 func (a *testCandyReader) HasAgentProvides() bool                      { return len(a.v.AgentProvide) > 0 }
 func (a *testCandyReader) TerminalProfiles() map[string]spec.TerminalProfile {

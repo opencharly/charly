@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/opencharly/spec/spec"
 )
@@ -32,13 +33,117 @@ func hostCallerFrom(ctx context.Context) string {
 	return c
 }
 
+// hostAuthMu guards the process-wide records D-ROLE-7 reads: the api words each loaded plugin
+// candy lists under need:/use:, and the node identities of each loaded project (keyed by the
+// project digest carried in call headers).
+var (
+	hostAuthMu          sync.RWMutex
+	hostCallerAPIs      = map[string]map[string]bool{} // caller identity -> api words
+	hostProjectNodes    = map[string]map[string]bool{} // project digest -> node identities
+	activeProjectDigest string
+)
+
+// recordPluginCandyAPIs records the api words a plugin candy lists under need: or use: for every
+// identity a request from that plugin can arrive under: the plugin name core uses for its
+// out-of-process socket and each provider key its in-proc calls carry (D-PROTO-12, D-ROLE-7).
+func recordPluginCandyAPIs(name string, candy spec.CandyReader) {
+	if candy == nil {
+		return
+	}
+	raw, ok := candy.(interface {
+		RawCandy() (spec.CandyModel, spec.CandyView)
+	})
+	if !ok {
+		return
+	}
+	model, _ := raw.RawCandy()
+	apis := map[string]bool{}
+	if model.Need != nil {
+		for word := range model.Need.Api {
+			apis[word] = true
+		}
+	}
+	if model.Use != nil {
+		for word := range model.Use.Api {
+			apis[word] = true
+		}
+	}
+	keys := []string{name}
+	for _, capability := range candy.GetPluginProviders() {
+		class, word, parent, ok := splitCapability(capability)
+		if !ok {
+			continue
+		}
+		keys = append(keys, providerKey(class, word, parent))
+	}
+	hostAuthMu.Lock()
+	defer hostAuthMu.Unlock()
+	for _, key := range keys {
+		if key != "" {
+			hostCallerAPIs[key] = apis
+		}
+	}
+}
+
 // hostCallerListsAPI reports whether caller's plugin candy lists apiWord under need: or use:
-// (D-CAP-5). Core wires the lookup; unset (no listing known) denies the request.
-var hostCallerListsAPI = func(caller, apiWord string) bool { return false }
+// (D-CAP-5). The lookup is populated by recordPluginCandyAPIs when a plugin candy is loaded.
+func hostCallerListsAPI(caller, apiWord string) bool {
+	hostAuthMu.RLock()
+	defer hostAuthMu.RUnlock()
+	return hostCallerAPIs[caller][apiWord]
+}
+
+// recordProjectNodes registers the node identities of a loaded project under its digest.
+func recordProjectNodes(project string, nodes map[string]bool) {
+	if project == "" {
+		return
+	}
+	hostAuthMu.Lock()
+	defer hostAuthMu.Unlock()
+	hostProjectNodes[project] = nodes
+}
 
 // hostNodeInCallProject reports whether node is in the call's project (D-ROLE-7: "a kind method of
-// a node in the call's project"). Core wires the lookup against the loaded project; unset denies.
-var hostNodeInCallProject = func(project, node string) bool { return false }
+// a node in the call's project"). The lookup is populated by recordProjectNodes when a project is
+// loaded.
+func hostNodeInCallProject(project, node string) bool {
+	hostAuthMu.RLock()
+	defer hostAuthMu.RUnlock()
+	return hostProjectNodes[project][node]
+}
+
+// projectNodeIdentities collects every top-level node identity of a materialized project —
+// boxes, candies, deploys, plugin-kind entities and each namespace's qualified nodes.
+func projectNodeIdentities(uf *spec.UnifiedFile) map[string]bool {
+	out := map[string]bool{}
+	seen := map[*spec.UnifiedFile]bool{}
+	var walk func(prefix string, u *spec.UnifiedFile)
+	walk = func(prefix string, u *spec.UnifiedFile) {
+		if u == nil || seen[u] {
+			return
+		}
+		seen[u] = true
+		for name := range u.Box {
+			out[prefix+name] = true
+		}
+		for name := range u.Candy {
+			out[prefix+name] = true
+		}
+		for name := range u.Deploy {
+			out[prefix+name] = true
+		}
+		for _, kind := range u.PluginKinds {
+			for name := range kind {
+				out[prefix+name] = true
+			}
+		}
+		for ns, child := range u.Namespaces {
+			walk(prefix+ns+".", child)
+		}
+	}
+	walk("", uf)
+	return out
+}
 
 // authorizeHostRow applies D-ROLE-7 to a plugin-originated request for row of key.
 func authorizeHostRow(caller, row, key string, headerJSON, payload []byte) error {

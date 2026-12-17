@@ -42,9 +42,12 @@ func TestRelayHostRowAuthorizesAndForwards(t *testing.T) {
 		t.Fatal("a denied request reached the owner")
 	}
 
-	old := hostNodeInCallProject
-	t.Cleanup(func() { hostNodeInCallProject = old })
-	hostNodeInCallProject = func(project, node string) bool { return project == "proj" && node == "web" }
+	recordProjectNodes("proj", map[string]bool{"web": true})
+	t.Cleanup(func() {
+		hostAuthMu.Lock()
+		delete(hostProjectNodes, "proj")
+		hostAuthMu.Unlock()
+	})
 
 	out, err := relayHostRow(ctx, "resolve", "kind:relaytest", payload, header)
 	if err != nil {

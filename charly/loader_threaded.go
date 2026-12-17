@@ -520,7 +520,15 @@ func noCharlyYmlErr(dir string) error {
 // in loaderkit, driven by the plugin.
 func LoadUnified(dir string) (*spec.UnifiedFile, bool, error) {
 	loadUnifiedCalls.Add(1)
-	return requireProjectLoader().LoadUnified(dir, hostLoaderExecutor{})
+	digest := projectDigestForDir(dir)
+	if digest != "" {
+		setActiveProjectDigest(digest)
+	}
+	uf, present, err := requireProjectLoader().LoadUnified(dir, hostLoaderExecutor{})
+	if err == nil && present && uf != nil && digest != "" {
+		recordProjectNodes(digest, projectNodeIdentities(uf))
+	}
+	return uf, present, err
 }
 
 // loadUnifiedCalls counts this process's full project loads. Each one walks and materializes the

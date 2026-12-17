@@ -16,6 +16,7 @@ import (
 
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/sdk/auditkit"
+	"github.com/opencharly/sdk/storekit"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
@@ -276,9 +277,38 @@ func hostAuditRow(_ context.Context, payload, headerJSON []byte) error {
 	return app.Append(h.CallID, in.Event)
 }
 
-// hostProjectRow answers the `project` host row: the resolved value of a node in the call's
-// project. The resolved-project projection is wired when the core stage driver lands; until then
-// the row answers `unavailable` loudly rather than a guessed value.
-func hostProjectRow(context.Context, []byte, []byte) ([]byte, error) {
-	return nil, fmt.Errorf("project: the host does not serve the project row in this build")
+// hostProjectRow answers the `project` host row: it loads the project named by
+// #ProjectInput.identity (the project directory, as sdk/loaderkit requests it) through core's
+// loader and answers the materialized document as a #Resolved value, whose opaque value is the
+// loader's materialized project envelope.
+func hostProjectRow(_ context.Context, payload, _ []byte) ([]byte, error) {
+	var in struct {
+		Identity string `json:"identity"`
+	}
+	if err := json.Unmarshal(payload, &in); err != nil {
+		return nil, fmt.Errorf("project: decode #ProjectInput: %w", err)
+	}
+	if strings.TrimSpace(in.Identity) == "" {
+		return nil, fmt.Errorf("project: #ProjectInput.identity is empty")
+	}
+	uf, present, err := LoadUnified(in.Identity)
+	if err != nil {
+		return nil, fmt.Errorf("project: load %q: %w", in.Identity, err)
+	}
+	if !present || uf == nil {
+		return json.Marshal(spec.Resolved{})
+	}
+	raw, err := requireProjectLoader().MarshalMaterialized(uf)
+	if err != nil {
+		return nil, fmt.Errorf("project: marshal materialized project: %w", err)
+	}
+	var value spec.Opaque
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, fmt.Errorf("project: decode materialized project: %w", err)
+	}
+	digest, err := storekit.DigestOf(raw)
+	if err != nil {
+		return nil, fmt.Errorf("project: digest materialized project: %w", err)
+	}
+	return json.Marshal(spec.Resolved{Kind: spec.Word("project"), Digest: spec.Digest(digest), Value: value})
 }

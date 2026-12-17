@@ -58,7 +58,7 @@ var rowCallSeq atomic.Uint64
 
 // rowHeader builds the header_json of one core-initiated call to key.
 func rowHeader(key string, deadline time.Time) ([]byte, error) {
-	h := callHeader{CallID: fmt.Sprintf("charly-%d", rowCallSeq.Add(1)), Key: key}
+	h := callHeader{CallID: fmt.Sprintf("charly-%d", rowCallSeq.Add(1)), Key: key, Project: currentProjectDigest()}
 	if !deadline.IsZero() {
 		h.Deadline = deadline.UTC().Format(time.RFC3339Nano)
 		h.Grace = "10s"

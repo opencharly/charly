@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/opencharly/spec/spec"
 )
@@ -27,10 +29,16 @@ func TestAuthorizeHostRow(t *testing.T) {
 		t.Fatal("a kind method must be denied while no project membership is wired")
 	}
 
-	oldAPI, oldNode := hostCallerListsAPI, hostNodeInCallProject
-	t.Cleanup(func() { hostCallerListsAPI, hostNodeInCallProject = oldAPI, oldNode })
-	hostCallerListsAPI = func(caller, word string) bool { return caller == "plugin-check" && word == "build" }
-	hostNodeInCallProject = func(project, node string) bool { return project == "proj" && node == "web" }
+	hostAuthMu.Lock()
+	hostCallerAPIs["plugin-check"] = map[string]bool{"build": true}
+	hostAuthMu.Unlock()
+	recordProjectNodes("proj", map[string]bool{"web": true})
+	t.Cleanup(func() {
+		hostAuthMu.Lock()
+		delete(hostCallerAPIs, "plugin-check")
+		delete(hostProjectNodes, "proj")
+		hostAuthMu.Unlock()
+	})
 
 	if err := authorizeHostRow("plugin-check", "call", "api:build", []byte(`{"key":"api:build"}`), nil); err != nil {
 		t.Errorf("a listed api key must be permitted: %v", err)
@@ -46,5 +54,73 @@ func TestAuthorizeHostRow(t *testing.T) {
 	}
 	if err := authorizeHostRow("plugin-record", "venue", "kind:vm", []byte(`{"key":"kind:vm","project":"proj"}`), []byte(`{"identity":"other"}`)); err == nil {
 		t.Errorf("a node outside the call's project must be denied")
+	}
+}
+
+// TestPluginCandyAPIsRecordedFromNeedAndUse drives the real production lookup:
+// recordPluginCandyAPIs reads the candy's `need: api:` and `use: api:` entries and registers them
+// under both the plugin's name (the out-of-process socket caller) and its provider keys (in-proc
+// callers).
+func TestPluginCandyAPIsRecordedFromNeedAndUse(t *testing.T) {
+	model := spec.CandyModel{
+		Need: &spec.CandyNeed{Api: map[string]struct{}{"build": {}}},
+		Use:  &spec.CandyUse{Api: map[string]struct{}{"sign": {}}},
+	}
+	view := spec.CandyView{IsPlugin: true, PluginProviders: []string{"verb:demoprobe"}}
+	recordPluginCandyAPIs("plugin-demo", testCandy("demo", model, view))
+	t.Cleanup(func() {
+		hostAuthMu.Lock()
+		delete(hostCallerAPIs, "plugin-demo")
+		delete(hostCallerAPIs, "verb:demoprobe")
+		hostAuthMu.Unlock()
+	})
+	for _, caller := range []string{"plugin-demo", "verb:demoprobe"} {
+		if !hostCallerListsAPI(caller, "build") || !hostCallerListsAPI(caller, "sign") {
+			t.Fatalf("%s: need/use api words not recorded", caller)
+		}
+		if hostCallerListsAPI(caller, "other") {
+			t.Fatalf("%s: an unlisted api word was permitted", caller)
+		}
+	}
+}
+
+// TestHostProjectRowLoadsAndRegistersProject drives the real project row over a fixture project:
+// the materialized project comes back as a #Resolved value, the project digest is carried in the
+// call header, and the project's node identities are reachable by the D-ROLE-7 kind arm.
+func TestHostProjectRowLoadsAndRegistersProject(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, root, "charly.yml", fedoraSourceNodes+`web:
+  description: web image
+  from: fedora-src
+`)
+	payload, _ := json.Marshal(map[string]any{"identity": root})
+	out, err := hostProjectRow(context.Background(), payload, nil)
+	if err != nil {
+		t.Fatalf("hostProjectRow: %v", err)
+	}
+	var res spec.Resolved
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatalf("decode #Resolved: %v", err)
+	}
+	if res.Kind != "project" || res.Value == nil || res.Digest == "" {
+		t.Fatalf("project row reply = %+v, want kind project, value and digest", res)
+	}
+	digest := currentProjectDigest()
+	if digest == "" {
+		t.Fatal("no active project digest after loading the project")
+	}
+	if !hostNodeInCallProject(digest, "web") {
+		t.Fatalf("project %s does not list node web", digest)
+	}
+	hdr, err := rowHeader("kind:web", time.Time{})
+	if err != nil {
+		t.Fatalf("rowHeader: %v", err)
+	}
+	var h callHeader
+	if err := json.Unmarshal(hdr, &h); err != nil {
+		t.Fatalf("decode call header: %v", err)
+	}
+	if h.Project != digest {
+		t.Fatalf("call header project = %q, want %q", h.Project, digest)
 	}
 }

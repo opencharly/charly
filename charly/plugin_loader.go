@@ -1434,6 +1434,7 @@ func loadProjectPlugins(ctx context.Context, candies map[string]spec.CandyReader
 		if candy == nil || !candy.IsPluginCandy() {
 			continue
 		}
+		recordPluginCandyAPIs(name, candy)
 		// Builtins are gated above (their schemas) and registered at init() (their
 		// providers); only out-of-tree sources need build + connect + register.
 		src := candy.GetPluginSource()
