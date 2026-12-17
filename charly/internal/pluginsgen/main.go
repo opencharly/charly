@@ -9,7 +9,7 @@
 // coexist path). "which plugins are in the binary" is therefore a normal
 // candy-inclusion choice, expressed in charly.yml.
 //
-// It imports only the stdlib + gopkg.in/yaml.v3 + spec/refs (the contract module's
+// It imports only the stdlib + go.yaml.in/yaml/v4 + spec/refs (the contract module's
 // standalone fetch) and NEVER imports the candy modules (it string-templates their
 // import paths from each compiled plugin's module path — github.com/opencharly/<name>/
 // candy/<name>, the standalone convention), so it builds and runs without a pre-built
@@ -54,7 +54,7 @@ import (
 	"unicode"
 
 	"github.com/opencharly/spec/refs"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 func main() {

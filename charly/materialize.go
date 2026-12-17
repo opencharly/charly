@@ -6,7 +6,7 @@ import (
 
 	"github.com/opencharly/spec/merge"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // materialize.go — the host-coupled leaf LEGS of project materialize. The per-document/

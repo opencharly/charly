@@ -25,18 +25,15 @@ func TestPrescanExternalDeploySubstrate(t *testing.T) {
 		t.Fatal(err)
 	}
 	candyYAML := `prescan-plugin:
-    candy:
-        description: a pre-scan test plugin candy declaring an external deploy word.
-        plugin:
-            providers:
-                - deploy:` + word + `
-            source: github.com/example/repo/candy/prescan-plugin
-        plan:
-            - check: command=true
-              id: prescan-check
-              context:
-                  - build
-              command: "true"
+    description: a pre-scan test plugin candy declaring an external deploy word.
+    plugin:
+        providers:
+            - deploy:` + word + `
+        source: github.com/example/repo/candy/prescan-plugin
+    step:
+        - check: command=true
+          id: prescan-check
+          command: "true"
 `
 	if err := os.WriteFile(filepath.Join(candyDir, "charly.yml"), []byte(candyYAML), 0o644); err != nil {
 		t.Fatal(err)
@@ -51,11 +48,9 @@ check-prescan:
         description: external deploy substrate recognized via the pre-scan only.
         add_candy:
             - candy/prescan-plugin
-        plan:
+        step:
             - check: command=true
               id: prescan-bed-check
-              context:
-                  - runtime
               command: "true"
 `
 	if err := os.WriteFile(filepath.Join(dir, "charly.yml"), []byte(rootYAML), 0o644); err != nil {

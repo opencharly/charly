@@ -37,7 +37,7 @@ import (
 
 	"github.com/opencharly/spec/loader"
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // declaredDeploySubstrates holds the external DEPLOY-provider words a project's

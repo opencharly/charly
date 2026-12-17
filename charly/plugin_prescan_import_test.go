@@ -109,19 +109,16 @@ func TestPrescan_LocalPathImportWalksItsDiscoverTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	pluginManifest := `plug:
-    candy:
-        description: a fixture plugin candy declaring a command and a kind word.
-        plugin:
-            source: github.com/opencharly/plug/candy/plug
-            providers:
-                - command:` + cmdWord + `
-                - kind:` + kindWord + `
-        plan:
-            - check: command=true
-              id: plug-check
-              context:
-                  - build
-              command: "true"
+    description: a fixture plugin candy declaring a command and a kind word.
+    plugin:
+        source: github.com/opencharly/plug/candy/plug
+        providers:
+            - subcommand:` + cmdWord + `
+            - kind:` + kindWord + `
+    step:
+        - check: command=true
+          id: plug-check
+          command: "true"
 `
 	if err := os.WriteFile(filepath.Join(pluginRepo, "candy", "plug", "charly.yml"), []byte(pluginManifest), 0o644); err != nil {
 		t.Fatal(err)
@@ -184,7 +181,7 @@ func TestPrescan_RepeatedAndCyclicImportsTerminate(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(candyDir, "charly.yml"), []byte(
-			"candy:\n    description: a cycle fixture candy.\n    plugin:\n        providers:\n            - kind:"+providerWord+"\n"), 0o644); err != nil {
+			candyName+":\n    description: a cycle fixture candy.\n    plugin:\n        providers:\n            - kind:"+providerWord+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -256,7 +253,7 @@ func TestPrescan_FlatImportDoesNotAbortTheWalk(t *testing.T) {
 	// A flat sibling file imported by bare name (the per-kind split shape). It carries its
 	// OWN plugin declaration — the word `flatprobe` is reachable ONLY by reading this file.
 	if err := os.WriteFile(filepath.Join(dir, "vm.yml"), []byte(
-		"flat-vm:\n    candy:\n        plugin:\n            providers:\n                - kind:flatprobe\n"), 0o644); err != nil {
+		"flat-vm:\n    description: a flat import fixture candy.\n    plugin:\n        providers:\n            - kind:flatprobe\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// A discovered candy manifest that declares a DIFFERENT external kind word.
@@ -265,7 +262,7 @@ func TestPrescan_FlatImportDoesNotAbortTheWalk(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(candy, "charly.yml"), []byte(
-		"decl:\n    candy:\n        plugin:\n            providers:\n                - kind:prescanprobe\n"), 0o644); err != nil {
+		"decl:\n    description: a discovered fixture candy.\n    plugin:\n        providers:\n            - kind:prescanprobe\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

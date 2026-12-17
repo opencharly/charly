@@ -18,12 +18,11 @@ func TestPrescanReadsDeclaredPluginsAtTheirRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest := `plugin-declared:
-    candy:
-        description: a prescan test plugin candy declaring a kind word.
-        plugin:
-            source: github.com/opencharly/plugin-declared/candy/plugin-declared
-            providers:
-                - kind:` + word + `
+    description: a prescan test plugin candy declaring a kind word.
+    plugin:
+        source: github.com/opencharly/plugin-declared/candy/plugin-declared
+        providers:
+            - kind:` + word + `
 `
 	if err := os.WriteFile(filepath.Join(candyDir, "charly.yml"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)

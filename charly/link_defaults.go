@@ -39,7 +39,7 @@ import (
 	"strings"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // defaultKey is the directive every document step of the chain is written under (D-DEF-1).
