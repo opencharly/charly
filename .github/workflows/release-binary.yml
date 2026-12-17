@@ -210,7 +210,11 @@ jobs:
           xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/providers-plugin.sh" < "$RUNNER_TEMP/plugins.txt"
           tar -czf charly-plugins-linux-amd64.tar.gz -C bin/plugins .
       # A release must not ship a welded plugin the host refuses to load: every project
-      # command would carry its warning and lose its words.
+      # command would carry its warning and lose its words. The pre-cutover welded
+      # commands that need the old host reverse channel (for example settings and vm)
+      # refuse out-of-process until their port releases replace their pins; this check
+      # proves bundle membership, the command grammar, and the two standalone packaged
+      # self-tests (review, which the gate runs, and pipeline).
       - name: Load the welded plugins in a project; any load warning fails the release
         if: env.SKIP != 'true'
         run: |
@@ -219,25 +223,44 @@ jobs:
           printf 'repo: opencharly/charly\n' >"$d/charly.yml"
           bin="$GITHUB_WORKSPACE/bin/charly-linux-amd64"
           export HOME="$d/home" CHARLY_PLUGIN_DIR="$GITHUB_WORKSPACE/bin/plugins"
-          # Every welded command word is on the grammar the release binary parses.
+          # Every welded command word is on the grammar the release binary parses,
+          # and every expected bundle member is present before claiming coverage.
           (cd "$d" && "$bin" --help >help.log 2>&1) || { cat "$d/help.log"; exit 1; }
           cat "$d/help.log"
           while IFS= read -r spec; do
             spec="${spec%%#*}"
             spec="$(printf '%s' "$spec" | tr -d '[:space:]')"
             [ -n "$spec" ] || continue
-            word="${spec%@*}"
-            word="${word#plugin-}"
+            name="${spec%@*}"
+            [ -x "$GITHUB_WORKSPACE/bin/plugins/$name" ] || {
+              echo "::error::welded plugin $name binary is missing from the bundle" >&2
+              exit 1
+            }
+            [ -s "$GITHUB_WORKSPACE/bin/plugins/$name.providers" ] || {
+              echo "::error::welded plugin $name .providers manifest is missing from the bundle" >&2
+              exit 1
+            }
+            word="${name#plugin-}"
             grep -q "^  $word " "$d/help.log" || {
               echo "::error::welded command $word is missing from charly --help" >&2
               exit 1
             }
           done < "$GITHUB_WORKSPACE/scripts/host-command-plugins.txt"
-          # A packaged plugin loads and runs through the same review command the
-          # pr-validator gate self-tests; any load warning fails the release.
+          # Packaged plugins load and run through the standalone self-test paths;
+          # the exact success markers prove dispatch, not just exit status.
           (cd "$d" && "$bin" review --self-test >load.log 2>&1) || { cat "$d/load.log"; exit 1; }
           cat "$d/load.log"
-          if grep -q '^warning: baked plugin' "$d/help.log" "$d/load.log"; then
+          grep -qF 'plugin-review self-test: ok (command:review resolves)' "$d/load.log" || {
+            echo "::error::review --self-test exited 0 without its success marker" >&2
+            exit 1
+          }
+          (cd "$d" && "$bin" pipeline --self-test >pipeline.log 2>&1) || { cat "$d/pipeline.log"; exit 1; }
+          cat "$d/pipeline.log"
+          grep -qF 'pipeline self-test: ok' "$d/pipeline.log" || {
+            echo "::error::pipeline --self-test exited 0 without its success marker" >&2
+            exit 1
+          }
+          if grep -q '^warning: baked plugin' "$d/help.log" "$d/load.log" "$d/pipeline.log"; then
             echo "::error::a welded plugin warns at load" >&2
             exit 1
           fi
