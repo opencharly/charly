@@ -78,24 +78,6 @@ type TypedStepProvider interface {
 	ConstructStep(op *spec.Step, ctx stepConstructCtx) spec.InstallStep
 }
 
-// BuildEmitter is the build-context act half of a verb provider that renders its
-// install timeline as a verbatim Containerfile FRAGMENT via Invoke(ops.OpEmit) — neither
-// a RenderProvisionScript shell string (ProvisionActor) nor a typed InstallStep
-// (TypedStepProvider). The build render (candy/plugin-build's deploykit.EmitTasks) resolves a
-// `plugin:` verb's provider and renders the fragment via InvokeProvider(ops.OpEmit) UNIFORMLY (P8b — a state-provision
-// verb self-declares its act shell via EmitReply.ActScript, so there is no package-main
-// concrete-type branch), placement-agnostic: in-proc for a builtin implementing this
-// interface, over the Unix-socket gRPC transport for an external grpcProvider. A builtin verb implementing BuildEmitter therefore
-// also "acts in build/deploy" (opActsInBuildDeploy) even though it is not a ProvisionActor.
-// The EXTERNAL placement of the same plugin is a grpcProvider — the host cannot type-assert
-// across the process boundary, so opActsInBuildDeploy recognizes that placement separately.
-type BuildEmitter interface {
-	Provider
-	// BuildEmits marks the capability — it always returns true; the fragment itself is
-	// produced by Invoke(ops.OpEmit), not here. (A marker method, like LowersTo names a kind.)
-	BuildEmits() bool
-}
-
 // builtinVerbBase supplies the in-proc-only Provider half (Class + a stub Invoke)
 // for every built-in verb provider. A compiled-in verb runs via RunVerb; it does
 // not serve itself out-of-process, so Invoke is an explicit error rather than a

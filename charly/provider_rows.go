@@ -31,7 +31,6 @@ const (
 	opBuild                   = "build"
 	opCheck                   = "check"
 	opRun                     = "run"
-	opEmit                    = "emit"
 	opExecute                 = "execute"
 	opContent                 = "content"
 	opReverse                 = "reverse"
@@ -144,7 +143,7 @@ func invokeRow(ctx context.Context, client pb.CharlyClient, class ProviderClass,
 	switch op {
 	case opLoad:
 		rowName = opResolve
-	case opEmit, opExecute, opContent, opReverse, opCollectContext, opPreresolve,
+	case opExecute, opContent, opReverse, opCollectContext, opPreresolve,
 		opResolveEndpoint, opResolveGraphicsEndpoint, opResolveImageLabel, opDrainEndpointCleanups:
 		return nil, fmt.Errorf("%s %s: operation %q has no row in the method table (DESIGN §4.2)", "charly", key, op)
 	}

@@ -56,7 +56,7 @@ var (
 	// build-emit-capable WITHOUT building+connecting the plugin (standalone `charly box
 	// validate`). Additive, best-effort, no-false-negatives: an over-broad recognition is
 	// harmless — a verb that turns out non-build-emit-capable fails loudly at build via
-	// candy/plugin-build's plugin-verb opEmit (InvokeProvider) empty-fragment guard. Shares declaredDeployMu (the one lock).
+	// shared post-scan declared-word state. Shares declaredDeployMu (the one lock).
 	declaredExternalVerb = map[string]bool{}
 	// declaredExternalCommand holds the external (out-of-tree) COMMAND words a project's candy
 	// plugin declarations name — learned by the SAME byte-gated prescan, but consumed EARLY

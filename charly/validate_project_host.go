@@ -40,7 +40,7 @@ const validateWordSetsBuilderKind = "validate-word-sets"
 //     checks each `source: builtin` candy's declared providers against it.
 //   - ActCapableVerbs — the subset of req.PluginWords whose act form has a build/deploy install
 //     path, computed by running the SAME opActsInBuildDeploy the core validator used (so builtin
-//     ProvisionActor / TypedStep / BuildEmitter rejection is preserved byte-for-byte).
+//     ProvisionActor / TypedStep rejection is preserved byte-for-byte).
 //   - ContentKinds — the kind words whose capability declares `contents` (they serve
 //     opContent), sorted: the set the build kit asks for owned content (sdk deploykit
 //     owned_content.go), and the set plugin-box asks to diagnose in project scope.
