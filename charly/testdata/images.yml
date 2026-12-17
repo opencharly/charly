@@ -1,50 +1,75 @@
 default:
     image_registry: ghcr.io/test
+fedora-src:
+    source:
+        oci: quay.io/fedora/fedora:43
+        description: Fedora 43 image.
+        os: fedora-os
+fedora-os:
+    os:
+        description: Fedora 43.
+        family: fedora
+        package_manager: dnf
+        init: {container: supervisord, system: systemd}
+ubuntu-src:
+    source:
+        oci: docker.io/library/ubuntu:24.04
+        description: Ubuntu 24.04 image.
+        os: ubuntu-os
+ubuntu-os:
+    os:
+        description: Ubuntu 24.04.
+        family: debian
+        package_manager: apt
+        init: {container: supervisord, system: systemd}
+bazzite-src:
+    source:
+        oci: ghcr.io/ublue-os/bazzite:stable
+        description: Bazzite bootc image.
+        os: fedora-os
 base:
-    candy:
-        base: quay.io/fedora/fedora:43
-        candy:
-            - pixi
+    description: Base image.
+    from: fedora-src
+    require:
+        - pixi
 bazzite:
-    candy:
-        base: ghcr.io/ublue-os/bazzite:stable
-        bootc: true
-        platform:
-            - linux/amd64
-        candy:
-            - custom-packages
+    description: Bazzite bootc image.
+    from: bazzite-src
+    bootc: true
+    platform:
+        - linux/amd64
+    require:
+        - custom-packages
 cuda:
-    candy:
-        base: quay.io/fedora/fedora:43
-        platform:
-            - linux/amd64
-        candy:
-            - pixi
-            - cuda
+    description: CUDA image.
+    from: base
+    platform:
+        - linux/amd64
+    require:
+        - pixi
+        - cuda
 disabled-image:
-    candy:
-        base: quay.io/fedora/fedora:43
-        enabled: false
-        candy:
-            - nonexistent-layer
+    description: Disabled image.
+    from: base
+    enabled: false
+    require:
+        - nonexistent-layer
 inference:
-    candy:
-        base: ml-cuda
-        tag: nightly
-        candy:
-            - supervisord
-            - ollama
+    description: Inference image.
+    from: ml-cuda
+    tag: nightly
+    require:
+        - supervisord
+        - ollama
 ml-cuda:
-    candy:
-        base: cuda
-        candy:
-            - python
-            - ml-libs
+    description: ML CUDA image.
+    from: cuda
+    require:
+        - python
+        - ml-libs
 ubuntu-dev:
-    candy:
-        base: ubuntu:24.04
-        build:
-            - deb
-        candy:
-            - pixi
-            - nodejs
+    description: Ubuntu dev image.
+    from: ubuntu-src
+    require:
+        - pixi
+        - nodejs

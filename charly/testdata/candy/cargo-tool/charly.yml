@@ -1,5 +1,4 @@
 cargo-tool:
-    candy:
-        description: |-
-            Test fixture layer — Cargo.toml + src/ trigger cargo builder detection
-            Test fixture layer — Cargo.toml + src/ trigger cargo builder detection
+    description: |-
+        Test fixture layer — Cargo.toml + src/ trigger cargo builder detection
+        Test fixture layer — Cargo.toml + src/ trigger cargo builder detection

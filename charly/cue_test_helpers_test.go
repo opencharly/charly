@@ -45,7 +45,8 @@ func candyBodyGuardErr(body string) error {
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	path := filepath.Join(tmp, spec.UnifiedFileName)
-	if werr := os.WriteFile(path, []byte("candy:\n"+indented.String()), 0o644); werr != nil {
+	doc := "testcandy:\n  description: fixture\n" + indented.String()
+	if werr := os.WriteFile(path, []byte(doc), 0o644); werr != nil {
 		return werr
 	}
 	_, _, perr := parseCandyYAML(path)

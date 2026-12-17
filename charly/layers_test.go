@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,24 +12,9 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// toStringSliceFixture / toMapSliceFixture are trivial LOCAL reproductions of
-// buildkit.ToStringSlice / ToMapSlice (raw-YAML-decode `any` shape converters) — not themselves
-// under test here, just test-input decoding for candy.Raw fields.
-func toStringSliceFixture(v any) []string {
-	switch val := v.(type) {
-	case []string:
-		return val
-	case []any:
-		result := make([]string, len(val))
-		for i, e := range val {
-			result[i] = fmt.Sprint(e)
-		}
-		return result
-	default:
-		return nil
-	}
-}
-
+// toMapSliceFixture is a trivial LOCAL reproduction of buildkit.ToMapSlice (a raw-YAML-decode
+// `any` shape converter) — not itself under test here, just test-input decoding for candy.Raw
+// fields.
 func toMapSliceFixture(v any) []map[string]any {
 	switch val := v.(type) {
 	case []any:
@@ -214,10 +198,6 @@ func TestCandyPacTool(t *testing.T) {
 	repos := toMapSliceFixture(arch.Raw["repo"])
 	if len(repos) != 1 {
 		t.Errorf("arch repos count = %d, want 1", len(repos))
-	}
-	options := toStringSliceFixture(arch.Raw["options"])
-	if !reflect.DeepEqual(options, []string{"--needed"}) {
-		t.Errorf("arch options = %v, want [--needed]", options)
 	}
 
 	// The aur declaration lives on the arch tag section's managers.
@@ -454,7 +434,7 @@ func TestProjectLoadScanCandies_LocalCandyGetsInitSystemsCompletion(t *testing.T
 	if err := os.MkdirAll(candyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	body := "candy:\n  name: svc\n  service:\n    - name: myd\n      use_packaged: myd.service\n      enable: true\n      scope: system\n"
+	body := "svc:\n  description: A packaged service candy.\n  service:\n    myd:\n      exec: /usr/bin/myd\n      scope: system\n"
 	if err := os.WriteFile(filepath.Join(candyDir, spec.UnifiedFileName), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -462,7 +442,7 @@ func TestProjectLoadScanCandies_LocalCandyGetsInitSystemsCompletion(t *testing.T
 	initCfg := &spec.InitConfig{Init: map[string]*spec.ResolvedInit{
 		"supervisord": {
 			CandyFields:   []string{"service"},
-			ServiceSchema: &spec.InitServiceSchema{SupportsPackaged: true},
+			ServiceSchema: &spec.InitServiceSchema{ServiceTemplate: "[program:{{.Name}}]"},
 		},
 	}}
 

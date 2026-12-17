@@ -1,9 +1,9 @@
 pixi:
-    candy:
-        plan:
-            - run: command=echo "installing pixi"
-              command: echo "installing pixi"
-              run_as: root
-            - run: command=echo "init pixi project"
-              command: echo "init pixi project"
-              run_as: "${USER}"
+    description: Test fixture candy.
+    step:
+        - run: command=echo "installing pixi"
+          command: echo "installing pixi"
+          run_as: root
+        - run: command=echo "init pixi project"
+          command: echo "init pixi project"
+          run_as: "${USER}"
