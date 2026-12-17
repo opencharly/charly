@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/opencharly/spec/proc"
 )
 
 // writeExternalProbeRepo stages a test-owned out-of-process plugin repository: a candy at
@@ -52,10 +56,14 @@ func writeExternalProbeRepo(t *testing.T) string {
 	write("main.go", `package main
 
 import (
+	"context"
 	"embed"
+	"encoding/json"
 
 	"github.com/opencharly/sdk"
+	"github.com/opencharly/sdk/storekit"
 	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/transport"
 )
 
@@ -70,9 +78,64 @@ type server struct{ *sdk.Meta }
 
 func NewServer() pb.CharlyServer { return server{NewMeta()} }
 
+func (server) Resolve(_ context.Context, in *pb.ResolveInput) (*pb.ResolveOutput, error) {
+	var body map[string]any
+	if len(in.GetResolve()) > 0 {
+		if err := json.Unmarshal(in.GetResolve(), &body); err != nil {
+			return nil, err
+		}
+	}
+	value := spec.Opaque(body)
+	b, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	d, err := storekit.DigestOf(b)
+	if err != nil {
+		return nil, err
+	}
+	out, err := json.Marshal(spec.ResolveOutput{Value: value, Digest: spec.Digest(d)})
+	if err != nil {
+		return nil, err
+	}
+	return &pb.ResolveOutput{Resolve: out}, nil
+}
+
 func CLIMain(_ []string) int { return 1 }
 
 func main() { transport.Main(NewServer(), CLIMain) }
 `)
 	return root
+}
+
+// TestExternalProbeServesResolveRow drives the test-owned plugin over go-plugin gRPC through the
+// same on-demand connect path the host uses and asserts the released resolve row round-trips a
+// node body back as its resolved value.
+func TestExternalProbeServesResolveRow(t *testing.T) {
+	t.Cleanup(snapshotProviderState())
+	isolatePluginSearch(t, t.TempDir())
+	t.Setenv("CHARLY_PLUGIN_ONLY", "1")
+	repo := writeExternalProbeRepo(t)
+	t.Setenv(proc.RepoOverrideEnv, "opencharly/plugin-example-deploy="+repo)
+	t.Chdir(t.TempDir())
+
+	prov, ok := connectPluginByWordRef(ClassDeployTarget, "exampledeploy", "", "")
+	if !ok {
+		t.Fatal("the external probe did not connect")
+	}
+	res, err := prov.Invoke(context.Background(), &Operation{
+		Reserved: "exampledeploy",
+		Op:       opResolve,
+		Params:   json.RawMessage(`{"marker":"ok"}`),
+	})
+	if err != nil {
+		t.Fatalf("resolve row over go-plugin: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(res.JSON, &got); err != nil {
+		t.Fatalf("decode resolve reply: %v (raw %s)", err, res.JSON)
+	}
+	if got["marker"] != "ok" {
+		t.Fatalf("resolve value = %v, want marker ok", got)
+	}
 }
