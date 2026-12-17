@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"reflect"
@@ -303,7 +304,13 @@ func commandRunParams(d externalCommandDispatch, sub string) ([]byte, error) {
 	// command plugin receives it verbatim. Class-generic, no provider word (F11-safe):
 	// a command that needs it (command:deploy's from-box pod path, which forwards HostEnvJSON into
 	// deploy:pod's PodConfigSetupRequest) reads it; the rest ignore the extra key.
-	params, err := marshalJSON(map[string]any{"args": externalCommandArgs(d, sub), "host_env_json": hostEnvJSON()})
+	// The first `run` TerminalFrame input_json is #RunInput{config} (DESIGN §4.2): the command's
+	// args and the host env as an object under config.
+	var hostEnv any
+	if raw := hostEnvJSON(); len(raw) > 0 {
+		_ = json.Unmarshal(raw, &hostEnv)
+	}
+	params, err := marshalJSON(spec.RunInput{Config: spec.Opaque{"args": externalCommandArgs(d, sub), "host_env": hostEnv}})
 	if err != nil {
 		return nil, fmt.Errorf("command %q: marshal args: %w", d.word, err)
 	}

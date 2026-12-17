@@ -160,14 +160,7 @@ func (h *hostVerbResolver) invokeVerbProvider(ctx context.Context, prov Provider
 	// after it returns — a forward must outlive the plugin's dial.
 	h.endpointCleanups = nil
 	defer h.runEndpointCleanups()
-	ci := spec.CheckInput{Config: spec.Opaque{}, Venue: spec.VenueOutput{}, Phase: "deployment"}
-	if m, ok := c.Input.(map[string]any); ok {
-		ci.Config = m
-	}
-	if c.RunAs != "" {
-		ci.Run_as = spec.Name(c.RunAs)
-	}
-	params, err := marshalJSON(ci)
+	params, err := marshalJSON(buildCheckInput(h.cc, c))
 	if err != nil {
 		return spec.CheckOutput{}, fmt.Errorf("verb %q: marshal check input: %w", word, err)
 	}

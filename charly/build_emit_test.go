@@ -39,7 +39,7 @@ func (stubActKitVerb) RenderProvisionScript(step *spec.Step, distros []string) (
 func TestKitVerbActAdapter_OpEmitActScript(t *testing.T) {
 	kv := stubActKitVerb{}
 	adapter := kitVerbActAdapter{kitVerbAdapter: kitVerbAdapter{kv: kv}, pa: kv}
-	op := &spec.Step{Verb: "stubact", Input: map[string]any{"mode": "0644"}}
+	op := &spec.Step{Check: "install stubact", Verb: "stubact", Input: map[string]any{"mode": "0644"}}
 	params, err := marshalJSON(op)
 	if err != nil {
 		t.Fatalf("marshal op: %v", err)
