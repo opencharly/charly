@@ -2,7 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -10,59 +15,37 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 
-	"github.com/opencharly/spec/ops"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/transport"
 )
 
-// provider_command_dispatch_lane_test.go — the gates on opencharly/charly#1006.
-//
-// `charly pipeline run <entity>` could not reach ANY workflow engine for a plugin-provided
-// front-end. The `--dry-run` control localised it to the DISPATCH leg: resolution + lowering
-// need no host and passed, while the dispatch died `no host executor`. The mechanism was that
-// the placement alone chose the lane — a compiled-in command ran in-proc and an out-of-process
-// one ALWAYS syscall.Exec'd, which REPLACES the charly process, so the plugin ran its CLI face
-// (plugin-pipeline cli.go:288 `runCLI(args, nil)`) with no host and every
-// InvokeProvider("workflow", …) from it was structurally unreachable.
-//
-// The rule these tests pin is the one the spec's ProvidedCapability.interactive comment already
-// documents: a command that DECLARES it needs a terminal keeps the process-replacing exec lane;
-// EVERY other command dispatches through its provider's Invoke(OpRun) lane with the host reverse
-// channel attached. The decision is made from the DECLARED flag and the placement, and the
-// load-bearing assertion is behavioural: which LANE the capability was dispatched through.
-
-// recordingCommandProvider is a class:command capability that records whether it was INVOKED
-// (the broker-backed lane) — the observable that distinguishes the two lanes, because the other
-// lane syscall.Exec's a real plugin binary and never Invokes anything.
+// These are the dispatch regressions from charly#1006. Being out of process
+// must not alone choose exec: ordinary commands use the connected Run RPC,
+// while a declared interactive command keeps the process-replacing path.
 type recordingCommandProvider struct {
+	pb.UnimplementedCharlyServer
 	word    string
 	invoked atomic.Int32
-	gotOp   atomic.Value
+	first   atomic.Pointer[pb.TerminalFrame]
 }
 
-func (p *recordingCommandProvider) Reserved() string     { return p.word }
-func (p *recordingCommandProvider) Class() ProviderClass { return ClassCommand }
-
-func (p *recordingCommandProvider) Invoke(_ context.Context, op *Operation) (*Result, error) {
+func (p *recordingCommandProvider) Run(stream pb.Charly_RunServer) error {
 	p.invoked.Add(1)
-	p.gotOp.Store(op.Op)
-	rep, err := ops.ResultJSON("pass", "command-ok reserved="+op.Reserved)
+	first, err := stream.Recv()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return &Result{JSON: rep.GetResultJson()}, nil
+	p.first.Store(first)
+	return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":0}}`)})
 }
 
-// servedCommandProvider returns a *grpcProvider whose INVOKE reaches prov over a real gRPC
-// bufconn connection — the same wire the out-of-process placement uses, so "was it Invoked" is
-// answered across the transport boundary rather than by a same-process shortcut.
-func servedCommandProvider(t *testing.T, prov Provider) *grpcProvider {
+// Keep a real gRPC boundary so the test observes the same Run method as the
+// external placement, not a local Provider stub.
+func servedCommandProvider(t *testing.T, prov *recordingCommandProvider) *grpcProvider {
 	t.Helper()
-	set := newServedSet("2026.0.0", []PluginUnit{{Providers: []Provider{prov}}})
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()
-	pb.RegisterProviderServer(srv, &providerGRPCServer{set: set})
-	pb.RegisterPluginMetaServer(srv, &metaGRPCServer{set: set})
+	pb.RegisterCharlyServer(srv, prov)
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 
@@ -74,21 +57,19 @@ func servedCommandProvider(t *testing.T, prov Provider) *grpcProvider {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 
-	pc := &transport.Conn{Provider: pb.NewProviderClient(conn), Meta: pb.NewPluginMetaClient(conn)}
-	return &grpcProvider{capMeta: capMeta{class: ClassCommand, word: prov.Reserved()}, conn: pc}
+	pc := &transport.Conn{Charly: pb.NewCharlyClient(conn)}
+	return &grpcProvider{capMeta: capMeta{class: ClassCommand, word: prov.word}, conn: pc}
 }
 
-// TestDispatchCommand_OutOfProcessCommandReachesTheInvokeLane is THE regression gate for
-// opencharly/charly#1006: an out-of-process (grpcProvider) command must be INVOKED, with the host
-// reverse channel attached, instead of being syscall.Exec'd.
-//
-// It fails without the fix in the most direct way available: before it, `dispatchCommand`'s
-// `if _, external := prov.(*grpcProvider); !external` branch EXCLUDED the grpc placement from the
-// Invoke arm, so a connected out-of-process command fell through to dispatchExternalCommand and
-// `prov.invoked` stayed 0. The assertion is on that counter, not on which function was called.
-func TestDispatchCommand_OutOfProcessCommandReachesTheInvokeLane(t *testing.T) {
-	rec := &recordingCommandProvider{word: "zzfrontend"}
+func commandLaneDispatch(word string) externalCommandDispatch {
+	field := exportedCommandField(word)
+	return externalCommandDispatch{word: word, holder: externalCommandHolder(word, field, nil), field: field}
+}
+
+func withConnectedCommand(t *testing.T, rec *recordingCommandProvider, interactive bool) externalCommandDispatch {
+	t.Helper()
 	gp := servedCommandProvider(t, rec)
+	gp.interactive = interactive
 
 	saved := providerRegistry
 	r := newRegistry()
@@ -96,49 +77,66 @@ func TestDispatchCommand_OutOfProcessCommandReachesTheInvokeLane(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 	providerRegistry = r
-	defer func() { providerRegistry = saved }()
+	t.Cleanup(func() { providerRegistry = saved })
 
-	field := exportedCommandField(rec.word)
-	d := externalCommandDispatch{word: rec.word, holder: externalCommandHolder(rec.word, field, nil), field: field}
+	return commandLaneDispatch(rec.word)
+}
+
+func TestDispatchCommand_OutOfProcessCommandReachesTheInvokeLane(t *testing.T) {
+	rec := &recordingCommandProvider{word: "zzfrontend"}
+	d := withConnectedCommand(t, rec, false)
 
 	if err := dispatchCommand(d, ""); err != nil {
 		t.Fatalf("dispatchCommand(%s): %v", rec.word, err)
 	}
-	if got := rec.invoked.Load(); got != 1 {
-		t.Fatalf("the out-of-process command was Invoked %d time(s), want 1 — dispatchCommand sent it down the process-replacing exec lane instead of its provider's Invoke lane, which is exactly opencharly/charly#1006: the plugin then runs its CLI face with NO host, so InvokeProvider(\"workflow\", …) is unreachable and `charly pipeline run` cannot reach any engine.", got)
+	assertCommandRunFrame(t, rec)
+}
+
+// Keep the connected-lane wire independently observable from registration.
+// This tests the real dispatch boundary but does not establish that the
+// registry can load the command or that a plugin can call back into Charly.
+func TestDispatchConnectedCommand_UsesRunRPC(t *testing.T) {
+	rec := &recordingCommandProvider{word: "zzfrontend"}
+	if err := dispatchConnectedCommand(servedCommandProvider(t, rec), commandLaneDispatch(rec.word), ""); err != nil {
+		t.Fatalf("dispatchConnectedCommand(%s): %v", rec.word, err)
 	}
-	if op, _ := rec.gotOp.Load().(string); op != ops.OpRun {
-		t.Errorf("command dispatched with op %q, want %q (the documented command pass-through envelope)", op, ops.OpRun)
+	assertCommandRunFrame(t, rec)
+}
+
+func assertCommandRunFrame(t *testing.T, rec *recordingCommandProvider) {
+	t.Helper()
+	if got := rec.invoked.Load(); got != 1 {
+		t.Fatalf("out-of-process command called Run %d time(s), want 1 (connected dispatch, not process replacement)", got)
+	}
+	first := rec.first.Load()
+	if first == nil || !json.Valid(first.GetInputJson()) || !json.Valid(first.GetHeaderJson()) {
+		t.Fatalf("connected Run did not receive a first frame with JSON input and header: %v", first)
+	}
+	var hdr callHeader
+	if err := json.Unmarshal(first.GetHeaderJson(), &hdr); err != nil {
+		t.Fatalf("decode Run header: %v", err)
+	}
+	if hdr.CallID == "" || hdr.Key != providerKey(ClassCommand, rec.word, "") {
+		t.Fatalf("Run header addressed %q with call ID %q, want %q and a nonempty call ID", hdr.Key, hdr.CallID, providerKey(ClassCommand, rec.word, ""))
 	}
 }
 
-// TestDispatchCommand_InteractiveCommandKeepsTheExecLane is the other half: a command that DECLARED
-// it needs a real terminal must NOT be routed through the Invoke lane. Routing `charly mcp serve
-// --stdio` (or `logs -f`) through a broker-backed Invoke would hand the plugin a pipe instead of
-// the user's terminal — a regression the declaration exists to prevent. The exec lane is not
-// observable in-process (it syscall.Exec's a binary), so this asserts the DECISION: the provider is
-// left un-invoked.
 func TestDispatchCommand_InteractiveCommandKeepsTheExecLane(t *testing.T) {
 	rec := &recordingCommandProvider{word: "zzstdio"}
-	gp := servedCommandProvider(t, rec)
-	gp.interactive = true
+	d := withConnectedCommand(t, rec, true)
 
-	saved := providerRegistry
-	r := newRegistry()
-	if err := r.register(gp, "test-grpc"); err != nil {
-		t.Fatalf("register: %v", err)
+	// A resolved-but-missing executable makes the actual exec return without
+	// replacing the tests. A generic pre-exec error would not prove the lane.
+	missing := filepath.Join(t.TempDir(), "missing-command")
+	saved := bakedPluginBinaries
+	bakedPluginBinaries = map[string]string{providerKey(ClassCommand, rec.word, ""): missing}
+	t.Cleanup(func() { bakedPluginBinaries = saved })
+	err := dispatchCommand(d, "")
+	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "exec "+missing) {
+		t.Fatalf("interactive dispatch: %v, want exec of %s to report not found", err, missing)
 	}
-	providerRegistry = r
-	defer func() { providerRegistry = saved }()
-
-	field := exportedCommandField(rec.word)
-	d := externalCommandDispatch{word: rec.word, holder: externalCommandHolder(rec.word, field, nil), field: field}
-
-	// The exec lane needs a real binary and will fail here; that failure is the POINT — reaching
-	// dispatchExternalCommand is what proves the declared-interactive command kept its lane.
-	_ = dispatchCommand(d, "")
 
 	if got := rec.invoked.Load(); got != 0 {
-		t.Fatalf("a command DECLARING `interactive` was Invoked %d time(s) — it must keep the process-replacing exec lane so its child inherits the user's terminal (ProvidedCapability.interactive: `shell`, `logs -f`, `mcp serve --stdio`).", got)
+		t.Fatalf("interactive command called Run %d time(s); it must keep process-replacing exec for terminal inheritance", got)
 	}
 }

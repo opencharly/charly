@@ -27,20 +27,14 @@ func hostVerbResolverFor(exec spec.DeployExecutor, mode spec.CheckRunMode) *host
 // the unified loader (charly.yml + includes).
 const testdataDir = "testdata"
 
-// cmdOp builds the extracted `command` plugin-verb Op for tests. `command` left #OpVerb
-// in the command→plugin extraction, so a command check/run is now `plugin: command` +
-// plugin_input.command (the exec string), with the matchers exit_status/stdout/stderr
-// staying on the step Op. The returned Op is plain — callers set any extra fields
-// (RunAs/Context/ID/Stdout/Cache/Env) on it directly.
-func cmdOp(command string) spec.Op {
-	return spec.Op{Plugin: "command", PluginInput: map[string]any{"command": command}}
+// cmdOp builds the signed native run arm for command fixtures.
+func cmdOp(command string) spec.Step {
+	return spec.Step{Run: "run command", Command: command}
 }
 
-// cmdOpP is the *Op form of cmdOp, for call sites that need an addressable Op
-// (e.g. &Op{Command: ...} became cmdOpP(...) in the command→plugin extraction).
-func cmdOpP(command string) *spec.Op {
-	o := cmdOp(command)
-	return &o
+func cmdOpP(command string) *spec.Step {
+	step := cmdOp(command)
+	return &step
 }
 
 // testDistroConfig returns the default DistroConfig from testdata fixtures for tests.

@@ -2,91 +2,41 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"testing"
 
-	specexec "github.com/opencharly/spec/exec"
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 )
 
-// checkrun_helpers_test.go — the check-engine unit-test DISPATCH helper.
-//
-// Production charly core constructs no in-proc plan-walk engine: the deploy-scope check DRIVE
-// (variable expansion, `eventually:` retry, per-probe never-hang, exclude_distros/context gating,
-// and — for a builtin verb — the actual RunVerb dispatch) is PLUGIN-SIDE: command:check's
-// OpVerifyChecks handler threads a live venue executor
-// to the compiled-in candy/plugin-check, which builds its OWN engine and reaches BACK into charly
-// core's hostVerbResolver/providerRegistry over the InvokeProvider reverse channel for every builtin
-// verb.
-//
-// This helper drives the handful of check-engine tests that genuinely assert CHARLY's OWN dispatch
-// (e.g. the context-vs-mode skip gate, opInContext) through that SAME production seam — a REAL
-// local shell venue (specexec.ShellExecutor{}), never a directly-constructed kit.Runner (which would
-// test a construction path production does not use). Tests asserting kit.RunOne/kit.RunPlan's OWN
-// wrapper semantics, or a specific verb's OWN RunVerb logic, live in sdk/kit's own test suite /
-// each verb's own candy module respectively.
-//
-// dispatchVerifyChecks below is test-only code: runUnifiedTargetChecks/Test have zero real callers,
-// so it exercises the production seam from the unit tests and wraps each Op as a single-step Plan.
-// RunOne (sdk/kit/planrun.go) is the per-step primitive kit.RunPlan(plan) dispatches through, so
-// the context-vs-mode gate (opInContext) this helper's tests assert is identically exercised either
-// way — no coverage depends on the shape.
-
-// dispatchVerifyChecks drives a deploy-scope check pass PLUGIN-SIDE via command:check's
-// OpVerifyChecks, against a live venue executor threaded over the in-proc reverse channel (the
-// deploy_target_dispatch.go / check_venue_resolve.go idiom), so the plugin's own verb-dispatch
-// (InvokeProvider) legs reach back into this same process. The reply is the sanctioned
-// []spec.StepResult wire.
-func dispatchVerifyChecks(ctx context.Context, exec spec.DeployExecutor, req spec.VerifyChecksRequest) ([]spec.StepResult, error) {
-	prov, ok := providerRegistry.resolve(ClassCommand, "check")
-	if !ok {
-		return nil, fmt.Errorf("verify-checks: command:check provider not loaded (candy/plugin-check must be compiled in via compiled_plugins:)")
-	}
-	req.Venue = specexec.DescriptorFromExecutor(exec)
-	reqJSON, err := json.Marshal(req)
-	if err != nil {
-		return nil, fmt.Errorf("verify-checks: marshal request: %w", err)
-	}
-	invokeCtx := specexec.ContextWithExecutor(ctx,
-		specexec.NewInProcExecutor(&inprocExecutorClient{srv: &executorReverseServer{exec: exec}}))
-	res, err := prov.Invoke(invokeCtx, &Operation{Reserved: "check", Op: ops.OpVerifyChecks, Params: reqJSON})
-	if err != nil {
-		return nil, fmt.Errorf("verify-checks: command:check plugin: %w", err)
-	}
-	var out []spec.StepResult
-	if res != nil && len(res.JSON) > 0 {
-		if uerr := json.Unmarshal(res.JSON, &out); uerr != nil {
-			return nil, fmt.Errorf("verify-checks: decode reply: %w", uerr)
-		}
-	}
-	return out, nil
+// These fixtures exercise Charly's real provider registry and compiled adapter.
+// They do not represent the deployment-plan command or candy implementations.
+type typedDispatchTestVerb struct {
+	word string
+	run  func(spec.CheckContext, *spec.Step) spec.CheckOutput
 }
 
-// dispatchCheckOpsMode drives checkOps (in the given mode: "live"/"box") through command:check's
-// OpVerifyChecks deploy-scope check-verify drive against a real local shell venue, wrapping each Op
-// as a single-step Plan (the surviving drive shape — see this file's header), and returns the
-// per-op spec.CheckResult in order.
-func dispatchCheckOpsMode(t *testing.T, mode string, checkOps []spec.Op) []spec.CheckResult {
+func (v typedDispatchTestVerb) Reserved() string { return v.word }
+
+func (v typedDispatchTestVerb) RunVerb(_ context.Context, cc spec.CheckContext, step *spec.Step) spec.CheckOutput {
+	return v.run(cc, step)
+}
+
+type typedDispatchTestActor struct {
+	typedDispatchTestVerb
+	render func(*spec.Step, []string) (string, bool)
+}
+
+func (v typedDispatchTestActor) RenderProvisionScript(step *spec.Step, distros []string) (string, bool) {
+	return v.render(step, distros)
+}
+
+func useCheckDispatchRegistry(t *testing.T, providers ...Provider) {
 	t.Helper()
-	plan := make([]spec.Step, len(checkOps))
-	for i, op := range checkOps {
-		desc := op.ID
-		if desc == "" {
-			desc = fmt.Sprintf("check %s", op.Plugin)
+	prev := providerRegistry
+	providerRegistry = newRegistry()
+	t.Cleanup(func() { providerRegistry = prev })
+	for _, p := range providers {
+		if err := providerRegistry.register(p, originBuiltin); err != nil {
+			t.Fatal(err)
 		}
-		plan[i] = spec.Step{Check: desc, Op: op}
 	}
-	results, err := dispatchVerifyChecks(context.Background(), specexec.ShellExecutor{}, spec.VerifyChecksRequest{
-		Plan: plan, Mode: mode,
-	})
-	if err != nil {
-		t.Fatalf("dispatchVerifyChecks: %v", err)
-	}
-	out := make([]spec.CheckResult, len(results))
-	for i, r := range results {
-		out[i] = r.Result
-	}
-	return out
 }

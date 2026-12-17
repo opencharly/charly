@@ -2,12 +2,43 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 
 	"cuelang.org/go/cue"
+	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
+
+// schemaGateCheckServer uses the same typed transport adapter as a
+// compiled-in plugin without requiring that a specific candy be in the build.
+type schemaGateCheckServer struct {
+	pb.UnimplementedCharlyServer
+	calls int
+}
+
+func (s *schemaGateCheckServer) Describe(context.Context, *pb.Empty) (*pb.Capabilities, error) {
+	return &pb.Capabilities{
+		Provided:  []*pb.ProvidedCapability{{Class: "verb", Word: "s3gateprobe", InputDef: "#S3GateProbeInput"}},
+		SchemaCue: "#S3GateProbeInput: {marker!: string & !=\"\"}\n",
+	}, nil
+}
+
+func (s *schemaGateCheckServer) Check(_ context.Context, req *pb.CheckInput) (*pb.CheckOutput, error) {
+	s.calls++
+	var in spec.CheckInput
+	if err := json.Unmarshal(req.GetCheck(), &in); err != nil {
+		return nil, err
+	}
+	marker, _ := in.Config["marker"].(string)
+	raw, err := json.Marshal(spec.CheckOutput{Stdout: marker})
+	if err != nil {
+		return nil, err
+	}
+	return &pb.CheckOutput{Check: raw}, nil
+}
 
 // TestRunPluginVerb_GatesBuiltinSchemaBeforeAuthoredInputValidation reproduces and
 // gates the box-mode schema-registration ORDERING gap: a COMPILED-IN plugin unit
@@ -40,41 +71,60 @@ func TestRunPluginVerb_GatesBuiltinSchemaBeforeAuthoredInputValidation(t *testin
 	savedDefs := pluginSchemas.inputDefs
 	savedDefOwners := pluginSchemas.defOwners
 	savedSrcSeen := pluginSchemas.srcSeen
+	savedDefSources := pluginSchemas.defSources
 	savedUnified := pluginSchemas.unified
 	pluginSchemas.units = nil
 	pluginSchemas.inputDefs = map[string]string{}
 	pluginSchemas.defOwners = map[string]defDeclarer{}
 	pluginSchemas.srcSeen = map[string]bool{}
+	pluginSchemas.defSources = map[string]string{}
 	pluginSchemas.unified = cue.Value{}
 	pluginSchemas.mu.Unlock()
 
 	// Reset the once-gate so the dispatch's own load can re-run (TestMain spent it).
+	savedRegistry, savedBuiltinUnits := providerRegistry, builtinPluginUnits
+	savedGateErr := builtinGateErr
+	providerRegistry = newRegistry()
+	builtinPluginUnits = nil
 	builtinGateOnce = sync.Once{}
 	builtinGateErr = nil
 	defer func() {
-		// Restore the exact pre-test process-wide state; the once-gate stays spent
-		// (re-armed to a fresh Once that the next dispatch spends), which matches
-		// the TestMain-completed state the rest of the suite expects.
+		// Restore the pre-test data and re-arm the gate against the restored
+		// builtin units, not against the removed probe.
 		pluginSchemas.mu.Lock()
 		pluginSchemas.units = savedUnits
 		pluginSchemas.inputDefs = savedDefs
 		pluginSchemas.defOwners = savedDefOwners
 		pluginSchemas.srcSeen = savedSrcSeen
+		pluginSchemas.defSources = savedDefSources
 		pluginSchemas.unified = savedUnified
 		pluginSchemas.mu.Unlock()
 		builtinGateOnce = sync.Once{}
-		builtinGateErr = nil
+		builtinGateErr = savedGateErr
+		providerRegistry = savedRegistry
+		builtinPluginUnits = savedBuiltinUnits
 	}()
 
-	// The ordering contract: the dispatch itself must register the builtin schemas
-	// before validating — even from the cleared state.
-	r := hostVerbResolverFor(nil, spec.CheckModeBox)
-	op := &spec.Op{Plugin: "exampleprobe", PluginInput: map[string]any{"marker": "gate-marker"}}
-	res := r.runPluginVerb(context.Background(), op)
-	if res.Status != spec.StatusPass {
-		t.Fatalf("plugin verb after schema-gate clearing: status=%v msg=%q, want pass — the verb dispatch must register the compiled-in plugin schemas BEFORE authored-input validation (production repro: box-mode check steps failing with 'no input def registered (schema not loaded)')", res.Status, res.Message)
+	server := &schemaGateCheckServer{}
+	unit, err := buildUnitInProc(server)
+	if err != nil {
+		t.Fatalf("describe builtin check provider: %v", err)
 	}
-	if res.Message != "gate-marker" {
-		t.Fatalf("exampleprobe message=%q, want gate-marker (plugin_input round-trip intact)", res.Message)
+	RegisterBuiltinPluginUnit(*unit)
+
+	// The dispatch must load the served schema before validating authored input.
+	r := &hostVerbResolver{cc: &hostCheckCarrier{mode: spec.CheckModeBox}}
+	step := &spec.Step{Verb: "s3gateprobe", Input: map[string]any{"marker": "gate-marker"}}
+	res := r.runPluginVerb(context.Background(), step)
+	if res.Status != spec.StatusPass {
+		t.Fatalf("plugin verb after schema-gate clearing: status=%v msg=%q, want pass; dispatch must register builtin schema before validation", res.Status, res.Message)
+	}
+	if res.CapturedValue != "gate-marker" || server.calls != 1 {
+		t.Fatalf("typed check round-trip: captured=%q calls=%d, want gate-marker and one call", res.CapturedValue, server.calls)
+	}
+
+	bad := r.runPluginVerb(context.Background(), &spec.Step{Verb: step.Verb, Input: map[string]any{}})
+	if bad.Status != spec.StatusFail || !strings.Contains(bad.Message, "marker") || server.calls != 1 {
+		t.Fatalf("missing required marker: status=%v msg=%q calls=%d, want schema rejection before a second call", bad.Status, bad.Message, server.calls)
 	}
 }
