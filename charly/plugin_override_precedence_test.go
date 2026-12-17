@@ -244,7 +244,7 @@ func TestRepoOverrideRootFor_SkipsTheSeamForARepolessSource(t *testing.T) {
 func writeCommandPluginProject(t *testing.T, root, name, word, source string) string {
 	t.Helper()
 	srcDir := writeMinimalPluginModule(t, root, name)
-	candyYAML := name + ":\n    candy:\n        description: a command-plugin fixture candy.\n        plugin:\n            providers:\n                - command:" + word + "\n            source: " + source + "\n        plan:\n            - check: command=true\n              id: " + name + "-check\n              context:\n                  - build\n              command: \"true\"\n"
+	candyYAML := name + ":\n    description: a command-plugin fixture candy.\n    plugin:\n        providers:\n            - subcommand:" + word + "\n        source: " + source + "\n    step:\n        - check: command=true\n          id: " + name + "-check\n          command: \"true\"\n"
 	if err := os.WriteFile(filepath.Join(srcDir, "charly.yml"), []byte(candyYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestResolveCommandPluginBinary_OverrideOutranksTheBakedManifest(t *testing.
 	if err := os.WriteFile(bakedBin, []byte("prebuilt"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeProviders(t, bakedDir, candyName, "command:"+word)
+	writeProviders(t, bakedDir, candyName, "subcommand:"+word)
 	discoverBakedPluginWords() // the REAL .providers → class:word wiring main runs at startup
 	defer delete(bakedPluginBinaries, provKey(ClassCommand, word))
 	if got := bakedPluginBinaries[provKey(ClassCommand, word)]; got != bakedBin {

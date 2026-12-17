@@ -34,7 +34,7 @@ const (
 	// shimWord is the CLI verb. The distro-repo workflows drop a prebuilt plugin whose
 	// committed .providers manifest carries exactly this string, so the shim's declared
 	// provider and the baked manifest MUST agree or the two resolution paths diverge.
-	shimWord = "command:release-package"
+	shimWord = "subcommand:release-package"
 
 	// shimUpstreamModule is the external module the shim re-exports. `source:` in the
 	// candy is identity metadata that is never fetched, so this go.mod require is the
@@ -51,11 +51,9 @@ func TestGeneratePackagesShim_DeclaresTheCommandWord(t *testing.T) {
 		t.Fatalf("read %s: %v", shimCandyYML, err)
 	}
 	var doc map[string]struct {
-		Candy struct {
-			Plugin struct {
-				Providers []string `yaml:"providers"`
-			} `yaml:"plugin"`
-		} `yaml:"candy"`
+		Plugin struct {
+			Providers []string `yaml:"providers"`
+		} `yaml:"plugin"`
 	}
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		t.Fatalf("parse %s: %v", shimCandyYML, err)
@@ -64,7 +62,7 @@ func TestGeneratePackagesShim_DeclaresTheCommandWord(t *testing.T) {
 	if !ok {
 		t.Fatalf("%s: no top-level `generate-packages:` entity (the shim candy name is its manifest identity)", shimCandyYML)
 	}
-	got := entry.Candy.Plugin.Providers
+	got := entry.Plugin.Providers
 	if len(got) != 1 || got[0] != shimWord {
 		t.Fatalf("%s: plugin.providers = %v, want exactly [%q]", shimCandyYML, got, shimWord)
 	}

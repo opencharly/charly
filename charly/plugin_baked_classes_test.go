@@ -30,7 +30,7 @@ func TestDiscoverBakedPluginWordsRecordsEveryClass(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(bin+".providers", []byte("deploy:pod\nverb:mise\ncommand:settings\n"), 0o644); err != nil {
+	if err := os.WriteFile(bin+".providers", []byte("deploy:pod\nverb:mise\nsubcommand:settings\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CHARLY_PLUGIN_DIR", dir)
@@ -63,7 +63,7 @@ func TestDiscoverBakedPluginWordsRecordsEveryClass(t *testing.T) {
 		t.Errorf("the baked manifest's `verb:mise` stopped being recorded (got %q, present=%v)", got, ok)
 	}
 	if got, ok := bakedPluginBinaries[cmdKey]; !ok || got != bin {
-		t.Errorf("the baked manifest's `command:settings` stopped being recorded (got %q, present=%v)", got, ok)
+		t.Errorf("the baked manifest's `subcommand:settings` stopped being recorded (got %q, present=%v)", got, ok)
 	}
 	declaredDeployMu.Lock()
 	verbRegistered := declaredExternalVerb["pod"]
