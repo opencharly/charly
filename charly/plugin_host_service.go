@@ -159,6 +159,18 @@ func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []by
 // callProviderRow sends one method-table row straight to prov's Charly service, carrying the
 // caller's header unchanged.
 func callProviderRow(ctx context.Context, prov Provider, key, row string, payload, headerJSON []byte) ([]byte, error) {
+	// Fail fast on a hung plugin-to-plugin call, mirroring the host-to-plugin leaf cap: the
+	// caller's context carries no deadline of its own, so a peer that never answers would
+	// block this relay forever. The idle guard watches the target's process tree (and the
+	// host's children for a compiled-in peer) and uses the step/deploy heavy window for a
+	// step or rebuild dispatch.
+	class := ProviderClass(strings.SplitN(key, ":", 2)[0])
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		activity := newProviderActivity(prov)
+		var cancel context.CancelFunc
+		ctx, cancel = idleBoundedContext(ctx, pluginInvokeNoProgressFor(class, row), activity)
+		defer cancel()
+	}
 	var client pb.CharlyClient
 	switch p := prov.(type) {
 	case *grpcProvider:

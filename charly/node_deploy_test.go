@@ -15,7 +15,7 @@ shop:
   pod:
     disposable: true
     image: coder
-    plan:
+    step:
       - check: web reaches the cache
         command: "redis-cli -h ${HOST:cache} ping"
   cache:
@@ -24,7 +24,7 @@ shop:
     migrate:
       pod:
         image: migrator
-        plan:
+        step:
           - check: migration ran
             command: "test -f /done"
 `
