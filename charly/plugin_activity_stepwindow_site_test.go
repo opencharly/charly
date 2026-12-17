@@ -7,9 +7,9 @@ import (
 )
 
 // TestStepWindowCallSiteUsesTheClassSelector pins the WIRING, not just the helper
-// mapping: invokeProvider must pass the dispatch class to the window selector. A
-// regression to the bare pluginInvokeNoProgress() would silently restore the 90s
-// kill for step installs while the mapping test stayed green.
+// mapping: the peer-call relay must pass the dispatch class to the window selector. A
+// regression to the bare pluginInvokeNoProgress() would silently restore the short
+// probe window for step installs while the mapping test stayed green.
 func TestStepWindowCallSiteUsesTheClassSelector(t *testing.T) {
 	src, err := os.ReadFile("plugin_host_service.go")
 	if err != nil {

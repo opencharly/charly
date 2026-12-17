@@ -61,7 +61,7 @@ basebox:
   from: fedora-src
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	dn, ok := uf.Deploy["mypod"]
 	if !ok {
@@ -84,7 +84,7 @@ basebox:
     update_gate: full
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	dn, ok := uf.Deploy["mypod"]
 	if !ok {
@@ -122,7 +122,7 @@ basebox:
     update_gate: skip
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	dn, ok := uf.Deploy["mypod"]
 	if !ok {
@@ -156,7 +156,7 @@ basebox:
   require: [candya, candyb]
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	dn, ok := uf.Deploy["mypod"]
 	if !ok {
@@ -176,10 +176,10 @@ func TestLinkNodeDefaults_BaseChainBeforeComposedCandy(t *testing.T) {
 	lp := &spec.LoadedProject{Docs: []spec.LoadedDoc{{
 		SrcLabel: "synthetic",
 		Project: spec.ParsedProject{Nodes: []spec.ParsedNode{
-			{Name: "basebox", Disc: "candy", Body: spec.RawBody(`{"base":"quay.io/fedora/fedora:43","default":{"update_gate":"skip"}}`)},
-			{Name: "composed", Disc: "candy", Body: spec.RawBody(`{"description":"composed","plan":[{"run":"echo hi"}],"default":{"update_gate":"full"}}`)},
-			{Name: "mainbox", Disc: "candy", Body: spec.RawBody(`{"from":"basebox","candy":["composed"],"description":"main"}`)},
-			{Name: "mypod", Disc: "pod", Body: spec.RawBody(`{"image":"mainbox"}`)},
+			{Name: "basebox", Disc: "candy", Body: spec.RawBody(`{"description":"basebox","from":"fedora-src","default":{"update_gate":"skip"}}`)},
+			{Name: "composed", Disc: "candy", Body: spec.RawBody(`{"description":"composed","step":[{"check":"hi","command":"true"}],"default":{"update_gate":"full"}}`)},
+			{Name: "mainbox", Disc: "candy", Body: spec.RawBody(`{"description":"main","from":"basebox","require":["composed"]}`)},
+			{Name: "mypod", Disc: "pod", Body: spec.RawBody(`{"from":"mainbox"}`)},
 		}},
 	}}}
 	if err := linkNodeDefaults(lp, false); err != nil {
@@ -208,12 +208,12 @@ basebox:
   from: fedora-src
 parent:
   pod:
-    image: basebox
+    from: basebox
     default:
       update_gate: restart-only
     child:
       pod:
-        image: basebox
+        from: basebox
 `)
 	parent, ok := uf.Deploy["parent"]
 	if !ok {
@@ -246,7 +246,7 @@ basebox:
   from: fedora-src
 mypod:
   pod:
-    image: basebox
+    from: basebox
     update_gate: null
 `)
 	dn, ok := uf.Deploy["mypod"]
@@ -270,7 +270,7 @@ basebox:
   from: fedora-src
 mypod:
   pod:
-    image: basebox
+    from: basebox
     publish:
       web: {port: 8080}
 `)
@@ -302,12 +302,12 @@ basebox:
   from: fedora-src
 podone:
   pod:
-    image: basebox
+    from: basebox
     publish:
       web: {port: 8080}
 podtwo:
   pod:
-    image: basebox
+    from: basebox
     publish:
       web: {port: 8081}
 `)
@@ -336,7 +336,7 @@ basebox:
   from: fedora-src
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	absentLocalDocument(t)
 	data, err := os.ReadFile(filepath.Join(root, "charly.yml"))
@@ -381,7 +381,7 @@ basebox:
   require: [mycandy]
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	writeFixture(t, root, "candy/mycandy/charly.yml", `mycandy:
   description: discovered candy
@@ -417,7 +417,7 @@ basebox:
   from: fedora-src
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	writeFixture(t, root, "inc.yml", `default:
   update_gate: full
@@ -447,7 +447,7 @@ basebox:
   from: fedora-src
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	writeLocalDocument(t, "default:\n  update_gate: null\n")
 	uf, _, err := LoadUnified(root)
@@ -513,7 +513,7 @@ func TestLinkNodeDefaults_ReservedDefaultEntity(t *testing.T) {
   from: fedora-src
 default:
   pod:
-    image: basebox
+    from: basebox
 `)
 	absentLocalDocument(t)
 	_, _, err := LoadUnified(root)
@@ -536,7 +536,7 @@ basebox:
   from: fedora-src
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	if uf.Default == nil || uf.Default.ImageRegistry != "ghcr.io/opencharly" {
 		t.Fatalf("Default = %+v, want the document directive's image_registry", uf.Default)
@@ -557,7 +557,7 @@ func loadSameNameBoxAndCandy(t *testing.T, candyExtra, boxExtra string) spec.Dep
     recursive: true
 webpod:
   pod:
-    image: web
+    from: web
 `)
 	writeFixture(t, root, "candy/web/charly.yml", `web:
   description: the web layer

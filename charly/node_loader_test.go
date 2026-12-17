@@ -31,10 +31,10 @@ coder:
   require: [redis]
 shop:
   pod:
-    image: coder
+    from: coder
   cache:
     pod:
-      image: coder
+      from: coder
       step:
         - check: cache reaches itself
           command: "redis-cli ping"
@@ -65,8 +65,8 @@ shop:
 	if cache == nil {
 		t.Fatalf("shop members wrong: %v", memberNames(shop.Member))
 	}
-	if shop.Image != "coder" {
-		t.Errorf("shop primary box=%q, want coder (the promoted first member's body)", shop.Image)
+	if shop.From != "coder" {
+		t.Errorf("shop primary box=%q, want coder (the promoted first member's body)", shop.From)
 	}
 	// Post-cutover: flattenVenuesByPosition HOISTS the member's step into the root
 	// deploy Plan, stamping venue from tree position, and CLEARS the member's own

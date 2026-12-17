@@ -14,16 +14,16 @@ const deployNodeForm = `
 shop:
   pod:
     disposable: true
-    image: coder
+    from: coder
     step:
       - check: web reaches the cache
         command: "redis-cli -h ${HOST:cache} ping"
   cache:
     pod:
-      image: coder
+      from: coder
     migrate:
       pod:
-        image: migrator
+        from: migrator
         step:
           - check: migration ran
             command: "test -f /done"
@@ -50,8 +50,8 @@ func TestBuildDeployNode_Structure(t *testing.T) {
 	if dn.Target != "pod" {
 		t.Errorf("deploy primary Target = %q, want pod", dn.Target)
 	}
-	if dn.Image != "coder" {
-		t.Errorf("deploy primary image = %q, want coder (the promoted first member's body)", dn.Image)
+	if dn.From != "coder" {
+		t.Errorf("deploy primary from = %q, want coder (the promoted first member's body)", dn.From)
 	}
 	if dn.Disposable == nil || !*dn.Disposable {
 		t.Errorf("deploy disposable = %v, want true", dn.Disposable)
@@ -63,15 +63,15 @@ func TestBuildDeployNode_Structure(t *testing.T) {
 		t.Fatalf("want 1 deploy-level member, got %d", len(dn.Member))
 	}
 	cache := dn.MemberByName("cache")
-	if cache == nil || cache.Node == nil || cache.Node.Target != "pod" || cache.Node.Image != "coder" {
+	if cache == nil || cache.Node == nil || cache.Node.Target != "pod" || cache.Node.From != "coder" {
 		t.Fatalf("cache member wrong: %+v", cache)
 	}
 	if cache.Node.MemberByName("migrate") == nil {
 		t.Fatalf("cache.migrate nested member missing: %+v", cache)
 	}
 	migrate := cache.Node.MemberByName("migrate")
-	if migrate.Node.Target != "pod" || migrate.Node.Image != "migrator" {
-		t.Errorf("migrate member wrong: target=%q box=%q", migrate.Node.Target, migrate.Node.Image)
+	if migrate.Node.Target != "pod" || migrate.Node.From != "migrator" {
+		t.Errorf("migrate member wrong: target=%q box=%q", migrate.Node.Target, migrate.Node.From)
 	}
 	if len(migrate.Node.Step) != 1 || migrate.Node.Step[0].Check == "" {
 		t.Errorf("migrate inline check missing: %+v", migrate.Node.Step)

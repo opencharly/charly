@@ -30,13 +30,13 @@ func TestLinkNodeDefaults_ImportedBox(t *testing.T) {
   - again: ./base/charly.yml
 one:
   pod:
-    image: repo.app
+    from: repo.app
 two:
   pod:
-    image: again.root
+    from: again.root
 three:
   pod:
-    image: repo.base.root
+    from: repo.base.root
 `)
 	uf, _, err := LoadUnified(root)
 	if err != nil {

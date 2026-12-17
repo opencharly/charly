@@ -21,15 +21,15 @@ func TestDeployNode_DisposableFalseRoundTrip_Loader(t *testing.T) {
 	dir := t.TempDir()
 	src := `locked-pod:
     pod:
-        image: foo
+        from: foo
         disposable: false
 open-pod:
     pod:
-        image: bar
+        from: bar
         disposable: true
 bare-pod:
     pod:
-        image: baz
+        from: baz
 `
 	if err := os.WriteFile(filepath.Join(dir, spec.UnifiedFileName), []byte(src), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)

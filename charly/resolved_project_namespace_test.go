@@ -22,11 +22,9 @@ func writeNamespaceImportFixture(t *testing.T) string {
 	writeFixture(t, root, "charly.yml", `import:
   - fedora: ./fedora.yml
 `)
-	writeFixture(t, root, "fedora.yml", `jupyter:
-    candy:
-        base: quay.io/fedora/fedora:43
-        build: [rpm]
-        distro: [fedora]
+	writeFixture(t, root, "fedora.yml", fedoraSourceNodes+`jupyter:
+    description: jupyter box
+    from: fedora-src
 prod-cluster:
     kubernetes:
         box: ""

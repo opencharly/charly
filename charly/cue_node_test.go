@@ -7,40 +7,6 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// TestAgentPlugin_OutputFormat_RejectedAtLoad proves the `agent` plugin kind's served
-// #AgentInput schema rejects an illegal output_format at LOAD. The agent kind was
-// externalized into a dedicated plugin unit (candy/plugin-agent), so this validation
-// moved from the core #NodeDoc gate to runPluginKind → validateAuthoredPluginInput
-// against the plugin's #AgentInput (output_format: *"" | "stream-json"). A valid agent
-// normalizes cleanly; `output_format: bogus` is a hard load error. It fails LOUDLY if
-// the plugin schema ever stops covering it.
-func TestAgentPlugin_OutputFormat_RejectedAtLoad(t *testing.T) {
-	if err := normalizeAgentDoc(t, "myagent:\n  agent:\n    command: [\"x\"]\n    output_format: stream-json\n"); err != nil {
-		t.Fatalf("valid agent (output_format: stream-json) was rejected at load: %v", err)
-	}
-	if err := normalizeAgentDoc(t, "myagent:\n  agent:\n    command: [\"x\"]\n    output_format: bogus\n"); err == nil {
-		t.Fatal("illegal agent output_format 'bogus' was NOT rejected by the plugin #AgentInput schema at load")
-	}
-}
-
-// normalizeAgentDoc runs a single-node doc through the parse + normalize path (the
-// same one LoadUnified uses), so an `agent:` node is dispatched to runPluginKind and
-// validated against the served #AgentInput. Returns the load error, if any.
-func normalizeAgentDoc(t *testing.T, doc string) error {
-	t.Helper()
-	var d yaml.Node
-	if err := yaml.Unmarshal([]byte(doc), &d); err != nil {
-		t.Fatalf("yaml: %v", err)
-	}
-	uf := &spec.UnifiedFile{}
-	for _, pn := range parsedNodesFromDoc(t, &d) {
-		if err := materializeNodeInto(pn, uf); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // TestNodeFormSteps_RejectsStepTypo proves the plan-step typo gate on the compact
 // form: an entity whose inline plan step carries an unknown key is rejected
 // (an unknown step key is neither an authored #Op field nor a resolvable

@@ -1,27 +1,20 @@
 package main
 
-// Proves the SCHEMA TIGHTENING has teeth: the closed structs, modeled libvirt/
-// cloud_init/deploy subtrees, live-verb method enums, and scalar-coercion parity
-// all behave as intended. Each REJECT case would PASS under the old loose
-// schema (open `...` / blanket `{...}`) — so this file is the regression guard
-// against re-loosening. Each ACCEPT case guards against over-tightening.
+// Proves the SCHEMA TIGHTENING has teeth: the closed candy/box structs, live-verb
+// method enums, and scalar-coercion parity behave as intended. Each REJECT case
+// would PASS under the old loose schema (open `...` / blanket `{...}`) — so this
+// file is the regression guard against re-loosening. Each ACCEPT case guards
+// against over-tightening. The vm-body schema cases are covered by the VM plugin's
+// port tests (the VM schema belongs to the external plugin, not core).
 
 import (
-	"fmt"
-	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/opencharly/spec/spec"
 )
 
 // validateKindBody validates a YAML body AS an entity of `kind` (the body is the
-// entity's own fields, e.g. a single value of the `vm:`/`deploy:` map — the
-// built doc's root value IS the entity). Validates CONCRETELY (not just closed) —
-// several REJECT cases below (e.g. a PCI hostdev missing its required slot/function)
-// only fail under concrete validation; the seam's ValidateEntityClosedCUE alone would silently
-// pass them. This is concrete validation; the real load-time gate does the same for the
-// #<Kind>Value-gated kinds (validateKindValueCUE in provider_kind_invoke.go).
+// entity's own fields). Validates CONCRETELY (not just closed), matching the real
+// load-time gate for the #<Kind>Value-gated kinds (validateKindValueCUE).
 func validateKindBody(t *testing.T, kind, yamlBody string) error {
 	t.Helper()
 	doc, err := requireProjectLoader().CueDocFromYAML("t.yml", []byte(yamlBody))
@@ -84,17 +77,7 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 			candy(candyHead + "  step:\n  - check: c\n    http:\n      url: http://x/\n      status: 200\n"), false},
 
 		// --- vm: the libvirt blanket {...} is now a CLOSED model ---
-		{"vm libvirt unknown field rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nlibvirt:\n  bogus_field: 1\n", true},
-		{"vm libvirt modeled field accepted", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nlibvirt:\n  devices:\n    graphics:\n    - type: spice\n", false},
-		{"vm cloud_init unknown field rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\ncloud_init:\n  bogus: 1\n", true},
-		{"vm cloud_init extra passthrough accepted", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\ncloud_init:\n  extra: |\n    #cloud-config\n", false},
 		// --- vm source discriminated union: cross-arm field forbidden ---
-		{"vm cloud_image with bootc field rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\n  box: y\n", true},
 
 		// --- deploy: the sidecar/probes blankets are modeled; unknown key rejected ---
 		{"deploy unknown key rejected", "deploy",
@@ -113,14 +96,6 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 			"name: x\nport: [\"8080:8080\"]\n", true},
 
 		// --- vm ssh: closed; its host port is the deployment's `ssh` publication (D-PUB-1) ---
-		{"vm ssh user accepted", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  user: arch\n", false},
-		{"vm ssh port rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  port: 2222\n", true},
-		{"vm ssh port_auto rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  port_auto: true\n", true},
-		{"vm ssh unknown field rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nssh:\n  bogus: 1\n", true},
 
 		// --- a candy's ports are the endpoints it provides (D-CAP-8); a candy has no port list ---
 		{"candy provided endpoint accepted", "candy",
@@ -225,58 +200,6 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 			candy(candyHead + candyPlan + "  extract:\n  - source: img:tag\n    path: rel/x\n    dest: /opt/x\n"), true},
 		{"candy extract absolute accepted", "candy",
 			candy(candyHead + candyPlan + "  extract:\n  - source: img:tag\n    path: /usr/bin/x\n    dest: /opt/x\n"), false},
-
-		// --- Part A: coverage of the Go VM/libvirt validators. ---
-		// hostdev pci: hex source domain/bus/slot/function + managed enum
-		{"vm hostdev pci full hex accepted", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nlibvirt:\n  devices:\n    hostdevs:\n    - type: pci\n      managed: \"yes\"\n      source:\n        domain: \"0x0000\"\n        bus: \"0x01\"\n        slot: \"0x00\"\n        function: \"0x0\"\n", false},
-		{"vm hostdev bad managed rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nlibvirt:\n  devices:\n    hostdevs:\n    - type: pci\n      managed: maybe\n      source:\n        domain: \"0x0000\"\n        bus: \"0x01\"\n        slot: \"0x00\"\n        function: \"0x0\"\n", true},
-		{"vm hostdev pci missing slot/function rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nlibvirt:\n  devices:\n    hostdevs:\n    - type: pci\n      source:\n        domain: \"0x0000\"\n        bus: \"0x01\"\n", true},
-		{"vm hostdev pci non-hex bus rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nlibvirt:\n  devices:\n    hostdevs:\n    - type: pci\n      source:\n        domain: \"0x0000\"\n        bus: zz\n        slot: \"0x00\"\n        function: \"0x0\"\n", true},
-		// filesystem: driver/accessmode enums + source/target required
-		{"vm filesystem virtiofs accepted", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nlibvirt:\n  devices:\n    filesystems:\n    - driver: virtiofs\n      accessmode: passthrough\n      source: /home/user\n      target: workspace\n", false},
-		{"vm filesystem bad driver rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nlibvirt:\n  devices:\n    filesystems:\n    - driver: nfs\n      source: /h\n      target: w\n", true},
-		{"vm filesystem bad accessmode rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nlibvirt:\n  devices:\n    filesystems:\n    - accessmode: weird\n      source: /h\n      target: w\n", true},
-		{"vm filesystem missing source rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nlibvirt:\n  devices:\n    filesystems:\n    - driver: virtiofs\n      target: w\n", true},
-		{"vm filesystem missing target rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nlibvirt:\n  devices:\n    filesystems:\n    - driver: virtiofs\n      source: /h\n", true},
-		// autostart ⇒ libvirt backend (qemu has no persistent daemon)
-		{"vm autostart qemu rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nautostart: true\nbackend: qemu\n", true},
-		{"vm autostart libvirt accepted", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nautostart: true\nbackend: libvirt\n", false},
-		{"vm autostart default-backend accepted", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nautostart: true\n", false},
-		// source clone: from_vm + from_snapshot required, cross-arm url forbidden
-		{"vm source clone valid accepted", "vm",
-			"source:\n  kind: clone\n  from_vm: arch\n  from_snapshot: baseline\n", false},
-		{"vm source clone missing from_vm rejected", "vm",
-			"source:\n  kind: clone\n  from_snapshot: baseline\n", true},
-		{"vm source clone missing from_snapshot rejected", "vm",
-			"source:\n  kind: clone\n  from_vm: arch\n", true},
-		{"vm source clone with url rejected", "vm",
-			"source:\n  kind: clone\n  from_vm: arch\n  from_snapshot: baseline\n  url: http://x\n", true},
-		// source imported: libvirt_name/disk_path required, disk_format enum
-		{"vm source imported valid accepted", "vm",
-			"source:\n  kind: imported\n  libvirt_name: my-vm\n  disk_path: /var/x.qcow2\n  disk_format: qcow2\n", false},
-		{"vm source imported missing libvirt_name rejected", "vm",
-			"source:\n  kind: imported\n  disk_path: /x\n  disk_format: qcow2\n", true},
-		{"vm source imported bad disk_format rejected", "vm",
-			"source:\n  kind: imported\n  libvirt_name: x\n  disk_path: /x\n  disk_format: vmdk\n", true},
-		// the smm GAP closed this cutover: uefi-secure ⇒ libvirt.features.smm:true
-		{"vm uefi-secure without smm rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nfirmware: uefi-secure\n", true},
-		{"vm uefi-secure with smm accepted", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nfirmware: uefi-secure\nlibvirt:\n  features:\n    smm: true\n", false},
-		{"vm uefi-secure i440fx rejected", "vm",
-			"source:\n  kind: cloud_image\n  url: http://x\nfirmware: uefi-secure\nmachine: i440fx\nlibvirt:\n  features:\n    smm: true\n", true},
 	}
 
 	for _, tc := range cases {
@@ -285,33 +208,7 @@ func TestCueTightening_RejectsAndAccepts(t *testing.T) {
 			if tc.kind == "candy" {
 				err = requireProjectLoader().ValidateCandyManifestCUE("t.yml", []byte(tc.yaml), loaderThreaded(), requireLoaderParser())
 			} else {
-				body := tc.yaml
-				if tc.kind == "vm" && !tc.reject {
-					// The load path FILLS the post-default scalars before validation, so an ACCEPT
-					// case models the FILLED body. The values are DERIVED from the real seam, not
-					// written here: ApplyCueDefaults must resolve the served vm def through the
-					// threaded gates, so a broken fill makes this fail instead of silently
-					// supplying literals. See TestKindGatesFillTheRealVmKind for the same call.
-					filled := spec.ResolvedVm{Source: spec.VmSource{Kind: "cloud_image", URL: "http://x"}}
-					if ferr := requireProjectLoader().ApplyCueDefaults("vm", &filled, loaderThreaded()); ferr != nil {
-						t.Fatalf("the load-path fill did not resolve the served vm def: %v", ferr)
-					}
-					var fill strings.Builder
-					for _, kv := range []struct {
-						key string
-						val string
-					}{
-						{"autostart", fmt.Sprintf("%t", filled.Autostart)},
-						{"backend", fmt.Sprintf("%q", filled.Backend)},
-						{"firmware", fmt.Sprintf("%q", filled.Firmware)},
-					} {
-						if !regexp.MustCompile(`(?m)^\s*` + kv.key + `\s*:`).MatchString(body) {
-							fill.WriteString(kv.key + ": " + kv.val + "\n")
-						}
-					}
-					body = fill.String() + body
-				}
-				err = validateKindBody(t, tc.kind, body)
+				err = validateKindBody(t, tc.kind, tc.yaml)
 			}
 			if tc.reject && err == nil {
 				t.Errorf("expected CUE to REJECT %q, but it passed", tc.name)

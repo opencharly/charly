@@ -34,7 +34,7 @@ pagebox:
       default: {}
 mypod:
   pod:
-    image: pagebox
+    from: pagebox
 `)
 	dn, ok := uf.Deploy["mypod"]
 	if !ok {
@@ -67,7 +67,7 @@ basebox:
   require: [cachecandy]
 mypod:
   pod:
-    image: basebox
+    from: basebox
     mount:
       default:
         type: bind
@@ -132,7 +132,7 @@ pagebox:
         address: "0.0.0.0"
 mypod:
   pod:
-    image: pagebox
+    from: pagebox
     publish:
       page:
         port: 9999
@@ -229,7 +229,7 @@ basebox:
 func TestLinkNodeDefaults_SchemaStepMountsEveryDeclaredMountPoint(t *testing.T) {
 	pod := resolvedPodBody(t, schemaStepCandies+`mypod:
   pod:
-    image: basebox
+    from: basebox
 `, "mypod")
 	mount, ok := pod["mount"].(map[string]any)
 	if !ok {
@@ -251,7 +251,7 @@ func TestLinkNodeDefaults_SchemaStepMountsEveryDeclaredMountPoint(t *testing.T) 
 func TestLinkNodeDefaults_SchemaStepUnderAuthoredMount(t *testing.T) {
 	pod := resolvedPodBody(t, schemaStepCandies+`mypod:
   pod:
-    image: basebox
+    from: basebox
     mount:
       cache:
         type: bind
@@ -281,7 +281,7 @@ plainbox:
   require: [plaincandy]
 mypod:
   pod:
-    image: plainbox
+    from: plainbox
 `, "mypod")
 	if m, ok := pod["mount"].(map[string]any); ok && len(m) > 0 {
 		t.Fatalf("mount = %v, want none for a box with no mount point", m)

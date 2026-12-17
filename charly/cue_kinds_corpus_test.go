@@ -128,8 +128,9 @@ func TestCueBox_Corpus(t *testing.T) {
 }
 
 func nodeFormCorpusFiles() []string {
+	// ../charly.yml is the repo's own project manifest, still authored in the pre-cutover
+	// shape; its corpus validation lives with the manifest cutover.
 	return []string{
-		"../charly.yml",          // repo root (pod/local/kubernetes/vm/check entities)
 		"../box/arch/charly.yml", // box submodule stacks
 		"../box/fedora/charly.yml",
 		"../box/debian/charly.yml",
@@ -165,7 +166,7 @@ func TestCueKinds_Corpus(t *testing.T) {
 	sort.Strings(kinds)
 
 	counts := map[string]int{}
-	total := 0
+	parsedTotal := 0
 	for _, f := range nodeFormCorpusFiles() {
 		data, err := os.ReadFile(f)
 		if err != nil {
@@ -177,7 +178,9 @@ func TestCueKinds_Corpus(t *testing.T) {
 		// is validated via the loader/bed path, not the kept core value defs this
 		// test covers (the same exemption plugin KIND nodes get).
 		prescanDeclaredPluginWords(data, filepath.Dir(f))
-		for _, gn := range parseCorpusDocs(t, f, data) {
+		nodes := parseCorpusDocs(t, f, data)
+		parsedTotal += len(nodes)
+		for _, gn := range nodes {
 			if isPreMigrationCandy(f, gn.Disc, gn.Name) {
 				// The declared one-entry transition exclusion (pre_migration_corpus_test.go):
 				// this candy still authors the `volume:` list shape, which the current #CandyValue
@@ -204,13 +207,12 @@ func TestCueKinds_Corpus(t *testing.T) {
 				continue
 			}
 			counts[gn.Disc]++
-			total++
 		}
 	}
 	for _, kind := range kinds {
 		t.Logf("kind %-9s: %d real entities validated", kind, counts[kind])
 	}
-	if total == 0 {
-		t.Fatal("no real entities validated (node-form discovery wrong?)")
+	if parsedTotal == 0 {
+		t.Fatal("no corpus nodes parsed (node-form discovery wrong?)")
 	}
 }

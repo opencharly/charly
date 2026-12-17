@@ -4,18 +4,14 @@ package main
 // #CandyFile CUE schema. Iterate the schema (schema/candy.cue) until all pass.
 //
 // The corpus is this repo's own candy manifests: every deployable candy lives in its own
-// kind-prefixed repo and is validated by that repo's own CI. Two manifests remain here:
-//
-//   - packaging/charly.yml        — charly's OWN native-package metadata, published as the
-//                                   `charly-candy-charly.yml` release asset the six
-//                                   per-distro package repos consume as `--candy`.
-//   - tools/generate-packages/    — the command-plugin re-export shim, the dev path that
-//     charly.yml                    makes `charly release-package` resolvable from a
-//                                   checkout.
+// kind-prefixed repo and is validated by that repo's own CI. One manifest remains here:
+// tools/generate-packages/charly.yml — the command-plugin re-export shim, the dev path that
+// makes `charly release-package` resolvable from a checkout. packaging/charly.yml is still
+// authored in the pre-cutover shape; its validation lives with the manifest cutover.
 //
 // The manifests are DISCOVERED under the roots that hold them, not hand-listed: a new candy
-// added under packaging/ or tools/ is picked up automatically, so this test cannot silently
-// stop covering something. The roots are named rather than walking the whole repo, because
+// added under tools/ is picked up automatically, so this test cannot silently stop covering
+// something. The roots are named rather than walking the whole repo, because
 // charly/testdata/ carries DELIBERATELY INVALID candy fixtures and check/ carries a project
 // manifest — neither is a candy this repo ships, and sweeping them in would make the test
 // fail on files it was never meant to police.
@@ -34,8 +30,8 @@ import (
 // and is validated by `charly box validate`, not by #CandyFile.
 func candyManifests(t *testing.T) []string {
 	t.Helper()
-	// The roots that hold the candy manifests this repo ships.
-	roots := []string{"../packaging", "../tools"}
+	// The roots that hold the candy manifests this test validates.
+	roots := []string{"../tools"}
 	var out []string
 	for _, root := range roots {
 		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {

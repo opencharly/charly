@@ -47,7 +47,7 @@ func TestLinkNodeDefaults_RemotelyComposedCandyDefault(t *testing.T) {
   require: ['@github.com/opencharly/layer-tool/candy/tool:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	if got := uf.Deploy["mypod"].UpdateGate; got != gateRestart {
 		t.Fatalf("UpdateGate = %q, want the remote candy's default %q", got, gateRestart)
@@ -67,7 +67,7 @@ func TestLinkNodeDefaults_RepoRootRemoteCandy(t *testing.T) {
   require: ['@github.com/opencharly/layer-svc:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	if got := uf.Deploy["mypod"].UpdateGate; got != gateFull {
 		t.Fatalf("UpdateGate = %q, want the repo-root candy's default %q", got, gateFull)
@@ -89,7 +89,7 @@ func TestLinkNodeDefaults_SameLastSegmentRemoteCandies(t *testing.T) {
     - '@github.com/opencharly/layer-b/candy/tool:v2026.1.1'
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	if got := uf.Deploy["mypod"].UpdateGate; got != gateRestart {
 		t.Fatalf("UpdateGate = %q, want the later candy's default %q", got, gateRestart)
@@ -107,7 +107,7 @@ func TestLinkNodeDefaults_UnfetchableRemoteCandyFails(t *testing.T) {
   require: ['@github.com/opencharly/layer-gone/candy/gone:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	absentLocalDocument(t)
 	_, _, err := LoadUnified(root)
@@ -123,16 +123,19 @@ func TestLinkNodeDefaults_RootManifestWithSeveralCandies(t *testing.T) {
 	stubRemoteRepos(t, map[string]map[string]string{
 		"github.com/opencharly/pod-multi@v2026.1.1": {"charly.yml": remoteCandy("first", gateRestart) + remoteCandy("second", gateFull)},
 	})
-	uf := loadDefaultsFixture(t, `basebox:
+	root := t.TempDir()
+	writeFixture(t, root, "charly.yml", fedoraSourceNodes+`basebox:
   description: basebox
   from: fedora-src
   require: ['@github.com/opencharly/pod-multi:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
-	if got := uf.Deploy["mypod"].UpdateGate; got != gateRestart {
-		t.Fatalf("UpdateGate = %q, want the first candy's default %q", got, gateRestart)
+	absentLocalDocument(t)
+	_, _, err := LoadUnified(root)
+	if err == nil || !strings.Contains(err.Error(), "declares 2 candies") {
+		t.Fatalf("LoadUnified err = %v, want the single-candy manifest refusal naming both candies", err)
 	}
 }
 
@@ -151,7 +154,7 @@ func TestLinkNodeDefaults_ProjectRepoRootRef(t *testing.T) {
   require: ['@github.com/opencharly/layer-proj:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
 `)
 	if got := uf.Deploy["mypod"].UpdateGate; got != gateFull {
 		t.Fatalf("UpdateGate = %q, want the project repo's candy default %q", got, gateFull)
@@ -181,7 +184,7 @@ func TestLinkNodeDefaults_EntryDefaultCoversRemoteCandy(t *testing.T) {
   require: ['@github.com/opencharly/layer-tool:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
     publish:
       default: {}
     mount:
@@ -209,7 +212,7 @@ func TestLinkNodeDefaults_RemoteCandySibling(t *testing.T) {
   require: ['@github.com/opencharly/layer-fam/candy/top:v2026.1.1']
 mypod:
   pod:
-    image: basebox
+    from: basebox
     publish:
       default: {}
 `)
