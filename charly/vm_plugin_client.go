@@ -37,7 +37,7 @@ func invokeVmPlugin(vmOp, vmName, uri string) (json.RawMessage, bool) {
 
 // invokeVmPluginEnv is the full-env variant (lifecycle ops carry Force/DeleteDisk).
 func invokeVmPluginEnv(env spec.VmPluginEnv) (json.RawMessage, bool) {
-	prov, ok := connectPluginByWordRef(ClassVerb, "libvirt", "", canonicalProviderRef(ClassVerb, "libvirt", "", ""))
+	prov, ok := connectPluginByWordRef(ClassVerb, "libvirt", "", canonicalProviderRef(ClassVerb, "libvirt", ""))
 	if !ok {
 		return nil, false
 	}

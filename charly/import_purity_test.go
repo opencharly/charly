@@ -24,6 +24,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -42,7 +43,8 @@ var allowedThirdPartyPrefixes = []string{
 	"github.com/hashicorp/go-plugin", // the out-of-process plugin transport (gRPC broker)
 	"golang.org/x/term",              // terminal-detection (commands.go isTerminal)
 	"google.golang.org/grpc",         // the wire-broker gRPC transport (plugin_grpc.go, …)
-	"go.yaml.in/yaml/v4",             // comment-preserving *yaml.Node edits
+	"go.yaml.in/yaml/v4",             // comment-preserving *yaml.Node edits (tests, spec helpers)
+	"gopkg.in/yaml.v3",               // comment-preserving *yaml.Node edits (manifest decode)
 }
 
 // allowedOpencharlyPrefixes is the reviewed opencharly-module allowlist.
@@ -66,10 +68,16 @@ var allowedThirdPartyPrefixes = []string{
 //     deliberately narrow (plugin- only): it cannot be a loophole for the sdk
 //     ban below, and it matches the kind-prefixed standalone plugin repos.
 //
-// github.com/opencharly/sdk (root OR any subpackage — kit/buildkit/deploykit/
-// loaderkit/vmshared) is allowed ONLY for `sdk/storekit` (below, D-CORE-1): every
-// other sdk mechanism kit + the sdk root plugin-authoring package are for PLUGINS
-// to import, never the host.
+// github.com/opencharly/sdk is the layer core is built on (DESIGN §3: spec ← sdk ←
+// charly), so the host reaches sdk through the narrow, reviewed set below:
+//   - `sdk/storekit` (allowedSDKStorePrefix): the store core builds on.
+//   - `sdk` root and `sdk/auditkit` (allowedSDKHostPackages): the root package carries
+//     the in-proc host executor a compiled-in plugin resolves through
+//     (sdk.ContextWithExecutor / sdk.ExecutorForInvoke — D-PROTO-3, D-CORE-4), and
+//     auditkit is the ONE writer the `audit` host row appends a record through
+//     (DESIGN §4.6, D-AUDIT-1).
+//
+// Every other sdk mechanism kit stays for plugins only.
 //
 // ⚑ THIS GATE'S VERDICT SPACE IS DELIBERATELY CHANGED by the relocation below, and the change is
 // described here as what it is rather than as "no change to what this gate permits". Before: ANY
@@ -89,13 +97,20 @@ var allowedOpencharlyPrefixes = []string{
 	"github.com/opencharly/plugin-",
 }
 
-// allowedSDKStorePrefix is the ONE sdk mechanism core builds on: the store. D-CORE-1 defines core
-// as including "the store instance (built on the sdk store)", and D-SDK-1 counts the store and
-// its roots among the sdk's shared mechanisms — so `sdk/storekit` is the boundary, not a debt
-// row: its own import set is stdlib plus `spec/lock`, nothing else. Every other sdk kit stays
-// forbidden, and the residual inventory below covers relocated call sites that must name an
-// exit.
+// allowedSDKStorePrefix is the ONE sdk mechanism core builds on: the store, whose own import set
+// is stdlib plus `spec/lock`, nothing else. Every other sdk kit stays forbidden except
+// allowedSDKHostPackages, and the residual inventory below covers relocated call sites that must
+// name an exit.
 const allowedSDKStorePrefix = "github.com/opencharly/sdk/storekit"
+
+// allowedSDKHostPackages are the exact sdk packages DESIGN assigns to the host (DESIGN §3,
+// §4.6): the root package's in-proc executor for a compiled-in plugin (D-PROTO-3, D-CORE-4), and
+// auditkit, the one audit writer the `audit` host row appends through (D-AUDIT-1). Exact paths,
+// never a prefix: a new sdk import in core is a reviewed decision.
+var allowedSDKHostPackages = []string{
+	"github.com/opencharly/sdk",
+	"github.com/opencharly/sdk/auditkit",
+}
 
 // residualSDKImportSites is the INVENTORY of core's residual sdk-kit imports after a relocation:
 // one entry per file, naming the call sites it carries and the exit that dissolves them. It is
@@ -121,19 +136,12 @@ var residualSDKImportSites = map[string]struct {
 		},
 		Exit: "until-K6: dissolve when the plugin CACHE/LOADING itself moves into a plugin — the boundary law's own kernel floor names \"plugin cache/loading (~1k)\" as the remaining core. The build half is plugin-side; the resolve/connect half remains here.",
 	},
-	"plugin_dispatch_reverse.go": {
+	"host_build_registry.go": {
 		Kit: "github.com/opencharly/sdk/buildcache",
 		Sites: []string{
 			"hostBuildPluginBinary — the F10 \"plugin-binary\" HostBuild leg a plugin calls back into",
 		},
 		Exit: "until-K6: same exit as the loader's sites — this leg exists only because core is where a plugin-binary build is served; it moves with the cache/loading split.",
-	},
-	"plugin_build_testhelper_test.go": {
-		Kit: "github.com/opencharly/sdk/buildcache",
-		Sites: []string{
-			"hostBuildPluginForTest — the ONE test-seam the eight out-of-process e2e suites share",
-		},
-		Exit: "until-K6: the test seam follows the production seam; it exists so those suites exercise the same entry point the loader uses, and it goes when the loader's does.",
 	},
 }
 
@@ -146,7 +154,7 @@ const forbiddenSDKPrefix = "github.com/opencharly/sdk"
 // TestImportPurity_HostImportsOnlySpecAndVettedThirdParty walks every .go file
 // in charly/ (prod AND test, package main plus internal/pluginsgen) and
 // asserts its imports are all stdlib, the reviewed third-party allowlist,
-// github.com/opencharly/{spec,charly}, or sdk/storekit (D-CORE-1) — never any
+// github.com/opencharly/{spec,charly}, or the reviewed sdk packages — never any
 // other github.com/opencharly/sdk package.
 // scanImportPurity is the gate's ONE walk: it returns every sdk-mechanism
 // violation and every non-allowlist violation under root. It takes a root so a
@@ -185,7 +193,7 @@ func scanImportPurity(root string) (sdkViolations, otherViolations []string, err
 			// not allowlisted HERE: they are TRACKED in residualSDKImportSites above and classified
 			// by the dedicated test below, which is what keeps loosening from being mistaken for a
 			// reviewed boundary.
-			if hasAllowedPrefix(importPath, []string{allowedSDKStorePrefix}) {
+			if hasAllowedPrefix(importPath, []string{allowedSDKStorePrefix}) || slices.Contains(allowedSDKHostPackages, importPath) {
 				continue
 			}
 			if importPath == forbiddenSDKPrefix || strings.HasPrefix(importPath, forbiddenSDKPrefix+"/") {

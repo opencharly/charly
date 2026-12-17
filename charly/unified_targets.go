@@ -575,7 +575,7 @@ func ResolveTarget(node *spec.DeployNode, name string) (spec.UnifiedDeployTarget
 // target words; neither is a typo.
 func unresolvedDeployTargetError(name, target string) error {
 	if spec.ResourceKindSet()[target] || externalizedDeploySubstrates[target] {
-		ref := canonicalProviderRef(ClassDeployTarget, target, "", "")
+		ref := canonicalProviderRef(ClassDeployTarget, target, "")
 		if ref == "" {
 			// A known substrate word whose serving plugin is NOT in the generated corpus —
 			// e.g. the CUE vocabulary names it but no corpus plugin declares `deploy:<word>`.

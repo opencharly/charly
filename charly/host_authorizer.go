@@ -57,7 +57,7 @@ func authorizeHostRow(caller, row, key string, headerJSON, payload []byte) error
 		if hostCallerListsAPI(caller, word) {
 			return nil
 		}
-		return fmt.Errorf("denied: caller %q does not list api:%s under need: or use:", caller, word)
+		return fmt.Errorf("denied: caller %q does not list api:%s under need or use", caller, word)
 	case "kind":
 		var h struct {
 			Project string `json:"project"`

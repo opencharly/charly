@@ -8,10 +8,7 @@ import (
 	"github.com/opencharly/sdk/buildcache"
 )
 
-func canonicalProviderRef(class ProviderClass, word, parent, callerRef string) string {
-	if callerRef != "" {
-		return callerRef
-	}
+func canonicalProviderRef(class ProviderClass, word, parent string) string {
 	ref, ok := pluginProviderRef(providerKey(class, word, parent))
 	if !ok || ref == "" {
 		return ""

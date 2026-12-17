@@ -308,7 +308,7 @@ func (s *Server) Commit(ctx context.Context, in *pb.CommitInput) (*pb.CommitOutp
 // Describe answers with the rows this host serves (the capability vocabulary is core's; the
 // plugin-facing Describe of a host is its row set).
 func (s *Server) Describe(context.Context, *pb.Empty) (*pb.Capabilities, error) {
-	caps := []*pb.ProvidedCapability{}
+	caps := make([]*pb.ProvidedCapability, 0, 7)
 	for _, w := range []string{"exec", "get", "put", "project", "report", "commit", "audit"} {
 		caps = append(caps, &pb.ProvidedCapability{Class: "host", Word: w})
 	}

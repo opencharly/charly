@@ -236,136 +236,79 @@ func runTerminalRow(ctx context.Context, client pb.CharlyClient, key string, hdr
 	return nil, nil
 }
 
+// invokeUnaryRow sends one unary row to the Charly service, converting a transport error or the
+// reply's #Error into an error and returning the reply's inner bytes.
+func invokeUnaryRow[Out any](row, key string, call func() (*Out, error), errJSON func(*Out) []byte, value func(*Out) []byte) (json.RawMessage, error) {
+	out, err := call()
+	if err != nil {
+		return nil, err
+	}
+	if err := rowError(row, key, errJSON(out)); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(value(out)), nil
+}
+
 // invokeRowRaw sends one named row to the Charly service with the given header and returns the
 // row's payload JSON (the reply's inner bytes), or the #Error it carries (D-PROTO-7).
 func invokeRowRaw(ctx context.Context, client pb.CharlyClient, key, row string, payload, hdr []byte) (json.RawMessage, error) {
 	switch row {
 	case opResolve:
-		out, err := client.Resolve(ctx, &pb.ResolveInput{Resolve: payload, HeaderJson: hdr})
+		raw, err := invokeUnaryRow(row, key, func() (*pb.ResolveOutput, error) {
+			return client.Resolve(ctx, &pb.ResolveInput{Resolve: payload, HeaderJson: hdr})
+		}, (*pb.ResolveOutput).GetErrorJson, (*pb.ResolveOutput).GetResolve)
 		if err != nil {
 			return nil, err
 		}
-		if err := rowError("resolve", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return unwrapResolve(out.GetResolve())
+		return unwrapResolve(raw)
 	case opValidate:
-		out, err := client.Validate(ctx, &pb.ValidateInput{Validate: payload, HeaderJson: hdr})
-		if err != nil {
-			return nil, err
-		}
-		if err := rowError("validate", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out.GetValidate()), nil
+		return invokeUnaryRow(row, key, func() (*pb.ValidateOutput, error) {
+			return client.Validate(ctx, &pb.ValidateInput{Validate: payload, HeaderJson: hdr})
+		}, (*pb.ValidateOutput).GetErrorJson, (*pb.ValidateOutput).GetValidate)
 	case opMigrate:
-		out, err := client.Migrate(ctx, &pb.MigrateInput{Migrate: payload, HeaderJson: hdr})
-		if err != nil {
-			return nil, err
-		}
-		if err := rowError("migrate", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out.GetMigrate()), nil
+		return invokeUnaryRow(row, key, func() (*pb.MigrateOutput, error) {
+			return client.Migrate(ctx, &pb.MigrateInput{Migrate: payload, HeaderJson: hdr})
+		}, (*pb.MigrateOutput).GetErrorJson, (*pb.MigrateOutput).GetMigrate)
 	case opBuild:
-		out, err := client.Build(ctx, &pb.BuildInput{Build: payload, HeaderJson: hdr})
-		if err != nil {
-			return nil, err
-		}
-		if err := rowError("build", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out.GetBuild()), nil
+		return invokeUnaryRow(row, key, func() (*pb.BuildOutput, error) {
+			return client.Build(ctx, &pb.BuildInput{Build: payload, HeaderJson: hdr})
+		}, (*pb.BuildOutput).GetErrorJson, (*pb.BuildOutput).GetBuild)
 	case opCheck:
-		out, err := client.Check(ctx, &pb.CheckInput{Check: payload, HeaderJson: hdr})
-		if err != nil {
-			return nil, err
-		}
-		if err := rowError("check", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out.GetCheck()), nil
+		return invokeUnaryRow(row, key, func() (*pb.CheckOutput, error) {
+			return client.Check(ctx, &pb.CheckInput{Check: payload, HeaderJson: hdr})
+		}, (*pb.CheckOutput).GetErrorJson, (*pb.CheckOutput).GetCheck)
 	case "call":
-		out, err := client.Call(ctx, &pb.CallInput{Call: payload, HeaderJson: hdr})
-		if err != nil {
-			return nil, err
-		}
-		if err := rowError("call", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out.GetCall()), nil
+		return invokeUnaryRow(row, key, func() (*pb.CallOutput, error) { return client.Call(ctx, &pb.CallInput{Call: payload, HeaderJson: hdr}) }, (*pb.CallOutput).GetErrorJson, (*pb.CallOutput).GetCall)
 	case "transition":
-		out, err := client.Transition(ctx, &pb.TransitionInput{Transition: payload, HeaderJson: hdr})
-		if err != nil {
-			return nil, err
-		}
-		if err := rowError("transition", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out.GetTransition()), nil
+		return invokeUnaryRow(row, key, func() (*pb.TransitionOutput, error) {
+			return client.Transition(ctx, &pb.TransitionInput{Transition: payload, HeaderJson: hdr})
+		}, (*pb.TransitionOutput).GetErrorJson, (*pb.TransitionOutput).GetTransition)
 	case "status":
-		out, err := client.Status(ctx, &pb.StatusInput{Status: payload, HeaderJson: hdr})
-		if err != nil {
-			return nil, err
-		}
-		if err := rowError("status", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out.GetStatus()), nil
+		return invokeUnaryRow(row, key, func() (*pb.StatusOutput, error) {
+			return client.Status(ctx, &pb.StatusInput{Status: payload, HeaderJson: hdr})
+		}, (*pb.StatusOutput).GetErrorJson, (*pb.StatusOutput).GetStatus)
 	case "admit":
-		out, err := client.Admit(ctx, &pb.AdmitInput{Admit: payload, HeaderJson: hdr})
-		if err != nil {
-			return nil, err
-		}
-		if err := rowError("admit", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out.GetAdmit()), nil
+		return invokeUnaryRow(row, key, func() (*pb.AdmitOutput, error) {
+			return client.Admit(ctx, &pb.AdmitInput{Admit: payload, HeaderJson: hdr})
+		}, (*pb.AdmitOutput).GetErrorJson, (*pb.AdmitOutput).GetAdmit)
 	case "activate":
-		out, err := client.Activate(ctx, &pb.ActivateInput{Activate: payload, HeaderJson: hdr})
-		if err != nil {
-			return nil, err
-		}
-		if err := rowError("activate", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out.GetActivate()), nil
+		return invokeUnaryRow(row, key, func() (*pb.ActivateOutput, error) {
+			return client.Activate(ctx, &pb.ActivateInput{Activate: payload, HeaderJson: hdr})
+		}, (*pb.ActivateOutput).GetErrorJson, (*pb.ActivateOutput).GetActivate)
 	case "venue":
-		out, err := client.Venue(ctx, &pb.VenueInput{Venue: payload, HeaderJson: hdr})
-		if err != nil {
-			return nil, err
-		}
-		if err := rowError("venue", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out.GetVenue()), nil
+		return invokeUnaryRow(row, key, func() (*pb.VenueOutput, error) {
+			return client.Venue(ctx, &pb.VenueInput{Venue: payload, HeaderJson: hdr})
+		}, (*pb.VenueOutput).GetErrorJson, (*pb.VenueOutput).GetVenue)
 	case "grant":
-		out, err := client.Grant(ctx, &pb.GrantInput{Grant: payload, HeaderJson: hdr})
-		if err != nil {
-			return nil, err
-		}
-		if err := rowError("grant", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out.GetGrant()), nil
+		return invokeUnaryRow(row, key, func() (*pb.GrantOutput, error) {
+			return client.Grant(ctx, &pb.GrantInput{Grant: payload, HeaderJson: hdr})
+		}, (*pb.GrantOutput).GetErrorJson, (*pb.GrantOutput).GetGrant)
 	case "bind":
-		out, err := client.Bind(ctx, &pb.BindInput{Bind: payload, HeaderJson: hdr})
-		if err != nil {
-			return nil, err
-		}
-		if err := rowError("bind", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out.GetBind()), nil
+		return invokeUnaryRow(row, key, func() (*pb.BindOutput, error) { return client.Bind(ctx, &pb.BindInput{Bind: payload, HeaderJson: hdr}) }, (*pb.BindOutput).GetErrorJson, (*pb.BindOutput).GetBind)
 	case "unbind":
-		out, err := client.Unbind(ctx, &pb.UnbindInput{Unbind: payload, HeaderJson: hdr})
-		if err != nil {
-			return nil, err
-		}
-		if err := rowError("unbind", key, out.GetErrorJson()); err != nil {
-			return nil, err
-		}
-		return json.RawMessage(out.GetUnbind()), nil
+		return invokeUnaryRow(row, key, func() (*pb.UnbindOutput, error) {
+			return client.Unbind(ctx, &pb.UnbindInput{Unbind: payload, HeaderJson: hdr})
+		}, (*pb.UnbindOutput).GetErrorJson, (*pb.UnbindOutput).GetUnbind)
 	case opRun:
 		return runTerminalRow(ctx, client, key, hdr, payload)
 	}

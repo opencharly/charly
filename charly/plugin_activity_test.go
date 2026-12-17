@@ -25,32 +25,6 @@ func withoutDaemonDiscovery(t *testing.T) {
 	t.Cleanup(func() { charlyDaemonPidsFn = old })
 }
 
-// progressThenReturnProvider performs host-visible progress on the shared per-call
-// clock for a while (the shape of a long rebuild whose host child is alive), then
-// returns successfully — like check-omarchy-iso-vm's [update]: ~13min of a running
-// install, far past the old 10m total cap, with NO idle gap.
-type progressThenReturnProvider struct{}
-
-func (progressThenReturnProvider) Reserved() string     { return "progress" }
-func (progressThenReturnProvider) Class() ProviderClass { return ClassVerb }
-func (progressThenReturnProvider) Invoke(ctx context.Context, _ *Operation) (*Result, error) {
-	// A real peer's progress is its HOST-visible reverse legs (which touch s.activity);
-	// here we touch the same clock the host threaded onto our ctx, standing in for
-	// those legs. Steady progress across 3x the no-progress window, then success.
-	clock := pluginActivityFrom(ctx)
-	window := pluginInvokeNoProgress()
-	deadline := time.Now().Add(3 * window)
-	for time.Now().Before(deadline) {
-		clock.touch()
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(window / 4):
-		}
-	}
-	return &Result{JSON: []byte(`{}`)}, nil
-}
-
 // TestProgressingLongCallIsNotKilled is THE regression guard for the real defect: a call that
 // keeps performing host-visible work (heartbeated, or touching the clock) must survive LONGER than
 // an idle window; only a call with no progress is cancelled by the idle bound.

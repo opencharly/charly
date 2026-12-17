@@ -125,12 +125,12 @@ func (p stubBuildProjectProvider) Invoke(_ context.Context, _ *Operation) (*Resu
 	return &Result{JSON: p.json}, nil
 }
 
-// chdirTemp creates a fresh temp dir, chdirs into it for the test's duration (restored via
-// t.Cleanup), and returns its path. candy/plugin-installstep caches its "resolved-project"-built
+// chdirTemp creates a fresh temp dir and chdirs into it for the test's duration (restored via
+// t.Cleanup). candy/plugin-installstep caches its "resolved-project"-built
 // *deploykit.Generator by os.Getwd() (genCache) — a test stubbing its OWN synthetic envelope needs
 // its OWN unique cwd, or the FIRST stubbed test to populate that cache key would leak its Generator
 // into every other stubbed test sharing the SAME (un-chdir'd) process cwd.
-func chdirTemp(t *testing.T) string {
+func chdirTemp(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
 	old, err := os.Getwd()
@@ -141,7 +141,6 @@ func chdirTemp(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chdir(old) })
-	return dir
 }
 
 func ociTestTarget(build buildEngineContext) *testOCITarget {

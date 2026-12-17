@@ -95,7 +95,7 @@ func TestDeploySubstrateCanonicalRef(t *testing.T) {
 		"kubernetes": "@github.com/opencharly/plugin-kube/candy/plugin-kube",
 	}
 	for word, exp := range want {
-		got := canonicalProviderRef(ClassDeployTarget, word, "", "")
+		got := canonicalProviderRef(ClassDeployTarget, word, "")
 		if got != exp {
 			t.Errorf("canonicalProviderRef(deploy, %q) = %q, want %q", word, got, exp)
 		}
@@ -103,7 +103,7 @@ func TestDeploySubstrateCanonicalRef(t *testing.T) {
 	// Every externalized substrate MUST have a plugin ref (else a submodule can't discover
 	// it) — the two are projections of the SAME index, so their domains must coincide.
 	for word := range externalizedDeploySubstrates {
-		if canonicalProviderRef(ClassDeployTarget, word, "", "") == "" {
+		if canonicalProviderRef(ClassDeployTarget, word, "") == "" {
 			t.Errorf("externalized substrate %q has no plugin-candy ref", word)
 		}
 	}

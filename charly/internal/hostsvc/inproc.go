@@ -119,7 +119,6 @@ type serverStreamClient struct {
 	ctx    context.Context
 	frames chan *pb.StreamFrame
 	err    chan error
-	once   sync.Once
 	srvErr error
 	closed bool
 }

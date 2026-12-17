@@ -71,6 +71,19 @@ func rowErrorText(row, key string, raw []byte) error {
 // Relay returns the Relay over this registry: it authorizes, resolves key's owner and calls the
 // row on that owner's client, returning the row's opaque reply bytes (a reply's error_json is
 // returned as the error).
+// relayUnary runs one unary row call, converting a transport error or the reply's #Error into
+// an error and returning the reply's inner bytes.
+func relayUnary[Out any](row, key string, call func() (*Out, error), errJSON func(*Out) []byte, value func(*Out) []byte) ([]byte, error) {
+	out, err := call()
+	if err != nil {
+		return nil, err
+	}
+	if e := rowErrorText(row, key, errJSON(out)); e != nil {
+		return nil, e
+	}
+	return value(out), nil
+}
+
 func (r *Registry) Relay(auth Authorizer) Relay {
 	return func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 		if auth != nil {
@@ -84,158 +97,73 @@ func (r *Registry) Relay(auth Authorizer) Relay {
 		}
 		switch row {
 		case "validate":
-			out, rerr := c.Validate(ctx, &pb.ValidateInput{Validate: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetValidate(), nil
+			return relayUnary(row, key, func() (*pb.ValidateOutput, error) {
+				return c.Validate(ctx, &pb.ValidateInput{Validate: payload, HeaderJson: headerJSON})
+			}, (*pb.ValidateOutput).GetErrorJson, (*pb.ValidateOutput).GetValidate)
 		case "resolve":
-			out, rerr := c.Resolve(ctx, &pb.ResolveInput{Resolve: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetResolve(), nil
+			return relayUnary(row, key, func() (*pb.ResolveOutput, error) {
+				return c.Resolve(ctx, &pb.ResolveInput{Resolve: payload, HeaderJson: headerJSON})
+			}, (*pb.ResolveOutput).GetErrorJson, (*pb.ResolveOutput).GetResolve)
 		case "migrate":
-			out, rerr := c.Migrate(ctx, &pb.MigrateInput{Migrate: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetMigrate(), nil
+			return relayUnary(row, key, func() (*pb.MigrateOutput, error) {
+				return c.Migrate(ctx, &pb.MigrateInput{Migrate: payload, HeaderJson: headerJSON})
+			}, (*pb.MigrateOutput).GetErrorJson, (*pb.MigrateOutput).GetMigrate)
 		case "build":
-			out, rerr := c.Build(ctx, &pb.BuildInput{Build: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetBuild(), nil
+			return relayUnary(row, key, func() (*pb.BuildOutput, error) {
+				return c.Build(ctx, &pb.BuildInput{Build: payload, HeaderJson: headerJSON})
+			}, (*pb.BuildOutput).GetErrorJson, (*pb.BuildOutput).GetBuild)
 		case "transition":
-			out, rerr := c.Transition(ctx, &pb.TransitionInput{Transition: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetTransition(), nil
+			return relayUnary(row, key, func() (*pb.TransitionOutput, error) {
+				return c.Transition(ctx, &pb.TransitionInput{Transition: payload, HeaderJson: headerJSON})
+			}, (*pb.TransitionOutput).GetErrorJson, (*pb.TransitionOutput).GetTransition)
 		case "status":
-			out, rerr := c.Status(ctx, &pb.StatusInput{Status: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetStatus(), nil
+			return relayUnary(row, key, func() (*pb.StatusOutput, error) {
+				return c.Status(ctx, &pb.StatusInput{Status: payload, HeaderJson: headerJSON})
+			}, (*pb.StatusOutput).GetErrorJson, (*pb.StatusOutput).GetStatus)
 		case "admit":
-			out, rerr := c.Admit(ctx, &pb.AdmitInput{Admit: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetAdmit(), nil
+			return relayUnary(row, key, func() (*pb.AdmitOutput, error) {
+				return c.Admit(ctx, &pb.AdmitInput{Admit: payload, HeaderJson: headerJSON})
+			}, (*pb.AdmitOutput).GetErrorJson, (*pb.AdmitOutput).GetAdmit)
 		case "activate":
-			out, rerr := c.Activate(ctx, &pb.ActivateInput{Activate: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetActivate(), nil
+			return relayUnary(row, key, func() (*pb.ActivateOutput, error) {
+				return c.Activate(ctx, &pb.ActivateInput{Activate: payload, HeaderJson: headerJSON})
+			}, (*pb.ActivateOutput).GetErrorJson, (*pb.ActivateOutput).GetActivate)
 		case "venue":
-			out, rerr := c.Venue(ctx, &pb.VenueInput{Venue: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetVenue(), nil
+			return relayUnary(row, key, func() (*pb.VenueOutput, error) {
+				return c.Venue(ctx, &pb.VenueInput{Venue: payload, HeaderJson: headerJSON})
+			}, (*pb.VenueOutput).GetErrorJson, (*pb.VenueOutput).GetVenue)
 		case "grant":
-			out, rerr := c.Grant(ctx, &pb.GrantInput{Grant: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetGrant(), nil
+			return relayUnary(row, key, func() (*pb.GrantOutput, error) {
+				return c.Grant(ctx, &pb.GrantInput{Grant: payload, HeaderJson: headerJSON})
+			}, (*pb.GrantOutput).GetErrorJson, (*pb.GrantOutput).GetGrant)
 		case "check":
-			out, rerr := c.Check(ctx, &pb.CheckInput{Check: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetCheck(), nil
+			return relayUnary(row, key, func() (*pb.CheckOutput, error) {
+				return c.Check(ctx, &pb.CheckInput{Check: payload, HeaderJson: headerJSON})
+			}, (*pb.CheckOutput).GetErrorJson, (*pb.CheckOutput).GetCheck)
 		case "bind":
-			out, rerr := c.Bind(ctx, &pb.BindInput{Bind: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetBind(), nil
+			return relayUnary(row, key, func() (*pb.BindOutput, error) {
+				return c.Bind(ctx, &pb.BindInput{Bind: payload, HeaderJson: headerJSON})
+			}, (*pb.BindOutput).GetErrorJson, (*pb.BindOutput).GetBind)
 		case "unbind":
-			out, rerr := c.Unbind(ctx, &pb.UnbindInput{Unbind: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetUnbind(), nil
+			return relayUnary(row, key, func() (*pb.UnbindOutput, error) {
+				return c.Unbind(ctx, &pb.UnbindInput{Unbind: payload, HeaderJson: headerJSON})
+			}, (*pb.UnbindOutput).GetErrorJson, (*pb.UnbindOutput).GetUnbind)
 		case "call":
-			out, rerr := c.Call(ctx, &pb.CallInput{Call: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetCall(), nil
+			return relayUnary(row, key, func() (*pb.CallOutput, error) {
+				return c.Call(ctx, &pb.CallInput{Call: payload, HeaderJson: headerJSON})
+			}, (*pb.CallOutput).GetErrorJson, (*pb.CallOutput).GetCall)
 		case "project":
-			out, rerr := c.Project(ctx, &pb.ProjectInput{Project: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetProject(), nil
+			return relayUnary(row, key, func() (*pb.ProjectOutput, error) {
+				return c.Project(ctx, &pb.ProjectInput{Project: payload, HeaderJson: headerJSON})
+			}, (*pb.ProjectOutput).GetErrorJson, (*pb.ProjectOutput).GetProject)
 		case "report":
-			out, rerr := c.Report(ctx, &pb.ReportInput{Report: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetReport(), nil
+			return relayUnary(row, key, func() (*pb.ReportOutput, error) {
+				return c.Report(ctx, &pb.ReportInput{Report: payload, HeaderJson: headerJSON})
+			}, (*pb.ReportOutput).GetErrorJson, (*pb.ReportOutput).GetReport)
 		case "audit":
-			out, rerr := c.Audit(ctx, &pb.AuditInput{Audit: payload, HeaderJson: headerJSON})
-			if rerr != nil {
-				return nil, rerr
-			}
-			if e := rowErrorText(row, key, out.GetErrorJson()); e != nil {
-				return nil, e
-			}
-			return out.GetAudit(), nil
+			return relayUnary(row, key, func() (*pb.AuditOutput, error) {
+				return c.Audit(ctx, &pb.AuditInput{Audit: payload, HeaderJson: headerJSON})
+			}, (*pb.AuditOutput).GetErrorJson, (*pb.AuditOutput).GetAudit)
 		}
 		return nil, errors.New("hostsvc: relay: unknown row " + strings.TrimSpace(row))
 	}

@@ -742,7 +742,7 @@ func connectPluginByWordRef(class ProviderClass, word, parent, extraRef string) 
 	}
 	ref := extraRef
 	if ref == "" {
-		ref = canonicalProviderRef(class, word, parent, "")
+		ref = canonicalProviderRef(class, word, parent)
 	}
 	passes := []spec.ResolveOpts{{}}
 	if ref != "" {
@@ -1542,21 +1542,6 @@ func pluginAlreadyConnected(name string, source string, providers []string) (boo
 		return true, nil
 	}
 	return allDeclaredCovered, nil
-}
-
-// cueDefHasField reports whether the def value declares a (possibly optional)
-// field with the given label.
-func cueDefHasField(d cue.Value, field string) bool {
-	it, err := d.Fields(cue.Optional(true), cue.Definitions(false))
-	if err != nil {
-		return false
-	}
-	for it.Next() {
-		if it.Selector().Unquoted() == field {
-			return true
-		}
-	}
-	return false
 }
 
 // pluginScopedOut records out-of-tree plugin candies that loadProjectPlugins SKIPPED because

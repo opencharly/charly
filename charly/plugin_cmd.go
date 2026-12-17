@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/opencharly/spec/transport"
@@ -21,7 +22,11 @@ type PluginInternalCmd struct {
 type PluginServeCmd struct{}
 
 func (c *PluginServeCmd) Run() error {
-	transport.Serve(coreHostServer())
+	srv := coreHostServer()
+	if srv == nil {
+		return errors.New("__plugin serve: the host service is unavailable")
+	}
+	transport.Serve(srv)
 	return nil
 }
 

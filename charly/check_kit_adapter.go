@@ -9,8 +9,6 @@ import (
 	"github.com/opencharly/spec/checkstep"
 	"github.com/opencharly/spec/http"
 	"github.com/opencharly/spec/spec"
-
-	pb "github.com/opencharly/spec/proto"
 )
 
 // hostCheckContext adapts the live check pass to spec.CheckContext — the surface a HOST-COUPLED
@@ -154,54 +152,4 @@ func (a kitVerbActStepAdapter) LowersTo() spec.StepKind {
 
 func (a kitVerbActStepAdapter) ConstructStep(op *spec.Step, ctx stepConstructCtx) spec.InstallStep {
 	return a.sp.MaterializeStep(op, ctx.RunAsUser, ctx.CandyName, ctx.PkgFormat, ctx.DistroTags)
-}
-
-// registerCompiledCheckVerb registers a COMPILED-IN host-coupled verb candy: it wraps
-// the candy's checkstep.CheckVerbProvider in a kitVerbAdapter and registers it (with the
-// candy's CUE schema) through the SAME RegisterBuiltinPluginUnit gate an
-// typed builtin verb uses (schema gated at process start, origin "builtin", so the
-// coexist switch treats it like any compiled-in plugin). Called from the generated
-// plugins_generated.go for a kit-shape candy named in charly.yml compiled_plugins.
-// Distinct from registerCompiledPlugin (the pb/dual-placement path) because a kit verb
-// is in-proc-only. The candy passes its RAW schema embed.FS + InputDefs; charly
-// concatenates here via the public spec/schemaconcat over the conventional "schema"
-// subdir — the SAME concat contract a builtin/external schema goes through (R3). A
-// read/concat failure is a build-time invariant violation (panic, like
-// loadBuiltinPluginUnits).
-func registerCompiledCheckVerb(kv spec.CheckVerbProvider, meta interface {
-	Describe(context.Context, *pb.Empty) (*pb.Capabilities, error)
-}) {
-	// Read the concatenated CUE schema + the input-def map from the candy's shared NewMeta
-	// (the SAME Describe → BuildCapabilities the out-of-process placement serves), so a kit
-	// candy provides ONE NewMeta for both placements — no exported SchemaFS/SchemaDir/InputDefs
-	// trio (R3, mirrors registerCompiledPlugin's meta-driven in-proc lift).
-	caps, err := meta.Describe(context.Background(), &pb.Empty{})
-	if err != nil {
-		panic("registerCompiledCheckVerb " + kv.Reserved() + ": describe: " + err.Error())
-	}
-	cueSource := caps.GetSchemaCue()
-	inputDefs := map[string]string{}
-	for _, c := range caps.GetProvided() {
-		if c.GetInputDef() != "" {
-			inputDefs[c.GetClass()+":"+c.GetWord()] = c.GetInputDef()
-		}
-	}
-	base := kitVerbAdapter{kv: kv}
-	var prov Provider = base
-	// A multi-role state-provision verb's kit verb also implements checkstep.ProvisionActor —
-	// register the act-aware variant so the act dispatch (resolveProvisionScript) resolves
-	// its RenderProvisionScript. A pure check verb stays the plain adapter (no act role).
-	// A TYPED-STEP verb (service/package) additionally implements checkstep.StepProvider — wrap
-	// the act variant once more so hostBuildConstructStep resolves it as a TypedStepProvider.
-	if pa, ok := kv.(checkstep.ProvisionActor); ok {
-		act := kitVerbActAdapter{kitVerbAdapter: base, pa: pa}
-		prov = act
-		if sp, ok := kv.(checkstep.StepProvider); ok {
-			prov = kitVerbActStepAdapter{kitVerbActAdapter: act, sp: sp}
-		}
-	}
-	RegisterBuiltinPluginUnit(PluginUnit{
-		Providers: []Provider{prov},
-		Schema:    PluginSchema{CueSource: cueSource, InputDefs: inputDefs},
-	})
 }

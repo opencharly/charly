@@ -71,8 +71,7 @@ var builtinProviderInstances = []Provider{
 	// against the plugin's OWN "resolved-project"-built deploykit.Generator, no host round-trip)
 	// and by an unconditional Go-level type-switch arm for the 13th kind (ExternalPlugin —
 	// dispatched to its class:verb provider via InvokeProvider, no registry entry needed). Their
-	// deploy leg stays sdk/kit.WalkPlans (reboot's is the host-side guest reboot over RunHostStep →
-	// rebootVenueAndWait).
+	// deploy leg runs in the plugin over the host rows.
 	// builders (ClassBuilder) — the four detection-builders (aur/pixi/cargo/npm) are EXTERNAL
 	// out-of-process plugin candies (candy/plugin-builder-<word>): their build-time multi-stage
 	// is resolved by the plugin's ops.OpResolve leg (C10, kit.BuilderResolve, spliced by

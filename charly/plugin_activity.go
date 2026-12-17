@@ -429,10 +429,6 @@ func (a *pluginActivity) observe(wake <-chan struct{}, last procWork, lastAttemp
 // reach the SAME clock without a global.
 type pluginActivityKey struct{}
 
-func withPluginActivity(ctx context.Context, a *pluginActivity) context.Context {
-	return context.WithValue(ctx, pluginActivityKey{}, a)
-}
-
 func pluginActivityFrom(ctx context.Context) *pluginActivity {
 	a, _ := ctx.Value(pluginActivityKey{}).(*pluginActivity)
 	return a
@@ -941,13 +937,6 @@ var charlyDaemonPidsFn = charlyDaemonPids
 // whole duration. The plugin is blocked in the RPC and its own CPU is frozen then, so the
 // LEG'S duration is the signal.
 func withActivityHeartbeat[T any](a *pluginActivity, fn func() (T, error)) (T, error) {
-	stop := startPluginActivityHeartbeat(a)
-	defer stop()
-	return fn()
-}
-
-// withActivityHeartbeatErr is withActivityHeartbeat for an error-only operation.
-func withActivityHeartbeatErr(a *pluginActivity, fn func() error) error {
 	stop := startPluginActivityHeartbeat(a)
 	defer stop()
 	return fn()

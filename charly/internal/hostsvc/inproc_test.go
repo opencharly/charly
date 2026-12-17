@@ -2,6 +2,7 @@ package hostsvc
 
 import (
 	"context"
+	"errors"
 	"io"
 	"testing"
 
@@ -50,7 +51,7 @@ func TestInProcClientBidiStream(t *testing.T) {
 	var frames int
 	for {
 		f, rerr := st.Recv()
-		if rerr == io.EOF {
+		if errors.Is(rerr, io.EOF) {
 			break
 		}
 		if rerr != nil {

@@ -17,26 +17,26 @@ import (
 // already be in the store. A failed or cancelled publication returns an error and no artifact — the
 // previous ref stays unchanged (D-LAW-5: no bare digest ever reaches a consumer as a receipt).
 
-// publishBuiltArtifact records the reachable image entry for a Build reply on ref and returns the
-// published digest (equal to the artifact digest).
-func publishBuiltArtifact(ctx context.Context, out spec.BuildOutput, ref string) (string, error) {
+// publishBuiltArtifact records the reachable image entry for a Build reply on ref; the entry's
+// digest equals the artifact digest, and a mismatch is an error.
+func publishBuiltArtifact(ctx context.Context, out spec.BuildOutput, ref string) error {
 	digest := string(out.Artifact.Digest)
 	if digest == "" {
-		return "", fmt.Errorf("build publication: the Build reply carries no artifact digest")
+		return fmt.Errorf("build publication: the Build reply carries no artifact digest")
 	}
 	if out.Artifact.Form != "image" {
-		return "", fmt.Errorf("build publication: artifact form %q has no OCI image entry to publish (only the image form is published here)", out.Artifact.Form)
+		return fmt.Errorf("build publication: artifact form %q has no OCI image entry to publish (only the image form is published here)", out.Artifact.Form)
 	}
 	img, err := storekit.OpenImageStore()
 	if err != nil {
-		return "", fmt.Errorf("build publication: open image store: %w", err)
+		return fmt.Errorf("build publication: open image store: %w", err)
 	}
 	published, err := img.PublishIndex(ctx, digest, ref)
 	if err != nil {
-		return "", fmt.Errorf("build publication: %w", err)
+		return fmt.Errorf("build publication: %w", err)
 	}
 	if published != digest {
-		return "", fmt.Errorf("build publication: store recorded %q for artifact digest %q", published, digest)
+		return fmt.Errorf("build publication: store recorded %q for artifact digest %q", published, digest)
 	}
-	return published, nil
+	return nil
 }

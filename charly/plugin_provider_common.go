@@ -78,10 +78,6 @@ func (m capMeta) CommandModel() *spec.CLIModel {
 	return &copy
 }
 
-func (m capMeta) commandModelPayload() []byte {
-	return append([]byte(nil), m.commandModelJSON...)
-}
-
 // DeclaredStepContract implements spec.StepContractCarrier — a class:step capability's
 // plugin-declared Scope/Venue/Gate/Emits (F3), nil/false for every other capability.
 func (m capMeta) DeclaredStepContract() (spec.StepContract, bool) {

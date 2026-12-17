@@ -242,35 +242,7 @@ func (r *Registry) ResolveBuilder(word string) (Provider, bool) { return r.resol
 // ResolveEngine resolves a container-engine provider word (podman/docker/containerd).
 func (r *Registry) ResolveEngine(word string) (Provider, bool) { return r.resolve(ClassEngine, word) }
 
-// allServedUnits expresses every in-proc provider as PluginUnits for
-// `charly __plugin serve`: each builtin plugin unit (carrying its self-contained
-// schema) plus a single schema-less unit wrapping the remaining core providers
-// (cdp/box/local/… — their params live in the base #Op/#Box, not a splice-on
-// schema). So a charly served out-of-process advertises plugin schemas over
-// Describe byte-identically to an external plugin.
-func (r *Registry) allServedUnits() []PluginUnit {
-	inUnit := map[string]bool{}
-	units := make([]PluginUnit, 0, len(builtinPluginUnits)+1)
-	for _, u := range builtinPluginUnits {
-		units = append(units, u)
-		for _, p := range u.Providers {
-			inUnit[providerIdentity(p)] = true
-		}
-	}
-	var rest []Provider
-	for _, p := range r.allProviders() {
-		if !inUnit[providerIdentity(p)] {
-			rest = append(rest, p)
-		}
-	}
-	if len(rest) > 0 {
-		units = append(units, PluginUnit{Providers: rest})
-	}
-	return units
-}
-
-// allProviders returns every registered provider (sorted by key) — used by
-// `charly __plugin serve` to expose the in-proc set over gRPC.
+// allProviders returns every registered provider (sorted by key).
 func (r *Registry) allProviders() []Provider {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
