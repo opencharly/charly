@@ -46,12 +46,6 @@ func testDistroConfig() *spec.DistroConfig {
 	return distroCfg
 }
 
-// testDistroDef returns the resolved DistroDef for the given distro tags.
-func testDistroDef(tags ...string) *spec.ResolvedDistro {
-	dc := testDistroConfig()
-	return dc.ResolveDistro(tags)
-}
-
 // testBuilderCfg returns the default BuilderConfig from testdata fixtures for tests.
 func testBuilderCfg() *spec.BuilderConfig {
 	_, builderCfg, _, err := LoadBuildConfigForBox(testdataDir)
