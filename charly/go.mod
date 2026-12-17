@@ -70,8 +70,8 @@ require (
 	github.com/opencharly/plugin-unix-group/candy/plugin-unix-group v0.2026348.1023
 	github.com/opencharly/plugin-user/candy/plugin-user v0.2026341.1637
 	github.com/opencharly/plugin-vm/candy/plugin-vm v0.2026348.137
-	github.com/opencharly/sdk v0.2026351.319
-	github.com/opencharly/spec v0.2026351.242
+	github.com/opencharly/sdk v0.2026351.1236
+	github.com/opencharly/spec v0.2026351.940
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0
 	gopkg.in/yaml.v3 v3.0.1
