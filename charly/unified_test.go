@@ -41,11 +41,21 @@ func TestLoadUnified_BasicRoot(t *testing.T) {
 	// every collection (distro/candy) INLINE in the kind value.
 	writeFixture(t, root, "charly.yml", `default:
   image_registry: quay.io/example
+fedora-os:
+  os:
+    description: Fedora OS.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora image.
+    os: fedora-os
 fedora:
-  candy:
-    base: quay.io/fedora/fedora:43
-    distro: [fedora:43, fedora]
-    candy: [base]
+  description: fedora box
+  from: fedora-src
+  require: [base]
 `)
 	uf, present, err := LoadUnified(root)
 	if err != nil {
@@ -61,8 +71,8 @@ fedora:
 	if !ok {
 		t.Fatal("box.fedora missing")
 	}
-	if fedora.From != "quay.io/fedora/fedora:43" {
-		t.Errorf("Base = %q", fedora.From)
+	if fedora.From != "fedora-src" {
+		t.Errorf("From = %q, want fedora-src", fedora.From)
 	}
 }
 
@@ -83,9 +93,20 @@ default:
 	writeFixture(t, root, "images.yml", `default:
   image_registry: included.example.com
   update_gate: included
+fedora-os:
+  os:
+    description: Fedora OS.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora image.
+    os: fedora-os
 fedora:
-  candy:
-    base: quay.io/fedora/fedora:43
+  description: fedora box
+  from: fedora-src
 `)
 	uf, _, err := LoadUnified(root)
 	if err != nil {
@@ -135,17 +156,28 @@ func TestLoadUnified_MultiDocumentNodeForm(t *testing.T) {
 	writeFixture(t, root, "charly.yml", `import: [deploy.yml]
 `)
 	writeFixture(t, root, "deploy.yml", `chrome:
-  candy:
-    package: [chromium]
+  description: chrome candy
+  package: [chromium]
 ---
 firefox:
-  candy:
-    package: [firefox]
+  description: firefox candy
+  package: [firefox]
 ---
+fedora-os:
+  os:
+    description: Fedora OS.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora image.
+    os: fedora-os
 browsers:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: [chrome, firefox]
+  description: browsers box
+  from: fedora-src
+  require: [chrome, firefox]
 `)
 	uf, _, err := LoadUnified(root)
 	if err != nil {
@@ -196,10 +228,10 @@ func TestLoadUnified_DiscoverCandies(t *testing.T) {
 	// Node-form charly.yml manifests; discovery routes by shape, registering the
 	// candy keyed by its directory base (chrome / firefox).
 	writeFixture(t, root, "candy/chrome/charly.yml", `chrome:
-  candy:
+  description: chrome candy
 `)
 	writeFixture(t, root, "candy/firefox/charly.yml", `firefox:
-  candy:
+  description: firefox candy
 `)
 	writeFixture(t, root, "charly.yml", `discover:
   - candy
@@ -222,15 +254,15 @@ func TestLoadUnified_DiscoverCandies(t *testing.T) {
 func TestLoadUnified_DiscoverExplicitWinsOverDiscovered(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, "candy/chrome/charly.yml", `chrome:
-  candy:
+  description: discovered chrome candy
 `)
-	// Node-form: an explicit inline candy entry (`chrome: {candy: {…}}`) is
-	// defined directly in charly.yml. It must win over the discovered
-	// candy/chrome dir — discovery skips a name already present.
+	// Node-form: an explicit inline candy entry is defined directly in charly.yml.
+	// It must win over the discovered candy/chrome dir — discovery skips a name
+	// already present.
 	writeFixture(t, root, "charly.yml", `discover:
   - candy
 chrome:
-  candy:
+  description: explicit chrome candy
 `)
 	uf, _, err := LoadUnified(root)
 	if err != nil {
@@ -292,7 +324,7 @@ func TestLoadUnified_ScanSpecStringShorthand(t *testing.T) {
 func TestLoadUnified_DiscoverConfigurableManifest(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, "stuff/widget/thing.yml", `widget:
-  candy:
+  description: widget candy
 `)
 	writeFixture(t, root, "charly.yml", `discover:
   - { path: stuff, recursive: true, manifest: thing.yml }
@@ -314,9 +346,20 @@ func TestLoadUnified_DiscoverConfigurableManifest(t *testing.T) {
 // a generic discover spec merges as a box, not a candy.
 func TestLoadUnified_DiscoverRoutesNonCandyByShape(t *testing.T) {
 	root := t.TempDir()
-	writeFixture(t, root, "entities/myimg/entity.yml", `myimg:
-  candy:
-    base: quay.io/fedora/fedora:43
+	writeFixture(t, root, "entities/myimg/entity.yml", `fedora-os:
+  os:
+    description: Fedora OS.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora image.
+    os: fedora-os
+myimg:
+  description: my image box
+  from: fedora-src
 `)
 	writeFixture(t, root, "charly.yml", `discover:
   - { path: entities, recursive: true, manifest: entity.yml }
@@ -360,9 +403,20 @@ func TestLoadUnified_DeploymentsSection(t *testing.T) {
 func TestLoadUnified_ProjectConfig(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, "charly.yml", `default: { image_registry: r.example.com }
+alpine-os:
+  os:
+    description: Alpine OS.
+    family: debian
+    package_manager: apt
+    init: {container: supervisord, system: systemd}
+alpine-src:
+  source:
+    oci: docker.io/library/alpine:latest
+    description: Alpine image.
+    os: alpine-os
 foo:
-  candy:
-    base: alpine
+  description: foo box
+  from: alpine-src
 `)
 	uf, _, err := LoadUnified(root)
 	if err != nil {
@@ -372,7 +426,7 @@ foo:
 	if cfg.Default == nil || cfg.Default.ImageRegistry != "r.example.com" {
 		t.Errorf("Default = %+v", cfg.Default)
 	}
-	if foo, _ := cfg.BoxConfig("foo"); foo.From != "alpine" {
-		t.Errorf("Box.foo.From = %q", foo.From)
+	if foo, _ := cfg.BoxConfig("foo"); foo.From != "alpine-src" {
+		t.Errorf("Box.foo.From = %q, want alpine-src", foo.From)
 	}
 }
