@@ -10,11 +10,31 @@
 package main
 
 import (
+	cp_plugin_builder "github.com/opencharly/plugin-builder/candy/plugin-builder"
+	cp_plugin_candy_kind "github.com/opencharly/plugin-candy-kind/candy/plugin-candy-kind"
+	cp_plugin_distro "github.com/opencharly/plugin-distro/candy/plugin-distro"
+	cp_plugin_example_external "github.com/opencharly/plugin-example-external/candy/plugin-example-external"
+	cp_plugin_example "github.com/opencharly/plugin-example/candy/plugin-example"
+	cp_plugin_harness_kind "github.com/opencharly/plugin-harness-kind/candy/plugin-harness-kind"
 	cp_plugin_init "github.com/opencharly/plugin-init/candy/plugin-init"
+	cp_plugin_loader "github.com/opencharly/plugin-loader/candy/plugin-loader"
+	cp_plugin_process "github.com/opencharly/plugin-process/candy/plugin-process"
+	cp_plugin_resource "github.com/opencharly/plugin-resource/candy/plugin-resource"
+	cp_plugin_sidecar "github.com/opencharly/plugin-sidecar/candy/plugin-sidecar"
 )
 
 func init() {
 	registerCompiledPlugin(cp_plugin_init.NewServer(), cp_plugin_init.CLIMain)
+	registerCompiledPlugin(cp_plugin_loader.NewServer(), cp_plugin_loader.CLIMain)
+	registerCompiledPlugin(cp_plugin_builder.NewServer(), cp_plugin_builder.CLIMain)
+	registerCompiledPlugin(cp_plugin_sidecar.NewServer(), cp_plugin_sidecar.CLIMain)
+	registerCompiledPlugin(cp_plugin_candy_kind.NewServer(), cp_plugin_candy_kind.CLIMain)
+	registerCompiledPlugin(cp_plugin_distro.NewServer(), cp_plugin_distro.CLIMain)
+	registerCompiledPlugin(cp_plugin_harness_kind.NewServer(), cp_plugin_harness_kind.CLIMain)
+	registerCompiledPlugin(cp_plugin_process.NewServer(), cp_plugin_process.CLIMain)
+	registerCompiledPlugin(cp_plugin_resource.NewServer(), cp_plugin_resource.CLIMain)
+	registerCompiledPlugin(cp_plugin_example.NewServer(), cp_plugin_example.CLIMain)
+	registerCompiledPlugin(cp_plugin_example_external.NewServer(), cp_plugin_example_external.CLIMain)
 }
 
 // devRepoOverrideEntries are this build's OUT-OF-PROCESS -dev-plugin overrides, as

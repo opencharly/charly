@@ -30,6 +30,16 @@ providers:
 # choice; a consumer overrides it by pointing pluginsgen at its own charly.yml.
 compiled_plugins:
     - plugin-init
+    - plugin-loader
+    - plugin-builder
+    - plugin-sidecar
+    - plugin-candy-kind
+    - plugin-distro
+    - plugin-harness-kind
+    - plugin-process
+    - plugin-resource
+    - plugin-example
+    - plugin-example-external
 # context_ignore_baseline — the built-in build-context ignore patterns (VCS/binary
 # excludes + cache-hygiene globs), formerly the Go var baselineContextIgnore. Read by
 # generate.go to emit .containerignore / .dockerignore; a project's
