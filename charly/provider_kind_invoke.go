@@ -142,7 +142,7 @@ func runPluginKind(prov Provider, pn spec.ParsedNode, acc *spec.MaterializedProj
 			return fmt.Errorf("node %q: marshal member env: %w", pn.Name, err)
 		}
 	}
-	out, err := prov.Invoke(context.Background(), &Operation{Reserved: pn.Disc, Op: opLoad, Params: paramsJSON, Env: envJSON})
+	out, err := prov.Invoke(context.Background(), &Operation{Reserved: pn.Disc, Op: opLoad, Params: paramsJSON, Env: envJSON, Identity: pn.Name})
 	if err != nil {
 		return fmt.Errorf("node %q: plugin kind %q: %w", pn.Name, pn.Disc, err)
 	}
@@ -193,7 +193,7 @@ func dispatchKindOpValidate(prov Provider, pn spec.ParsedNode, paramsJSON json.R
 	if !ok || !vc.IsValidatingKind() {
 		return nil
 	}
-	vres, verr := prov.Invoke(context.Background(), &Operation{Reserved: pn.Disc, Op: opValidate, Params: paramsJSON})
+	vres, verr := prov.Invoke(context.Background(), &Operation{Reserved: pn.Disc, Op: opValidate, Params: paramsJSON, Identity: pn.Name})
 	if verr != nil {
 		return fmt.Errorf("node %q: plugin kind %q validate: %w", pn.Name, pn.Disc, verr)
 	}
@@ -291,7 +291,7 @@ func foldSubstrateKind(prov Provider, pn spec.ParsedNode, acc *spec.Materialized
 	if err != nil {
 		return fmt.Errorf("node %q: marshal substrate env: %w", pn.Name, err)
 	}
-	out, err := prov.Invoke(context.Background(), &Operation{Reserved: pn.Disc, Op: opLoad, Env: envJSON})
+	out, err := prov.Invoke(context.Background(), &Operation{Reserved: pn.Disc, Op: opLoad, Env: envJSON, Identity: pn.Name})
 	if err != nil {
 		return fmt.Errorf("node %q: substrate kind %q: %w", pn.Name, pn.Disc, err)
 	}
@@ -355,7 +355,7 @@ func foldCandyKind(prov Provider, pn spec.ParsedNode, acc *spec.MaterializedProj
 	if err != nil {
 		return fmt.Errorf("node %q: marshal candy env: %w", pn.Name, err)
 	}
-	out, err := prov.Invoke(context.Background(), &Operation{Reserved: pn.Disc, Op: opLoad, Env: envJSON})
+	out, err := prov.Invoke(context.Background(), &Operation{Reserved: pn.Disc, Op: opLoad, Env: envJSON, Identity: pn.Name})
 	if err != nil {
 		return fmt.Errorf("node %q: candy kind: %w", pn.Name, err)
 	}
@@ -409,7 +409,7 @@ func foldHostValueGatedKind(prov Provider, pn spec.ParsedNode, acc *spec.Materia
 	if len(pn.Children) > 0 {
 		return fmt.Errorf("node %q: kind %q is not structural — it cannot nest resource-member children (%q)", pn.Name, pn.Disc, pn.Children[0].Name)
 	}
-	out, err := prov.Invoke(context.Background(), &Operation{Reserved: pn.Disc, Op: opLoad, Params: paramsJSON})
+	out, err := prov.Invoke(context.Background(), &Operation{Reserved: pn.Disc, Op: opLoad, Params: paramsJSON, Identity: pn.Name})
 	if err != nil {
 		return fmt.Errorf("node %q: host-value-gated kind %q: %w", pn.Name, pn.Disc, err)
 	}
