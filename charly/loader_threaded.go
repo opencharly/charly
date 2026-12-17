@@ -174,10 +174,8 @@ func hostWalkSeams() spec.WalkSeams {
 			connectDeclaredKindPlugins(bdir)
 			return nil
 		},
-		Threaded: loaderThreaded,
-		ResolveRef: func(ref, baseDir string) (string, string, error) {
-			return requireProjectLoader().CanonicalRef(hostInProcCtx(), ref, baseDir)
-		},
+		Threaded:   loaderThreaded,
+		ResolveRef: coreCanonicalRef,
 		GateDoc: func(label string, raw []byte) error {
 			// `default` is the document's default directive (D-DEF-2): a top-level entity of that
 			// name is read as the directive and fails later with a shape error. Refuse it here,
@@ -564,11 +562,9 @@ func LoadDefaultBuildConfig(dir string) (*spec.DistroConfig, *spec.BuilderConfig
 	return LoadBuildConfigForBox(dir)
 }
 
-// ResolveProjectRepo forwards the `--repo` clone-and-cache resolve to the seam. The LOGIC (spec
-// normalization, default-branch resolve, the fetch) relocated into candy/plugin-loader with the rest
-// of the fetch orchestration; charly/main_repo.go is deleted.
+// ResolveProjectRepo resolves a `--repo` spec through core's own Read-stage ref work (read_refs.go).
 func ResolveProjectRepo(repoSpec string) (string, error) {
-	return requireProjectLoader().ResolveProjectRepo(hostInProcCtx(), repoSpec)
+	return coreResolveProjectRepo(repoSpec)
 }
 
 // ApplyDiscover walks every flat scan spec on uf.Discover and registers each entity it finds. Each

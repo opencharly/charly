@@ -741,9 +741,7 @@ func (idx defaultsIndex) composedCandy(ref string) (*spec.ParsedNode, defaultsIn
 // fetchRemoteRepo is the local directory of a remote repository at a version: the fetch the scan
 // and the plugin prescan make (CHARLY_REPO_OVERRIDE, the cache, a mutable ref's refresh). It is a
 // package var so a unit test resolves a reference to a fixture directory without a network.
-var fetchRemoteRepo = func(repoPath, version string) (string, error) {
-	return requireProjectLoader().EnsureRepoDownloaded(hostInProcCtx(), repoPath, version)
-}
+var fetchRemoteRepo = coreEnsureRepoDownloaded
 
 // remoteCandy fetches the candy a remote reference names and keeps it in the index under the bare
 // reference, so two remote candies whose references end in the same segment stay distinct. The

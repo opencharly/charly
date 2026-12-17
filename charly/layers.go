@@ -174,11 +174,9 @@ func scanCandyFromLocal(localScanned map[string]spec.ScannedCandy, cfg *spec.Con
 func scanSeamsFor(cfg *spec.Config, opts spec.ResolveOpts) spec.ScanSeams {
 	return spec.ScanSeams{
 		CollectRemoteRefs: func(localScanned map[string]spec.ScannedCandy) ([]spec.RemoteDownload, error) {
-			return requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, requireProjectLoader().FinalizeScannedCandies(localScanned, nil), spec.WithLocalRawRefs(opts, localScanned))
+			return coreCollectRemoteRefsOpts(cfg, requireProjectLoader().FinalizeScannedCandies(localScanned, nil), spec.WithLocalRawRefs(opts, localScanned))
 		},
-		EnsureRepo: func(repoPath, version string) (string, error) {
-			return requireProjectLoader().EnsureRepoDownloaded(hostInProcCtx(), repoPath, version)
-		},
+		EnsureRepo: coreEnsureRepoDownloaded,
 		ScanRemote: func(cacheDir, repoPath string, wantRefs map[string]bool) (map[string]spec.ScannedCandy, error) {
 			return requireCandyScanner().ScanRemoteCandy(cacheDir, repoPath, wantRefs, parseCandyYAML)
 		},

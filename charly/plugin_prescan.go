@@ -661,7 +661,7 @@ var resolveImportedProject = func(name, ref, baseDir string) (string, error) {
 	}
 	// Otherwise the pinned ref, WITH its version: stripping the pin would prescan the import's
 	// default branch instead of the commit the project actually composes.
-	_, cachePath, err := requireProjectLoader().CanonicalRef(hostInProcCtx(), "@"+ref, baseDir)
+	_, cachePath, err := coreCanonicalRef("@"+ref, baseDir)
 	return cachePath, err
 }
 
@@ -678,7 +678,7 @@ var remotePrescanRefRe = regexp.MustCompile(`@github\.com/opencharly/([a-zA-Z0-9
 // manifests that declare external deploy/kind/command words live in the STANDALONE repos. The
 // project's root charly.yml require:/candy: lists pin them via @github.com/opencharly/... refs,
 // so this leg fetches each pinned repo (the same standalone fetch the runtime scan uses —
-// requireProjectLoader().EnsureRepoDownloaded) and prescans the fetched candy/<name>/charly.yml
+// coreEnsureRepoDownloaded) and prescans the fetched candy/<name>/charly.yml
 // manifests, registering their declared words at parse time — restoring the pre-cutover
 // parse-time recognition that the in-repo discover walk provided. Best-effort: an unfetchable
 // ref or a non-plugin manifest is skipped, never fatal.
@@ -708,7 +708,7 @@ func builtinOnlyInvocation() bool {
 // exactly what regressed when the leg sat behind the discover: early return. A test
 // substitutes a local directory here and asserts the declared words get registered.
 var resolveRemotePluginRepo = func(repoPath, baseDir string) (string, error) {
-	_, cachePath, err := requireProjectLoader().CanonicalRef(hostInProcCtx(), "@"+repoPath, baseDir)
+	_, cachePath, err := coreCanonicalRef("@"+repoPath, baseDir)
 	return cachePath, err
 }
 

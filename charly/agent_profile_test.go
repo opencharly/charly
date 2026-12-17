@@ -7,9 +7,9 @@ import (
 
 // TestTerminalAgentCandiesExposeGeneratedProfiles asserts the claude-code/codex terminal
 // profiles + agent_provide wiring survive the candy de-submodule cutover (Phase 4): the in-repo
-// candy dirs are deleted, so the manifests are resolved from the STANDALONE repos via the
-// canonical loader fetch (requireProjectLoader().EnsureRepoDownloaded — the same fetch the
-// runtime scan uses), and parsed with the same parseCandyYAML seam.
+// candy dirs are deleted, so the manifests are resolved from the STANDALONE repos via core's
+// Read-stage fetch (coreEnsureRepoDownloaded — the same fetch the runtime scan uses), and parsed
+// with the same parseCandyYAML seam.
 func TestTerminalAgentCandiesExposeGeneratedProfiles(t *testing.T) {
 	for _, name := range []string{"claude-code", "codex"} {
 		repo := "layer-" + name
@@ -17,7 +17,7 @@ func TestTerminalAgentCandiesExposeGeneratedProfiles(t *testing.T) {
 		if name == "codex" {
 			tag = "v2026.237.556"
 		}
-		dir, err := requireProjectLoader().EnsureRepoDownloaded(hostInProcCtx(), "github.com/opencharly/"+repo, tag)
+		dir, err := coreEnsureRepoDownloaded("github.com/opencharly/"+repo, tag)
 		if err != nil {
 			t.Fatalf("%s: fetch %s@%s: %v", name, repo, tag, err)
 		}
