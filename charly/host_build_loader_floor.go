@@ -9,17 +9,14 @@ import (
 )
 
 // host_build_loader_floor.go — the PERMANENT loader reverse legs (K1-LOADER RELOCATION, Unit B).
-// These four legs dispatch to a permanent in-core M/D mechanism a plugin-side loader will ALWAYS call
+// These legs dispatch to a permanent in-core M/D mechanism a plugin-side loader will ALWAYS call
 // back for, so they PERSIST at #118 GREEN — classifying them as residue would make residue→0
 // unreachable (you cannot "remove" a permanent kernel mechanism). Each is the reverse-channel
-// M-dispatch face of an existing floor file (bootstrap_phase.go, the prescan/connect plugin-loading
+// M-dispatch face of an existing floor file (the prescan/connect plugin-loading
 // machinery, loader_threaded.go's D-snapshot, the provider_kind_invoke.go registry kind-DECODE). A
 // genuine out-of-module plugin (execLoaderExecutor, Unit D) reaches them over sdk.Executor.HostBuild;
 // the compiled-in TYPED placement (hostLoaderExecutor, Unit C) skips the marshal (U3).
 //
-//   - loader-bootstrap → runBootstrapPhase: bootstrap-phase PLUGIN DISPATCH (M — plugin loading /
-//                        phase dispatch; bootstrap_phase.go is floor). A plugin-side loader must
-//                        always ask the host to invoke the registered PhaseBootstrap providers.
 //   - loader-walk      → hostWalkProject: the registry-coupled walk BOUNDARY — prescanDeclaredPlugin
 //                        Words + connectDeclaredKindPlugins (M — plugin loading / prescan-dispatch)
 //                        + the registered ProjectWalker seam. A plugin-side loader must always call
@@ -34,9 +31,10 @@ import (
 //                        kind-decode — so this leg PERSISTS (the kind-blind orchestration lives in
 //                        loaderkit, #48; this is only its permanent registry-coupled leaf dispatch).
 
-// hostBuildLoaderBootstrap runs the bootstrap-phase plugins over the raw root bytes ([]byte→[]byte).
+// hostBuildLoaderBootstrap answers the loader-bootstrap leg with the raw root bytes unchanged:
+// no provider registers the bootstrap phase.
 func hostBuildLoaderBootstrap(_ context.Context, specJSON []byte, _ buildEngineContext) ([]byte, error) {
-	return runBootstrapPhase(specJSON), nil
+	return specJSON, nil
 }
 
 // hostBuildLoaderWalk runs the kind-blind import/discover/namespace walk with its registry-coupled

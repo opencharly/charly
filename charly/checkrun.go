@@ -38,16 +38,16 @@ import (
 // Result helpers
 // ---------------------------------------------------------------------------
 
-func passf(c *spec.Op, msg string) spec.CheckResult {
-	return spec.CheckResult{Op: c, Status: spec.StatusPass, Message: msg}
+func passf(c *spec.Step, msg string) spec.CheckResult {
+	return spec.CheckResult{Step: c, Status: spec.StatusPass, Message: msg}
 }
 
-func failf(c *spec.Op, format string, args ...any) spec.CheckResult {
-	return spec.CheckResult{Op: c, Status: spec.StatusFail, Message: fmt.Sprintf(format, args...)}
+func failf(c *spec.Step, format string, args ...any) spec.CheckResult {
+	return spec.CheckResult{Step: c, Status: spec.StatusFail, Message: fmt.Sprintf(format, args...)}
 }
 
-func skipf(c *spec.Op, msg string) spec.CheckResult {
-	return spec.CheckResult{Op: c, Status: spec.StatusSkip, Message: msg}
+func skipf(c *spec.Step, msg string) spec.CheckResult {
+	return spec.CheckResult{Step: c, Status: spec.StatusSkip, Message: msg}
 }
 
 // candyDirsFromScan extracts the candy-name → SourceDir map from a scanned candy

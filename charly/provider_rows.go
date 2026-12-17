@@ -1,0 +1,371 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"sync/atomic"
+	"time"
+
+	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/spec"
+)
+
+// provider_rows.go — the ONE adapter between charly's internal Operation envelope and the
+// released method-table service (DESIGN §4.2, D-PROTO-1, D-ROLE-2): one row per method, typed
+// messages, the call header in header_json. A Provider in either placement (out-of-process
+// go-plugin connection, or compiled-in in-proc) holds a pb.CharlyClient and sends each
+// Operation to the row its selector names.
+//
+// The selectors below are charly-internal: they never cross the wire (the wire carries the row).
+
+const (
+	opLoad                    = "load"
+	opResolve                 = "resolve"
+	opValidate                = "validate"
+	opMigrate                 = "migrate"
+	opBuild                   = "build"
+	opCheck                   = "check"
+	opRun                     = "run"
+	opEmit                    = "emit"
+	opExecute                 = "execute"
+	opContent                 = "content"
+	opReverse                 = "reverse"
+	opCollectContext          = "collect-context"
+	opPreresolve              = "preresolve"
+	opDeployDispatch          = "deploy-dispatch"
+	opResolveEndpoint         = "resolve-endpoint"
+	opResolveGraphicsEndpoint = "resolve-graphics-endpoint"
+	opResolveImageLabel       = "resolve-image-label"
+	opDrainEndpointCleanups   = "drain-endpoint-cleanups"
+	opPreflight               = "preflight"
+)
+
+// callHeader is the #CallHeader core sends with every row call (D-PROTO-12): the call's id,
+// the registry key of the word called ("<role>:<word>[:<parent>]", D-ROLE-6), and the budget.
+type callHeader struct {
+	CallID   string `json:"call_id"`
+	Key      string `json:"key"`
+	Project  string `json:"project,omitempty"`
+	Deadline string `json:"deadline,omitempty"`
+	Grace    string `json:"grace,omitempty"`
+}
+
+var rowCallSeq atomic.Uint64
+
+// rowHeader builds the header_json of one core-initiated call to key.
+func rowHeader(key string, deadline time.Time) ([]byte, error) {
+	h := callHeader{CallID: fmt.Sprintf("charly-%d", rowCallSeq.Add(1)), Key: key}
+	if !deadline.IsZero() {
+		h.Deadline = deadline.UTC().Format(time.RFC3339Nano)
+		h.Grace = "10s"
+	}
+	return json.Marshal(h)
+}
+
+// rowError decodes a reply's error_json (#Error, D-PROTO-7) into a Go error, naming method and key.
+func rowError(method, key string, raw []byte) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	var e struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(raw, &e); err != nil {
+		return fmt.Errorf("%s %s: %s", method, key, string(raw))
+	}
+	if e.Code == "" {
+		return fmt.Errorf("%s %s: %s", method, key, e.Message)
+	}
+	return fmt.Errorf("%s %s: %s: %s", method, key, e.Code, e.Message)
+}
+
+// rowKey is the registry key a call to (class, word, parent) carries in its call header.
+func rowKey(class ProviderClass, word, parent string) string {
+	return providerKey(class, word, parent)
+}
+
+// nodeInput builds the #NodeInput a kind row takes: the node identity, its body (the operation's
+// params, an object) and its linked references (none at this call).
+func nodeInput(identity, word string, params json.RawMessage) (json.RawMessage, error) {
+	id := identity
+	if id == "" {
+		id = word
+	}
+	body := spec.Opaque{}
+	if len(params) > 0 && string(params) != "null" {
+		if err := json.Unmarshal(params, &body); err != nil {
+			return nil, fmt.Errorf("operation params are not an object: %w", err)
+		}
+	}
+	in, err := json.Marshal(spec.NodeInput{Identity: spec.Ref(id), Body: body, Reference: map[string]spec.Resolved{}})
+	if err != nil {
+		return nil, err
+	}
+	return in, nil
+}
+
+// unwrapResolve returns the value of a #ResolveOutput reply as the Result JSON.
+func unwrapResolve(raw []byte) (json.RawMessage, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var out spec.ResolveOutput
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("decode #ResolveOutput: %w", err)
+	}
+	if out.Value == nil {
+		return nil, nil
+	}
+	return json.Marshal(out.Value)
+}
+
+// invokeRow sends one row of the method table to a plugin's Charly service and returns the row's
+// payload JSON (the reply's inner bytes), or the #Error it carries (D-PROTO-7).
+//
+// class, word and parent name the registry key in the call header; identity is the authored node
+// identity a kind row takes (#NodeInput.identity); op is the internal selector and params the
+// operation's payload JSON.
+func invokeRow(ctx context.Context, client pb.CharlyClient, class ProviderClass, word, parent, identity, op string, params json.RawMessage) (json.RawMessage, error) {
+	key := rowKey(class, word, parent)
+	deadline, _ := ctx.Deadline()
+	hdr, err := rowHeader(key, deadline)
+	if err != nil {
+		return nil, err
+	}
+	rowName := op
+	payload := params
+	switch op {
+	case opLoad:
+		rowName = opResolve
+	case opEmit, opExecute, opContent, opReverse, opCollectContext, opPreresolve, opDeployDispatch,
+		opResolveEndpoint, opResolveGraphicsEndpoint, opResolveImageLabel, opDrainEndpointCleanups, opPreflight:
+		return nil, fmt.Errorf("%s %s: operation %q has no row in the method table (DESIGN §4.2)", "charly", key, op)
+	}
+	if class == ClassKind && (rowName == opResolve || rowName == opValidate || rowName == "status" || rowName == "venue") {
+		payload, err = nodeInput(identity, word, params)
+		if err != nil {
+			return nil, fmt.Errorf("%s %s: %w", rowName, key, err)
+		}
+	}
+	if class == ClassKind && rowName == opMigrate {
+		body := spec.Opaque{}
+		if len(params) > 0 {
+			if err := json.Unmarshal(params, &body); err != nil {
+				return nil, fmt.Errorf("migrate %s: params: %w", key, err)
+			}
+		}
+		id := identity
+		if id == "" {
+			id = word
+		}
+		payload, err = json.Marshal(map[string]any{"identity": id, "body": body})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return invokeRowRaw(ctx, client, key, rowName, payload, hdr)
+}
+
+// runTerminalRow drives a `run` row (a subcommand's bidirectional terminal, D-PROTO-10): the
+// first client frame carries the #RunInput and the call header, later stdin chunks follow; the
+// server's chunk frames are written to this process's stdout/stderr and the exit frame ends the
+// call.
+func runTerminalRow(ctx context.Context, client pb.CharlyClient, key string, hdr []byte, payload json.RawMessage) (json.RawMessage, error) {
+	stream, err := client.Run(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := stream.Send(&pb.TerminalFrame{InputJson: payload, HeaderJson: hdr}); err != nil {
+		return nil, err
+	}
+	exit := 0
+	for {
+		frame, rerr := stream.Recv()
+		if errors.Is(rerr, io.EOF) {
+			break
+		}
+		if rerr != nil {
+			return nil, rerr
+		}
+		if len(frame.GetStreamJson()) == 0 {
+			if len(frame.GetCallId()) == 0 {
+				break
+			}
+			continue
+		}
+		var arm struct {
+			Chunk *struct {
+				Stream string `json:"stream"`
+				Data   string `json:"data"`
+			} `json:"chunk"`
+			Exit *struct {
+				ExitStatus int `json:"exit_status"`
+			} `json:"exit"`
+		}
+		if err := json.Unmarshal(frame.GetStreamJson(), &arm); err != nil {
+			return nil, fmt.Errorf("run %s: decode stream frame: %w", key, err)
+		}
+		if arm.Exit != nil {
+			exit = arm.Exit.ExitStatus
+			continue
+		}
+		if arm.Chunk != nil {
+			data, derr := base64.StdEncoding.DecodeString(arm.Chunk.Data)
+			if derr != nil {
+				return nil, fmt.Errorf("run %s: decode chunk: %w", key, derr)
+			}
+			if arm.Chunk.Stream == "stderr" {
+				_, _ = os.Stderr.Write(data)
+			} else {
+				_, _ = os.Stdout.Write(data)
+			}
+		}
+	}
+	if exit != 0 {
+		return nil, fmt.Errorf("run %s: exited with status %d", key, exit)
+	}
+	return nil, nil
+}
+
+// invokeRowRaw sends one named row to the Charly service with the given header and returns the
+// row's payload JSON (the reply's inner bytes), or the #Error it carries (D-PROTO-7).
+func invokeRowRaw(ctx context.Context, client pb.CharlyClient, key, row string, payload, hdr []byte) (json.RawMessage, error) {
+	switch row {
+	case opResolve:
+		out, err := client.Resolve(ctx, &pb.ResolveInput{Resolve: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("resolve", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return unwrapResolve(out.GetResolve())
+	case opValidate:
+		out, err := client.Validate(ctx, &pb.ValidateInput{Validate: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("validate", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(out.GetValidate()), nil
+	case opMigrate:
+		out, err := client.Migrate(ctx, &pb.MigrateInput{Migrate: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("migrate", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(out.GetMigrate()), nil
+	case opBuild:
+		out, err := client.Build(ctx, &pb.BuildInput{Build: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("build", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(out.GetBuild()), nil
+	case opCheck:
+		out, err := client.Check(ctx, &pb.CheckInput{Check: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("check", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(out.GetCheck()), nil
+	case "call":
+		out, err := client.Call(ctx, &pb.CallInput{Call: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("call", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(out.GetCall()), nil
+	case "transition":
+		out, err := client.Transition(ctx, &pb.TransitionInput{Transition: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("transition", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(out.GetTransition()), nil
+	case "status":
+		out, err := client.Status(ctx, &pb.StatusInput{Status: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("status", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(out.GetStatus()), nil
+	case "admit":
+		out, err := client.Admit(ctx, &pb.AdmitInput{Admit: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("admit", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(out.GetAdmit()), nil
+	case "activate":
+		out, err := client.Activate(ctx, &pb.ActivateInput{Activate: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("activate", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(out.GetActivate()), nil
+	case "venue":
+		out, err := client.Venue(ctx, &pb.VenueInput{Venue: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("venue", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(out.GetVenue()), nil
+	case "grant":
+		out, err := client.Grant(ctx, &pb.GrantInput{Grant: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("grant", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(out.GetGrant()), nil
+	case "bind":
+		out, err := client.Bind(ctx, &pb.BindInput{Bind: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("bind", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(out.GetBind()), nil
+	case "unbind":
+		out, err := client.Unbind(ctx, &pb.UnbindInput{Unbind: payload, HeaderJson: hdr})
+		if err != nil {
+			return nil, err
+		}
+		if err := rowError("unbind", key, out.GetErrorJson()); err != nil {
+			return nil, err
+		}
+		return json.RawMessage(out.GetUnbind()), nil
+	case opRun:
+		return runTerminalRow(ctx, client, key, hdr, payload)
+	}
+	return nil, fmt.Errorf("charly %s: row %q is not a method-table row", key, row)
+}

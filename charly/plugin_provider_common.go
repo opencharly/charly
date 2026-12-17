@@ -31,8 +31,8 @@ type capMeta struct {
 	inputDef         string                   // the CUE def a class:kind capability DECLARES for the entity body it serves (ProvidedCapability.input_def); "" for every non-kind class and for a kind declaring none
 	contract         *spec.StepContract       // set ONLY for a class:step capability declaring a StepContract (F3); nil otherwise
 	structural       bool                     // set ONLY for a class:kind capability that decodes a STRUCTURAL entity (F5)
-	validates        bool                     // set ONLY for a class:kind capability serving a deep ops.OpValidate check (F7/C8)
-	contents         bool                     // set ONLY for a class:kind capability serving ops.OpContent (owned content, M1)
+	validates        bool                     // set ONLY for a class:kind capability serving a deep opValidate check (F7/C8)
+	contents         bool                     // set ONLY for a class:kind capability serving opContent (owned content, M1)
 	phase            string                   // the plugin lifecycle phase (F9; sdk.Phase*, normalized — "" → runtime)
 	traits           *spec.DeployTraits       // set ONLY for a SUBSTRATE class:kind capability declaring #DeployTraits (P9); nil otherwise
 	cmdParent        string                   // set for a class:command capability NESTING under a parent command word (e.g. "box" for `charly box generate`), read from the DECLARED wire ProvidedCapability.command_parent; "" → a top-level command
@@ -96,10 +96,10 @@ func (m capMeta) DeclaredStepContract() (spec.StepContract, bool) {
 func (m capMeta) IsStructuralKind() bool { return m.structural }
 
 // IsValidatingKind implements spec.ValidatingKindCarrier — a class:kind capability serving a deep
-// ops.OpValidate check the host dispatches at load (F7/C8).
+// opValidate check the host dispatches at load (F7/C8).
 func (m capMeta) IsValidatingKind() bool { return m.validates }
 
-// IsContentKind implements spec.ContentKindCarrier — a class:kind capability serving ops.OpContent,
+// IsContentKind implements spec.ContentKindCarrier — a class:kind capability serving opContent,
 // whose word the host publishes in the envelope's content_kinds.
 func (m capMeta) IsContentKind() bool { return m.contents }
 
@@ -174,11 +174,11 @@ func buildCapMeta(c *pb.ProvidedCapability) (capMeta, error) {
 	if m.class == ClassKind && c.GetStructural() {
 		m.structural = true
 	}
-	// A class:kind capability may declare a deep ops.OpValidate check (F7/C8).
+	// A class:kind capability may declare a deep opValidate check (F7/C8).
 	if m.class == ClassKind && c.GetValidates() {
 		m.validates = true
 	}
-	// A class:kind capability may declare it serves ops.OpContent (owned content, M1).
+	// A class:kind capability may declare it serves opContent (owned content, M1).
 	if m.class == ClassKind && c.GetContents() {
 		m.contents = true
 	}

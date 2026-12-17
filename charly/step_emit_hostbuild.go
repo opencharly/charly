@@ -22,7 +22,7 @@ import (
 // helper (the SAME construction source candy/plugin-build + candy/plugin-deploy-pod use), and
 // renders all four words DIRECTLY against that Generator. The per-invocation scalars those four
 // words need (which box, dev-bed vs production, the inline-content staging dir) ride the SAME
-// ops.OpEmit Invoke's spec.BuildEnv (op.Env) — see charly/oci_step_emit.go's dispatchOCIStep.
+// opEmit Invoke's spec.BuildEnv (op.Env) — see charly/oci_step_emit.go's dispatchOCIStep.
 //
 // The dispatch DECISION for every pod-overlay InstallStep (resolving EVERY InstallStep kind — the
 // 12 compiler-emitted plugin-served kinds, the authored external step, and the ExternalPlugin verb
@@ -62,7 +62,7 @@ var _ = func() bool {
 // (candy/plugin-installstep) reconstructs the concrete step/plan Go objects.
 //
 // The buildEngineContext: an IN-PROC caller cannot occur for this word (only the OUT-OF-PROCESS
-// pod-overlay candy calls "oci-emit-step" — a compiled-in class:step plugin's ops.OpEmit never asks
+// pod-overlay candy calls "oci-emit-step" — a compiled-in class:step plugin's opEmit never asks
 // for its OWN fragment through this seam), so `build` always arrives empty here and this handler
 // looks up the cached overlay buildEngineContext by Dir (loadOverlayBuildContext, populated by
 // hostBuildOverlay's prep). The per-word sub-dispatches (system-packages/builder/local-pkg/op)

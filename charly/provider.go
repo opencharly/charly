@@ -54,7 +54,7 @@ const (
 	// a huge blast radius, so it STAYS core — only a wire envelope crosses). See candy/plugin-build.
 	ClassBuild ProviderClass = "build"
 	// ClassLoader serves the unified-config PARSE (the single word "loader"): a compiled-in
-	// plugin whose ops.OpLoad parses the project (file read → import resolution → the #NodeDoc CUE
+	// plugin whose opLoad parses the project (file read → import resolution → the #NodeDoc CUE
 	// gate → reserved-word node decomposition → discover walk) into a generic, sdk-expressible
 	// ParsedProject the host MATERIALIZES into the typed *spec.UnifiedFile. Registered at init()
 	// before the first LoadUnified call — no bootstrap cycle (the registry seed reads the
@@ -136,18 +136,19 @@ func providerKey(class ProviderClass, word, parent string) string {
 	return string(class) + ":" + word
 }
 
-// Operation is the uniform invocation envelope (wire-aligned with proto
-// InvokeRequest). Params and Env are JSON so the generated `spec` structs stay
-// the single source of truth — there is no parallel proto type system (R3).
+// Operation is core's internal invocation envelope for a Provider. The provider's row adapter
+// (provider_rows.go) turns it into one typed row of the method-table service (DESIGN §4.2):
+// Params is the operation's payload JSON and Identity the authored node identity a kind row takes
+// (#NodeInput.identity). Op is a charly-internal selector and never crosses the wire.
 type Operation struct {
-	Reserved string          `json:"reserved"` // the reserved word
-	Op       string          `json:"op"`       // operation selector for the word's class
-	Params   json.RawMessage `json:"params"`   // CUE-typed params (Op for verbs/steps; entity for kinds)
-	Env      json.RawMessage `json:"env"`      // snapshotCheckEnv / venue descriptor
+	Reserved string          `json:"reserved"`           // the reserved word
+	Op       string          `json:"op"`                 // internal selector for the operation
+	Params   json.RawMessage `json:"params"`             // operation payload JSON
+	Env      json.RawMessage `json:"env"`                // operation context (unused by the typed rows)
+	Identity string          `json:"identity,omitempty"` // the authored node identity (kind rows)
 }
 
-// Result is the uniform invocation result (wire-aligned with proto InvokeReply /
-// Frame). JSON is the class-appropriate payload, decoded by the call site.
+// Result is a provider call's reply: the row's payload JSON, decoded by the call site.
 type Result struct {
 	JSON json.RawMessage `json:"json"`
 }
@@ -178,8 +179,8 @@ type PluginUnit struct {
 }
 
 // Operation selectors (op.Op) are read directly off github.com/opencharly/spec/ops
-// (ops.OpRun/ops.OpLoad/ops.OpValidate/ops.OpEmit/ops.OpExecute/ops.OpResolve/ops.OpBuild/
-// ops.OpCollectContext/ops.OpReverse) — the SINGLE SOURCE shared with compiled-in / out-of-tree
+// (opRun/opLoad/opValidate/opEmit/opExecute/opResolve/opBuild/
+// opCollectContext/opReverse) — the SINGLE SOURCE shared with compiled-in / out-of-tree
 // plugin candies, so a kind candy's Invoke can compare req.GetOp() against the same value (R3).
 // This file re-exports NO op constant: every call site in charly/ reads `ops.Op*` directly (the
 // ZERO-ALIASES rule, which TestNoAliasForms_ZeroPackageLevelReexports enforces for both the `var`

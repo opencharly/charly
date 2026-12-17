@@ -1,6 +1,6 @@
 package main
 
-// init_resolve.go — the HOST side of the `init` kind's config-resolve leg. candy/plugin-init's ops.OpResolve
+// init_resolve.go — the HOST side of the `init` kind's config-resolve leg. candy/plugin-init's opResolve
 // projects one opaque init body into a *spec.ResolvedInit (legs 2–4 value envelope); the build
 // engine consumes it, never the raw body. Same kind-dispatch callback wrapper class as
 // resource_resolve.go/distro_resolve.go — the SAME hostInvoke/registry kind-dispatch mechanism
@@ -11,12 +11,10 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/opencharly/spec/ops"
-
 	"github.com/opencharly/spec/spec"
 )
 
-// resolveInitConfigViaPlugin invokes candy/plugin-init's ops.OpResolve config leg, projecting one
+// resolveInitConfigViaPlugin invokes candy/plugin-init's opResolve config leg, projecting one
 // opaque init body into a *spec.ResolvedInit (legs 2–4 value envelope).
 func resolveInitConfigViaPlugin(body json.RawMessage) (*spec.ResolvedInit, error) {
 	out, err := invokeInitResolve(spec.InitResolveRequest{Config: &spec.InitResolveInput{Init: body}})
@@ -32,12 +30,12 @@ func resolveInitConfigViaPlugin(body json.RawMessage) (*spec.ResolvedInit, error
 	return reply.Resolved, nil
 }
 
-// invokeInitResolve dispatches an ops.OpResolve request to the compiled-in init kind provider
+// invokeInitResolve dispatches an opResolve request to the compiled-in init kind provider
 // (both legs share it).
 func invokeInitResolve(req spec.InitResolveRequest) ([]byte, error) {
 	prov, ok := providerRegistry.ResolveKind("init")
 	if !ok {
 		return nil, fmt.Errorf("init resolve: kind provider not registered")
 	}
-	return invokeTyped[spec.InitResolveRequest, json.RawMessage](context.Background(), prov, "init", ops.OpResolve, req)
+	return invokeTyped[spec.InitResolveRequest, json.RawMessage](context.Background(), prov, "init", opResolve, req)
 }

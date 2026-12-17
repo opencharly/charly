@@ -6,15 +6,13 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/phase"
 )
 
 // preflight_phase.go — the PREFLIGHT-PHASE pre-pass (K5 seam-death of charly/main_freshness.go),
 // invoked from main.go right after Kong parses the command line and BEFORE dispatching to ANY
-// command. Mirrors bootstrap_phase.go's runBootstrapPhase shape exactly (enumerate
-// providersInPhase, Invoke each with the phase's dedicated Op), except this is a HARD GATE (a
-// refusing reply prints its message and exits 1) rather than a data transform. candy/plugin-doctor's
+// command: enumerate providersInPhase, Invoke each with the phase's dedicated Op — a HARD GATE (a
+// refusing reply prints its message and exits 1). candy/plugin-doctor's
 // verb:freshness-guard capability is the sole PhasePreflight provider today (freshness.go).
 
 // preflightGuardInput / preflightGuardReply mirror candy/plugin-doctor/freshness.go's
@@ -34,8 +32,8 @@ type preflightGuardReply struct {
 // + the binary's stamped version — the two facts a compiled-in preflight plugin cannot compute
 // itself (everything else it can read directly, being in-process: os.Args, os.Getwd,
 // os.Executable, the filesystem). The FIRST refusing reply prints its message to stderr and exits
-// 1; a provider that errors or returns no reply is skipped (best-effort, mirroring
-// runBootstrapPhaseWith — a broken preflight plugin must never itself become the reason `charly
+// 1; a provider that errors or returns no reply is skipped (best-effort — a broken preflight
+// plugin must never itself become the reason `charly
 // version` stops working).
 func runPreflightPhase(verbPath string) {
 	runPreflightPhaseWith(verbPath, providerRegistry.providersInPhase(phase.PhasePreflight))
@@ -49,7 +47,7 @@ func runPreflightPhaseWith(verbPath string, providers []Provider) {
 		return
 	}
 	for _, p := range providers {
-		res, err := p.Invoke(context.Background(), &Operation{Reserved: p.Reserved(), Op: ops.OpPreflight, Params: params})
+		res, err := p.Invoke(context.Background(), &Operation{Reserved: p.Reserved(), Op: opPreflight, Params: params})
 		if err != nil || res == nil || len(res.JSON) == 0 {
 			continue
 		}

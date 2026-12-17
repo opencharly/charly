@@ -9,26 +9,27 @@ import (
 // validate plugin's envelope-derived word inventory. `plugin: command` acts via the emitCmd
 // install path; every other plugin verb acts when its registered provider is a ProvisionActor /
 // TypedStepProvider / BuildEmitter, or (standalone) when the parse-time prescan declared it.
-func opActsInBuildDeploy(c *spec.Op) bool {
-	if c.Plugin == "command" {
+func opActsInBuildDeploy(c *spec.Step) bool {
+	word := c.Verb
+	if word == "command" {
 		return true
 	}
 	// A class:STEP plugin word (F3's external step KIND) lowers to an externalStep that ACTS at DEPLOY
 	// (hostBuildConstructStep resolve(ClassStep) → externalStep → ops.OpExecute), recognized via a
 	// connected ClassStep provider OR a post-scan declaration — the step analogue of the verb path.
-	if _, ok := providerRegistry.ResolveStep(c.Plugin); ok {
+	if _, ok := providerRegistry.ResolveStep(word); ok {
 		return true
 	}
-	if isDeclaredExternalStep(c.Plugin) {
+	if isDeclaredExternalStep(word) {
 		return true
 	}
-	prov, ok := providerRegistry.ResolveVerb(c.Plugin)
+	prov, ok := providerRegistry.ResolveVerb(word)
 	if !ok {
 		// Not connected — the standalone `charly box validate` path. Trust a verb the parse-time
 		// prescan declared (registerDeclaredExternalVerb): build-emit-capable until the BUILD connects
 		// it and the plugin-verb ops.OpEmit empty-fragment guard proves otherwise. A BUILTIN verb
 		// always resolves above, so this branch is reached only for a genuinely external verb.
-		return isDeclaredExternalVerb(c.Plugin)
+		return isDeclaredExternalVerb(word)
 	}
 	// A ProvisionActor renders an install shell; a TypedStepProvider (service) lowers into a typed
 	// install step; a BuildEmitter renders a Containerfile fragment via Invoke(ops.OpEmit).

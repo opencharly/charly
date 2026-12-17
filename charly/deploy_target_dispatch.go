@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	specexec "github.com/opencharly/spec/exec"
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -22,7 +20,7 @@ import (
 // recovers this SAME executor via specexec.ExecutorForInvoke(ctx, brokerID) (ctx-first) and threads it
 // onward to the ACTUAL substrate provider via its own specexec.Executor.InvokeProvider (S1) — core
 // never touches the substrate's *grpcProvider directly once this call returns.
-func dispatchDeployTarget(ctx context.Context, req spec.DeployTargetDispatchRequest, exec spec.DeployExecutor, build buildEngineContext, rebootable bool) (spec.DeployTargetDispatchReply, error) {
+func dispatchDeployTarget(ctx context.Context, req spec.DeployTargetDispatchRequest, exec spec.DeployExecutor, _ buildEngineContext, _ bool) (spec.DeployTargetDispatchReply, error) {
 	prov, ok := providerRegistry.resolve(ClassCommand, "deploy")
 	if !ok {
 		return spec.DeployTargetDispatchReply{}, fmt.Errorf("deploy-dispatch %s: command:deploy provider not loaded (candy/plugin-fleet must be compiled in via compiled_plugins:)", req.Op)
@@ -31,12 +29,9 @@ func dispatchDeployTarget(ctx context.Context, req spec.DeployTargetDispatchRequ
 	if err != nil {
 		return spec.DeployTargetDispatchReply{}, fmt.Errorf("deploy-dispatch %s: marshal request: %w", req.Op, err)
 	}
-	invokeCtx := specexec.ContextWithExecutor(ctx,
-		specexec.NewInProcExecutor(&inprocExecutorClient{srv: &executorReverseServer{exec: exec, build: build, rebootable: rebootable,
-			// command:deploy is the generic dispatcher, not the kind's provider: it carries the
-			// deployment's scope onward without owning it (plugin_host_state.go).
-			deployment: &deploymentScope{identity: spec.Ref(req.Name), kind: req.Word}}}))
-	res, err := prov.Invoke(invokeCtx, &Operation{Reserved: "deploy", Op: ops.OpDeployDispatch, Params: reqJSON})
+	invokeCtx, release := inProcVenueContext(ctx, req.Name, exec)
+	defer release()
+	res, err := prov.Invoke(invokeCtx, &Operation{Identity: req.Name, Reserved: "deploy", Op: opDeployDispatch, Params: reqJSON})
 	if err != nil {
 		return spec.DeployTargetDispatchReply{}, fmt.Errorf("deploy-dispatch %s: deploy plugin: %w", req.Op, err)
 	}

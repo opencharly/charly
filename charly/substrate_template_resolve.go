@@ -2,7 +2,7 @@ package main
 
 // substrate_template_resolve.go — the HOST side of the local + vm substrate
 // TEMPLATES: resolveLocalViaPlugin and
-// resolveVmViaPlugin hand a template body to candy/plugin-substrate's ops.OpResolve
+// resolveVmViaPlugin hand a template body to candy/plugin-substrate's opResolve
 // and return its projection (spec.ResolvedLocal / spec.ResolvedVm). The kernel stores
 // local:/vm: template bodies opaquely (uf.Local / uf.Vm are map[string]json.RawMessage),
 // never spec.Local / spec.Vm; every caller reads spec.* directly, and every kind:<word>
@@ -14,12 +14,11 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 )
 
 // resolveVmViaPlugin projects one opaque vm template body into a *spec.ResolvedVm
-// via candy/plugin-substrate's ops.OpResolve leg (the vm
+// via candy/plugin-substrate's opResolve leg (the vm
 // substrate-value de-type, Cutover L). Returns nil for an empty/absent body.
 func resolveVmViaPlugin(body json.RawMessage) (*spec.ResolvedVm, error) {
 	if len(body) == 0 {
@@ -41,7 +40,7 @@ func resolveVmViaPlugin(body json.RawMessage) (*spec.ResolvedVm, error) {
 }
 
 // resolveLocalViaPlugin projects one opaque local template body into a *spec.ResolvedLocal
-// via candy/plugin-substrate's ops.OpResolve leg.
+// via candy/plugin-substrate's opResolve leg.
 func resolveLocalViaPlugin(body json.RawMessage) (*spec.ResolvedLocal, error) {
 	out, err := invokeSubstrateTemplateResolve(spec.SubstrateTemplateResolveRequest{
 		Local: &spec.LocalResolveInput{Local: body},
@@ -64,5 +63,5 @@ func invokeSubstrateTemplateResolve(req spec.SubstrateTemplateResolveRequest) ([
 	if !ok {
 		return nil, fmt.Errorf("substrate template resolve: kind provider not registered")
 	}
-	return invokeTyped[spec.SubstrateTemplateResolveRequest, json.RawMessage](context.Background(), prov, "local", ops.OpResolve, req)
+	return invokeTyped[spec.SubstrateTemplateResolveRequest, json.RawMessage](context.Background(), prov, "local", opResolve, req)
 }

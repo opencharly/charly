@@ -14,20 +14,14 @@ type PluginInternalCmd struct {
 	List  PluginListCmd  `cmd:"" help:"list the registered providers and their capabilities"`
 }
 
-// PluginServeCmd exposes this charly instance's in-proc providerRegistry over
-// go-plugin gRPC. Used out-of-process for crash isolation and as the in-venue
-// server the ExecutorTransport reattaches to. transport.Serve writes the handshake to
-// stdout and blocks serving; the host reaps it via client.Kill (the gRPC Shutdown
-// RPC), and transport.Serve's parent-death watch self-terminates this process if the
-// host dies without reaping (the orphan backstop).
+// PluginServeCmd serves the host service over go-plugin gRPC (the one Charly service, D-PROTO-1):
+// the rows core answers to a plugin. transport.Serve writes the handshake to stdout and blocks
+// serving; the host reaps it via client.Kill, and transport.Serve's parent-death watch
+// self-terminates this process if the host dies without reaping.
 type PluginServeCmd struct{}
 
 func (c *PluginServeCmd) Run() error {
-	if err := loadBuiltinPluginUnits(); err != nil {
-		return fmt.Errorf("__plugin serve: builtin schema gate: %w", err)
-	}
-	set := newServedSet(CharlyVersion(), providerRegistry.allServedUnits())
-	transport.Serve(&providerGRPCServer{set: set}, &metaGRPCServer{set: set})
+	transport.Serve(coreHostServer())
 	return nil
 }
 

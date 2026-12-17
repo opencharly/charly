@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/opencharly/spec/ops"
 	"strings"
 
 	"github.com/opencharly/spec/spec"
@@ -21,16 +20,16 @@ import (
 // connectPluginByWordRef (now reached from the plugin as ops.InvokeProviderOpts.ExtraRef). It lives
 // in sdk/deploykit's NewRenderGeneratorFromProject now, beside its two siblings.
 
-// invokeOpEmitFragmentOpt is the ops.OpEmit → EmitReply → Fragment path for the build-context
+// invokeOpEmitFragmentOpt is the opEmit → EmitReply → Fragment path for the build-context
 // external-STEP emit (dispatchOCIStep, F-STEP-EMIT — the pod-overlay deploykit.OCITarget's
-// compiler-emitted-step build-emit). It Invokes the provider's ops.OpEmit with the already-marshalled
+// compiler-emitted-step build-emit). It Invokes the provider's opEmit with the already-marshalled
 // params (a step's opaque Payload) and the caller-supplied spec.BuildEnv descriptor, decodes the
 // EmitReply, and returns the Containerfile fragment. (There is no build-context VERB emit bridge
 // of the toDeploykit()/invokeVerbBuildEmit EmitPluginOp shape: it would be production-dead, since
 // the live plugin-verb build-emit runs plugin-side in
-// candy/plugin-build via InvokeProvider(ops.OpEmit).) ctx MAY carry an in-proc reverse channel
+// candy/plugin-build via InvokeProvider(opEmit).) ctx MAY carry an in-proc reverse channel
 // (sdk.ContextWithExecutor) so a HOST-COUPLED step plugin can call back HostBuild during its
-// ops.OpEmit; a PURE step plugin ignores it and returns the fragment directly.
+// opEmit; a PURE step plugin ignores it and returns the fragment directly.
 // allowEmpty controls the empty-fragment guard: false fails LOUDLY on an empty
 // fragment — a runtime-/deploy-only capability wrongly asked to build-emit; true permits an empty
 // fragment, used by deploykit.OCITarget for a COMPILER-EMITTED typed step whose render is legitimately empty
@@ -47,18 +46,18 @@ func invokeOpEmitFragmentOpt(ctx context.Context, prov Provider, word string, pa
 	if err != nil {
 		return "", fmt.Errorf("marshal build env: %w", err)
 	}
-	res, err := prov.Invoke(ctx, &Operation{Reserved: word, Op: ops.OpEmit, Params: params, Env: env})
+	res, err := prov.Invoke(ctx, &Operation{Reserved: word, Op: opEmit, Params: params, Env: env})
 	if err != nil {
 		return "", err
 	}
 	var reply spec.EmitReply
 	if res != nil && len(res.JSON) > 0 {
 		if err := json.Unmarshal(res.JSON, &reply); err != nil {
-			return "", fmt.Errorf("decode ops.OpEmit reply: %w", err)
+			return "", fmt.Errorf("decode opEmit reply: %w", err)
 		}
 	}
 	if !allowEmpty && strings.TrimSpace(reply.Fragment) == "" {
-		return "", fmt.Errorf("plugin %q returned an empty ops.OpEmit fragment — it has no build-context act (a runtime-only verb in a build run: step, or a deploy-only step declaring emits without an ops.OpEmit fragment? use context: [runtime] / set emits=false)", word)
+		return "", fmt.Errorf("plugin %q returned an empty opEmit fragment — it has no build-context act (a runtime-only verb in a build run: step, or a deploy-only step declaring emits without an opEmit fragment? use context: [runtime] / set emits=false)", word)
 	}
 	return reply.Fragment, nil
 }

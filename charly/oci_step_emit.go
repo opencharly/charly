@@ -1,10 +1,8 @@
 package main
 
 import (
-	"context"
 	"fmt"
 
-	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -19,7 +17,7 @@ import (
 // consult. What remains here is the THIN forwarding half every out-of-process caller
 // (candy/plugin-deploy-pod, via deploykit.OCITarget.EmitStepOp → HostBuild("step-emit",
 // "oci-emit-step")) still needs: resolve the compiled-in "oci-dispatch" provider, thread the SAME
-// in-proc reverse channel + host-side buildEngineContext (so a HOST-COUPLED peer's own ops.OpEmit
+// in-proc reverse channel + host-side buildEngineContext (so a HOST-COUPLED peer's own opEmit
 // can still call back HostBuild — the "resolved-project" envelope seam), and Invoke.
 //
 // dispatchOCIStep is the single source of truth (R3) AND the production terminus:
@@ -29,8 +27,8 @@ import (
 
 // dispatchOCIStep forwards ONE pod-overlay step's rendering to candy/plugin-installstep's
 // "oci-dispatch" word: marshal the step/plan WIRE VIEWS + the caller's Distros/build-context
-// scalars as the ops.OpEmit payload/env, Invoke, and return the rendered fragment verbatim. `build`
-// carries the host-side buildEngineContext whose scalars ride the class:step ops.OpEmit's BuildEnv
+// scalars as the opEmit payload/env, Invoke, and return the rendered fragment verbatim. `build`
+// carries the host-side buildEngineContext whose scalars ride the class:step opEmit's BuildEnv
 // (Image/DevLocalPkg/ImageBuildDir/ContextRelPrefix) — see candy/plugin-installstep's package doc
 // for which words are HOST-COUPLED vs PURE.
 func dispatchOCIStep(stepView spec.InstallStepView, planView spec.InstallPlanView, distros []string, build buildEngineContext) (string, error) {
@@ -38,8 +36,7 @@ func dispatchOCIStep(stepView spec.InstallStepView, planView spec.InstallPlanVie
 	if !ok {
 		return "", fmt.Errorf("oci-emit-step: class:step provider %q not connected at build time", "oci-dispatch")
 	}
-	ctx := specexec.ContextWithExecutor(context.Background(),
-		specexec.NewInProcExecutor(&inprocExecutorClient{srv: &executorReverseServer{build: build}}))
+	ctx := hostInProcCtx()
 	env := spec.BuildEnv{Distros: distros, ImageBuildDir: build.ImageBuildDir, ContextRelPrefix: build.ContextRelPrefix}
 	if build.Box != nil {
 		env.Image = build.Box.Name

@@ -20,9 +20,6 @@ package main
 // sdk/loaderkit's own set, K1 unit 2; step keywords have no core reader.)
 
 import (
-	"fmt"
-	"sort"
-
 	"github.com/opencharly/spec/spec"
 )
 
@@ -74,48 +71,3 @@ var (
 // and no separate bijection gate.
 // checkKindProviderBijection runs in registry_bootstrap.go's init() (the ONE built-in
 // registration site), after all provider registration.
-
-// internalOnlyVerbs are #OpVerb members that are NEVER authored: the generic
-// `plugin` dispatcher is the desugar's rewrite TARGET (every `<word>: <input>`
-// sugar key becomes plugin/plugin_input internally), so it is deliberately
-// excluded from spec.AuthoringVerbs while remaining a real dispatch verb.
-var internalOnlyVerbs = map[string]bool{"plugin": true}
-
-// checkVerbBijection verifies the package-main VerbCatalog dispatch table and the
-// CUE verb vocabulary (spec.OpVerbs) are in exact bijection, and that every
-// AUTHORED verb is also a member of the authorable Op vocabulary
-// (spec.AuthoringVerbs) — the internal-only verbs are exempt by design.
-func checkVerbBijection(catalog map[string]spec.VerbSpec, verbs, authoring []string) error {
-	want := setFromSlice(verbs)
-	auth := setFromSlice(authoring)
-	var missing, extra, notAuthorable []string
-	for v := range want {
-		if _, ok := catalog[v]; !ok {
-			missing = append(missing, v)
-		}
-		if !auth[v] && !internalOnlyVerbs[v] {
-			notAuthorable = append(notAuthorable, v)
-		}
-	}
-	for v := range catalog {
-		if !want[v] {
-			extra = append(extra, v)
-		}
-	}
-	sort.Strings(missing)
-	sort.Strings(extra)
-	sort.Strings(notAuthorable)
-	if len(missing) > 0 || len(extra) > 0 || len(notAuthorable) > 0 {
-		return fmt.Errorf("reserved-word registry: verb bijection broken — verbs in spec.OpVerbs with no VerbCatalog handler: %v; VerbCatalog keys not in spec.OpVerbs: %v; verbs not in spec.AuthoringVerbs: %v", missing, extra, notAuthorable)
-	}
-	return nil
-}
-
-// init is the startup verb-bijection gate. It panics unless every reserved word in
-// the CUE vocabulary has exactly one Go handler and vice versa — a fail-fast that
-// makes a schema/handler divergence impossible to ship.
-func init() {
-	if err := checkVerbBijection(spec.VerbCatalog, spec.OpVerbs, spec.AuthoringVerbs); err != nil {
-		panic(err)
-	}
-}

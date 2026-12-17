@@ -1,20 +1,19 @@
 package main
 
 // resource_resolve.go — the HOST side of the `resource` kind. candy/plugin-resource's
-// ops.OpResolve projects an authored resource into a spec.ResolvedResource; the GPU
+// opResolve projects an authored resource into a spec.ResolvedResource; the GPU
 // arbiter consumes it, never spec.Resource. No ResolvedResource/
 // ResolvedGpuSelector alias exists in core: every consumer reads spec.ResolvedResource/
 // spec.ResolvedGpuSelector directly.
 
 import (
 	"encoding/json"
-	"github.com/opencharly/spec/ops"
 
 	"github.com/opencharly/spec/spec"
 )
 
 // resolveResources projects uf.PluginKinds["resource"] (opaque bodies) into
-// *spec.ResolvedResource envelopes via candy/plugin-resource's ops.OpResolve leg
+// *spec.ResolvedResource envelopes via candy/plugin-resource's opResolve leg
 // (spec.ResolvePluginKindViaPlugin — the shared loop every plugin-resolved kind
 // accessor uses).
 func resolveResources(uf *spec.UnifiedFile) map[string]*spec.ResolvedResource {
@@ -22,7 +21,7 @@ func resolveResources(uf *spec.UnifiedFile) map[string]*spec.ResolvedResource {
 }
 
 func resolveResourceViaPlugin(body json.RawMessage) (*spec.ResolvedResource, error) {
-	reply, err := hostInvoke[spec.ResourceResolveInput, spec.ResourceResolveReply](ClassKind, "resource", ops.OpResolve, spec.ResourceResolveInput{Resource: body})
+	reply, err := hostInvoke[spec.ResourceResolveInput, spec.ResourceResolveReply](ClassKind, "resource", opResolve, spec.ResourceResolveInput{Resource: body})
 	if err != nil {
 		return nil, err
 	}

@@ -302,9 +302,8 @@ func phaseOfProvider(p Provider) string {
 }
 
 // providersInPhase returns every registered provider whose lifecycle phase (F9) equals phase, in
-// the stable registration order of allProviders. The kernel uses it to load/invoke plugins phase
-// by phase — the bootstrap pre-pass enumerates PhaseBootstrap providers (compiled-in, registered
-// at init) before config validation.
+// the stable registration order of allProviders. The preflight pre-pass enumerates PhasePreflight
+// providers at startup.
 func (r *Registry) providersInPhase(phase string) []Provider {
 	var out []Provider
 	for _, p := range r.allProviders() {

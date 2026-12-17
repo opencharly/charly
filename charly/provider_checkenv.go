@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/opencharly/spec/ops"
-	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -34,7 +32,7 @@ func runModeName(m spec.CheckRunMode) string {
 
 // snapshotCheckEnv captures the serializable invocation context for a verb
 // provider call.
-func snapshotCheckEnv(cc *hostCheckCarrier, _ *spec.Op) *spec.CheckEnv {
+func snapshotCheckEnv(cc *hostCheckCarrier, _ *spec.Step) *spec.CheckEnv {
 	// Box is the verb's TARGET name across the wire. For a VM deployment it must be the per-deploy
 	// DOMAIN IDENTITY (VmTargetName) — the out-of-process vm/spice/libvirt plugins prefix charly-
 	// onto it to address the live domain and cannot LoadUnified to compute it themselves (the
@@ -53,40 +51,34 @@ func snapshotCheckEnv(cc *hostCheckCarrier, _ *spec.Op) *spec.CheckEnv {
 	return ce
 }
 
-// checkResultFromVerbReply maps a verb provider's wire reply (Operation.Result JSON for the
-// `verb` class) to the CheckResult the plan carries and the ledger records — the OUT-OF-PROCESS
-// twin of checkResultFromVerb (checkverb_result.go), which maps the in-process verdict.
-//
-// It decodes through the contract module's OWN decoder (ops.ParseResultJSONFull) instead of a
-// hand-rolled shape: the previous local struct re-declared the wire's {status,message} pair, so
-// the producer's CapturedValue — the parsed body of a probe, the fields of a log scan, the row a
-// SQL check read — was dropped here even once the producer sent it (opencharly/charly#780; the
-// producer half landed in the SDK's ServeCheckVerb). status ∈ "pass" | "fail" | "skip"; an
-// unknown status is a FAIL, and a malformed payload is a FAIL naming the verb (R1: never a
-// silently-passed corrupt reply).
+// verbCheckOutput decodes a verb row's #CheckOutput JSON (D-ROLE-5: what one check call
+// observed). A malformed payload is an error naming the verb.
+func verbCheckOutput(raw json.RawMessage) (spec.CheckOutput, error) {
+	var out spec.CheckOutput
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return spec.CheckOutput{}, err
+		}
+	}
+	return out, nil
+}
+
+// checkResultFromVerbReply maps a verb provider's row reply (#CheckOutput JSON) to the CheckResult
+// the plan carries and the ledger records — the OUT-OF-PROCESS twin of checkResultFromVerb.
 func checkResultFromVerbReply(word string, raw json.RawMessage) spec.CheckResult {
-	status, message, captured, err := ops.ParseResultJSONFull(&pb.InvokeReply{ResultJson: raw})
+	out, err := verbCheckOutput(raw)
 	if err != nil {
-		return spec.CheckResult{Status: spec.StatusFail, Message: fmt.Sprintf("verb %q: decode result: %v", word, err)}
+		return spec.CheckResult{Status: spec.StatusFail, Verb: word, Message: fmt.Sprintf("verb %q: decode result: %v", word, err)}
 	}
-	res := spec.CheckResult{Message: message, CapturedValue: string(captured)}
-	switch status {
-	case "pass":
-		res.Status = spec.StatusPass
-	case "skip":
-		res.Status = spec.StatusSkip
-	default:
-		res.Status = spec.StatusFail
-	}
-	return res
+	return checkResultFromVerb(nil, word, out)
 }
 
 // runPluginVerb dispatches the generic `plugin:` verb to its registered Provider
 // (built-in OR out-of-tree, transport-invisible). This is the permanent plugin
 // fall-through the foundation cutover (C0) adds; the built-in verb switch above is
 // migrated into the registry in C1.
-func (h *hostVerbResolver) runPluginVerb(ctx context.Context, c *spec.Op) spec.CheckResult {
-	word := c.Plugin
+func (h *hostVerbResolver) runPluginVerb(ctx context.Context, c *spec.Step) spec.CheckResult {
+	word := c.Verb
 	res := spec.CheckResult{Verb: "plugin"}
 	// BUILTIN SCHEMA GATE before ANY authored-input validation (the box-mode
 	// ordering fix): a COMPILED-IN plugin unit registers its PROVIDERS at init()
@@ -127,8 +119,8 @@ func (h *hostVerbResolver) runPluginVerb(ctx context.Context, c *spec.Op) spec.C
 	// comes from the process-wide schema set the load gate filled, identically for a
 	// builtin and an external plugin.
 	inputJSON := []byte("{}")
-	if c.PluginInput != nil {
-		j, err := marshalJSON(c.PluginInput)
+	if c.Input != nil {
+		j, err := marshalJSON(c.Input)
 		if err != nil {
 			res.Status = spec.StatusFail
 			res.Message = "plugin verb: marshal plugin_input: " + err.Error()
@@ -151,82 +143,61 @@ func (h *hostVerbResolver) runPluginVerb(ctx context.Context, c *spec.Op) spec.C
 		res.Verb = "plugin"
 		return res
 	}
-	// A COMPILED-IN plugin candy whose pb.ProviderServer ALSO implements the typed
-	// spec.CheckVerbProvider contract (a command+verb candy like agentteams): dispatch the
-	// verb in-proc with the live host CheckContext — the SAME adaptation hostVerbResolver.RunVerb
-	// performs for the host-side walk (planrun_adapter.go), so a compiled-in verb needing the
-	// executor (ResolveEndpoint/Exec) gets it without a broker (the mcp pattern's
-	// sdk.NewCheckContext is out-of-process-only). Without this branch the inprocProvider falls
-	// through to invokeVerbProvider, which marshals the Op into the Invoke envelope and loses the
-	// live host context — the "no go-plugin broker" failure a compiled-in verb hits there.
-	if ip, ok := prov.(*inprocProvider); ok {
-		if kv, ok := ip.srv.(spec.CheckVerbProvider); ok {
-			r := kv.RunVerb(ctx, hostCheckContext{h: h}, c)
-			res = checkResultFromVerb(c, "plugin", r)
-			return res
-		}
+	out, err := h.invokeVerbProvider(ctx, prov, word, c)
+	if err != nil {
+		res.Status = spec.StatusFail
+		res.Message = err.Error()
+		return res
 	}
-	res = h.invokeVerbProvider(ctx, prov, word, c)
-	res.Verb = "plugin"
+	res = checkResultFromVerb(c, "plugin", out)
 	return res
 }
 
-// invokeVerbProvider marshals the Op + the check env, Invokes the provider's ops.OpRun, and maps
-// the reply through checkResultFromVerbReply — the ONE decode of a verb provider's wire. It is
-// the transport-invisible verb dispatch shared by the `plugin:` verb (runPluginVerb, after
-// plugin_input validation)
-// AND the external-charly-verb path (a live verb word — cdp/kube/… — whose provider is
-// OUT-OF-PROCESS, not a CheckVerbProvider): an external verb reads the FULL Op it is
-// handed here (params_json), so a verb's params stay authored in #Op with NO migration
-// when its implementation moves out-of-tree. The caller sets res.Verb.
-func (h *hostVerbResolver) invokeVerbProvider(ctx context.Context, prov Provider, word string, c *spec.Op) spec.CheckResult {
-	res := spec.CheckResult{}
-	// A host-coupled verb resolves its own inputs through the GENERIC CheckContextService
-	// reverse-legs (cc.ResolveEndpoint / ResolveGraphicsEndpoint / ResolveImageLabel) — this
-	// dispatch stays verb-agnostic (the Uniform API Invariant). Those
-	// reverse-legs open ssh -L forwards / socket bridges DURING the Invoke; drain them (LIFO)
-	// after it returns — the forward must outlive the plugin's dial. Reset per-Invoke so a
-	// leftover from a prior op never leaks in.
+// invokeVerbProvider sends a verb's `check` row (#CheckInput) to prov and returns what the verb
+// observed (#CheckOutput), applying no policy of its own (D-ROLE-5): the caller judges the output.
+func (h *hostVerbResolver) invokeVerbProvider(ctx context.Context, prov Provider, word string, c *spec.Step) (spec.CheckOutput, error) {
+	// The host reverse-leg endpoint cleanups open forwards during the call; drain them (LIFO)
+	// after it returns — a forward must outlive the plugin's dial.
 	h.endpointCleanups = nil
 	defer h.runEndpointCleanups()
-	params, err := marshalJSON(c)
+	ci := spec.CheckInput{Config: spec.Opaque{}, Venue: spec.VenueOutput{}, Phase: "deployment"}
+	if m, ok := c.Input.(map[string]any); ok {
+		ci.Config = m
+	}
+	if c.RunAs != "" {
+		ci.Run_as = spec.Name(c.RunAs)
+	}
+	params, err := marshalJSON(ci)
 	if err != nil {
-		res.Status = spec.StatusFail
-		res.Message = fmt.Sprintf("verb %q: marshal op: %v", word, err)
-		return res
+		return spec.CheckOutput{}, fmt.Errorf("verb %q: marshal check input: %w", word, err)
 	}
 	ce := snapshotCheckEnv(h.cc, c)
 	env, err := marshalJSON(ce)
 	if err != nil {
-		res.Status = spec.StatusFail
-		res.Message = fmt.Sprintf("verb %q: marshal env: %v", word, err)
-		return res
+		return spec.CheckOutput{}, fmt.Errorf("verb %q: marshal env: %w", word, err)
 	}
-	// Attach the host's live executor over the E3b reverse channel when the provider is
-	// out-of-process (executorInvoker — the grpcProvider) and a live venue executor exists,
-	// so an EXEC-based external check verb (record/dbus/wl) can call BACK RunCapture/GetFile
-	// against the running container. A port-based external verb (cdp/vnc/mcp/spice/kube)
-	// never dials the broker; a builtin verb never reaches here (a CheckVerbProvider
-	// dispatches in-proc via RunVerb in runPluginVerb).
-	op := &Operation{Reserved: word, Op: ops.OpRun, Params: params, Env: env}
+	op := &Operation{Reserved: word, Op: opCheck, Params: params, Env: env}
 	var out *Result
 	de := h.cc.Exec()
 	if ei, ok := prov.(executorInvoker); ok && de != nil {
-		// A check verb never drives the RunHostStep host-engine channel, so the host-engine
-		// context is the zero value (no project Config needed for RunCapture/GetFile) and the
-		// venue is never rebootable (a check verb never reboots the target). Alongside the
-		// ExecutorService (the venue), serve the CheckContextService (F2) so a HOST-COUPLED
-		// out-of-process kit verb reaches the host-vantage HTTPDo + AddBackground legs.
-		cc := &checkContextReverseServer{httpBase: h.cc.HTTPClient(), addBg: h.cc.AddBg, resolveEp: h.resolveVerbEndpoint, resolveGfx: h.resolveVerbGraphics, resolveImgLabel: h.resolveImageLabel}
-		out, err = ei.InvokeWithExecutor(ctx, op, de, buildEngineContext{}, false, cc)
+		var ierr error
+		out, ierr = ei.InvokeWithExecutor(ctx, op, de, buildEngineContext{}, false)
+		if ierr != nil {
+			return spec.CheckOutput{}, fmt.Errorf("verb %q: %w", word, ierr)
+		}
 	} else {
-		out, err = prov.Invoke(ctx, op)
+		var ierr error
+		out, ierr = prov.Invoke(ctx, op)
+		if ierr != nil {
+			return spec.CheckOutput{}, fmt.Errorf("verb %q: %w", word, ierr)
+		}
 	}
-	if err != nil {
-		res.Status = spec.StatusFail
-		res.Message = fmt.Sprintf("verb %q: %v", word, err)
-		return res
+	if out == nil {
+		return spec.CheckOutput{}, fmt.Errorf("verb %q: no check output", word)
 	}
-	res = checkResultFromVerbReply(word, out.JSON)
-	return res
+	co, cerr := verbCheckOutput(out.JSON)
+	if cerr != nil {
+		return spec.CheckOutput{}, fmt.Errorf("verb %q: decode result: %w", word, cerr)
+	}
+	return co, nil
 }

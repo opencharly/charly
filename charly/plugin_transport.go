@@ -86,12 +86,20 @@ func (t *LocalTransport) Connect(ctx context.Context) (*PluginUnit, io.Closer, e
 		return nil, nil, fmt.Errorf("plugin socket directory: %w", err)
 	}
 	cmd.Env = append(cmd.Env, plugin.EnvUnixSocketDir+"="+sockDir)
+	// D-PROTO-2: core serves the host service for this plugin on its own socket; the plugin dials
+	// it with transport.HostClient.
+	hostSock, stopHost, err := startHostSocket()
+	if err != nil {
+		return nil, nil, fmt.Errorf("plugin host service socket: %w", err)
+	}
+	cmd.Env = append(cmd.Env, "CHARLY_HOST_SOCKET="+hostSock)
 	client := plugin.NewClient(localPluginClientConfig(cmd))
 	unit, err := connectAndDescribe(ctx, client, t.readyTimeout(), func() { killPluginClient(client, cmd) }, cmd)
 	if err != nil {
+		stopHost()
 		return nil, nil, err
 	}
-	return unit, &clientCloser{c: client, cmd: cmd}, nil
+	return unit, &clientCloser{c: client, cmd: cmd, stopHost: stopHost}, nil
 }
 
 // localPluginClientConfig builds the go-plugin client config for an out-of-process provider spawn.
@@ -100,7 +108,7 @@ func (t *LocalTransport) Connect(ctx context.Context) (*PluginUnit, io.Closer, e
 func localPluginClientConfig(cmd *exec.Cmd) *plugin.ClientConfig {
 	return &plugin.ClientConfig{
 		HandshakeConfig:  transport.Handshake,
-		Plugins:          transport.PluginMap(nil, nil),
+		Plugins:          transport.PluginMap(nil),
 		Cmd:              cmd,
 		AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC},
 		AutoMTLS:         true,
@@ -245,11 +253,18 @@ func connectAndDescribe(ctx context.Context, client *plugin.Client, readTimeout 
 // charly#588 fixed on the connect path, on the one teardown path every connected plugin goes
 // through. cmd is the spawned child, the handle the force-reap needs.
 type clientCloser struct {
-	c   *plugin.Client
-	cmd *exec.Cmd
+	c        *plugin.Client
+	cmd      *exec.Cmd
+	stopHost func()
 }
 
-func (cc *clientCloser) Close() error { killPluginClient(cc.c, cc.cmd); return nil }
+func (cc *clientCloser) Close() error {
+	killPluginClient(cc.c, cc.cmd)
+	if cc.stopHost != nil {
+		cc.stopHost()
+	}
+	return nil
+}
 
 // pluginSockets is the ONE directory every out-of-process plugin this charly spawns creates its
 // unix sockets in (go-plugin's PLUGIN_UNIX_SOCKET_DIR). Without it each plugin server creates

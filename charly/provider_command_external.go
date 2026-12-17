@@ -11,7 +11,6 @@ import (
 	"github.com/alecthomas/kong"
 
 	"github.com/opencharly/spec/climodel"
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/transport"
 )
@@ -243,7 +242,7 @@ func nestedSubcommandType(subcommands []climodel.CLISubcommand) reflect.Type {
 //     `logs -f`, `mcp serve --stdio`) keeps the process-replacing EXEC lane:
 //     dispatchExternalCommand syscall.Exec's the plugin, the child BECOMES the process and
 //     inherits charly's stdin/stdout/stderr/TTY, and the plugin's own CLI face is the program;
-//   - EVERY other command dispatches over its provider's Invoke(ops.OpRun) lane, with the host
+//   - EVERY other command dispatches over its provider's Invoke(opRun) lane, with the host
 //     reverse channel attached — in-proc through hostInProcCtx(), out-of-process through
 //     *grpcProvider.InvokeWithHostReverse — so the same handler in either placement reaches the
 //     host REGISTRY (InvokeProvider / HostBuild / DescribeProvider) identically.
@@ -294,7 +293,7 @@ func dispatchCommand(d externalCommandDispatch, sub string) error {
 	return dispatchInProcCommand(prov, d, sub)
 }
 
-// commandRunParams builds the ops.OpRun envelope a command dispatch sends to its provider — the ONE
+// commandRunParams builds the opRun envelope a command dispatch sends to its provider — the ONE
 // construction shared by both placements (R2), so a compiled-in and an out-of-process command candy
 // receive byte-identical params.
 func commandRunParams(d externalCommandDispatch, sub string) ([]byte, error) {
@@ -321,22 +320,22 @@ func dispatchConnectedCommand(inv *grpcProvider, d externalCommandDispatch, sub 
 	if err != nil {
 		return err
 	}
-	if _, err := inv.InvokeWithHostReverse(context.Background(), &Operation{Reserved: d.word, Op: ops.OpRun, Params: params}); err != nil {
+	if _, err := inv.InvokeWithHostReverse(context.Background(), &Operation{Reserved: d.word, Op: opRun, Params: params}); err != nil {
 		return fmt.Errorf("command %q: %w", d.word, err)
 	}
 	return nil
 }
 
 // dispatchInProcCommand forwards a compiled-in command's parsed pass-through args to its in-proc
-// provider via Invoke(ops.OpRun) — the candy's ops.OpRun handler runs in charly's process (it owns
+// provider via Invoke(opRun) — the candy's opRun handler runs in charly's process (it owns
 // os.Stdout/Stderr/TTY natively), mirroring the OUT-OF-PROCESS plugin's pass-through `{"args":[…]}`
-// envelope (the ops.OpRun contract), so a command candy behaves identically in either placement.
+// envelope (the opRun contract), so a command candy behaves identically in either placement.
 func dispatchInProcCommand(prov Provider, d externalCommandDispatch, sub string) error {
 	params, err := commandRunParams(d, sub)
 	if err != nil {
 		return err
 	}
-	// Thread the in-proc reverse channel so a compiled-in command's Invoke(ops.OpRun) can call back
+	// Thread the in-proc reverse channel so a compiled-in command's Invoke(opRun) can call back
 	// HostBuild / InvokeProvider (the command-class analogue of how a compiled-in build/vm-build
 	// drive gets its own in-proc reverse channel — candy/plugin-box's dispatchBuild,
 	// candy/plugin-vm's resolveVmBuild). Generic: every compiled-in command benefits, so a
@@ -344,7 +343,7 @@ func dispatchInProcCommand(prov Provider, d externalCommandDispatch, sub string)
 	// HostBuild) instead of forwarding the whole command to a hidden `__<cmd>` core handler. The
 	// executor carries no venue — a command's HostBuild legs reconstruct their engine host-side.
 	ctx := hostInProcCtx()
-	if _, err := prov.Invoke(ctx, &Operation{Reserved: d.word, Op: ops.OpRun, Params: params}); err != nil {
+	if _, err := prov.Invoke(ctx, &Operation{Reserved: d.word, Op: opRun, Params: params}); err != nil {
 		return fmt.Errorf("command %q: %w", d.word, err)
 	}
 	return nil

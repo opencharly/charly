@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"os"
 	"sync"
-
-	"github.com/opencharly/spec/ops"
 )
 
 // credential_plugin.go is the CORE adapter for the externalized credential subsystem — the
@@ -59,7 +57,7 @@ func (pluginCredentialStore) callCtx(ctx context.Context, in credentialInput) (c
 			"credential plugin (verb:credential) did not connect — install candy/plugin-secrets " +
 				"alongside charly (/usr/lib/charly/plugins) or run from a project composing it")
 	}
-	return invokeTyped[credentialInput, credentialReply](ctx, prov, "credential", ops.OpRun, in)
+	return invokeTyped[credentialInput, credentialReply](ctx, prov, "credential", opRun, in)
 }
 
 // resolve classifies a lookup's source (env/keyring/config/locked/unavailable/default).

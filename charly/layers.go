@@ -189,10 +189,3 @@ func scanSeamsFor(cfg *spec.Config, opts spec.ResolveOpts) spec.ScanSeams {
 // to sdk/loaderkit (candy_version.go) as spec.CandyCandidate /
 // loaderkit.PickCandyVersion — a kind-blind MECHANISM (boundary-law clause M)
 // with zero core coupling. scanCandyFromLocal above calls it directly.
-
-// Inject the VerbCatalog-coupled op-context classifier (planrun_adapter.go's opInContext) into
-// spec's swappable seam (spec holds no VerbCatalog — that vocabulary is core,
-// reserved_registry.go; the seam var moved to spec so the fabric libraries read it without
-// a deploykit import, #55 import-purity cone-render). Hosted here (not beside the grammar in
-// planrun_adapter.go) so this bootstrap init needs no slices/spec-grammar imports (K3, #39).
-func init() { spec.OpInContext = opInContext }

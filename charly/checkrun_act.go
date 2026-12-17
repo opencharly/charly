@@ -49,14 +49,8 @@ import (
 // action verb whose handler already acts, a pure observe verb, or a non-act plugin) — the
 // runtime caller then falls through to the normal dispatch; an emit caller turns it into a
 // hard error (a run: step naming a non-act verb has no build/deploy install path).
-func resolveProvisionScript(op *spec.Op, distros []string) (string, bool) {
-	word, err := op.Kind()
-	if err != nil {
-		return "", false
-	}
-	if word == "plugin" {
-		word = op.Plugin
-	}
+func resolveProvisionScript(op *spec.Step, distros []string) (string, bool) {
+	word := op.Verb
 	prov, ok := providerRegistry.ResolveVerb(word)
 	if !ok {
 		return "", false
@@ -73,7 +67,7 @@ func resolveProvisionScript(op *spec.Op, distros []string) (string, bool) {
 // provision renderer (an action verb whose handler already acts, or a pure
 // observe verb) so the caller falls through to the normal dispatch. Resolution
 // (incl. the `plugin:` indirection) is the shared resolveProvisionScript.
-func (h *hostVerbResolver) runProvisionAct(ctx context.Context, c *spec.Op, verb string) (spec.CheckResult, bool) {
+func (h *hostVerbResolver) runProvisionAct(ctx context.Context, c *spec.Step, verb string) (spec.CheckResult, bool) {
 	script, ok := resolveProvisionScript(c, h.cc.Distros())
 	if !ok {
 		return spec.CheckResult{}, false

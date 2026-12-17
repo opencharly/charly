@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -86,6 +85,6 @@ func gpuPrereqMissing(tokens []string, resources map[string]*spec.ResolvedResour
 // provider_invoke.go prescribes for a probe path that must never fail a deploy.
 func gatherResources() map[string]*spec.ResolvedResource {
 	ctx := hostInProcCtx()
-	rp := hostInvokeOr[spec.ResolvedProjectRequest, spec.ResolvedProject](ctx, ClassBuild, "project", ops.OpResolve, spec.ResolvedProjectRequest{}, "gather-resources")
+	rp := hostInvokeOr[spec.ResolvedProjectRequest, spec.ResolvedProject](ctx, ClassBuild, "project", opResolve, spec.ResolvedProjectRequest{}, "gather-resources")
 	return rp.Resources
 }

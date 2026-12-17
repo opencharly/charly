@@ -26,7 +26,7 @@ import (
 
 // Generator is the pod-overlay BUILD-emit scalar carrier hung on buildEngineContext.Generator.
 // dispatchOCIStep (oci_step_emit.go) reads the two fields below to populate a class:step
-// ops.OpEmit's spec.BuildEnv, and hostBuildOverlay (build_overlay.go) constructs it with just
+// opEmit's spec.BuildEnv, and hostBuildOverlay (build_overlay.go) constructs it with just
 // ExtraCandyRefs set. The host holds no candy map, box map, build dir, or Containerfile cache;
 // candy/plugin-build owns the whole resolve+render over its own envelope-hydrated
 // deploykit.Generator.
@@ -73,7 +73,7 @@ type buildEngineContext struct {
 	// buildEngineContext). The HOST-COUPLED system-packages/builder/local-pkg-install/op
 	// step-emitters render on candy/plugin-installstep's OWN
 	// "resolved-project"-built deploykit.Generator: dispatchOCIStep (charly/oci_step_emit.go)
-	// reads Generator/Box to populate the class:step ops.OpEmit's spec.BuildEnv scalars
+	// reads Generator/Box to populate the class:step opEmit's spec.BuildEnv scalars
 	// (Image=Box.Name, DevLocalPkg=Generator.DevLocalPkg) so the plugin can render without a
 	// per-render host round-trip. They are zero for every deploy-leg buildEngineContext — the
 	// Builder DEPLOY leg is runVenueBuilderStep and the
@@ -81,14 +81,14 @@ type buildEngineContext struct {
 	// driven via RunHostStep), which read none of them.
 	Generator *Generator
 	Box       *spec.ResolvedBox
-	// ImageBuildDir is the per-image (pod-overlay) build dir — rides the class:step ops.OpEmit's
+	// ImageBuildDir is the per-image (pod-overlay) build dir — rides the class:step opEmit's
 	// BuildEnv.ImageBuildDir so candy/plugin-installstep's emitLocalPkgInstall can stage a
 	// dev-mode locally-built package the SAME way deploykit's renderLocalPkgImageDevInstall did. It
 	// is buildEngineContext.ImageBuildDir, NOT Generator.BuildDir (the overlay build dir differs
 	// from the project .build root). Zero for every deploy-leg context.
 	ImageBuildDir string
 	// ContextRelPrefix is the build-context-relative prefix for staged inline content — rides the
-	// class:step ops.OpEmit's BuildEnv.ContextRelPrefix so candy/plugin-installstep's emitOp can pass it
+	// class:step opEmit's BuildEnv.ContextRelPrefix so candy/plugin-installstep's emitOp can pass it
 	// to dg.EmitTasks, staging a write: op's content-addressed COPY source under the correct
 	// .build/<image>/_inline path. It is buildEngineContext.ContextRelPrefix. Zero for every
 	// deploy-leg context.

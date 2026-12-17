@@ -38,12 +38,10 @@ func (hostLoaderExecutor) LoaderThreaded() spec.Threaded { return loaderThreaded
 // it — the cache stays active for plugin loads.
 func (hostLoaderExecutor) InKindConnectPass() bool { return inKindConnectPass() }
 
-// RunBootstrapPhase invokes every registered bootstrap-phase plugin on the raw root bytes. The
-// direct in-process call has no failure mode of its own (runBootstrapPhase already tolerates every
-// per-provider error internally) — the error return exists to match the LoaderExecutor interface's
-// out-of-process sibling (executorLoaderExecutor), which DOES have a real IPC failure mode.
+// RunBootstrapPhase is the loader-seam pass-through: no provider registers the bootstrap phase
+// (a pre-parse hook is not a plugin role), so the raw root bytes reach the walk unchanged.
 func (hostLoaderExecutor) RunBootstrapPhase(data []byte) ([]byte, error) {
-	return runBootstrapPhase(data), nil
+	return data, nil
 }
 
 // WalkProject runs the kind-blind import/discover/namespace walk (the registered spec.ProjectWalker,

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/opencharly/spec/spec"
@@ -79,32 +78,6 @@ func (c *hostCheckCarrier) VmTargetName() string {
 // check env carries for VM/host venues (plugin-side seeded; see the struct field comment).
 func (c *hostCheckCarrier) MCPProvide() []spec.CandyMCPProvide { return c.mcpProvide }
 
-// opEffectiveContexts returns the op's resolved execution contexts: an explicit
-// Context wins, else the verb's VerbCatalog default, else nil. The do-mode/context
-// grammar the plan walk consults sits beside hostVerbResolver, the other half of this
-// grammar seam (see below).
-func opEffectiveContexts(c *spec.Op) []spec.ExecContext {
-	if len(c.Context) > 0 {
-		out := make([]spec.ExecContext, 0, len(c.Context))
-		for _, s := range c.Context {
-			out = append(out, spec.ExecContext(s))
-		}
-		return out
-	}
-	if verb, err := c.Kind(); err == nil {
-		if vs, ok := spec.VerbCatalog[verb]; ok {
-			return vs.Contexts
-		}
-	}
-	return nil
-}
-
-// opInContext reports whether the op is legal in ctx per its effective contexts. Its
-// spec.OpInContext DI-hook registration lives in layers.go (which already imports spec).
-func opInContext(c *spec.Op, ctx spec.ExecContext) bool {
-	return slices.Contains(opEffectiveContexts(c), ctx)
-}
-
 // planrun_adapter.go — the host seams the check-engine plan walk (kit.RunOne/RunPlan) drives
 // through. The walk lives in sdk/kit and consumes the runner (kit.Runner, kit.PlanContext) plus
 // two host-supplied interfaces: kit.VerbResolver (verb dispatch, satisfied by the core provider
@@ -128,42 +101,30 @@ type hostVerbResolver struct {
 	endpointCleanups []func()
 }
 
-// RunVerb resolves op's verb word in the provider registry and runs it: an in-proc
-// CheckVerbProvider via its typed RunVerb (threaded the host CheckContext over the kit.Runner),
-// an out-of-process provider via the Invoke envelope (invokeVerbProvider). (_, false) means no
-// such verb is registered — the walk reports the op as an unknown-verb skip.
-func (h *hostVerbResolver) RunVerb(ctx context.Context, op *spec.Op) (spec.CheckResult, bool) {
-	kind, err := op.Kind()
-	if err != nil {
-		return spec.CheckResult{}, false
-	}
-	prov, ok := providerRegistry.ResolveVerb(kind)
+// RunVerb resolves the step's verb word in the provider registry and runs it: an in-proc
+// CheckVerbProvider through its typed RunVerb (threaded the live host check context), an
+// out-of-process provider through its `check` row (#CheckInput -> #CheckOutput). (_, false, nil)
+// means no such verb is registered — the walk reports the step as an unknown-verb skip.
+func (h *hostVerbResolver) RunVerb(ctx context.Context, step *spec.Step) (spec.CheckOutput, bool, error) {
+	prov, ok := providerRegistry.ResolveVerb(step.Verb)
 	if !ok {
-		return spec.CheckResult{}, false
+		return spec.CheckOutput{}, false, nil
 	}
 	if cv, ok := prov.(CheckVerbProvider); ok {
-		return cv.RunVerb(ctx, h, op), true
-	}
-	// A COMPILED-IN plugin candy whose pb.ProviderServer ALSO implements the typed
-	// spec.CheckVerbProvider contract (a command+verb candy like agentteams): dispatch the
-	// verb in-proc with the live host CheckContext — the SAME adaptation kitVerbAdapter
-	// performs for a kit-shape candy, so a compiled-in verb needing the executor
-	// (ResolveEndpoint/Exec) gets it without a broker (the mcp pattern's sdk.NewCheckContext
-	// is out-of-process-only).
-	if ip, ok := prov.(*inprocProvider); ok {
-		if kv, ok := ip.srv.(spec.CheckVerbProvider); ok {
-			res := kv.RunVerb(ctx, hostCheckContext{h: h}, op)
-			return checkResultFromVerb(op, kv.Reserved(), res), true
+		res := cv.RunVerb(ctx, h, step)
+		out := spec.CheckOutput{Stdout: res.CapturedValue, Stderr: res.Message}
+		if res.Status != spec.StatusPass {
+			out.ExitStatus = 1
 		}
+		return out, true, nil
 	}
-	// An OUT-OF-PROCESS verb provider (a grpcProvider, not a CheckVerbProvider): dispatch the
-	// live verb word to the Invoke envelope with the full Op — the external-charly-verb path.
-	return h.invokeVerbProvider(ctx, prov, kind, op), true
+	out, err := h.invokeVerbProvider(ctx, prov, step.Verb, step)
+	return out, true, err
 }
 
 // RunProvisionAct runs a do:act state-provision verb's create/configure act; (_, false) means
 // the verb has no act path (the walk falls through to the assert dispatch).
-func (h *hostVerbResolver) RunProvisionAct(ctx context.Context, op *spec.Op, verb string) (spec.CheckResult, bool) {
+func (h *hostVerbResolver) RunProvisionAct(ctx context.Context, op *spec.Step, verb string) (spec.CheckResult, bool) {
 	return h.runProvisionAct(ctx, op, verb)
 }
 

@@ -8,7 +8,6 @@ import (
 
 	"github.com/opencharly/spec/checkstep"
 	"github.com/opencharly/spec/http"
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 
 	pb "github.com/opencharly/spec/proto"
@@ -76,9 +75,9 @@ type kitVerbAdapter struct {
 
 func (a kitVerbAdapter) Reserved() string { return a.kv.Reserved() }
 
-func (a kitVerbAdapter) RunVerb(ctx context.Context, h *hostVerbResolver, op *spec.Op) spec.CheckResult {
-	res := a.kv.RunVerb(ctx, hostCheckContext{h: h}, op)
-	return checkResultFromVerb(op, a.kv.Reserved(), res)
+func (a kitVerbAdapter) RunVerb(ctx context.Context, h *hostVerbResolver, step *spec.Step) spec.CheckResult {
+	res := a.kv.RunVerb(ctx, hostCheckContext{h: h}, step)
+	return checkResultFromVerb(step, a.kv.Reserved(), res)
 }
 
 // kitVerbActAdapter is the kitVerbAdapter variant for a host-coupled verb candy whose
@@ -93,7 +92,7 @@ type kitVerbActAdapter struct {
 	pa checkstep.ProvisionActor
 }
 
-func (a kitVerbActAdapter) RenderProvisionScript(op *spec.Op, distros []string) (string, bool) {
+func (a kitVerbActAdapter) RenderProvisionScript(op *spec.Step, distros []string) (string, bool) {
 	return a.pa.RenderProvisionScript(op, distros)
 }
 
@@ -108,13 +107,13 @@ func (a kitVerbActAdapter) RenderProvisionScript(op *spec.Op, distros []string) 
 // check via RunVerb, never the wire envelope — the perf invariant is untouched). ok=false
 // from RenderProvisionScript (the verb declined an act form) is a hard error.
 func (a kitVerbActAdapter) Invoke(ctx context.Context, op *Operation) (*Result, error) {
-	if op.Op != ops.OpEmit {
+	if op.Op != opEmit {
 		return a.kitVerbAdapter.Invoke(ctx, op)
 	}
-	var sop spec.Op
+	var sop spec.Step
 	if len(op.Params) > 0 {
 		if err := json.Unmarshal(op.Params, &sop); err != nil {
-			return nil, fmt.Errorf("verb %q ops.OpEmit: decode op: %w", a.kv.Reserved(), err)
+			return nil, fmt.Errorf("verb %q emit: decode step: %w", a.kv.Reserved(), err)
 		}
 	}
 	var env spec.BuildEnv
@@ -153,7 +152,7 @@ func (a kitVerbActStepAdapter) LowersTo() spec.StepKind {
 	return a.sp.StepKind()
 }
 
-func (a kitVerbActStepAdapter) ConstructStep(op *spec.Op, ctx stepConstructCtx) spec.InstallStep {
+func (a kitVerbActStepAdapter) ConstructStep(op *spec.Step, ctx stepConstructCtx) spec.InstallStep {
 	return a.sp.MaterializeStep(op, ctx.RunAsUser, ctx.CandyName, ctx.PkgFormat, ctx.DistroTags)
 }
 
@@ -169,7 +168,9 @@ func (a kitVerbActStepAdapter) ConstructStep(op *spec.Op, ctx stepConstructCtx) 
 // subdir — the SAME concat contract a builtin/external schema goes through (R3). A
 // read/concat failure is a build-time invariant violation (panic, like
 // loadBuiltinPluginUnits).
-func registerCompiledCheckVerb(kv spec.CheckVerbProvider, meta pb.PluginMetaServer) {
+func registerCompiledCheckVerb(kv spec.CheckVerbProvider, meta interface {
+	Describe(context.Context, *pb.Empty) (*pb.Capabilities, error)
+}) {
 	// Read the concatenated CUE schema + the input-def map from the candy's shared NewMeta
 	// (the SAME Describe → BuildCapabilities the out-of-process placement serves), so a kit
 	// candy provides ONE NewMeta for both placements — no exported SchemaFS/SchemaDir/InputDefs

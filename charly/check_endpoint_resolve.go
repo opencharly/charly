@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -44,7 +43,7 @@ func resolveVerbEndpointFor(box, instance string, mode spec.CheckRunMode, port i
 	}
 	ctx := hostInProcCtx()
 	reply, err := invokeTyped[spec.CheckEndpointResolveRequest, spec.CheckEndpointResolveReply](
-		ctx, prov, "check-resolve", ops.OpResolveEndpoint,
+		ctx, prov, "check-resolve", opResolveEndpoint,
 		spec.CheckEndpointResolveRequest{Box: box, Instance: instance, Mode: runModeName(mode), Port: port})
 	if err != nil {
 		return "", err
@@ -62,7 +61,7 @@ func resolveImageLabelFor(box, instance string, mode spec.CheckRunMode, label st
 	}
 	ctx := hostInProcCtx()
 	reply, err := invokeTyped[spec.CheckImageLabelResolveRequest, spec.CheckImageLabelResolveReply](
-		ctx, prov, "check-resolve", ops.OpResolveImageLabel,
+		ctx, prov, "check-resolve", opResolveImageLabel,
 		spec.CheckImageLabelResolveRequest{Box: box, Instance: instance, Mode: runModeName(mode), Label: label})
 	if err != nil {
 		return "", err
@@ -81,7 +80,7 @@ func drainVerbEndpointCleanups() {
 	}
 	ctx := hostInProcCtx()
 	_, _ = invokeTyped[spec.CheckDrainEndpointCleanupsRequest, struct{}](
-		ctx, prov, "check-resolve", ops.OpDrainEndpointCleanups, spec.CheckDrainEndpointCleanupsRequest{})
+		ctx, prov, "check-resolve", opDrainEndpointCleanups, spec.CheckDrainEndpointCleanupsRequest{})
 }
 
 // resolveVerbEndpoint resolves the current check target's venue (container / VM / ssh /

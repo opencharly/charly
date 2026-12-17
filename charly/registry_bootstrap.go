@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 
-	"github.com/opencharly/spec/spec"
 	"gopkg.in/yaml.v3"
 )
 
@@ -164,7 +163,6 @@ func init() {
 		}
 	}
 	for _, gate := range []func() error{
-		func() error { return checkVerbProviderBijection(spec.OpVerbs) },
 		checkStepProviderBijection,
 	} {
 		if err := gate(); err != nil {

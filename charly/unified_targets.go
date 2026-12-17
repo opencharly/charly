@@ -5,7 +5,7 @@ package main
 // UnifiedDeployTarget/LifecycleTarget — the kind-agnostic interface contracts, now living in
 // spec/spec/deploy_target_unified.go — via pluginDeployTarget (S3b — the thin, DATA-ONLY proxy
 // left behind once the deploy dispatch orchestration moved to candy/plugin-fleet over the ONE
-// generic ops.OpDeployDispatch envelope, see candy/plugin-fleet/deploy_target.go), and the ResolveTarget
+// generic opDeployDispatch envelope, see candy/plugin-fleet/deploy_target.go), and the ResolveTarget
 // dispatcher.
 // ALL SIX substrates
 // (local/vm/pod/kubernetes/kindcluster/kubevirt) are EXTERNAL — each resolves to pluginDeployTarget, which holds ONLY
