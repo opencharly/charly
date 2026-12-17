@@ -1145,11 +1145,7 @@ ubuntu:
             install_cmd: ""
             package: []
             cache_mount: []
-        base_user:
-            name: ubuntu
-            uid: 1000
-            gid: 1000
-            home: /home/ubuntu
+        base_user: ubuntu
         debootstrap:
             suite: resolute
             mirror: http://archive.ubuntu.com/ubuntu

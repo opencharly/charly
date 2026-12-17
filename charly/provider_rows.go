@@ -130,7 +130,7 @@ func unwrapResolve(raw []byte) (json.RawMessage, error) {
 // class, word and parent name the registry key in the call header; identity is the authored node
 // identity a kind row takes (#NodeInput.identity); op is the internal selector and params the
 // operation's payload JSON.
-func invokeRow(ctx context.Context, client pb.CharlyClient, class ProviderClass, word, parent, identity, op string, params json.RawMessage) (json.RawMessage, error) {
+func invokeRow(ctx context.Context, client pb.CharlyClient, class ProviderClass, word, parent, identity, op string, params, env json.RawMessage) (json.RawMessage, error) {
 	key := rowKey(class, word, parent)
 	deadline, _ := ctx.Deadline()
 	hdr, err := rowHeader(key, deadline)
@@ -148,6 +148,18 @@ func invokeRow(ctx context.Context, client pb.CharlyClient, class ProviderClass,
 	}
 	if op == opRun && class != ClassCommand {
 		return nil, fmt.Errorf("charly %s: the run row belongs to a subcommand; %s:%s has no run method", key, class, word)
+	}
+	if class == ClassKind && op == opLoad && len(env) > 0 {
+		// A host-predecoded standalone value (the candy box⊻layer factory and the substrate
+		// kinds) travels in the operation's structural env; the resolve row takes it as the
+		// node body (D-ROLE-2, D-PROTO-1).
+		var sl spec.StructuralKindLoadEnv
+		if uerr := json.Unmarshal(env, &sl); uerr != nil {
+			return nil, fmt.Errorf("%s %s: decode structural env: %w", rowName, key, uerr)
+		}
+		if sl.Standalone != nil && len(sl.Standalone.Body) > 0 {
+			params = sl.Standalone.Body
+		}
 	}
 	if class == ClassKind && (rowName == opResolve || rowName == opValidate || rowName == "status" || rowName == "venue") {
 		payload, err = nodeInput(identity, word, params)

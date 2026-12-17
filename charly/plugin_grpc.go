@@ -62,7 +62,7 @@ type grpcProvider struct {
 
 // Invoke sends the operation's row to the plugin's Charly service.
 func (g *grpcProvider) Invoke(ctx context.Context, op *Operation) (*Result, error) {
-	raw, err := invokeRow(ctx, g.conn.Charly, g.class, g.word, g.cmdParent, op.Identity, op.Op, op.Params)
+	raw, err := invokeRow(ctx, g.conn.Charly, g.class, g.word, g.cmdParent, op.Identity, op.Op, op.Params, op.Env)
 	if err != nil {
 		return nil, err
 	}

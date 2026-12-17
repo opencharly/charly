@@ -24,7 +24,7 @@ type inprocProvider struct {
 // Invoke sends the operation's row to the compiled-in plugin's server.
 func (p *inprocProvider) Invoke(ctx context.Context, op *Operation) (*Result, error) {
 	ctx = withHostCaller(ctx, providerKey(p.class, p.word, p.cmdParent))
-	raw, err := invokeRow(ctx, p.client, p.class, p.word, p.cmdParent, op.Identity, op.Op, op.Params)
+	raw, err := invokeRow(ctx, p.client, p.class, p.word, p.cmdParent, op.Identity, op.Op, op.Params, op.Env)
 	if err != nil {
 		return nil, err
 	}

@@ -30,11 +30,20 @@ func namespaceBoxFixture(t *testing.T) string {
 `)
 	writeFixture(t, root, "ns.yml", `default:
   image_registry: ghcr.io/example
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora 43 image.
+    os: fedora-os
+fedora-os:
+  os:
+    description: Fedora 43.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
 mybox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    build: [rpm]
-    distro: [fedora]
+  description: A namespaced box fixture.
+  from: fedora-src
 `)
 	return root
 }
