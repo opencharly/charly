@@ -11,7 +11,7 @@ import (
 // fakeExternalVerb is an OUT-OF-PROCESS-style verb Provider: a real Provider for a live
 // verb word that is NOT a CheckVerbProvider (it has no typed in-proc RunVerb dispatch
 // path), exactly the shape a verb takes once its implementation moves out-of-tree. It
-// records the Operation it is handed so the test can prove the FULL Op crossed.
+// records the Operation it is handed so the test can prove the call reached it.
 type fakeExternalVerb struct {
 	reply     string
 	gotWord   string
@@ -26,36 +26,32 @@ func (f *fakeExternalVerb) Invoke(_ context.Context, op *Operation) (*Result, er
 	return &Result{JSON: []byte(f.reply)}, nil
 }
 
-// TestInvokeVerbProvider_ExternalCharlyVerb proves the external-charly-verb dispatch
-// (the `else` branch in checkrun.go routes here): a live verb word whose provider is
-// OUT-OF-PROCESS (not a CheckVerbProvider) is dispatched via invokeVerbProvider, which
-// hands the plugin the FULL Op as params_json: the desugared internal envelope
-// (Plugin + PluginInput) reaches the provider verbatim, so the plugin decodes its
-// own input def from PluginInput.
+// TestInvokeVerbProvider_ExternalCharlyVerb proves the external-charly-verb dispatch: a live
+// verb word whose provider is OUT-OF-PROCESS (not a CheckVerbProvider) is dispatched via
+// invokeVerbProvider as the `check` row (#CheckInput -> #CheckOutput) with the step's input as
+// `config`.
 func TestInvokeVerbProvider_ExternalCharlyVerb(t *testing.T) {
 	r := hostVerbResolverFor(nil, spec.CheckModeBox)
-	fake := &fakeExternalVerb{reply: `{"status":"pass","message":"saw-op"}`}
+	fake := &fakeExternalVerb{reply: `{"stdout":"saw-op"}`}
 
-	op := &spec.Op{Plugin: "kube", PluginInput: map[string]any{"method": "nodes", "namespace": "demo"}}
-	res := r.invokeVerbProvider(context.Background(), fake, "kube", op)
-	if res.Status != spec.StatusPass {
-		t.Fatalf("status=%v msg=%q, want pass", res.Status, res.Message)
+	step := &spec.Step{Verb: "kube", Input: map[string]any{"method": "nodes", "namespace": "demo"}}
+	out, err := r.invokeVerbProvider(context.Background(), fake, "kube", step)
+	if err != nil {
+		t.Fatalf("invokeVerbProvider: %v", err)
 	}
-	if res.Message != "saw-op" {
-		t.Fatalf("message=%q, want saw-op (the contract's reply decode)", res.Message)
+	if out.Stdout != "saw-op" {
+		t.Fatalf("stdout=%q, want saw-op (the check reply decode)", out.Stdout)
 	}
 	if fake.gotWord != "kube" {
 		t.Fatalf("provider saw word %q, want kube", fake.gotWord)
 	}
 
-	// The provider received the FULL Op as params_json — the proof a verb's #Op
-	// authoring needs no migration to externalize.
-	var seen spec.Op
+	// The provider received the #CheckInput envelope carrying the step's input as config.
+	var seen spec.CheckInput
 	if err := json.Unmarshal(fake.gotParams, &seen); err != nil {
-		t.Fatalf("params_json is not the Op: %v", err)
+		t.Fatalf("params_json is not the #CheckInput: %v", err)
 	}
-	if seen.PluginInput["method"] != "nodes" || seen.PluginInput["namespace"] != "demo" {
-		t.Fatalf("plugin saw PluginInput %v, want method=nodes namespace=demo — the full Op did not reach it",
-			seen.PluginInput)
+	if seen.Config["method"] != "nodes" || seen.Config["namespace"] != "demo" {
+		t.Fatalf("plugin saw Config %v, want method=nodes namespace=demo", seen.Config)
 	}
 }

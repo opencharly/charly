@@ -66,7 +66,7 @@ func TestResolveHomeSubstitutesAcrossSteps(t *testing.T) {
 		&spec.ShellHookStep{EnvVars: map[string]string{"P": "{{.Home}}/.npm-global"}, PathAdd: []string{"{{.Home}}/bin"}},
 		&spec.ShellSnippetStep{Snippet: "export X={{.Home}}/y", Destination: "{{.Home}}/.bashrc", PathAppend: []string{"{{.Home}}/bin"}},
 		&spec.FileStep{Dest: "{{.Home}}/.config/foo"},
-		&spec.OpStep{Op: &spec.Op{Command: "echo {{.Home}}", Copy: "wrapper"}, To: "{{.Home}}/.local/bin/wrapper"},
+		&spec.RunStep{Step: &spec.Step{Run: "echo", Command: "echo {{.Home}}"}, ResolvedUser: "root"},
 	}}
 	spec.ResolveHome(plan, "/home/cachy")
 
@@ -82,15 +82,9 @@ func TestResolveHomeSubstitutesAcrossSteps(t *testing.T) {
 	if fs.Dest != "/home/cachy/.config/foo" {
 		t.Errorf("FileStep.Dest = %q", fs.Dest)
 	}
-	ts := plan.Steps[3].(*spec.OpStep)
-	if ts.Op.Command != "echo {{.Home}}" {
-		t.Errorf("OpStep.Op.Command should be untouched (runtime $HOME), got %q", ts.Op.Command)
-	}
-	// The copy/download dest IS resolved — it's the PutFile target (single-quoted
-	// under sudo, so it can't shell-expand). A literal "${HOME}" dest would make
-	// PutFile create a "/home/cachy/${HOME}/..." dir under sudo (HOME=/root).
-	if ts.To != "/home/cachy/.local/bin/wrapper" {
-		t.Errorf("OpStep.To (copy dest) = %q, want /home/cachy/.local/bin/wrapper", ts.To)
+	ts := plan.Steps[3].(*spec.RunStep)
+	if ts.Step.Command != "echo {{.Home}}" {
+		t.Errorf("RunStep command should be untouched (runtime $HOME), got %q", ts.Step.Command)
 	}
 
 	// Idempotent: a second call (token already gone) is a no-op.

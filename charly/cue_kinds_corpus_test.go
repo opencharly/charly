@@ -16,7 +16,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // parseCorpusDocs decodes a corpus file's YAML multi-document stream and runs

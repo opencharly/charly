@@ -54,8 +54,10 @@ func TestPodOverlayInlineCopyResolvesUnderContext(t *testing.T) {
 	build := buildEngineContext{Box: &spec.ResolvedBox{Name: "base"}, ImageBuildDir: relBuildDir, ContextRelPrefix: relBuildDir}
 	tgt := ociTestTarget(build)
 
-	op := &spec.Op{Write: "/etc/marker", Content: "POD-ADDCANDY-MARKER-OK v1\n", Mode: "0644", RunAs: "root"}
-	plan := &spec.InstallPlan{Candy: "marker", Steps: []spec.InstallStep{&spec.OpStep{Op: op, CandyName: "marker", ResolvedUser: "root"}}}
+	content := "POD-ADDCANDY-MARKER-OK v1\n"
+	plan := &spec.InstallPlan{Candy: "marker", Steps: []spec.InstallStep{
+		&spec.FileStep{Dest: "/etc/marker", File: spec.File{Content: &content, Mode: "0644", Owner: "root"}, CandyName: "marker"},
+	}}
 	if err := tgt.Emit([]*spec.InstallPlan{plan}, spec.EmitOpts{}); err != nil {
 		t.Fatalf("overlay emit: %v", err)
 	}

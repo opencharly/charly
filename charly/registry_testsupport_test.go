@@ -36,8 +36,6 @@ func snapshotProviderState() func() {
 	closers := append([]io.Closer(nil), providerRegistry.closers...)
 	providerRegistry.mu.Unlock()
 
-	primaries := maps.Clone(pluginPrimaries)
-
 	pluginSchemas.mu.Lock()
 	schemaUnits := append([]cue.Value(nil), pluginSchemas.units...)
 	schemaDefs := maps.Clone(pluginSchemas.inputDefs)
@@ -52,8 +50,6 @@ func snapshotProviderState() func() {
 		providerRegistry.origins = origins
 		providerRegistry.closers = closers
 		providerRegistry.mu.Unlock()
-
-		pluginPrimaries = primaries
 
 		pluginSchemas.mu.Lock()
 		pluginSchemas.units = schemaUnits

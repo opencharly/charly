@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // testLedgerPaths / testComputeDeployID / testReadDeployRecord / testReadCandyRecord are thin

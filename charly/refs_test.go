@@ -161,7 +161,7 @@ func TestCollectRemoteRefs(t *testing.T) {
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"myapp": {
-				Candy: []string{
+				Require: []string{
 					"pixi",
 					"@github.com/opencharly/ml-layers/candy/cuda:v1.0.0",
 				},
@@ -216,7 +216,7 @@ func TestCollectRemoteRefs(t *testing.T) {
 func TestCollectRemoteRefsOptsExtraCandyRefs(t *testing.T) {
 	// An image config that references NOTHING remote — proves the add_candy ref is
 	// collected via ExtraCandyRefs, not via any image-closure edge.
-	cfg := &spec.Config{Box: boxMapOf(map[string]spec.BoxConfig{"arch": {Candy: []string{"pixi"}}})}
+	cfg := &spec.Config{Box: boxMapOf(map[string]spec.BoxConfig{"arch": {Require: []string{"pixi"}}})}
 	layers := map[string]spec.CandyReader{"pixi": testCandy("pixi", spec.CandyModel{}, spec.CandyView{})}
 
 	pluginRef := "@github.com/opencharly/charly/candy/plugin-spice:v2026.174.0425"
@@ -265,8 +265,8 @@ func TestCollectRemoteRefsOptsRequestedBoxes(t *testing.T) {
 	fedoraCfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"check-pod": {
-				Base: "quay.io/fedora/fedora-minimal:43",
-				Candy: []string{
+				From: "quay.io/fedora/fedora-minimal:43",
+				Require: []string{
 					"@github.com/opencharly/charly/candy/check-base-layer:v2026.201.0706",
 				},
 			},
@@ -275,7 +275,7 @@ func TestCollectRemoteRefsOptsRequestedBoxes(t *testing.T) {
 	// The root project has its OWN image (unrelated to fedora.check-pod — no base/builder edge
 	// reaches the fedora namespace at all), plus the fedora namespace import.
 	cfg := &spec.Config{
-		Box:        boxMapOf(map[string]spec.BoxConfig{"myapp": {Candy: []string{"pixi"}}}),
+		Box:        boxMapOf(map[string]spec.BoxConfig{"myapp": {Require: []string{"pixi"}}}),
 		Namespaces: map[string]*spec.Config{"fedora": fedoraCfg},
 	}
 	layers := map[string]spec.CandyReader{"pixi": testCandy("pixi", spec.CandyModel{}, spec.CandyView{})}
@@ -324,7 +324,7 @@ func TestCollectRemoteRefsLocalTemplate(t *testing.T) {
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"myapp": {
-				Candy: []string{
+				Require: []string{
 					"@github.com/opencharly/charly/layers/pixi:v1.0.0",
 				},
 			},
@@ -370,7 +370,7 @@ func TestCollectRemoteRefsOptsIncludeDisabled(t *testing.T) {
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"debian-builder": {
 				Enabled: new(false),
-				Candy: []string{
+				Require: []string{
 					"@github.com/opencharly/charly/layers/pixi:v1.0.0",
 				},
 			},
@@ -402,7 +402,7 @@ func TestCollectRemoteRefsOptsIncludeDisabled(t *testing.T) {
 	// A DIFFERENT disabled image must stay filtered under the scoped opts.
 	cfg.SetBox("other-disabled", spec.BoxConfig{
 		Enabled: new(false),
-		Candy:   []string{"@github.com/myorg/other/layers/x:v3.0.0"},
+		Require: []string{"@github.com/myorg/other/layers/x:v3.0.0"},
 	})
 	dls2, err := requireProjectLoader().CollectRemoteRefsOpts(hostInProcCtx(), cfg, layers, opts)
 	if err != nil {
@@ -424,18 +424,17 @@ func TestCollectRemoteRefsBuilderTransitiveCandies(t *testing.T) {
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"bazzite": {
-				Base:    "ghcr.io/ublue-os/bazzite:stable", // external base
-				Candy:   []string{"@github.com/opencharly/charly/layers/foo:v1.0.0"},
-				Builder: spec.BuilderMap{"pixi": "charly.fedora-builder"},
+				From:       "ghcr.io/ublue-os/bazzite:stable", // external base
+				Require:    []string{"@github.com/opencharly/charly/layers/foo:v1.0.0"},
+				Build_with: map[string]spec.Ref{"pixi": "charly.fedora-builder"},
 			},
 		}),
 		Namespaces: map[string]*spec.Config{
 			"charly": {
 				Box: boxMapOf(map[string]spec.BoxConfig{
 					"fedora-builder": {
-						Base:    "quay.io/fedora/fedora:43",
-						Produce: []string{"pixi"},
-						Candy:   []string{"@github.com/buildorg/build-layers/layers/rpmfusion:v1.0.0"},
+						From:    "quay.io/fedora/fedora:43",
+						Require: []string{"@github.com/buildorg/build-layers/layers/rpmfusion:v1.0.0"},
 					},
 				}),
 			},
@@ -474,7 +473,7 @@ func TestCollectRemoteRefsSameCandyBothTagsCollected(t *testing.T) {
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"myapp": {
-				Candy: []string{
+				Require: []string{
 					"@github.com/org/repo/layers/cuda:v2.0.0",
 				},
 			},
@@ -508,7 +507,7 @@ func TestCollectRemoteRefsDifferentCandiesSameRepo(t *testing.T) {
 	cfg := &spec.Config{
 		Box: boxMapOf(map[string]spec.BoxConfig{
 			"myapp": {
-				Candy: []string{
+				Require: []string{
 					"@github.com/org/repo/layers/cuda:v1.0.0",
 					"@github.com/org/repo/layers/python:v2.0.0",
 				},

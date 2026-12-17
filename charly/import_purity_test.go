@@ -42,7 +42,7 @@ var allowedThirdPartyPrefixes = []string{
 	"github.com/hashicorp/go-plugin", // the out-of-process plugin transport (gRPC broker)
 	"golang.org/x/term",              // terminal-detection (commands.go isTerminal)
 	"google.golang.org/grpc",         // the wire-broker gRPC transport (plugin_grpc.go, …)
-	"gopkg.in/yaml.v3",               // comment-preserving *yaml.Node edits
+	"go.yaml.in/yaml/v4",             // comment-preserving *yaml.Node edits
 }
 
 // allowedOpencharlyPrefixes is the reviewed opencharly-module allowlist.

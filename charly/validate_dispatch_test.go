@@ -4,7 +4,7 @@ package main
 //
 // The gate itself is not core code. `charly box build` / `charly box generate` run their
 // pre-build validate PLUGIN-SIDE, as a genuine plugin↔plugin dispatch: candy/plugin-build's
-// validateProjectLeg calls InvokeProvider(command:validate, ops.OpValidate) and reads back
+// validateProjectLeg calls InvokeProvider(command:validate, opValidate) and reads back
 // spec.Diagnostics. The core keeps no production copy of that dispatch; the helper below is it,
 // expressed against the compiled-in registry, for the fixture tests.
 //
@@ -18,12 +18,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 )
 
 // dispatchValidateForTest resolves the compiled-in command:validate capability, invokes it with a
-// structured ops.OpValidate op, and renders the returned spec.Diagnostics as the SAME error text
+// structured opValidate op, and renders the returned spec.Diagnostics as the SAME error text
 // spec.ValidationError.Error() produced — "validation error: <m>" for one finding, "N validation
 // errors:\n\n  <joined>" for several. Warning-severity items never reach the verdict.
 func dispatchValidateForTest(dir string, opts spec.ResolveOpts) error {
@@ -35,7 +34,7 @@ func dispatchValidateForTest(dir string, opts spec.ResolveOpts) error {
 	if err != nil {
 		return err
 	}
-	res, err := prov.Invoke(hostInProcCtx(), &Operation{Reserved: "validate", Op: ops.OpValidate, Params: reqJSON})
+	res, err := prov.Invoke(hostInProcCtx(), &Operation{Reserved: "validate", Op: opValidate, Params: reqJSON})
 	if err != nil {
 		return err
 	}

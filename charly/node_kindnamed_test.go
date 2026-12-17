@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // TestNodeForm_KindNamedEntity is the regression test for an entity NAMED after a
@@ -54,8 +54,8 @@ func TestNodeForm_KindNamedEntity(t *testing.T) {
 	if !ok {
 		t.Fatalf("box named 'kubernetes' not loaded as a box; boxes=%v", boxKeys(uf.Box))
 	}
-	if b.Base != "fedora" {
-		t.Errorf("kubernetes box base = %q, want fedora (misdecoded as a kubernetes-kind entity?)", b.Base)
+	if b.From != "fedora" {
+		t.Errorf("kubernetes box base = %q, want fedora (misdecoded as a kubernetes-kind entity?)", b.From)
 	}
 
 	// The classifier must report node-form for this file — the same spec.ClassifyDoc verdict

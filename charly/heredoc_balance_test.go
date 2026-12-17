@@ -79,21 +79,6 @@ func assertBalancedHeredoc(t *testing.T, label, out string) {
 	}
 }
 
-// TestRenderTaskCommand_WriteHeredocBalanced covers the deploy-path `write:`
-// task command (`install -m … <<'CHARLY_WRITE' … CHARLY_WRITE`).
-func TestRenderTaskCommand_WriteHeredocBalanced(t *testing.T) {
-	cmd, err := testRenderOpCommand(&spec.OpStep{
-		Op: &spec.Op{Write: "/etc/charly/demo.conf", Content: "key = value\n", Mode: "0644"},
-	})
-	if err != nil {
-		t.Fatalf("renderTaskCommand: %v", err)
-	}
-	if !strings.Contains(cmd, "<<'CHARLY_WRITE'") {
-		t.Errorf("expected CHARLY_WRITE opener, got: %s", cmd)
-	}
-	assertBalancedHeredoc(t, "renderTaskCommand(write)", cmd)
-}
-
 // TestOCIEmit_HeredocsBalanced covers the OCI build emitters: the structured
 // repo-file write (`CHARLY_REPO`) and the packaged-service drop-in
 // (`CHARLY_DROPIN`).
@@ -105,14 +90,6 @@ func TestOCIEmit_HeredocsBalanced(t *testing.T) {
 			File:    "/etc/yum.repos.d/demo.repo",
 			Content: "[demo]\nname=demo\n",
 		},
-		&spec.ServicePackagedStep{
-			Unit:          "demo.service",
-			TargetScope:   spec.ScopeSystem,
-			Enable:        true,
-			OverridesText: "[Service]\nLimitNOFILE=65536\n",
-			OverridesPath: "/etc/systemd/system/demo.service.d/override.conf",
-			CandyName:     "demo",
-		},
 	}}
 	if err := tgt.Emit([]*spec.InstallPlan{plan}, spec.EmitOpts{}); err != nil {
 		t.Fatalf("Emit: %v", err)
@@ -120,9 +97,6 @@ func TestOCIEmit_HeredocsBalanced(t *testing.T) {
 	out := tgt.String()
 	if !strings.Contains(out, "<<'CHARLY_REPO'") {
 		t.Errorf("expected CHARLY_REPO opener in OCI output:\n%s", out)
-	}
-	if !strings.Contains(out, "<<'CHARLY_DROPIN'") {
-		t.Errorf("expected CHARLY_DROPIN opener in OCI output:\n%s", out)
 	}
 	assertBalancedHeredoc(t, "deploykit.OCITarget.Emit", out)
 }

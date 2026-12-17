@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -78,7 +77,7 @@ func (p *captureCandyProv) Invoke(_ context.Context, op *Operation) (*Result, er
 	if err := json.Unmarshal(op.Env, &p.env); err != nil {
 		return nil, err
 	}
-	if op.Op == ops.OpLoad {
+	if op.Op == opLoad {
 		b, _ := json.Marshal(spec.CandyModel{Name: "mybox"})
 		return &Result{JSON: b}, nil
 	}

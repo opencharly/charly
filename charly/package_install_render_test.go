@@ -12,7 +12,7 @@ import (
 	"text/template"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 var updatePackageInstallGolden = flag.Bool("update-package-install-golden", false, "rewrite testdata/package_install_render.golden from the embedded vocabulary")

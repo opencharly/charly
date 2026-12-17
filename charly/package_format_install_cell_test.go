@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // TestEveryPackageFormatWithContainerInstallAlsoDeclaresHost is the control for the host-venue axis of a

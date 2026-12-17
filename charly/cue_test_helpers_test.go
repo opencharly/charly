@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // decodeViaCUEForTest decodes a YAML body into out (a pointer) through the CUE

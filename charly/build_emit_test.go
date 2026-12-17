@@ -7,34 +7,39 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 )
 
 // stubActKitVerb is a spec.CheckVerbProvider that ALSO implements checkstep.ProvisionActor — a
 // state-provision verb (the file/user/mount/… family). Wrapped in a kitVerbActAdapter, its
-// build-context ops.OpEmit returns the RenderProvisionScript act shell with ActScript=true
+// build-context opEmit returns the RenderProvisionScript act shell with ActScript=true
 // (the render then RUN-wraps it via EmitCmd).
 type stubActKitVerb struct{}
 
 func (stubActKitVerb) Reserved() string { return "stubact" }
-func (stubActKitVerb) RunVerb(context.Context, spec.CheckContext, *spec.Op) spec.CheckVerbResult {
-	return spec.CheckVerbResult{Status: spec.StatusPass}
+func (stubActKitVerb) RunVerb(context.Context, spec.CheckContext, *spec.Step) spec.CheckOutput {
+	return spec.CheckOutput{}
 }
-func (stubActKitVerb) RenderProvisionScript(op *spec.Op, distros []string) (string, bool) {
-	return "install -m " + op.Mode + " /dev/null /opt/stubact-provisioned", true
+func (stubActKitVerb) RenderProvisionScript(step *spec.Step, distros []string) (string, bool) {
+	mode := "0644"
+	if m, ok := step.Input.(map[string]any); ok {
+		if v, ok := m["mode"].(string); ok && v != "" {
+			mode = v
+		}
+	}
+	return "install -m " + mode + " /dev/null /opt/stubact-provisioned", true
 }
 
 // TestKitVerbActAdapter_OpEmitActScript is the check-coverage gate for the P8b seam-death:
-// a state-provision verb serves ops.OpEmit UNIFORMLY and self-declares its act shell via
+// a state-provision verb serves opEmit UNIFORMLY and self-declares its act shell via
 // EmitReply.ActScript=true (the fragment is the raw RenderProvisionScript output, NOT a
 // verbatim Containerfile fragment) — so the render dispatches it through the SAME
-// Invoke(ops.OpEmit) as any other verb, with no package-main concrete-type assert. This test
-// FAILS without the kitVerbActAdapter.Invoke(ops.OpEmit) path.
+// Invoke(opEmit) as any other verb, with no package-main concrete-type assert. This test
+// FAILS without the kitVerbActAdapter.Invoke(opEmit) path.
 func TestKitVerbActAdapter_OpEmitActScript(t *testing.T) {
 	kv := stubActKitVerb{}
 	adapter := kitVerbActAdapter{kitVerbAdapter: kitVerbAdapter{kv: kv}, pa: kv}
-	op := &spec.Op{Plugin: "stubact", Mode: "0644"}
+	op := &spec.Step{Verb: "stubact", Input: map[string]any{"mode": "0644"}}
 	params, err := marshalJSON(op)
 	if err != nil {
 		t.Fatalf("marshal op: %v", err)
@@ -43,16 +48,16 @@ func TestKitVerbActAdapter_OpEmitActScript(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal build env: %v", err)
 	}
-	res, err := adapter.Invoke(context.Background(), &Operation{Reserved: "stubact", Op: ops.OpEmit, Params: params, Env: env})
+	res, err := adapter.Invoke(context.Background(), &Operation{Reserved: "stubact", Op: opEmit, Params: params, Env: env})
 	if err != nil {
-		t.Fatalf("kitVerbActAdapter.Invoke(ops.OpEmit): %v", err)
+		t.Fatalf("kitVerbActAdapter.Invoke(opEmit): %v", err)
 	}
 	var reply spec.EmitReply
 	if err := json.Unmarshal(res.JSON, &reply); err != nil {
 		t.Fatalf("decode EmitReply: %v", err)
 	}
 	if !reply.ActScript {
-		t.Fatalf("a state-provision verb's ops.OpEmit must set ActScript=true (got false)")
+		t.Fatalf("a state-provision verb's opEmit must set ActScript=true (got false)")
 	}
 	if !strings.Contains(reply.Fragment, "/opt/stubact-provisioned") {
 		t.Fatalf("Fragment = %q, want the RenderProvisionScript act shell", reply.Fragment)
@@ -61,7 +66,7 @@ func TestKitVerbActAdapter_OpEmitActScript(t *testing.T) {
 
 // stubBuildEmitterVerb is the BUILTIN placement of a build-emit verb: an in-proc
 // provider that BOTH marks the capability (BuildEmits) AND renders the fragment
-// (Invoke ops.OpEmit). opActsInBuildDeploy must accept it in a build context.
+// (Invoke opEmit). opActsInBuildDeploy must accept it in a build context.
 type stubBuildEmitterVerb struct{}
 
 func (stubBuildEmitterVerb) Reserved() string     { return "stubbuildemit" }
@@ -83,18 +88,18 @@ func TestOpActsInBuildDeploy_PlacementAgnosticBuildEmit(t *testing.T) {
 	if err := providerRegistry.register(stubBuildEmitterVerb{}, "test:stubbuildemit"); err != nil {
 		t.Fatalf("register stub BuildEmitter: %v", err)
 	}
-	if !opActsInBuildDeploy(&spec.Op{Plugin: "stubbuildemit"}) {
+	if !opActsInBuildDeploy(&spec.Step{Verb: "stubbuildemit"}) {
 		t.Fatalf("a connected builtin BuildEmitter must act in build/deploy")
 	}
 	// 2. EXTERNAL placement, standalone validate (provider NOT connected): a
 	// prescan-declared external verb is trusted build-emit-capable.
 	registerDeclaredExternalVerb("stubextemit")
-	if !opActsInBuildDeploy(&spec.Op{Plugin: "stubextemit"}) {
+	if !opActsInBuildDeploy(&spec.Step{Verb: "stubextemit"}) {
 		t.Fatalf("a prescan-declared external verb must validate as build-emit-capable")
 	}
 	// 3. An unknown, undeclared verb is NOT trusted (no blanket accept — a runtime-only
 	// verb mistakenly used in a build step must still be caught).
-	if opActsInBuildDeploy(&spec.Op{Plugin: "totally-unknown-verb-xyz"}) {
+	if opActsInBuildDeploy(&spec.Step{Verb: "totally-unknown-verb-xyz"}) {
 		t.Fatalf("an unknown, undeclared verb must NOT act in build/deploy")
 	}
 }

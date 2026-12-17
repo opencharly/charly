@@ -109,14 +109,23 @@ func TestRegister_BuiltinVsBuiltinStillErrors(t *testing.T) {
 	// A SAME-ORIGIN out-of-process re-registration is idempotent (the same unit loaded
 	// twice) — skipped, no error.
 	const src = "github.com/test/same-origin-idem"
-	if err := providerRegistry.register(testVerbProvider{word: "samesrcverb"}, src); err != nil {
+	if err := providerRegistry.register(namedVerbStub{word: "samesrcverb"}, src); err != nil {
 		t.Fatalf("first out-of-process register: %v", err)
 	}
-	if err := providerRegistry.register(testVerbProvider{word: "samesrcverb"}, src); err != nil {
+	if err := providerRegistry.register(namedVerbStub{word: "samesrcverb"}, src); err != nil {
 		t.Fatalf("a same-origin re-register must be idempotent, got: %v", err)
 	}
 	// A DIFFERENT out-of-process origin on the same word is still a real collision.
-	if err := providerRegistry.register(testVerbProvider{word: "samesrcverb"}, "github.com/other/repo"); err == nil {
+	if err := providerRegistry.register(namedVerbStub{word: "samesrcverb"}, "github.com/other/repo"); err == nil {
 		t.Fatal("a different-origin collision on the same word must still error")
 	}
+}
+
+// namedVerbStub is a minimal Provider for a registry test under an arbitrary word.
+type namedVerbStub struct{ word string }
+
+func (s namedVerbStub) Reserved() string   { return s.word }
+func (namedVerbStub) Class() ProviderClass { return ClassVerb }
+func (namedVerbStub) Invoke(context.Context, *Operation) (*Result, error) {
+	return &Result{JSON: []byte(`{}`)}, nil
 }

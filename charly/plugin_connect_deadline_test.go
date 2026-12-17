@@ -275,16 +275,13 @@ func TestConnectDeadlineHelperStuckPluginChild(t *testing.T) {
 	if os.Getenv(stuckPluginChildEnv) != "stuck-describe" {
 		t.Skip("helper process for the charly#588 connect-deadline tests")
 	}
-	transport.Serve(&stuckDescribeProvider{}, &stuckDescribeMeta{})
+	transport.Serve(&stuckDescribeServer{})
 }
 
-type stuckDescribeMeta struct {
-	pb.UnimplementedPluginMetaServer
-}
+// stuckDescribeServer serves the one Charly service with a Describe that never answers: the
+// stuck-plugin shape charly#588 hung on (host parked, child idle, no error). Handling the request
+// on a goroutine that never returns leaves the gRPC connection healthy and the RPC unanswered —
+// the wait only a deadline can end.
+type stuckDescribeServer struct{ pb.UnimplementedCharlyServer }
 
-// Describe never answers: the stuck-plugin shape charly#588 hung on (host parked, child idle, no
-// error). Handling the request on a goroutine that never returns leaves the gRPC connection healthy
-// and the RPC unanswered — the wait only a deadline can end.
-func (*stuckDescribeMeta) Describe(context.Context, *pb.Empty) (*pb.Capabilities, error) { select {} }
-
-type stuckDescribeProvider struct{ pb.UnimplementedProviderServer }
+func (*stuckDescribeServer) Describe(context.Context, *pb.Empty) (*pb.Capabilities, error) { select {} }

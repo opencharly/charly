@@ -340,8 +340,8 @@ func TestOCITargetEmitOpViaPlugin(t *testing.T) {
 	})
 	tgt := ociTestTarget(buildEngineContext{Box: &box.ResolvedBox, ImageBuildDir: dir, ContextRelPrefix: ".build/mytool"})
 	plan := &spec.InstallPlan{Candy: "mytool", Steps: []spec.InstallStep{
-		&spec.OpStep{Op: &spec.Op{Mkdir: "/opt/foo"}, CandyName: "mytool", ResolvedUser: "root"},
-		&spec.OpStep{Op: &spec.Op{Copy: "bin/tool", To: "/opt/foo/tool"}, CandyName: "mytool", ResolvedUser: "root"},
+		&spec.FileStep{Dest: "/opt/foo", File: spec.File{Dir: true}, CandyName: "mytool"},
+		&spec.FileStep{Dest: "/opt/foo/tool", File: spec.File{Copy: "bin/tool"}, CandyName: "mytool"},
 	}}
 	if err := tgt.Emit([]*spec.InstallPlan{plan}, spec.EmitOpts{}); err != nil {
 		t.Fatalf("Emit: %v", err)

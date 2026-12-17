@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/opencharly/spec/ops"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -33,9 +32,9 @@ func (p *hvgTestProv) DeclaredKindInputDef() string { return "#TaskValue" }
 
 func (p *hvgTestProv) Invoke(_ context.Context, op *Operation) (*Result, error) {
 	switch op.Op {
-	case ops.OpLoad:
+	case opLoad:
 		return &Result{JSON: op.Params}, nil
-	case ops.OpValidate:
+	case opValidate:
 		var diags spec.Diagnostics
 		if p.reject {
 			diags.Items = append(diags.Items, spec.Diagnostic{Severity: "error", Path: "description", Message: "description is required"})

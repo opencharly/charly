@@ -51,8 +51,8 @@ shop:
 	}
 	if coder, ok := uf.BoxConfig("coder"); !ok {
 		t.Errorf("box coder not loaded; boxes=%v", boxKeys(uf.Box))
-	} else if coder.Base != "fedora" {
-		t.Errorf("box coder base = %q", coder.Base)
+	} else if coder.From != "fedora" {
+		t.Errorf("box coder from = %q", coder.From)
 	}
 	shop, ok := uf.Deploy["shop"]
 	if !ok {
@@ -71,11 +71,11 @@ shop:
 	// Post-cutover: flattenVenuesByPosition HOISTS the member's step into the root
 	// deploy Plan, stamping venue from tree position, and CLEARS the member's own
 	// Plan. So the cache member's step now lives in shop.Plan with venue "cache".
-	if len(cache.Node.Plan) != 0 {
-		t.Errorf("cache member Plan should be cleared after hoist, got %d", len(cache.Node.Plan))
+	if len(cache.Node.Step) != 0 {
+		t.Errorf("cache member Step should be cleared after hoist, got %d", len(cache.Node.Step))
 	}
 	foundCacheVenue := false
-	for _, s := range shop.Plan {
+	for _, s := range shop.Step {
 		if s.Venue == "cache" {
 			foundCacheVenue = true
 		}

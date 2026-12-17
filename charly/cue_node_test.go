@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // TestAgentPlugin_OutputFormat_RejectedAtLoad proves the `agent` plugin kind's served

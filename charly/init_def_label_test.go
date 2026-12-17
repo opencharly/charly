@@ -248,26 +248,17 @@ func TestEmbeddedVocab_EveryServiceTemplateRendersACustomService(t *testing.T) {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {
-			entry := &spec.ServiceEntry{
-				Name:             "probe",
-				Exec:             "/usr/local/bin/probe --serve",
-				Env:              spec.StrMap{"PROBE_MODE": "serve"},
-				After:            []string{"network.target"},
-				Before:           []string{"probe-client"},
-				Restart:          "on-failure",
-				StopTimeout:      "30s",
-				User:             "probe",
-				WorkingDirectory: "/var/lib/probe",
-				Stdout:           "journal",
-				Scope:            "system",
-				Enable:           true,
-				UnitOptions: map[string]map[string]any{"systemd": {
-					"Requires":    []any{"probe-db.service"},
-					"RestartSec":  "5s",
-					"WatchdogSec": "30s",
-				}},
+			svc := &spec.Service{
+				Exec:        "/usr/local/bin/probe --serve",
+				Env:         map[string]string{"PROBE_MODE": "serve"},
+				After:       spec.NameSet{"network.target"},
+				Restart:     "on-failure",
+				StopTimeout: "30s",
+				User:        "probe",
+				WorkingDir:  "/var/lib/probe",
+				Scope:       "system",
 			}
-			ctx := spec.BuildServiceRenderContext(entry, spec.ServiceRenderContext{Candy: "probe", SystemUnitDir: "/etc/systemd/system"})
+			ctx := spec.BuildServiceRenderContext("probe", svc, spec.ServiceRenderContext{Candy: "probe", SystemUnitDir: "/etc/systemd/system"})
 			out, err := invokeInitResolve(spec.InitResolveRequest{Render: &spec.ServiceRenderInput{Init: def.Raw, Ctx: ctx}})
 			if err != nil {
 				t.Fatalf("render a custom service through init %q: %v", name, err)

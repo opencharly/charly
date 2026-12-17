@@ -61,8 +61,8 @@ fedora:
 	if !ok {
 		t.Fatal("box.fedora missing")
 	}
-	if fedora.Base != "quay.io/fedora/fedora:43" {
-		t.Errorf("Base = %q", fedora.Base)
+	if fedora.From != "quay.io/fedora/fedora:43" {
+		t.Errorf("Base = %q", fedora.From)
 	}
 }
 
@@ -372,7 +372,7 @@ foo:
 	if cfg.Default == nil || cfg.Default.ImageRegistry != "r.example.com" {
 		t.Errorf("Default = %+v", cfg.Default)
 	}
-	if foo, _ := cfg.BoxConfig("foo"); foo.Base != "alpine" {
-		t.Errorf("Box.foo.Base = %q", foo.Base)
+	if foo, _ := cfg.BoxConfig("foo"); foo.From != "alpine" {
+		t.Errorf("Box.foo.From = %q", foo.From)
 	}
 }

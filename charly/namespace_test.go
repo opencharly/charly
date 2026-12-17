@@ -80,8 +80,8 @@ app:
 	if !ok {
 		t.Fatal("qualified ref 'sub.widget' did not resolve")
 	}
-	if wImg.Base != "quay.io/fedora/fedora:43" {
-		t.Errorf("sub.widget base = %q", wImg.Base)
+	if wImg.From != "quay.io/fedora/fedora:43" {
+		t.Errorf("sub.widget base = %q", wImg.From)
 	}
 	if wCfg == cfg {
 		t.Error("qualified ref should resolve in the sub-namespace Config, not root")

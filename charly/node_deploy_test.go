@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // deployNodeForm is the COMPACT node-form (the only authoring surface): each
@@ -56,8 +56,8 @@ func TestBuildDeployNode_Structure(t *testing.T) {
 	if dn.Disposable == nil || !*dn.Disposable {
 		t.Errorf("deploy disposable = %v, want true", dn.Disposable)
 	}
-	if len(dn.Plan) != 1 || dn.Plan[0].Check == "" {
-		t.Fatalf("primary inline check missing: %+v", dn.Plan)
+	if len(dn.Step) != 1 || dn.Step[0].Check == "" {
+		t.Fatalf("primary inline check missing: %+v", dn.Step)
 	}
 	if len(dn.Member) != 1 {
 		t.Fatalf("want 1 deploy-level member, got %d", len(dn.Member))
@@ -73,7 +73,7 @@ func TestBuildDeployNode_Structure(t *testing.T) {
 	if migrate.Node.Target != "pod" || migrate.Node.Image != "migrator" {
 		t.Errorf("migrate member wrong: target=%q box=%q", migrate.Node.Target, migrate.Node.Image)
 	}
-	if len(migrate.Node.Plan) != 1 || migrate.Node.Plan[0].Check == "" {
-		t.Errorf("migrate inline check missing: %+v", migrate.Node.Plan)
+	if len(migrate.Node.Step) != 1 || migrate.Node.Step[0].Check == "" {
+		t.Errorf("migrate inline check missing: %+v", migrate.Node.Step)
 	}
 }
