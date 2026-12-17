@@ -75,11 +75,13 @@ func coreHostServer() *hostsvc.Server {
 			Venues:      hostVenues(),
 			Store:       hostStateStore(),
 			ExecAllowed: hostExecAllowed(""),
-			ScopeFor:    func(ctx context.Context) *statestore.Scope { return hostCallScope(hostCallerFrom(ctx), ctx) },
-			Relay:       relayHostRow,
-			OnProject:   hostProjectRow,
-			OnReport:    hostReportRow,
-			OnAudit:     hostAuditRow,
+			ScopeFor: func(ctx context.Context, headerJSON []byte) *statestore.Scope {
+				return hostCallScope(hostCallerFrom(ctx), ctx, headerJSON)
+			},
+			Relay:     relayHostRow,
+			OnProject: hostProjectRow,
+			OnReport:  hostReportRow,
+			OnAudit:   hostAuditRow,
 		}
 	})
 	return hostServerInst
@@ -92,7 +94,9 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		Venues:      hostVenues(),
 		Store:       hostStateStore(),
 		ExecAllowed: hostExecAllowed(caller),
-		ScopeFor:    func(ctx context.Context) *statestore.Scope { return hostCallScope(caller, ctx) },
+		ScopeFor: func(ctx context.Context, headerJSON []byte) *statestore.Scope {
+			return hostCallScope(caller, ctx, headerJSON)
+		},
 		Relay: func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 			return relayHostRow(withHostCaller(ctx, caller), row, key, payload, headerJSON)
 		},

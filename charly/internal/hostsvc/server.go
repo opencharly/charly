@@ -73,14 +73,15 @@ type Server struct {
 
 	// Venues is the identity → live venue executor registry the `exec` row resolves against.
 	Venues *Venues
-	// Store and Scope serve `get`, `put` and `commit`. Scope is nil when the caller has no state
-	// permission; the statestore rows then deny (D-PROTO-12).
+	// Store serve `get`, `put` and `commit`; ScopeFor derives the caller's state scope from the
+	// request's call header. A nil scope denies (D-PROTO-12).
 	Store *statestore.Store
 	// ExecAllowed authorizes a caller to run an `exec` on identity through the venue owner
 	// (D-PROTO-12, DESIGN §4.6); a nil callback denies.
 	ExecAllowed func(ctx context.Context, identity, owner string, headerJSON []byte) bool
-	// ScopeFor derives the state scope of the calling socket/plugin — never from a wire field.
-	ScopeFor func(ctx context.Context) *statestore.Scope
+	// ScopeFor derives the state scope of the calling socket/plugin from the request's wire
+	// call header (D-PROTO-12); a nil callback denies.
+	ScopeFor func(ctx context.Context, headerJSON []byte) *statestore.Scope
 	// Relay forwards a row the host does not serve itself to the key's owner (relay.go); core
 	// implements it over its registry and the D-ROLE-7 permission checks.
 	Relay Relay
@@ -287,11 +288,11 @@ func nextID() int64 {
 }
 
 // scope returns the state scope for this call, or nil when the caller has none.
-func (s *Server) scope(ctx context.Context) *statestore.Scope {
+func (s *Server) scope(ctx context.Context, headerJSON []byte) *statestore.Scope {
 	if s.ScopeFor == nil {
 		return nil
 	}
-	return s.ScopeFor(ctx)
+	return s.ScopeFor(ctx, headerJSON)
 }
 
 // Get answers the `get` row (D-PROTO-13): one store entry by its key, in the caller's scope.
@@ -299,7 +300,7 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	if s.Store == nil {
 		return &pb.GetOutput{ErrorJson: []byte(`{"code":"unavailable","message":"host has no state store"}`)}, nil
 	}
-	return s.Store.ServeGet(s.scope(ctx), in)
+	return s.Store.ServeGet(s.scope(ctx, in.GetHeaderJson()), in)
 }
 
 // Put answers the `put` row: one store write, in the caller's scope.
@@ -307,7 +308,7 @@ func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error
 	if s.Store == nil {
 		return &pb.PutOutput{ErrorJson: []byte(`{"code":"unavailable","message":"host has no state store"}`)}, nil
 	}
-	return s.Store.ServePut(s.scope(ctx), in)
+	return s.Store.ServePut(s.scope(ctx, in.GetHeaderJson()), in)
 }
 
 // Commit answers the `commit` row: the transaction `put` cannot express, in the caller's scope.
@@ -315,7 +316,7 @@ func (s *Server) Commit(ctx context.Context, in *pb.CommitInput) (*pb.CommitOutp
 	if s.Store == nil {
 		return &pb.CommitOutput{ErrorJson: []byte(`{"code":"unavailable","message":"host has no state store"}`)}, nil
 	}
-	return s.Store.ServeCommit(s.scope(ctx), in)
+	return s.Store.ServeCommit(s.scope(ctx, in.GetHeaderJson()), in)
 }
 
 // Describe answers with the rows this host serves (the capability vocabulary is core's; the

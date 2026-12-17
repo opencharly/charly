@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/opencharly/sdk"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
 )
@@ -188,22 +187,24 @@ func hostCallerPluginName(caller string) string {
 // hostCallScope derives the state scope of a plugin-originated host call (D-PROTO-12): the
 // caller may read, write and commit the state of exactly the deployments whose kind its plugin
 // owns (a kind:<word> capability matching the deployment's kind) in the active project.
-func hostCallScope(caller string, ctx context.Context) *statestore.Scope {
+func hostCallScope(caller string, ctx context.Context, headerJSON []byte) *statestore.Scope {
 	if caller == "" {
 		caller = hostCallerFrom(ctx)
 	}
 	if caller == "" {
 		return nil
 	}
-	project := ""
-	if h, ok := sdk.CallHeaderFromContext(ctx); ok {
-		if rec, ok := hostCoreCallByID(string(h.CallID)); ok && rec.Project != "" {
-			project = rec.Project
-		}
+	var h struct {
+		CallID string `json:"call_id"`
 	}
-	if project == "" {
+	if len(headerJSON) == 0 || json.Unmarshal(headerJSON, &h) != nil || h.CallID == "" {
 		return nil
 	}
+	rec, ok := hostCoreCallByID(h.CallID)
+	if !ok || rec.Project == "" {
+		return nil
+	}
+	project := rec.Project
 	return &statestore.Scope{
 		OwnsKind: func(identity spec.Ref) bool {
 			hostAuthMu.RLock()
