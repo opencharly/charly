@@ -759,6 +759,30 @@ func TestReleaseWorkflowHasOneReleaseTrigger(t *testing.T) {
 	}
 }
 
+// TestReleaseWorkflowLoadCheckUsesTheCurrentContract pins the release load check to
+// commands the release binary actually serves: S3 removed the embedded plugin-box, so
+// the retired `box validate` load check cannot run; the check exercises the grammar and
+// the gate's own `review --self-test` packaged-plugin path, and matches BOTH baked-plugin
+// warning forms (the `: ` connection start failure and the ` <bin>:` gate failure).
+func TestReleaseWorkflowLoadCheckUsesTheCurrentContract(t *testing.T) {
+	data, err := os.ReadFile(releaseWorkflow)
+	if err != nil {
+		t.Fatalf("read %s: %v", releaseWorkflow, err)
+	}
+	src := string(data)
+	if strings.Contains(src, "box validate") {
+		t.Error("release-binary.yml still invokes the retired `box validate` command — S3 does not embed plugin-box")
+	}
+	for _, want := range []string{"review --self-test", "grep -q '^warning: baked plugin'", "grep '^command:'", "subcommand:"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("release-binary.yml lacks %q in the load/provider check", want)
+		}
+	}
+	if strings.Contains(src, "'^warning: baked plugin '") {
+		t.Error("release-binary.yml's warning grep requires a space after `plugin`, missing the `warning: baked plugin: ...` start-phase form")
+	}
+}
+
 func TestReleaseWorkflowBuildsATagOnce(t *testing.T) {
 	data, err := os.ReadFile(releaseWorkflow)
 	if err != nil {
