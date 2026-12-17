@@ -17,11 +17,25 @@ func absentLocalDocument(t *testing.T) {
 	t.Setenv(spec.DeployConfigEnv, filepath.Join(t.TempDir(), "absent.yml"))
 }
 
+// fedoraSourceNodes supplies the source and os nodes every box fixture starts from.
+const fedoraSourceNodes = `fedora-os:
+  os:
+    description: Fedora OS.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora image.
+    os: fedora-os
+`
+
 // loadDefaultsFixture writes body to a fresh project and loads it.
 func loadDefaultsFixture(t *testing.T, body string) *spec.UnifiedFile {
 	t.Helper()
 	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", body)
+	writeFixture(t, root, "charly.yml", fedoraSourceNodes+body)
 	absentLocalDocument(t)
 	uf, _, err := LoadUnified(root)
 	if err != nil {
@@ -43,8 +57,8 @@ func TestLinkNodeDefaults_DocumentDefaultReachesDeployment(t *testing.T) {
 	uf := loadDefaultsFixture(t, `default:
   update_gate: skip
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
+  description: basebox
+  from: fedora-src
 mypod:
   pod:
     image: basebox
@@ -64,10 +78,10 @@ func TestLinkNodeDefaults_OriginBoxBeforeDocument(t *testing.T) {
 	uf := loadDefaultsFixture(t, `default:
   update_gate: skip
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    default:
-      update_gate: full
+  description: basebox
+  from: fedora-src
+  default:
+    update_gate: full
 mypod:
   pod:
     image: basebox
@@ -87,25 +101,25 @@ func TestLinkNodeDefaults_ComposedCandyBeforeBox(t *testing.T) {
 	uf := loadDefaultsFixture(t, `default:
   update_gate: full
 candya:
-  candy:
-    description: candy a
-    plan:
-      - run: echo a
-    default:
-      update_gate: full
+  description: candy a
+  step:
+    - check: echo a
+      command: "true"
+  default:
+    update_gate: full
 candyb:
-  candy:
-    description: candy b
-    plan:
-      - run: echo b
-    default:
-      update_gate: restart-only
+  description: candy b
+  step:
+    - check: echo b
+      command: "true"
+  default:
+    update_gate: restart-only
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: [candya, candyb]
-    default:
-      update_gate: skip
+  description: basebox
+  from: fedora-src
+  require: [candya, candyb]
+  default:
+    update_gate: skip
 mypod:
   pod:
     image: basebox
@@ -123,23 +137,23 @@ mypod:
 // the box names no default of its own.
 func TestLinkNodeDefaults_NearestCandyWins(t *testing.T) {
 	uf := loadDefaultsFixture(t, `candya:
-  candy:
-    description: candy a
-    plan:
-      - run: echo a
-    default:
-      update_gate: full
+  description: candy a
+  step:
+    - check: echo a
+      command: "true"
+  default:
+    update_gate: full
 candyb:
-  candy:
-    description: candy b
-    plan:
-      - run: echo b
-    default:
-      update_gate: restart-only
+  description: candy b
+  step:
+    - check: echo b
+      command: "true"
+  default:
+    update_gate: restart-only
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: [candya, candyb]
+  description: basebox
+  from: fedora-src
+  require: [candya, candyb]
 mypod:
   pod:
     image: basebox
@@ -190,8 +204,8 @@ func TestLinkNodeDefaults_NodeDefaultReachesChildWorkload(t *testing.T) {
 	uf := loadDefaultsFixture(t, `default:
   update_gate: skip
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
+  description: basebox
+  from: fedora-src
 parent:
   pod:
     image: basebox
@@ -228,8 +242,8 @@ func TestLinkNodeDefaults_NullClears(t *testing.T) {
 	uf := loadDefaultsFixture(t, `default:
   update_gate: full
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
+  description: basebox
+  from: fedora-src
 mypod:
   pod:
     image: basebox
@@ -252,8 +266,8 @@ func TestLinkNodeDefaults_EntryDefault(t *testing.T) {
   publish:
     default: {address: "0.0.0.0"}
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
+  description: basebox
+  from: fedora-src
 mypod:
   pod:
     image: basebox
@@ -284,8 +298,8 @@ func TestLinkNodeDefaults_EntryDefaultIsNotConsumedByTheFirstNode(t *testing.T) 
   publish:
     default: {address: "0.0.0.0"}
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
+  description: basebox
+  from: fedora-src
 podone:
   pod:
     image: basebox
@@ -314,12 +328,12 @@ podtwo:
 // envelope the plugins receive.
 func TestLinkNodeDefaults_GenericShapeReachesRawBody(t *testing.T) {
 	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", `default:
+	writeFixture(t, root, "charly.yml", fedoraSourceNodes+`default:
   mount:
     data: {path: /data}
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
+  description: basebox
+  from: fedora-src
 mypod:
   pod:
     image: basebox
@@ -356,26 +370,26 @@ mypod:
 // and is stripped before the closed value gate.
 func TestLinkNodeDefaults_DiscoveredCandyDefault(t *testing.T) {
 	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", `discover:
+	writeFixture(t, root, "charly.yml", fedoraSourceNodes+`discover:
   - path: candy
     recursive: true
 default:
   update_gate: skip
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: [mycandy]
+  description: basebox
+  from: fedora-src
+  require: [mycandy]
 mypod:
   pod:
     image: basebox
 `)
 	writeFixture(t, root, "candy/mycandy/charly.yml", `mycandy:
-  candy:
-    description: discovered candy
-    plan:
-      - run: echo hi
-    default:
-      update_gate: full
+  description: discovered candy
+  step:
+    - check: echo hi
+      command: "true"
+  default:
+    update_gate: full
 `)
 	absentLocalDocument(t)
 	uf, _, err := LoadUnified(root)
@@ -396,11 +410,11 @@ mypod:
 // the deploy when the root names none.
 func TestLinkNodeDefaults_ImportedDocumentDefaultReachesDeploy(t *testing.T) {
 	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", `import:
+	writeFixture(t, root, "charly.yml", fedoraSourceNodes+`import:
   - inc.yml
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
+  description: basebox
+  from: fedora-src
 mypod:
   pod:
     image: basebox
@@ -426,11 +440,11 @@ mypod:
 // clears the project's node-form default before the per-node pass (D-DEF-5 across documents).
 func TestLinkNodeDefaults_LocalDocumentNullClearsNodeDefault(t *testing.T) {
 	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", `default:
+	writeFixture(t, root, "charly.yml", fedoraSourceNodes+`default:
   update_gate: full
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
+  description: basebox
+  from: fedora-src
 mypod:
   pod:
     image: basebox
@@ -494,9 +508,9 @@ func TestLinkNodeDefaults_LeafVenueDefaultReachesWorkload(t *testing.T) {
 // `default`, naming the reserved word (D-DEF-2), instead of the CUE shape error.
 func TestLinkNodeDefaults_ReservedDefaultEntity(t *testing.T) {
 	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", `basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
+	writeFixture(t, root, "charly.yml", fedoraSourceNodes+`basebox:
+  description: basebox
+  from: fedora-src
 default:
   pod:
     image: basebox
@@ -518,8 +532,8 @@ func TestLinkNodeDefaults_DocumentDefaultStillAccepted(t *testing.T) {
   image_registry: ghcr.io/opencharly
   update_gate: skip
 basebox:
-  candy:
-    base: quay.io/fedora/fedora:43
+  description: basebox
+  from: fedora-src
 mypod:
   pod:
     image: basebox
@@ -536,7 +550,7 @@ mypod:
 func loadSameNameBoxAndCandy(t *testing.T, candyExtra, boxExtra string) spec.DeployNode {
 	t.Helper()
 	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", `discover:
+	writeFixture(t, root, "charly.yml", fedoraSourceNodes+`discover:
   - path: candy
     recursive: true
   - path: box
@@ -546,15 +560,15 @@ webpod:
     image: web
 `)
 	writeFixture(t, root, "candy/web/charly.yml", `web:
-  candy:
-    description: the web layer
-    plan:
-      - run: echo web
+  description: the web layer
+  step:
+    - check: echo web
+      command: "true"
 `+candyExtra)
 	writeFixture(t, root, "box/web/charly.yml", `web:
-  candy:
-    base: quay.io/fedora/fedora:43
-    candy: [web]
+  description: web box
+  from: fedora-src
+  require: [web]
 `+boxExtra)
 	absentLocalDocument(t)
 	uf, _, err := LoadUnified(root)
@@ -568,8 +582,8 @@ webpod:
 	return dn
 }
 
-const candyGateRestart = `    default:
-      update_gate: restart-only
+const candyGateRestart = `  default:
+    update_gate: restart-only
 `
 
 // TestLinkNodeDefaults_BoxOriginNamedLikeItsCandy proves a deployment's `image:` origin resolves
@@ -577,8 +591,8 @@ const candyGateRestart = `    default:
 // candy's (DESIGN §14.5: the `from:` origin is a box; the candies the box composes are a separate,
 // less specific step).
 func TestLinkNodeDefaults_BoxOriginNamedLikeItsCandy(t *testing.T) {
-	dn := loadSameNameBoxAndCandy(t, candyGateRestart, `    default:
-      update_gate: full
+	dn := loadSameNameBoxAndCandy(t, candyGateRestart, `  default:
+    update_gate: full
 `)
 	if dn.UpdateGate != gateFull {
 		t.Fatalf("UpdateGate = %q, want the box's own default %q", dn.UpdateGate, gateFull)
@@ -599,14 +613,14 @@ func TestLinkNodeDefaults_CandyNamedLikeItsBox(t *testing.T) {
 // the same scoped edges: the box's `publish:` entry default expands over the endpoint its
 // same-named candy provides.
 func TestLinkNodeDefaults_EntryDefaultCoversCandyNamedLikeItsBox(t *testing.T) {
-	dn := loadSameNameBoxAndCandy(t, `    provide:
-      endpoint:
-        page:
-          port: 8080
-          protocol: http
-`, `    default:
-      publish:
-        default: {}
+	dn := loadSameNameBoxAndCandy(t, `  provide:
+    endpoint:
+      page:
+        port: 8080
+        protocol: http
+`, `  default:
+    publish:
+      default: {}
 `)
 	if _, ok := dn.Publish["page"]; !ok {
 		t.Fatalf("publish = %v, want the candy's endpoint page expanded from the box's entry default", dn.Publish)

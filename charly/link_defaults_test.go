@@ -67,8 +67,8 @@ import:
 	writeFixture(t, root, "ns.yml", `default:
   image_registry: ghcr.io/namespace
 nsbox:
-  candy:
-    base: quay.io/fedora/fedora:43
+  description: namespace box
+  from: basebox
 `)
 	writeLocalDocument(t, "default:\n  image_registry: registry.local:5000\n")
 
