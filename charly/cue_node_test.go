@@ -46,11 +46,11 @@ func normalizeAgentDoc(t *testing.T, doc string) error {
 // (an unknown step key is neither an authored #Op field nor a resolvable
 // plugin-verb sugar word), while a clean builtin-verb step is accepted.
 func TestNodeFormSteps_RejectsStepTypo(t *testing.T) {
-	clean := "c:\n  candy:\n    description: x\n    plan:\n      - run: fetch the binary\n        download: \"http://example/x\"\n        extract: tar.gz\n"
+	clean := "c:\n  description: x\n  step:\n    - run: fetch the binary\n      command: \"curl -fsSL http://example/x\"\n      guard: {creates: /tmp/example-fetch}\n"
 	if err := requireProjectLoader().ValidateNodeFormSteps("t", []byte(clean), loaderThreaded(), requireLoaderParser()); err != nil {
-		t.Fatalf("clean candy plan step rejected: %v", err)
+		t.Fatalf("clean candy step rejected: %v", err)
 	}
-	bad := "c:\n  candy:\n    description: x\n    plan:\n      - run: fetch the binary\n        download: \"http://example/x\"\n        extract: tar.gz\n        zz_bad_op_field: 1\n"
+	bad := "c:\n  description: x\n  step:\n    - run: fetch the binary\n      command: \"curl -fsSL http://example/x\"\n      guard: {creates: /tmp/example-fetch}\n      zz_bad_op_field: 1\n"
 	if err := requireProjectLoader().ValidateNodeFormSteps("t", []byte(bad), loaderThreaded(), requireLoaderParser()); err == nil {
 		t.Fatal("a plan step with unknown key zz_bad_op_field was NOT rejected — the step-typo gate is broken")
 	}
