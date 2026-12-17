@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/opencharly/spec/proc"
 )
 
 // TestDiscoverBakedPluginWordsRecordsEveryClass is the regression guard for
@@ -98,6 +100,10 @@ func TestBakedLookupPrecedesTheProjectScan(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	isolatePluginSearch(t, dir)
+	repo := writeExternalProbeRepo(t)
+	t.Setenv(proc.RepoOverrideEnv, "opencharly/plugin-example-deploy="+repo)
+
 	key := providerKey(ClassDeployTarget, "exampledeploy", "")
 	bakedPluginBinaries[key] = bin
 	defer delete(bakedPluginBinaries, key)
@@ -121,7 +127,7 @@ func TestBakedLookupPrecedesTheProjectScan(t *testing.T) {
 	if !ok {
 		t.Fatalf("the scan leg served no provider after the baked leg failed; stderr:\n%s", stderr)
 	}
-	baked, served := strings.Index(stderr, "warning: baked plugin:"), strings.Index(stderr, "served from")
+	baked, served := strings.Index(stderr, "warning: baked plugin:"), strings.Index(stderr, "using LOCAL OVERRIDE "+repo)
 	if baked < 0 || served < 0 || baked > served {
 		t.Fatalf("the baked failure (at %d) must be reported before the scan serves (at %d); stderr:\n%s", baked, served, stderr)
 	}

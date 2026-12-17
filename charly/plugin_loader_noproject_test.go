@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"testing"
+
+	"github.com/opencharly/spec/proc"
 )
 
 // A directory with no charly.yml holds no plugin closure, so the deploy connect has nothing to
@@ -22,8 +24,10 @@ func TestConnectPluginByWordRefWithoutAProject(t *testing.T) {
 	t.Cleanup(snapshotProviderState())
 	before := registeredCloserCount()
 	t.Cleanup(func() { _ = closeClosersFrom(before) })
-	t.Setenv("CHARLY_PLUGIN_DIR", t.TempDir())
+	isolatePluginSearch(t, t.TempDir())
 	t.Setenv("CHARLY_PLUGIN_ONLY", "1")
+	repo := writeExternalProbeRepo(t)
+	t.Setenv(proc.RepoOverrideEnv, "opencharly/plugin-example-deploy="+repo)
 	old, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
