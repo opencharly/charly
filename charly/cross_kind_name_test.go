@@ -48,21 +48,29 @@ discover:
     recursive: true
 `)
 	// A box named `redis` in its own discovered document (node-form).
-	must(filepath.Join(dir, "box", "redis", "charly.yml"), `redis:
-  candy:
-    base: fedora
+	must(filepath.Join(dir, "box", "redis", "charly.yml"), `fedora-os:
+  os:
+    description: Fedora 43.
+    family: fedora
+    package_manager: dnf
+    init: {container: supervisord, system: systemd}
+fedora-src:
+  source:
+    oci: quay.io/fedora/fedora:43
+    description: Fedora 43 image.
+    os: fedora-os
+redis:
+  description: redis box
+  from: fedora-src
 `)
-	// A candy ALSO named `redis` in a SEPARATE discovered document. Compact
-	// node-form: the FULL body — package collection and plan steps included —
-	// lives INLINE in the `candy:` value.
+	// A candy ALSO named `redis` in a SEPARATE discovered document, in the node form.
 	must(filepath.Join(dir, "candy", "redis", "charly.yml"), `redis:
-  candy:
-    description: in-memory store
-    package:
-      - redis
-    plan:
-      - check: the binary exists
-        file: /usr/bin/redis-server
+  description: in-memory store
+  package:
+    - redis
+  step:
+    - check: the binary exists
+      command: test -x /usr/bin/redis-server
 `)
 
 	uf, ok, err := LoadUnified(dir)
@@ -87,11 +95,11 @@ discover:
 	// --- Within ONE document: duplicate top-level name rejected. ---
 	dir2 := t.TempDir()
 	dupDoc := `redis:
-  candy:
-    base: fedora
+  description: redis box
+  from: fedora-src
 redis:
-  local:
-    candy: [redis]
+  description: redis candy
+  package: [redis]
 `
 	if err := os.WriteFile(filepath.Join(dir2, "charly.yml"), []byte(dupDoc), 0o644); err != nil {
 		t.Fatal(err)
