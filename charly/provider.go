@@ -47,7 +47,7 @@ const (
 	ClassDeployTarget ProviderClass = "deploy"
 	ClassStep         ProviderClass = "step"
 	ClassBuilder      ProviderClass = "builder"
-	ClassCommand      ProviderClass = "command"
+	ClassCommand      ProviderClass = "subcommand"
 	// ClassBuild serves the BUILD-ENGINE DISPATCH words (build:box, build:generate): a
 	// compiled-in plugin whose Invoke calls back the F10 HostBuild seam so the image-build /
 	// generate engine runs host-side in-proc (the engine is I/O-bound with unexported state +

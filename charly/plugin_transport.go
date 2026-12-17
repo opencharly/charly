@@ -55,6 +55,9 @@ type LocalTransport struct {
 	// reference so the charly#588 regression tests can drive the REAL connect path with a short
 	// bound instead of waiting out the production one (plugin_connect_deadline_test.go).
 	ReadyTimeout time.Duration
+	// Caller is the identity of the plugin this transport connects (D-PROTO-12): the plugin's
+	// host service attributes its requests to it.
+	Caller string
 }
 
 // readyTimeout is the effective readiness-READ bound: the transport's own, else pluginReadyTimeout.
@@ -88,7 +91,7 @@ func (t *LocalTransport) Connect(ctx context.Context) (*PluginUnit, io.Closer, e
 	cmd.Env = append(cmd.Env, plugin.EnvUnixSocketDir+"="+sockDir)
 	// D-PROTO-2: core serves the host service for this plugin on its own socket; the plugin dials
 	// it with transport.HostClient.
-	hostSock, stopHost, err := startHostSocket()
+	hostSock, stopHost, err := startHostSocket(t.Caller)
 	if err != nil {
 		return nil, nil, fmt.Errorf("plugin host service socket: %w", err)
 	}

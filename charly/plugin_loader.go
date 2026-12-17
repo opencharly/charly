@@ -607,7 +607,7 @@ func discoverBakedPluginWords() {
 // binary that never answers leaves the host parked forever otherwise, and this path has NO user
 // timeout above it — the whole dispatch simply never returns.
 func loadBakedPluginBinary(bin string) bool {
-	unit, closer, err := connectPluginReady(&LocalTransport{BinPath: bin}, filepath.Base(bin), bin)
+	unit, closer, err := connectPluginReady(&LocalTransport{BinPath: bin, Caller: filepath.Base(bin)}, filepath.Base(bin), bin)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: baked plugin: %v\n", err)
 		return false
@@ -989,7 +989,7 @@ func loadPluginUnit(ctx context.Context, name string, source string, srcDir stri
 	// line (#587) stays FIRST so the provenance of a connect is logged before the wait begins —
 	// including the override root whenever the seam reported one.
 	reportPluginServed(name, srcDir, bin, overrideRoot)
-	unit, closer, err := connectPluginReady(&LocalTransport{BinPath: bin}, name, source)
+	unit, closer, err := connectPluginReady(&LocalTransport{BinPath: bin, Caller: name}, name, source)
 	if err != nil {
 		return err
 	}

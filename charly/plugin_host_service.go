@@ -77,6 +77,19 @@ func coreHostServer() *hostsvc.Server {
 	return hostServerInst
 }
 
+// coreHostServerFor returns a host service whose relay runs as the calling plugin caller
+// (D-PROTO-12): the per-plugin socket for an out-of-process plugin, or the in-proc call.
+func coreHostServerFor(caller string) *hostsvc.Server {
+	return &hostsvc.Server{
+		Venues:   hostVenues(),
+		Store:    hostStateStore(),
+		ScopeFor: hostCallScope,
+		Relay: func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
+			return relayHostRow(withHostCaller(ctx, caller), row, key, payload, headerJSON)
+		},
+	}
+}
+
 // hostCallScope is the state permission of the caller: a host service answers one caller, so the
 // scope is nil until a dispatch binds one (a get/put/commit for state is then denied, D-PROTO-12).
 func hostCallScope() *statestore.Scope { return nil }
@@ -106,6 +119,9 @@ func inProcVenueContext(ctx context.Context, identity string, exec spec.DeployEx
 // in the provider registry and the row is sent to that provider's Charly service with the caller's
 // header, preserving call_id (D-PROTO-12).
 func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
+	if err := authorizeHostRow(hostCallerFrom(ctx), row, key, headerJSON, payload); err != nil {
+		return nil, err
+	}
 	parts := strings.Split(key, ":")
 	if len(parts) < 2 || len(parts) > 3 {
 		return nil, fmt.Errorf("relay: key %q is not <role>:<word>[:<parent>]", key)
@@ -173,7 +189,7 @@ func activeCharlyBinary() (string, error) {
 
 // startHostSocket serves the host service on a fresh unix socket for one out-of-process plugin
 // (D-PROTO-2). The returned stop function ends the server and removes the socket.
-func startHostSocket() (path string, stop func(), err error) {
+func startHostSocket(caller string) (path string, stop func(), err error) {
 	dir, err := os.MkdirTemp("", "charly-host-")
 	if err != nil {
 		return "", nil, err
@@ -190,7 +206,7 @@ func startHostSocket() (path string, stop func(), err error) {
 		return "", nil, err
 	}
 	srv := grpc.NewServer()
-	pb.RegisterCharlyServer(srv, coreHostServer())
+	pb.RegisterCharlyServer(srv, coreHostServerFor(caller))
 	go func() { _ = srv.Serve(lis) }()
 	stop = func() {
 		srv.Stop()
