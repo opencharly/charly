@@ -66,7 +66,12 @@ func TestPluginSocketDir_HeldUntilRemoved(t *testing.T) {
 // TestStartHostSocketInRuntimeRoot proves the per-plugin host service socket lives under the
 // runtime root with mode 0600 (D-PROTO-2).
 func TestStartHostSocketInRuntimeRoot(t *testing.T) {
-	root := t.TempDir()
+	// Keep the fixture root short enough for the platform's Unix socket address.
+	root, err := os.MkdirTemp("/tmp", "chrt-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	t.Setenv("CHARLY_RUNTIME_DIR", root)
 	path, stop, err := startHostSocket("probe")
 	if err != nil {
