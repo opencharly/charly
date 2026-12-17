@@ -19,6 +19,7 @@ import (
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
+	"github.com/opencharly/spec/storeroot"
 
 	"github.com/opencharly/charly/charly/internal/hostsvc"
 )
@@ -210,7 +211,14 @@ func activeCharlyBinary() (string, error) {
 // startHostSocket serves the host service on a fresh unix socket for one out-of-process plugin
 // (D-PROTO-2). The returned stop function ends the server and removes the socket.
 func startHostSocket(caller string) (path string, stop func(), err error) {
-	dir, err := os.MkdirTemp("", "charly-host-")
+	runtimeRoot, err := storeroot.Dir(storeroot.RootRuntime)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := os.MkdirAll(runtimeRoot, 0o700); err != nil {
+		return "", nil, fmt.Errorf("runtime root %s: %w", runtimeRoot, err)
+	}
+	dir, err := os.MkdirTemp(runtimeRoot, "charly-host-")
 	if err != nil {
 		return "", nil, err
 	}
@@ -224,6 +232,11 @@ func startHostSocket(caller string) (path string, stop func(), err error) {
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return "", nil, err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		_ = lis.Close()
+		_ = os.RemoveAll(dir)
+		return "", nil, fmt.Errorf("host socket %s: %w", path, err)
 	}
 	srv := grpc.NewServer()
 	pb.RegisterCharlyServer(srv, coreHostServerFor(caller))

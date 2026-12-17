@@ -31,7 +31,7 @@ func TestPluginClientLoggerKeepsNormalShutdownQuietAndRealWarningsVisible(t *tes
 // stale-temp sweep leaves it alone), and removed with its sockets by reapPlugins. After that a
 // later spawn gets a fresh directory instead of a removed path.
 func TestPluginSocketDir_HeldUntilRemoved(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("CHARLY_RUNTIME_DIR", t.TempDir())
 	dir, err := pluginSocketDir()
 	if err != nil {
 		t.Fatalf("pluginSocketDir: %v", err)

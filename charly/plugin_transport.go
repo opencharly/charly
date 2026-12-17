@@ -13,6 +13,7 @@ import (
 	plugin "github.com/hashicorp/go-plugin"
 
 	"github.com/opencharly/spec/proc"
+	"github.com/opencharly/spec/storeroot"
 	"github.com/opencharly/spec/transport"
 )
 
@@ -25,7 +26,7 @@ import (
 //
 // C0 ships LocalTransport (same-host subprocess) + InProcTransport (the builtin's
 // in-proc Describe channel). ExecutorTransport (deliver charly into a venue →
-// __plugin serve → ssh-`L` forward → reattach) and BridgeTransport (pod↔pod TCP +
+// serve → ssh-`L` forward → reattach) and BridgeTransport (pod↔pod TCP +
 // manual mTLS) land in the out-of-proc-on-a-bed follow-up cutover, where they are
 // proven end-to-end on a disposable bed (the RDD spikes already proved the
 // mechanism).
@@ -49,7 +50,7 @@ func (t *InProcTransport) Connect(context.Context) (*PluginUnit, io.Closer, erro
 // execs the child, so the mutual cert exchange happens).
 type LocalTransport struct {
 	BinPath string   // the plugin provider binary
-	Args    []string // serve args; default ["__plugin","serve"]
+	Args    []string // serve args; default ["serve"]
 	// ReadyTimeout bounds the readiness READ this transport performs after the go-plugin
 	// handshake (describe). Zero → pluginReadyTimeout. A field rather than a bare constant
 	// reference so the charly#588 regression tests can drive the REAL connect path with a short
@@ -71,19 +72,12 @@ func (t *LocalTransport) readyTimeout() time.Duration {
 func (t *LocalTransport) Connect(ctx context.Context) (*PluginUnit, io.Closer, error) {
 	args := t.Args
 	if len(args) == 0 {
-		args = []string{"__plugin", "serve"}
+		args = []string{"serve"}
 	}
 	cmd := exec.Command(t.BinPath, args...)
-	// Thread the host's RESOLVED readiness into the plugin via CHARLY_READINESS_* env, so its
-	// poll.ResolveReadiness reads the same bounds the host resolved. Other plugins
-	// ignore the unknown env; the vm plugin's poll-gates honor it.
-	cmd.Env = append(os.Environ(), readinessPluginEnv()...)
-	// Thread the host's own executable path so a command plugin that must shell BACK to
-	// charly (the MCP bridge fork/execs `charly __cli-model` + `charly <cmd>`) calls the
-	// SAME binary that spawned it, not whatever `charly` happens to be on PATH.
-	if exe, err := os.Executable(); err == nil {
-		cmd.Env = append(cmd.Env, "CHARLY_BIN="+exe)
-	}
+	// D-PROTO-2: the plugin starts with an empty environment; localPluginClientConfig sets
+	// SkipHostEnv so go-plugin adds only its handshake and transport variables, and core adds
+	// the socket directory and the host service socket below.
 	sockDir, err := pluginSocketDir()
 	if err != nil {
 		return nil, nil, fmt.Errorf("plugin socket directory: %w", err)
@@ -115,6 +109,7 @@ func localPluginClientConfig(cmd *exec.Cmd) *plugin.ClientConfig {
 		Cmd:              cmd,
 		AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC},
 		AutoMTLS:         true,
+		SkipHostEnv:      true,
 		Logger:           pluginClientLogger(os.Stderr),
 		// A plugin's own stdout/stderr go to charly's, i.e. to the user's terminal.
 		//
@@ -289,7 +284,14 @@ func pluginSocketDir() (string, error) {
 	if pluginSockets.dir != "" {
 		return pluginSockets.dir, nil
 	}
-	dir, release, err := proc.MkdirTempHeld("", "charly-plugin-sock-")
+	runtimeRoot, err := storeroot.Dir(storeroot.RootRuntime)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(runtimeRoot, 0o700); err != nil {
+		return "", fmt.Errorf("runtime root %s: %w", runtimeRoot, err)
+	}
+	dir, release, err := proc.MkdirTempHeld(runtimeRoot, "charly-plugin-sock-")
 	if err != nil {
 		return "", err
 	}

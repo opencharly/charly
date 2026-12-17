@@ -10,16 +10,15 @@ import (
 
 // The host/guest executors (spec/exec) resolve their wait bounds through
 // poll.ReadinessProvider. Point it at loadedReadiness so every executor reads the same resolved
-// bounds this process threads to its plugins.
+// bounds this process uses.
 func init() {
 	poll.ReadinessProvider = loadedReadiness
 }
 
 // readiness_config.go — charly core's readiness ENTRY. The resolver AND the CHARLY_READINESS_*
-// field table live ONCE in poll (ResolveReadiness + the PluginEnv emitter), shared with the
-// out-of-process plugins. The bounds come from the CHARLY_READINESS_* environment over the named
-// fallbacks: no document carries readiness bounds (DESIGN D-DEF-1/D-DEF-2 admit no document
-// `defaults:` block), so the resolver is handed no configuration block.
+// field table live ONCE in poll (ResolveReadiness). The bounds come from the CHARLY_READINESS_*
+// environment over the named fallbacks: no document carries readiness bounds (DESIGN D-DEF-1 /
+// D-DEF-2 admit no document `defaults:` block), so the resolver is handed no configuration block.
 
 var (
 	readinessOnce   sync.Once
@@ -37,12 +36,4 @@ func loadedReadiness() poll.ResolvedReadiness {
 		readinessCached = rr
 	})
 	return readinessCached
-}
-
-// readinessPluginEnv emits the host's RESOLVED readiness as CHARLY_READINESS_* env entries, for
-// threading into an out-of-process plugin's spawn env (LocalTransport.Connect) — the plugin's own
-// poll.ResolveReadiness re-reads them. The emitter (poll.ResolvedReadiness.PluginEnv) lives in poll,
-// beside the resolver.
-func readinessPluginEnv() []string {
-	return loadedReadiness().PluginEnv()
 }
