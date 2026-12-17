@@ -527,6 +527,7 @@ func LoadUnified(dir string) (*spec.UnifiedFile, bool, error) {
 	uf, present, err := requireProjectLoader().LoadUnified(dir, hostLoaderExecutor{})
 	if err == nil && present && uf != nil && digest != "" {
 		recordProjectNodes(digest, projectNodeIdentities(uf))
+		recordProjectDeployKinds(digest, projectDeployKinds(uf))
 	}
 	return uf, present, err
 }

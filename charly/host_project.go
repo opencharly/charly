@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+
+	"github.com/opencharly/spec/spec"
 )
 
 // host_project.go — the project identity a core-initiated call carries in its call header
@@ -42,4 +44,35 @@ func currentProjectDigest() string {
 		return projectDigestForDir(wd)
 	}
 	return ""
+}
+
+// projectDeployKinds maps each deployment identity to its kind word (the node's target, else
+// its kind field) across the project and its namespaces.
+func projectDeployKinds(uf *spec.UnifiedFile) map[string]string {
+	out := map[string]string{}
+	seen := map[*spec.UnifiedFile]bool{}
+	var walk func(prefix string, u *spec.UnifiedFile)
+	walk = func(prefix string, u *spec.UnifiedFile) {
+		if u == nil || seen[u] {
+			return
+		}
+		seen[u] = true
+		for name, node := range u.Deploy {
+			kind := node.Target
+			if kind == "" {
+				kind = node.Kind
+			}
+			if kind != "" {
+				out[prefix+name] = kind
+				if prefix != "" {
+					out[name] = kind
+				}
+			}
+		}
+		for ns, child := range u.Namespaces {
+			walk(prefix+ns+".", child)
+		}
+	}
+	walk("", uf)
+	return out
 }

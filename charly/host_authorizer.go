@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/statestore"
 )
 
 // host_authorizer.go — D-ROLE-7's closed permission list for a request a plugin sends to its host
@@ -37,10 +38,13 @@ func hostCallerFrom(ctx context.Context) string {
 // candy lists under need:/use:, and the node identities of each loaded project (keyed by the
 // project digest carried in call headers).
 var (
-	hostAuthMu          sync.RWMutex
-	hostCallerAPIs      = map[string]map[string]bool{} // caller identity -> api words
-	hostProjectNodes    = map[string]map[string]bool{} // project digest -> node identities
-	activeProjectDigest string
+	hostAuthMu            sync.RWMutex
+	hostCallerAPIs        = map[string]map[string]bool{}   // caller identity -> api words
+	hostCallerCaps        = map[string]map[string]bool{}   // caller identity -> provided capabilities
+	hostCallerPlugins     = map[string]string{}            // caller identity -> logical plugin (candy) name
+	hostProjectNodes      = map[string]map[string]bool{}   // project digest -> node identities
+	hostProjectDeployKind = map[string]map[string]string{} // project digest -> deployment identity -> kind word
+	activeProjectDigest   string
 )
 
 // recordPluginCandyAPIs records the api words a plugin candy lists under need: or use: for every
@@ -69,18 +73,24 @@ func recordPluginCandyAPIs(name string, candy spec.CandyReader) {
 		}
 	}
 	keys := []string{name}
+	caps := map[string]bool{}
 	for _, capability := range candy.GetPluginProviders() {
+		caps[capability] = true
 		class, word, parent, ok := splitCapability(capability)
 		if !ok {
 			continue
 		}
-		keys = append(keys, providerKey(class, word, parent))
+		key := providerKey(class, word, parent)
+		keys = append(keys, key)
+		caps[key] = true
 	}
 	hostAuthMu.Lock()
 	defer hostAuthMu.Unlock()
 	for _, key := range keys {
 		if key != "" {
 			hostCallerAPIs[key] = apis
+			hostCallerCaps[key] = caps
+			hostCallerPlugins[key] = name
 		}
 	}
 }
@@ -101,6 +111,56 @@ func recordProjectNodes(project string, nodes map[string]bool) {
 	hostAuthMu.Lock()
 	defer hostAuthMu.Unlock()
 	hostProjectNodes[project] = nodes
+}
+
+// recordProjectDeployKinds registers each deployment identity's kind word (its target) for a
+// loaded project, keyed by the project digest (D-PROTO-12, DESIGN §4.6).
+func recordProjectDeployKinds(project string, kinds map[string]string) {
+	if project == "" {
+		return
+	}
+	hostAuthMu.Lock()
+	defer hostAuthMu.Unlock()
+	hostProjectDeployKind[project] = kinds
+}
+
+// hostCallerProvides reports whether caller's plugin candy provides capability.
+func hostCallerProvides(caller, capability string) bool {
+	hostAuthMu.RLock()
+	defer hostAuthMu.RUnlock()
+	return hostCallerCaps[caller][capability]
+}
+
+// hostCallerPluginName is the logical plugin (candy) name behind a caller identity.
+func hostCallerPluginName(caller string) string {
+	hostAuthMu.RLock()
+	defer hostAuthMu.RUnlock()
+	return hostCallerPlugins[caller]
+}
+
+// hostCallScope derives the state scope of a plugin-originated host call (D-PROTO-12): the
+// caller may read, write and commit the state of exactly the deployments whose kind its plugin
+// owns (a kind:<word> capability matching the deployment's kind) in the active project.
+func hostCallScope(caller string, ctx context.Context) *statestore.Scope {
+	if caller == "" {
+		caller = hostCallerFrom(ctx)
+	}
+	if caller == "" {
+		return nil
+	}
+	project := currentProjectDigest()
+	if project == "" {
+		return nil
+	}
+	return &statestore.Scope{
+		OwnsKind: func(identity spec.Ref) bool {
+			hostAuthMu.RLock()
+			kind := hostProjectDeployKind[project][string(identity)]
+			hostAuthMu.RUnlock()
+			return kind != "" && hostCallerProvides(caller, "kind:"+kind)
+		},
+		RecordPlugin: hostCallerPluginName(caller),
+	}
 }
 
 // hostNodeInCallProject reports whether node is in the call's project (D-ROLE-7: "a kind method of

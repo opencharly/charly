@@ -74,7 +74,7 @@ func coreHostServer() *hostsvc.Server {
 		hostServerInst = &hostsvc.Server{
 			Venues:    hostVenues(),
 			Store:     hostStateStore(),
-			ScopeFor:  hostCallScope,
+			ScopeFor:  func(ctx context.Context) *statestore.Scope { return hostCallScope(hostCallerFrom(ctx), ctx) },
 			Relay:     relayHostRow,
 			OnProject: hostProjectRow,
 			OnReport:  hostReportRow,
@@ -90,7 +90,7 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 	return &hostsvc.Server{
 		Venues:   hostVenues(),
 		Store:    hostStateStore(),
-		ScopeFor: hostCallScope,
+		ScopeFor: func(ctx context.Context) *statestore.Scope { return hostCallScope(caller, ctx) },
 		Relay: func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 			return relayHostRow(withHostCaller(ctx, caller), row, key, payload, headerJSON)
 		},
@@ -99,10 +99,6 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnAudit:   hostAuditRow,
 	}
 }
-
-// hostCallScope is the state permission of the caller: a host service answers one caller, so the
-// scope is nil until a dispatch binds one (a get/put/commit for state is then denied, D-PROTO-12).
-func hostCallScope() *statestore.Scope { return nil }
 
 // inProcPluginContext returns ctx carrying an in-proc host executor whose calls run as identity:
 // the host rows a compiled-in plugin reaches through sdk.ExecutorForInvoke.

@@ -157,7 +157,7 @@ func TestGetDeniesWithoutOwnership(t *testing.T) {
 	}
 	s := &Server{
 		Store: store,
-		ScopeFor: func() *statestore.Scope {
+		ScopeFor: func(context.Context) *statestore.Scope {
 			return &statestore.Scope{OwnsKind: func(spec.Ref) bool { return false }}
 		},
 	}

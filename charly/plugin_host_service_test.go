@@ -7,7 +7,13 @@ import (
 	"testing"
 
 	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/statestore"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/opencharly/charly/charly/internal/hostsvc"
 )
 
 // relayFakeClient answers the `resolve` row and records the header it received.
@@ -59,5 +65,71 @@ func TestRelayHostRowAuthorizesAndForwards(t *testing.T) {
 	}
 	if string(fc.gotHeader) != string(header) {
 		t.Fatalf("owner got header %s, want the caller's header %s", fc.gotHeader, header)
+	}
+}
+
+// TestHostCallScopeOwnsDeploymentKind drives the real ScopeFor wiring over statestore: the plugin
+// whose candy provides the deployment's kind can get/put/commit its state, while another plugin
+// is answered PermissionDenied (D-PROTO-12, DESIGN §4.6).
+func TestHostCallScopeOwnsDeploymentKind(t *testing.T) {
+	oldDigest := currentProjectDigest()
+	t.Cleanup(func() {
+		setActiveProjectDigest(oldDigest)
+		hostAuthMu.Lock()
+		delete(hostCallerAPIs, "plugin-substrate")
+		delete(hostCallerCaps, "plugin-substrate")
+		delete(hostCallerAPIs, "plugin-other")
+		delete(hostCallerCaps, "plugin-other")
+		delete(hostProjectDeployKind, "scope-proj")
+		hostAuthMu.Unlock()
+	})
+	setActiveProjectDigest("scope-proj")
+	recordProjectDeployKinds("scope-proj", map[string]string{"app": "pod"})
+	recordPluginCandyAPIs("plugin-substrate", testCandy("substrate",
+		spec.CandyModel{}, spec.CandyView{IsPlugin: true, PluginProviders: []string{"kind:pod"}}))
+	recordPluginCandyAPIs("plugin-other", testCandy("other",
+		spec.CandyModel{}, spec.CandyView{IsPlugin: true, PluginProviders: []string{"kind:vm"}}))
+
+	st, err := statestore.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("statestore.Open: %v", err)
+	}
+	newServer := func(caller string) *hostsvc.Server {
+		return &hostsvc.Server{
+			Store:    st,
+			ScopeFor: func(ctx context.Context) *statestore.Scope { return hostCallScope(caller, ctx) },
+		}
+	}
+	key := spec.StateKey{Identity: "app", Name: "binding"}
+	value := spec.Opaque{"phase": "ready"}
+	putBody, _ := json.Marshal(spec.PutInputWire{State: &value, Key: key})
+	getBody, _ := json.Marshal(spec.StoreKeyWire{State: &key})
+
+	// The owning plugin can put, get and commit its deployment's state.
+	owner := newServer("plugin-substrate")
+	if out, err := owner.Put(context.Background(), &pb.PutInput{Put: putBody}); err != nil || len(out.GetErrorJson()) != 0 {
+		t.Fatalf("owner put: out=%+v err=%v", out, err)
+	}
+	if out, err := owner.Get(context.Background(), &pb.GetInput{Get: getBody}); err != nil || len(out.GetErrorJson()) != 0 {
+		t.Fatalf("owner get: out=%+v err=%v", out, err)
+	}
+	rev, err := st.Revision("app")
+	if err != nil {
+		t.Fatalf("revision: %v", err)
+	}
+	commitBody, _ := json.Marshal(spec.StateCommitInput{Identity: "app", Revision: rev, Record: []spec.StateRecord{}})
+	if out, err := owner.Commit(context.Background(), &pb.CommitInput{Commit: commitBody}); err != nil || len(out.GetErrorJson()) != 0 {
+		t.Fatalf("owner commit: out=%+v err=%v", out, err)
+	}
+
+	// Another plugin that does not own kind:pod is denied on all three rows.
+	other := newServer("plugin-other")
+	_, gerr := other.Get(context.Background(), &pb.GetInput{Get: getBody})
+	_, perr := other.Put(context.Background(), &pb.PutInput{Put: putBody})
+	_, cerr := other.Commit(context.Background(), &pb.CommitInput{Commit: commitBody})
+	for name, e := range map[string]error{"get": gerr, "put": perr, "commit": cerr} {
+		if status.Code(e) != codes.PermissionDenied {
+			t.Errorf("other %s: err=%v, want PermissionDenied", name, e)
+		}
 	}
 }
