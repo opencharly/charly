@@ -60,18 +60,8 @@ var builtinProviderInstances = []Provider{
 	// deploy targets (ClassDeployTarget) — ALL self-register from their dedicated
 	// plugin_deploy_<name>.go files (the externalizable dedicated-provider pattern):
 	// local, pod, vm, kubernetes.
-	// steps (ClassStep) — there is no in-proc StepProvider: the ExternalPlugin kind's EmitOCI
-	// dispatch is served by the compiled-in class:step plugin. EVERY builtin step kind's BUILD-emit
-	// dispatch DECISION
-	// lives in the compiled-in class:step plugin candy/plugin-installstep's "oci-dispatch" word,
-	// routed by pluginEmitStepWords for 12 kinds (the PURE file/shell-hook/shell-snippet/
-	// service-packaged/service-custom/repo-change/apk-install plus reboot — apk-install & reboot are
-	// no-op-emit, Emits=false — format their fragment directly from the step VIEW; the HOST-COUPLED
-	// SystemPackages, Builder, LocalPkgInstall and Op render directly
-	// against the plugin's OWN "resolved-project"-built deploykit.Generator, no host round-trip)
-	// and by an unconditional Go-level type-switch arm for the 13th kind (ExternalPlugin —
-	// dispatched to its class:verb provider via InvokeProvider, no registry entry needed). Their
-	// deploy leg runs in the plugin over the host rows.
+	// steps (ClassStep) — the host has no in-proc StepProvider: step plugins connect from the
+	// project and serve their own rows.
 	// builders (ClassBuilder) — the four detection-builders (aur/pixi/cargo/npm) are EXTERNAL
 	// out-of-process plugin candies (candy/plugin-builder-<word>): their build-time multi-stage
 	// is resolved by the plugin's ops.OpResolve leg (C10, kit.BuilderResolve, spliced by

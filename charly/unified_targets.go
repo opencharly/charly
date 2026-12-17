@@ -255,9 +255,8 @@ func (t *pluginDeployTarget) Add(ctx context.Context, dctx *spec.DeployContext, 
 	// opts.ParentExec/ParentNode before the ctx is threaded (unbroken, in-proc) all the way to
 	// candy/plugin-deploy-pod's HostBuild("overlay",...) call. Before this fix, NOTHING in
 	// production ever seeded overlayBuildInputs — only build_overlay_test.go hand-constructed it —
-	// so a pod deploy's add_candy: overlay build always saw an EMPTY plan list
-	// (hostBuildOverlay's collectOverlayCandies(plans) returned []), silently baking NOTHING from
-	// the extra candies into the image. Every pod substrate reaches this seam (harmless for
+	// so a pod deploy's add_candy: overlay build always saw an EMPTY plan list, silently baking
+	// NOTHING from the extra candies into the image. Every pod substrate reaches this seam (harmless for
 	// non-pod targets: `.live` is read only by the "overlay" HostBuild, which only
 	// candy/plugin-deploy-pod's podPrepareVenue ever calls).
 	ctx = withOverlayBuildInputs(ctx, &overlayBuildInputs{plans: plans, parentExec: opts.ParentExec, parentNode: opts.ParentNode})

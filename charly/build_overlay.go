@@ -4,9 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/opencharly/spec/container"
 	specexec "github.com/opencharly/spec/exec"
@@ -34,29 +32,16 @@ import (
 //
 // What GENUINELY remains host-only here: re-attaching the LIVE plans + parent venue that
 // ride the ctx (overlayBuildInputs, set by the host's own PrepareVenue dispatch, never serialized —
-// a live spec.DeployExecutor cannot cross the wire, one of the three reverse-channel legs) — plus a
-// minimal buildEngineContext for the "oci-emit-step" step-emitter
-// (charly/step_emit_hostbuild.go's stepEmitOCIEmitStep → dispatchOCIStep), which reads ONLY
-// build.Box.Name (env.Image) and build.Generator.DevLocalPkg/ExtraCandyRefs (env.DevLocalPkg/
-// ExtraCandyRefs — the latter widens candy/plugin-installstep's OWN independent envelope re-fetch
-// for the SAME overlay candies). build.DistroCfg is nil on the overlay path: the step-emit words
-// that care about distro/format read their OWN candy-side envelope's box.DistroDef (derived from
-// the box's wire-carried .Distro tag — the base-distro render is plugin-side via
-// dg.Boxes[env.Image].DistroDef in candy/plugin-installstep's emitSystemPackages, K5-A/C1.2), NOT
-// this host struct; nothing on the step-emit path reads a base distro, so no host resolve of it
-// exists (dispatchOCIStep never touches DistroCfg). nil is the correct — and the safe — value:
-// the alternative is to fall back to the user's host's own distro, which is the cross-distro
-// bug itself. The deploy compile uses the plugin's own twin
-// candy/plugin-fleet/dispatch.go detectHostContext.
+// a live spec.DeployExecutor cannot cross the wire, one of the three reverse-channel legs) — and
+// returning the base image ref, the serialized plans, the parent volumes and the CalVer to the
+// caller.
 //
 // The candy (plugin-deploy-pod podPrepareVenue) calls this shrunk seam via HostBuild("overlay")
 // FIRST (to learn reply.Plans, needed to compute the overlay candy set), THEN makes its own
 // render-prepped resolve call, constructs its deploykit.Generator via the shared
 // deploykit.NewRenderGeneratorFromProject (unchanged, #67/P11c), resolves + injects the overlay
 // candies' secrets plugin-side, renders the overlay Containerfile in its own code, and runs
-// podman build + the alias tag via the served executor. The per-step Containerfile fragments are
-// rendered HOST-SIDE via the generic "step-emit" host-builder (HostBuild("step-emit",
-// "oci-emit-step") → stepEmitOCIEmitStep → dispatchOCIStep), unchanged by this cutover.
+// podman build + the alias tag via the served executor.
 
 // overlayBuilderKind is the F10 hostBuilders key for the pod-overlay build — a generic action noun,
 // the pod-substrate sibling of "image"/"containerfiles"/"plugin-binary"/"cli". Deliberately NOT a
@@ -94,9 +79,8 @@ func overlayBuildInputsFrom(ctx context.Context) *overlayBuildInputs {
 // InvokeProvider("build","generate",sdk.OpResolve,...) BEFORE calling this seam. What remains: the
 // base image ref + tag, the base-image metadata a live podman executor must read (BaseUser/
 // BaseSecurity/BaseRegistry), and re-attaching the live plans + parent venue from ctx
-// (overlayBuildInputs, set host-side by PrepareVenue's own dispatch, never serialized) — plus a
-// minimal buildEngineContext for the "oci-emit-step" step-emitter (see this file's header for the
-// exact fields it still needs and why). A build FAILURE rides OverlayBuildReply.Error.
+// (overlayBuildInputs, set host-side by PrepareVenue's own dispatch, never serialized). A build
+// FAILURE rides OverlayBuildReply.Error.
 // isQualifiedRef reports whether an image reference is already fully qualified — it names
 // a registry or repository path, and/or carries a tag — as opposed to a bare box/short
 // name. It is a PURE shape test: it looks nothing up and fetches nothing, so it is safe
@@ -205,8 +189,7 @@ func hostBuildOverlay(ctx context.Context, req spec.OverlayBuildRequest, _ build
 
 	// BaseImage must name the IMAGE the build produced, not the box ADDRESS: a namespaced box
 	// is named by its LEAF under the box/namespace registry, so concatenating the box name with
-	// the tag hands the engine a short name it cannot resolve (charly#968). `base` itself stays
-	// the box name for collectOverlayCandies and ResolvedBox.Name below.
+	// the tag hands the engine a short name it cannot resolve (charly#968).
 	registry, imageName := "", base
 	if !isQualifiedRef(base) {
 		cfg, lerr := LoadConfig(dir)
@@ -219,14 +202,6 @@ func hostBuildOverlay(ctx context.Context, req spec.OverlayBuildRequest, _ build
 			return spec.OverlayBuildReply{}, ierr
 		}
 	}
-
-	// The overlay candy set (add_candy: refs) — threaded into the buildEngineContext below so the
-	// class:step opEmit's BuildEnv.ExtraCandyRefs widens candy/plugin-installstep's OWN independent
-	// envelope re-fetch the SAME way (dispatchOCIStep, charly/oci_step_emit.go) — this is the ONLY
-	// consumer of ExtraCandyRefs on this path now; the remote-candy STAGING itself already ran as
-	// part of the candy's OWN InvokeProvider("build","generate",...) resolve (runHostFSPrep's
-	// createRemoteCandyCopies, K3 host-prep move) before this seam is ever reached.
-	overlayCandies := collectOverlayCandies(plans, base)
 
 	baseRef, berr := overlayBaseRef(registry, imageName, tag, func(short string) (string, error) {
 		return container.ResolveNewestLocalCalVer(hostEngineBinary(), short)
@@ -259,28 +234,6 @@ func hostBuildOverlay(ctx context.Context, req spec.OverlayBuildRequest, _ build
 		}
 		plansView = append(plansView, spec.WireView(p))
 	}
-
-	// Cache the overlay buildEngineContext for the "oci-emit-step" step-emitter. The candy's
-	// deploykit.OCITarget.EmitStepOp seam calls HostBuild("step-emit", {Word:"oci-emit-step",
-	// Payload: OCIEmitStepParams{Dir, StepView, PlanView}, Distros}) per step; the emitter looks up
-	// this cache by Dir + calls dispatchOCIStep, which reads ONLY build.Box.Name (env.Image) and
-	// build.Generator.DevLocalPkg/ExtraCandyRefs (env.DevLocalPkg/ExtraCandyRefs — the RCA'd fix
-	// that widens candy/plugin-installstep's own independent envelope re-fetch for these SAME
-	// overlay candies) — traced in full in charly/oci_step_emit.go's dispatchOCIStep. Neither field
-	// needs the deleted NewGenerator's full resolve: Box is a bare Name-only synthetic (its OTHER
-	// fields are unread on this path), Generator is a bare literal carrying just the two scalars
-	// dispatchOCIStep reads. ImageBuildDir/ContextRelPrefix = the overlay build dir (relative to
-	// the project root, so emitWrite's inline COPY prefix resolves, matching the full build's
-	// contextRelPrefix = buildDir convention).
-	overlayBuildDir := filepath.Join(".build", "overlay-"+deployName)
-	build := buildEngineContext{
-		DistroCfg:        spec.WrapDistroDef(nil),
-		Generator:        &Generator{ExtraCandyRefs: overlayCandies},
-		Box:              &spec.ResolvedBox{Name: base},
-		ImageBuildDir:    overlayBuildDir,
-		ContextRelPrefix: overlayBuildDir,
-	}
-	storeOverlayBuildContext(dir, &build)
 
 	return spec.OverlayBuildReply{
 		BaseImage:     baseRef,
@@ -335,69 +288,3 @@ var _ = func() bool {
 	registerHostBuilder(overlayBuilderKind, typedHostBuilder(overlayBuilderKind, hostBuildOverlay))
 	return true
 }()
-
-// overlayBuildContextCache holds the live overlay buildEngineContext per project dir for the
-// "step-emit" host-builder's "oci-emit-step" emitter (P11c). Populated by hostBuildOverlay's
-// prep (the overlay core *Generator + Box/ImageBuildDir/ContextRelPrefix, constructed with the
-// deploy's add_candy refs as ExtraCandyRefs; DistroCfg is nil on the overlay path — see this
-// file's header); read by the "oci-emit-step" step-emitter when an OUT-OF-PROCESS caller
-// (candy/plugin-deploy-pod) invokes HostBuild("step-emit", {Word:"oci-emit-step", …}) — the live
-// buildEngineContext cannot cross the wire, so the candy passes only the Dir key + the host looks
-// up the cached context. One entry per dir per process. (Only the pod-overlay's own context cache
-// lives here: every render seam peer-dispatches, so no host callback reads a Generator and there
-// is no per-dir Generator cache to mirror); this cache holds the buildEngineContext the step-emit
-// emitter needs
-// (Box/ImageBuildDir/ContextRelPrefix alongside the Generator — dispatchOCIStep reads only
-// build.Box.Name + build.Generator.DevLocalPkg/ExtraCandyRefs, never DistroCfg).
-var overlayBuildContextCache sync.Map
-
-// storeOverlayBuildContext caches the overlay buildEngineContext for dir (the "oci-emit-step"
-// emitter reads it). A no-op for an empty dir / nil build (defensive).
-func storeOverlayBuildContext(dir string, build *buildEngineContext) {
-	if dir == "" || build == nil {
-		return
-	}
-	overlayBuildContextCache.Store(dir, build)
-}
-
-// loadOverlayBuildContext returns the cached overlay buildEngineContext for dir, or nil when absent.
-func loadOverlayBuildContext(dir string) *buildEngineContext {
-	if dir == "" {
-		return nil
-	}
-	v, ok := overlayBuildContextCache.Load(dir)
-	if !ok {
-		return nil
-	}
-	return v.(*buildEngineContext)
-}
-
-// collectOverlayCandies returns the set of candy names declared as add_candy in any plan's meta.
-// Union all plans' AddCandies slices. Pure (no core state); the candy keeps its own copy because
-// it cannot import charly core (R3 — cross-module reuse is fine; the two modules cannot import
-// each other). Used by the overlay prep (hostBuildOverlay) to scope the Generator's ExtraCandyRefs
-// + to read each overlay candy's Security() core-side.
-//
-// Each ref is tagged with `box` — the box this overlay builds — via spec.ScopedExtraCandyRefs, the
-// ONE constructor for "where do my extra refs belong". These add_candy refs ARE part of that box's
-// composition (spec/resolve_opts.go's BoxScope doc), so the arbiter may legitimately report a
-// within-box disagreement about them; tagging them with a CONSTANT instead collapsed every deploy
-// in the project into one bogus scope (#739, ~724 false conflicts).
-func collectOverlayCandies(plans []*spec.InstallPlan, box string) []spec.ExtraCandyRef {
-	seen := make(map[string]bool)
-	var out []spec.ExtraCandyRef
-	for _, p := range plans {
-		for _, n := range p.AddCandies {
-			if !seen[n] {
-				seen[n] = true
-				out = append(out, spec.ScopedExtraCandyRefs(spec.BoxScope(box), n)...)
-			}
-		}
-	}
-	return out
-}
-
-// There is no standalone `podman inspect --format` registry-label read here:
-// candy/plugin-deploy-pod's podPrepareVenue reads the registry label plugin-side as part of the
-// SAME ExtractMetadata call it makes for User/Security — no second host round-trip, no separate
-// inspect invocation.
