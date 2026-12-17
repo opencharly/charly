@@ -146,6 +146,9 @@ func invokeRow(ctx context.Context, client pb.CharlyClient, class ProviderClass,
 		opResolveEndpoint, opResolveGraphicsEndpoint, opResolveImageLabel, opDrainEndpointCleanups:
 		return nil, fmt.Errorf("%s %s: operation %q has no row in the method table (DESIGN §4.2)", "charly", key, op)
 	}
+	if op == opRun && class != ClassCommand {
+		return nil, fmt.Errorf("charly %s: the run row belongs to a subcommand; %s:%s has no run method", key, class, word)
+	}
 	if class == ClassKind && (rowName == opResolve || rowName == opValidate || rowName == "status" || rowName == "venue") {
 		payload, err = nodeInput(identity, word, params)
 		if err != nil {
