@@ -24,8 +24,7 @@ import (
 // inherits charly's terminal stdio/TTY natively (the whole point of the fork/exec seam).
 type externalCommandDispatch struct {
 	word string // the command word: keys the binary resolve
-	// parent is the command this one NESTS under (CommandParent(), e.g. "box" for `charly box
-	// feature`), or "" for a top-level command. Load-bearing at dispatch, not decoration: the
+	// parent is the command this one NESTS under (CommandParent()), or "" for a top-level command. Load-bearing at dispatch, not decoration: the
 	// registry parks a nested command whose word COLLIDES with a top-level one at
 	// "command:<word>:<parent>", so resolving by the plain word alone hands a nested invocation
 	// the top-level capability instead (see Registry.resolveCommand).
@@ -117,8 +116,9 @@ func collectExternalCommandPlugins() (topLevel kong.Plugins, nestedByParent map[
 }
 
 // NestedCommandProvider is an optional refinement of a ClassCommand Provider: it nests its
-// command UNDER an existing parent command (e.g. `check`) rather than at the CLI root. The
-// parent command must embed kong.Plugins for the dynamic subcommand to attach.
+// command UNDER an existing parent command rather than at the CLI root. The parent command must
+// embed kong.Plugins for the dynamic subcommand to attach; no core command does, so the interface
+// has no consumer and is retired by opencharly/charly#1725.
 type NestedCommandProvider interface {
 	Provider
 	CommandParent() string
