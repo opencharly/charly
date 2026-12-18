@@ -40,20 +40,18 @@ import (
 )
 
 // kongGrammarTrees are the directories, relative to the repo root, that hold
-// this repo's Kong grammar structs. The candy de-submodule cutover (Phase 4) deleted the
-// in-repo candy/ dirs — the compiled-in plugin grammars now resolve from the STANDALONE
-// plugin modules (proxy-pinned in charly/go.mod), so this gate walks the charly tree AND
-// every resolved plugin module dir in the go module cache.
+// this repo's Kong grammar structs. The compiled-in plugin grammars live in the standalone
+// plugin modules (proxy-pinned in charly/go.mod); this gate walks the charly tree AND the
+// module dir `go list -m` resolves for each compiled-in plugin.
 var kongGrammarTrees = []string{"charly"}
 
 // scanFloor guards against a VACUOUS pass. If the walk finds fewer than this
 // many `name:`-tagged fields, it did not read the tree it reports on — a moved
 // directory or a broken path would otherwise show up as a green test. It is calibrated to
-// the surface the walk reads deterministically: the charly tree holds 11 such fields and
-// the compiled-in plugin modules at their pinned versions hold none (measured: `go list -m`
-// resolves 11 plugin module dirs, all without a `name:` tag). It was 250 while the grammars
-// lived in the in-repo candy/ dirs and, after the cutover, was met only by the older plugin
-// versions a long-lived module cache keeps — so a runner with a cold cache failed it.
+// the surface the walk reads on every runner: the charly tree holds 11 such fields and
+// the compiled-in plugin modules at their pinned versions hold none (`go list -m` resolves
+// 11 plugin module dirs, all without a `name:` tag). Older plugin versions that a module
+// cache may also hold are not read, so the result never depends on cache contents.
 const scanFloor = 8
 
 func TestKongFlagTags_NoIgnoredLongTagSurvives(t *testing.T) {
@@ -189,9 +187,9 @@ func kongFlagName(field string) string {
 // pluginModuleGrammarTrees returns the on-disk dirs of the compiled-in plugin modules, resolved
 // by the Go tool itself (`go list -m`, run in this module): the tool honours GOMODCACHE, GOFLAGS
 // and a go.work file, and `go mod download` fetches a module the runner's cache does not hold yet,
-// so the result never depends on what an earlier step happened to leave in the cache. The candy
-// de-submodule cutover (Phase 4) moved the plugin grammars out of the in-repo candy/ dirs; an
-// inert `long:` tag in a compiled-in plugin's Kong grammar still fails the gate.
+// so the result never depends on what an earlier step left in the cache. The plugin grammars live
+// in the standalone plugin modules; an inert `long:` tag in a compiled-in plugin's Kong grammar
+// fails the gate.
 func pluginModuleGrammarTrees(t *testing.T) []string {
 	t.Helper()
 	const pluginPrefix = "github.com/opencharly/plugin-"
