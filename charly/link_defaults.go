@@ -642,8 +642,11 @@ func nodeOriginName(body map[string]any, idx defaultsIndex, self string) string 
 // originDefaultSteps returns the origin steps of name in least-specific-first order: for a box,
 // its base box's chain, then the defaults of the candies it composes (in composition order, so a
 // later candy is nearer), then its own `default:` (DESIGN §14.5: the box's own default is more
-// specific than its candies). A non-box origin (a same-kind `from:` template) contributes no step
-// here — the loader's instance-inheritance path already merges its fields.
+// specific than its candies). A deployment origin that makes the node an instance (D-DEP-9: a
+// `pod` or `vm` naming a `pod` or `vm`, a `kubernetes` naming a `kubernetes`) contributes the
+// source's own origin chain and then its body; any other non-box origin contributes no step.
+// instanceKind is the kind of the node being resolved, and is empty when the origin is reached
+// through a box's base chain.
 func originDefaultSteps(name, instanceKind string, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) ([]any, error) {
 	if depth > maxDefaultChainDepth {
 		return nil, nil
