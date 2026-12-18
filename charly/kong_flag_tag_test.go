@@ -14,13 +14,14 @@ package main
 // --from-in. `charly config --volume` and `charly secrets gpg setup
 // --skip-secret-service` were documented and broken the same way.
 //
-// The whole tree was converted to `name:` in one cutover. This gate keeps it
-// converted: any `long:` key in any struct tag under charly/ or candy/ fails,
-// with the file:line and the flag Kong would ACTUALLY have shipped, so the
-// author sees the divergence rather than discovering it from a bug report.
+// This gate keeps every flag on `name:`: any `long:` key in any struct tag under
+// charly/ or in a compiled-in plugin module fails, with the file:line and the flag
+// Kong would ACTUALLY ship, so the author sees the divergence rather than
+// discovering it from a bug report.
 //
-// Scope is this repo's own Go trees (charly/ + candy/). The submodules carry no
-// Kong grammar; a tag added there is that repo's gate to add.
+// Scope is this repo's own Go tree (charly/) plus the module dir each compiled-in
+// plugin resolves to. The submodules carry no Kong grammar; a tag added there is that
+// repo's gate to add.
 
 import (
 	"go/ast"
@@ -31,6 +32,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -39,16 +41,19 @@ import (
 )
 
 // kongGrammarTrees are the directories, relative to the repo root, that hold
-// this repo's Kong grammar structs. The candy de-submodule cutover (Phase 4) deleted the
-// in-repo candy/ dirs — the compiled-in plugin grammars now resolve from the STANDALONE
-// plugin modules (proxy-pinned in charly/go.mod), so this gate walks the charly tree AND
-// every resolved plugin module dir in the go module cache.
+// this repo's Kong grammar structs. The compiled-in plugin grammars live in the standalone
+// plugin modules (proxy-pinned in charly/go.mod); this gate walks the charly tree AND the
+// module dir `go list -m` resolves for each compiled-in plugin.
 var kongGrammarTrees = []string{"charly"}
 
 // scanFloor guards against a VACUOUS pass. If the walk finds fewer than this
 // many `name:`-tagged fields, it did not read the tree it reports on — a moved
-// directory or a broken path would otherwise show up as a green test.
-const scanFloor = 250
+// directory or a broken path would otherwise show up as a green test. It is calibrated to
+// the surface the walk reads on every runner: the charly tree holds 11 such fields and
+// the compiled-in plugin modules at their pinned versions hold none (`go list -m` resolves
+// 11 plugin module dirs, all without a `name:` tag). Older plugin versions that a module
+// cache may also hold are not read, so the result never depends on cache contents.
+const scanFloor = 8
 
 func TestKongFlagTags_NoIgnoredLongTagSurvives(t *testing.T) {
 	root, err := filepath.Abs("..")
@@ -62,13 +67,13 @@ func TestKongFlagTags_NoIgnoredLongTagSurvives(t *testing.T) {
 	var offenders []string
 	nameTags, filesScanned := 0, 0
 
-	// Phase 4: the compiled-in plugin grammars live in the standalone plugin modules, resolved
-	// through the Go module cache (proxy-pinned in charly/go.mod). Walk every cache dir whose
-	// module path is github.com/opencharly/plugin-<name>/candy/plugin-<name>.
-	pluginTrees := pluginModuleGrammarTrees()
+	// The compiled-in plugin grammars live in the standalone plugin modules, proxy-pinned in
+	// charly/go.mod; `go list -m` resolves each compiled-in plugin module's dir and the walk
+	// scans exactly those dirs.
+	pluginTrees := pluginModuleGrammarTrees(t)
 
 	for _, tree := range append(kongGrammarTrees, pluginTrees...) {
-		// The plugin module trees are absolute (the go module cache); the kongGrammarTrees are
+		// The plugin module trees are absolute paths from `go list -m`; the kongGrammarTrees are
 		// relative to the repo root.
 		base := tree
 		if !filepath.IsAbs(base) {
@@ -139,8 +144,8 @@ func TestKongFlagTags_NoIgnoredLongTagSurvives(t *testing.T) {
 	}
 
 	if nameTags < scanFloor {
-		t.Fatalf("found only %d name:-tagged fields across %d files in %v — below the %d floor, so this gate did not read the Kong grammar and its pass would be vacuous",
-			nameTags, filesScanned, kongGrammarTrees, scanFloor)
+		t.Fatalf("found only %d name:-tagged fields across %d files in %v and %d plugin module dirs — below the %d floor, so this gate did not read the Kong grammar and its pass would be vacuous",
+			nameTags, filesScanned, kongGrammarTrees, len(pluginTrees), scanFloor)
 	}
 
 	if len(offenders) > 0 {
@@ -180,45 +185,48 @@ func kongFlagName(field string) string {
 	return "?"
 }
 
-// pluginModuleGrammarTrees returns the on-disk dirs of the compiled-in plugin modules resolved
-// through the Go module cache (github.com/opencharly/plugin-<name>/candy/plugin-<name>@<version>).
-// The candy de-submodule cutover (Phase 4) moved the plugin grammars out of the in-repo candy/
-// dirs; this gate now walks them from the proxy cache, so an inert `long:` tag in a compiled-in
-// plugin's Kong grammar still fails the gate.
-func pluginModuleGrammarTrees() []string {
-	var out []string
-	gopath, err := exec.Command("go", "env", "GOMODCACHE").Output()
-	if err != nil {
-		return nil
-	}
-	base := filepath.Join(strings.TrimSpace(string(gopath)), "github.com", "opencharly")
-	entries, err := os.ReadDir(base)
-	if err != nil {
-		return nil
-	}
-	for _, e := range entries {
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), "plugin-") {
-			continue
-		}
-		// The module cache layout: <repo>/candy/plugin-<name>@<version>/ — the repo dir holds
-		// the candy subdir, which holds the @version dirs. Walk the newest @version dir.
-		// The module cache layout for the module path
-		// github.com/opencharly/plugin-<name>/candy/plugin-<name> is
-		// <modcache>/github.com/opencharly/<repo>/candy/plugin-<name>@<version> — the @version
-		// suffix lands on the LAST path element. Walk <repo>/candy/ for plugin-<name>@<version>
-		// dirs.
-		candyDir := filepath.Join(base, e.Name(), "candy")
-		ents, err := os.ReadDir(candyDir)
+// pluginModuleGrammarTrees returns the on-disk dirs of the compiled-in plugin modules, resolved
+// by the Go tool itself (`go list -m`, run in this module): the tool honours GOMODCACHE, GOFLAGS
+// and a go.work file, and `go mod download` fetches a module the runner's cache does not hold yet,
+// so the result never depends on what an earlier step left in the cache. The plugin grammars live
+// in the standalone plugin modules; an inert `long:` tag in a compiled-in plugin's Kong grammar
+// fails the gate.
+func pluginModuleGrammarTrees(t *testing.T) []string {
+	t.Helper()
+	const pluginPrefix = "github.com/opencharly/plugin-"
+	list := func() (dirs map[string]string, missing []string) {
+		out, err := exec.Command("go", "list", "-m", "-f", "{{.Path}} {{.Dir}}", "all").Output()
 		if err != nil {
-			continue
+			t.Fatalf("go list -m all: %v", err)
 		}
-		prefix := e.Name() + "@"
-		for _, v := range ents {
-			if !v.IsDir() || !strings.HasPrefix(v.Name(), prefix) || strings.HasSuffix(v.Name(), ".info") || strings.HasSuffix(v.Name(), ".mod") || strings.HasSuffix(v.Name(), ".zip") {
+		dirs = map[string]string{}
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			path, dir, _ := strings.Cut(strings.TrimSpace(line), " ")
+			if !strings.HasPrefix(path, pluginPrefix) {
 				continue
 			}
-			out = append(out, filepath.Join(candyDir, v.Name()))
+			if dir == "" {
+				missing = append(missing, path)
+				continue
+			}
+			dirs[path] = dir
+		}
+		return dirs, missing
+	}
+	dirs, missing := list()
+	if len(missing) > 0 {
+		if out, err := exec.Command("go", append([]string{"mod", "download"}, missing...)...).CombinedOutput(); err != nil {
+			t.Fatalf("go mod download %v: %v\n%s", missing, err, out)
+		}
+		dirs, missing = list()
+		if len(missing) > 0 {
+			t.Fatalf("plugin modules still have no directory after go mod download: %v", missing)
 		}
 	}
+	out := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		out = append(out, d)
+	}
+	sort.Strings(out)
 	return out
 }
