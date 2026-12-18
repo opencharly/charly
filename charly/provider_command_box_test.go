@@ -8,8 +8,7 @@ import (
 )
 
 // TestCoreGrammarHoldsNoBoxWord proves core's own grammar carries no `box` command: the word
-// belongs to the plugin that serves `subcommand:box` (DESIGN D-PLUG-1, D-LAW-3), so a core field
-// of that name would collide with it.
+// belongs to the plugin that serves `subcommand:box` (DESIGN D-PLUG-1, D-LAW-3).
 func TestCoreGrammarHoldsNoBoxWord(t *testing.T) {
 	var cli CLI
 	parser, err := kong.New(&cli, kong.Name("charly"), kong.Exit(func(int) {}))
@@ -24,8 +23,7 @@ func TestCoreGrammarHoldsNoBoxWord(t *testing.T) {
 }
 
 // TestPluginServedBoxWordParsesWithoutCollision proves a prescanned top-level `box` word — what a
-// project declaring `subcommand:box` registers — joins the grammar and parses `box validate`,
-// where a core `box` command made kong.Parse panic with `duplicate command name "box"`.
+// project declaring `subcommand:box` registers — joins the grammar and parses `box validate`.
 func TestPluginServedBoxWordParsesWithoutCollision(t *testing.T) {
 	declaredDeployMu.Lock()
 	saved := maps.Clone(declaredExternalCommand)
