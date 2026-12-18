@@ -57,3 +57,30 @@ web2:
 		t.Fatalf("web2 admin address = %q, want its own 0.0.0.0 over the source's", got)
 	}
 }
+
+// TestIsInstanceOf pins D-DEP-9's scope: only a pod or vm naming a pod or vm, and a kubernetes
+// naming a kubernetes, are instances; a volume clone (D-VOL-7), a capture box naming a deployment
+// and every cross-family pair are not.
+func TestIsInstanceOf(t *testing.T) {
+	cases := []struct {
+		child, source string
+		want          bool
+	}{
+		{"pod", "pod", true},
+		{"vm", "vm", true},
+		{"pod", "vm", true},
+		{"vm", "pod", true},
+		{"kubernetes", "kubernetes", true},
+		{"volume", "volume", false},
+		{"box", "pod", false},
+		{"", "pod", false},
+		{"pod", "kubernetes", false},
+		{"kubernetes", "pod", false},
+		{"local", "local", false},
+	}
+	for _, c := range cases {
+		if got := isInstanceOf(c.child, c.source); got != c.want {
+			t.Errorf("isInstanceOf(%q, %q) = %v, want %v", c.child, c.source, got, c.want)
+		}
+	}
+}

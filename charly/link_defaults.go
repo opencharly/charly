@@ -530,7 +530,7 @@ func resolveNodeDefaults(pn *spec.ParsedNode, idx defaultsIndex, docStep, ancest
 			def = mergeDefaultStep(def, docStep)
 		}
 		if origin != "" {
-			steps, err := originDefaultSteps(origin, idx, 0, map[*spec.ParsedNode]bool{})
+			steps, err := originDefaultSteps(origin, pn.Disc, idx, 0, map[*spec.ParsedNode]bool{})
 			if err != nil {
 				return fmt.Errorf("%s: %w", pn.Name, err)
 			}
@@ -644,7 +644,7 @@ func nodeOriginName(body map[string]any, idx defaultsIndex, self string) string 
 // later candy is nearer), then its own `default:` (DESIGN §14.5: the box's own default is more
 // specific than its candies). A non-box origin (a same-kind `from:` template) contributes no step
 // here — the loader's instance-inheritance path already merges its fields.
-func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) ([]any, error) {
+func originDefaultSteps(name, instanceKind string, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) ([]any, error) {
 	if depth > maxDefaultChainDepth {
 		return nil, nil
 	}
@@ -659,10 +659,14 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spe
 	}
 	seen[node] = true
 	if !isCandySource(node) {
-		// A deployment origin makes the deployment that names it an INSTANCE (D-DEP-9): the source
-		// deployment's own origin chain, then its body, are the instance's origin steps — the
-		// source's `from:`, `image:` and `default:` are not copied (the `from:` is the instance's
-		// own, the `default:` is consumed through the chain).
+		// A deployment origin makes the deployment that names it an INSTANCE only where D-DEP-9
+		// says so: a `pod` or `vm` naming a `pod` or `vm`, a `kubernetes` naming a `kubernetes`.
+		// Every other non-box origin — a volume cloned from a volume (D-VOL-7), a capture box
+		// reaching its captured deployment through the box chain (instanceKind is empty there) —
+		// contributes no step.
+		if !isInstanceOf(instanceKind, node.Disc) {
+			return nil, nil
+		}
 		return deploymentOriginSteps(node, body, scope, depth, seen)
 	}
 	var steps []any
@@ -681,7 +685,7 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spe
 	// come back least-specific-first.
 	if base, ok := body["from"].(string); ok && base != "" {
 		for _, candidate := range []string{base, strings.SplitN(base, ":", 2)[0]} {
-			bs, err := originDefaultSteps(candidate, scope, depth+1, seen)
+			bs, err := originDefaultSteps(candidate, "", scope, depth+1, seen)
 			if err != nil {
 				return nil, err
 			}
@@ -695,13 +699,20 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spe
 	return steps, nil
 }
 
+// isInstanceOf reports whether a deployment of kind child naming a deployment of kind source is an
+// instance of it (D-DEP-9): a `pod` or `vm` of a `pod` or `vm`, a `kubernetes` of a `kubernetes`.
+func isInstanceOf(child, source string) bool {
+	machine := func(kind string) bool { return kind == "pod" || kind == "vm" }
+	return (machine(child) && machine(source)) || (child == "kubernetes" && source == "kubernetes")
+}
+
 // deploymentOriginSteps returns the origin steps of a source deployment an instance names: the
 // steps of the source's own origin (a box, a source, or another deployment), least-specific
 // first, then the source's body with the keys that name or default its origin removed.
 func deploymentOriginSteps(node *spec.ParsedNode, body map[string]any, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) ([]any, error) {
 	var steps []any
 	if origin := nodeOriginName(body, idx, node.Name); origin != "" {
-		originSteps, err := originDefaultSteps(origin, idx, depth+1, seen)
+		originSteps, err := originDefaultSteps(origin, node.Disc, idx, depth+1, seen)
 		if err != nil {
 			return nil, err
 		}
