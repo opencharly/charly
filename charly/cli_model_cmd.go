@@ -43,16 +43,15 @@ func (CliModelCmd) Run() error {
 // secrets / udev / vm / alias — dynamic opaque pass-through Args holders) are NOT reflected here —
 // they dispatch via syscall.Exec or an in-proc Invoke(opRun), carrying no per-subcommand shape the
 // host could describe. A command-class capability that DOES declare a catalog (F-CLI-NEST — e.g.
-// candy/plugin-check's "check" word, candy/plugin-box's "list" word) gets its REAL nested holder
+// candy/plugin-check's "check" word) gets its REAL nested holder
 // included here too, so `charly __cli-model` (and therefore MCP tool generation) sees one leaf
 // per declared child exactly as if it were a static Kong field.
 func buildCLIModel() (*spec.CLIModel, error) {
 	var modelCLI CLI
 	modelCLI.Plugins = collectCommandPlugins()
 	_, _, extCmdTable := collectExternalCommandPlugins()
-	declaringTop, declaringNested := declaringCommandHolders(extCmdTable)
+	declaringTop, _ := declaringCommandHolders(extCmdTable)
 	modelCLI.Plugins = append(modelCLI.Plugins, declaringTop...)
-	modelCLI.Box.Plugins = append(modelCLI.Box.Plugins, declaringNested["box"]...)
 	model, err := clireflect.BuildCLIModel(&modelCLI, "charly", CharlyVersion(), "")
 	if err != nil {
 		return nil, err
@@ -86,7 +85,7 @@ func buildCLIModel() (*spec.CLIModel, error) {
 
 // declaringCommandHolders returns the Kong holders for every command-class capability that
 // DECLARED a subcommand catalog (F-CLI-NEST) — bucketed top-level vs CommandParent-nested by its
-// dispatch-table key ("check" vs "box list") — so buildCLIModel can fold them into the reflected
+// dispatch-table key (a word, or "<parent> <word>") — so buildCLIModel can fold them into the reflected
 // model while PRESERVING the exclusion above for every other (flat, undeclared) command-class
 // capability. The per-leaf kong-reflection walk itself now lives in clireflect.BuildCLIModel (R3, moved
 // out from this file alongside the CommandModel/CUE-generated protocol pipeline) — this helper
