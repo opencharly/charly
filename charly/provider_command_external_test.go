@@ -240,16 +240,11 @@ func assertCommandEnv(t *testing.T, env []string, word string) {
 // which is exactly what register keys its parking decision on.
 type fakeCommandProvider struct {
 	word string
-	// invoked records that dispatchCommand actually REACHED this provider. Two providers can share
-	// a word (a top-level one and a nested one parked under its parent), so "which capability did
-	// the CLI run?" is only answerable by asking each of them, not by inspecting the resolve.
-	invoked bool
 }
 
 func (p *fakeCommandProvider) Reserved() string     { return p.word }
 func (p *fakeCommandProvider) Class() ProviderClass { return ClassCommand }
 func (p *fakeCommandProvider) Invoke(context.Context, *Operation) (*Result, error) {
-	p.invoked = true
 	return &Result{}, nil
 }
 
