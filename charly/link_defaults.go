@@ -723,40 +723,69 @@ func deploymentOriginSteps(node *spec.ParsedNode, body map[string]any, idx defau
 	}
 	own := withoutKey(withoutKey(withoutKey(body, defaultKey), "from"), "image")
 	if len(own) > 0 {
-		steps = append(steps, withoutPinnedPublications(own))
+		steps = append(steps, withoutIdentityBound(own))
 	}
 	return steps, nil
 }
 
-// withoutPinnedPublications returns body with every publication's pinned host port removed: a pinned
-// published port is an identity-bound value an instance keeps its own (D-DEP-9), while a publication's
-// other fields and an `auto` port are inherited.
-func withoutPinnedPublications(body map[string]any) map[string]any {
-	publish, ok := body["publish"].(map[string]any)
-	if !ok {
-		return body
-	}
+// withoutIdentityBound returns body without the values D-DEP-9 leaves an instance's own: a
+// publication's pinned host port, the realized placement (`host`, `type`) of a mount that names no
+// volume (its implicit volume node), and a cluster's kube context, kubeconfig file and the host
+// port of each node's mapped port. Every other key, and an `auto` publication port, is inherited.
+func withoutIdentityBound(body map[string]any) map[string]any {
 	out := make(map[string]any, len(body))
 	for k, v := range body {
-		out[k] = v
+		switch k {
+		case "kubeconfig_context", "kubeconfig":
+			continue
+		case "publish":
+			out[k] = mapEntries(v, func(entry map[string]any) map[string]any {
+				if _, pinned := entry["port"].(float64); !pinned {
+					return entry
+				}
+				return withoutKey(entry, "port")
+			})
+		case "mount":
+			out[k] = mapEntries(v, func(entry map[string]any) map[string]any {
+				if name, ok := entry["name"].(string); ok && name != "" {
+					return entry
+				}
+				return withoutKey(withoutKey(entry, "host"), "type")
+			})
+		case "node":
+			out[k] = mapEntries(v, func(entry map[string]any) map[string]any {
+				port, ok := entry["port"].(map[string]any)
+				if !ok {
+					return entry
+				}
+				cp := make(map[string]any, len(entry))
+				for ek, ev := range entry {
+					cp[ek] = ev
+				}
+				cp["port"] = withoutKey(port, "host")
+				return cp
+			})
+		default:
+			out[k] = v
+		}
 	}
-	kept := make(map[string]any, len(publish))
-	for name, raw := range publish {
-		pub, isMap := raw.(map[string]any)
-		if !isMap {
-			kept[name] = raw
+	return out
+}
+
+// mapEntries applies f to every map-valued entry of v when v is a map, and returns v otherwise.
+func mapEntries(v any, f func(map[string]any) map[string]any) any {
+	entries, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	out := make(map[string]any, len(entries))
+	for name, raw := range entries {
+		if entry, isMap := raw.(map[string]any); isMap {
+			out[name] = f(entry)
 			continue
 		}
-		cp := make(map[string]any, len(pub))
-		for k, v := range pub {
-			if _, pinned := v.(float64); k == "port" && pinned {
-				continue
-			}
-			cp[k] = v
-		}
-		kept[name] = cp
+		out[name] = raw
 	}
-	out["publish"] = kept
 	return out
 }
 
