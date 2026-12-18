@@ -14,13 +14,14 @@ package main
 // --from-in. `charly config --volume` and `charly secrets gpg setup
 // --skip-secret-service` were documented and broken the same way.
 //
-// The whole tree was converted to `name:` in one cutover. This gate keeps it
-// converted: any `long:` key in any struct tag under charly/ or candy/ fails,
-// with the file:line and the flag Kong would ACTUALLY have shipped, so the
-// author sees the divergence rather than discovering it from a bug report.
+// This gate keeps every flag on `name:`: any `long:` key in any struct tag under
+// charly/ or in a compiled-in plugin module fails, with the file:line and the flag
+// Kong would ACTUALLY ship, so the author sees the divergence rather than
+// discovering it from a bug report.
 //
-// Scope is this repo's own Go trees (charly/ + candy/). The submodules carry no
-// Kong grammar; a tag added there is that repo's gate to add.
+// Scope is this repo's own Go tree (charly/) plus the module dir each compiled-in
+// plugin resolves to. The submodules carry no Kong grammar; a tag added there is that
+// repo's gate to add.
 
 import (
 	"go/ast"
@@ -66,13 +67,13 @@ func TestKongFlagTags_NoIgnoredLongTagSurvives(t *testing.T) {
 	var offenders []string
 	nameTags, filesScanned := 0, 0
 
-	// Phase 4: the compiled-in plugin grammars live in the standalone plugin modules, resolved
-	// through the Go module cache (proxy-pinned in charly/go.mod). Walk every cache dir whose
-	// module path is github.com/opencharly/plugin-<name>/candy/plugin-<name>.
+	// The compiled-in plugin grammars live in the standalone plugin modules, proxy-pinned in
+	// charly/go.mod; `go list -m` resolves each compiled-in plugin module's dir and the walk
+	// scans exactly those dirs.
 	pluginTrees := pluginModuleGrammarTrees(t)
 
 	for _, tree := range append(kongGrammarTrees, pluginTrees...) {
-		// The plugin module trees are absolute (the go module cache); the kongGrammarTrees are
+		// The plugin module trees are absolute paths from `go list -m`; the kongGrammarTrees are
 		// relative to the repo root.
 		base := tree
 		if !filepath.IsAbs(base) {
