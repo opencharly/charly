@@ -44,5 +44,5 @@ plugin-settings@v2026.341.1609
 plugin-candy@v2026.343.2159
 plugin-mcp@v2026.347.1126
 
-plugin-review@v2026.347.0328
+plugin-review@v2026.352.0723
 plugin-pipeline@v2026.347.0251

@@ -17,7 +17,7 @@ var weldedCommandRefs = map[string]string{
 	"mcp":      "@github.com/opencharly/plugin-mcp/candy/plugin-mcp:v2026.347.1126",
 	"pipeline": "@github.com/opencharly/plugin-pipeline/candy/plugin-pipeline:v2026.347.0251",
 	"preempt":  "@github.com/opencharly/plugin-preempt/candy/plugin-preempt:v2026.341.1425",
-	"review":   "@github.com/opencharly/plugin-review/candy/plugin-review:v2026.347.0328",
+	"review":   "@github.com/opencharly/plugin-review/candy/plugin-review:v2026.352.0723",
 	"secrets":  "@github.com/opencharly/plugin-secrets/candy/plugin-secrets:v2026.342.1731",
 	"settings": "@github.com/opencharly/plugin-settings/candy/plugin-settings:v2026.341.1609",
 	"udev":     "@github.com/opencharly/plugin-udev/candy/plugin-udev:v2026.345.1125",
