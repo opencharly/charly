@@ -659,11 +659,11 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spe
 	}
 	seen[node] = true
 	if !isCandySource(node) {
-		// A same-kind `from:` template (a vm/kubernetes/local deploy's origin) is inherited by the
-		// loader's own instance path, which already merges the origin's fields; adding them again
-		// through the defaults chain would double-apply them and can violate a source⊻from
-		// exclusivity. Only a BOX origin contributes a `default:` step here (DESIGN §14.5).
-		return nil, nil
+		// A deployment origin makes the deployment that names it an INSTANCE (D-DEP-9): the source
+		// deployment's own origin chain, then its body, are the instance's origin steps — the
+		// source's `from:`, `image:` and `default:` are not copied (the `from:` is the instance's
+		// own, the `default:` is consumed through the chain).
+		return deploymentOriginSteps(node, body, scope, depth, seen)
 	}
 	var steps []any
 	// The candies the box composes are the LEAST specific step of its origin (DESIGN §14.5 ranks
@@ -693,6 +693,57 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spe
 		steps = append(steps, d)
 	}
 	return steps, nil
+}
+
+// deploymentOriginSteps returns the origin steps of a source deployment an instance names: the
+// steps of the source's own origin (a box, a source, or another deployment), least-specific
+// first, then the source's body with the keys that name or default its origin removed.
+func deploymentOriginSteps(node *spec.ParsedNode, body map[string]any, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) ([]any, error) {
+	var steps []any
+	if origin := nodeOriginName(body, idx, node.Name); origin != "" {
+		originSteps, err := originDefaultSteps(origin, idx, depth+1, seen)
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, originSteps...)
+	}
+	own := withoutKey(withoutKey(withoutKey(body, defaultKey), "from"), "image")
+	if len(own) > 0 {
+		steps = append(steps, withoutPinnedPublications(own))
+	}
+	return steps, nil
+}
+
+// withoutPinnedPublications returns body with every publication's pinned host port removed: a pinned
+// published port is an identity-bound value an instance keeps its own (D-DEP-9), while a publication's
+// other fields and an `auto` port are inherited.
+func withoutPinnedPublications(body map[string]any) map[string]any {
+	publish, ok := body["publish"].(map[string]any)
+	if !ok {
+		return body
+	}
+	out := make(map[string]any, len(body))
+	for k, v := range body {
+		out[k] = v
+	}
+	kept := make(map[string]any, len(publish))
+	for name, raw := range publish {
+		pub, isMap := raw.(map[string]any)
+		if !isMap {
+			kept[name] = raw
+			continue
+		}
+		cp := make(map[string]any, len(pub))
+		for k, v := range pub {
+			if _, pinned := v.(float64); k == "port" && pinned {
+				continue
+			}
+			cp[k] = v
+		}
+		kept[name] = cp
+	}
+	out["publish"] = kept
+	return out
 }
 
 // candyDefaultSteps returns one layer candy's chain: the candies it composes (less specific), then
