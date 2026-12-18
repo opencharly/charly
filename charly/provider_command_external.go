@@ -126,9 +126,8 @@ func commandPathKey(kongCommand string) string {
 // registered externalCommandDispatch entry plus the declared-subcommand NAME (if any) that must be
 // PREPENDED to the args forwarded to the plugin. A subcommand catalog (F-CLI-NEST) is declared
 // exactly ONE level deep, so at most one extra path token can separate the capability's own
-// registered table key from the fully-rendered path: try the path as-is first (the flat holder, or
-// a CommandParent-nested command with no further declared subcommands — unchanged behavior); if
-// that misses, drop the LAST token (the selected child's name) and retry — a hit there means the
+// registered table key from the fully-rendered path: try the path as-is first (the flat holder with
+// no declared subcommands); if that misses, drop the LAST token (the selected child's name) and retry — a hit there means the
 // dropped token is the child to prepend.
 func resolveCommandDispatch(kongCommand string, table map[string]externalCommandDispatch) (externalCommandDispatch, string, bool) {
 	path := commandPathKey(kongCommand)
@@ -236,8 +235,7 @@ func nestedSubcommandType(subcommands []climodel.CLISubcommand) reflect.Type {
 // resolvable here. A command plugin serving no kind is never connected by it and stays on the
 // exec lane, so `charly mcp serve --stdio` and friends are untouched.
 //
-// sub is the declared-subcommand NAME resolveCommandDispatch recovered ("" for the flat case, or a
-// CommandParent nesting with no further declared subcommands).
+// sub is the declared-subcommand NAME resolveCommandDispatch recovered ("" for the flat case).
 func dispatchCommand(d externalCommandDispatch, sub string) error {
 	prov, ok := providerRegistry.resolveCommand(d.word, "")
 	if !ok {
@@ -449,8 +447,7 @@ func resolveCommandPluginBinary(ctx context.Context, word string) (string, error
 	// it), so a project-less or unloadable directory reports that load error instead. That is
 	// the case a package install covers differently — the baked binary answers there and this
 	// leg is never reached.
-	// keyed by the WORD: the welded set is top-level-only by construction (a nested welded
-	// command would need its parent in the key, and none exists today).
+	// keyed by the WORD: the welded set is top-level-only by construction.
 	if ref, ok := weldedCommandRefs[word]; ok {
 		bin, werr := buildWeldedCommandPlugin(ctx, identity, word, ref)
 		if werr != nil {

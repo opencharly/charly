@@ -197,13 +197,13 @@ func main() {
 	prescanProjectCommandWords()
 	// 6th seam: subcommands contributed by command providers — builtin (static KongCommand)
 	// PLUS out-of-process command plugins (dynamic reflect.StructOf commands dispatched
-	// manually after parse, since those structs carry no Run() for Kong to call). Top-level
-	// ones embed on the CLI root; nested ones (e.g. `check kube`) embed under their parent.
+	// manually after parse, since those structs carry no Run() for Kong to call). Every one embeds on
+	// the CLI root.
 	topCmds, extCmdTable := collectExternalCommandPlugins()
 	cmdPlugins := collectCommandPlugins()
 	// `charly check` is the compiled-in command:check plugin (candy/plugin-check), dispatched as a
-	// top-level dynamic command (topCmds → dispatchInProcCommand), so it needs no per-parent nested
-	// wiring here — the check command family is fully plugin-owned.
+	// top-level dynamic command (topCmds → dispatchInProcCommand) — the check command family is fully
+	// plugin-owned.
 	cmdPlugins = append(cmdPlugins, topCmds...)
 	cli.Plugins = cmdPlugins
 

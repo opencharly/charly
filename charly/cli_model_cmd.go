@@ -42,7 +42,7 @@ func (CliModelCmd) Run() error {
 // secrets / udev / vm / alias — dynamic opaque pass-through Args holders) are NOT reflected here —
 // they dispatch via syscall.Exec or an in-proc Invoke(opRun), carrying no per-subcommand shape the
 // host could describe. A command-class capability that DOES declare a catalog (F-CLI-NEST — e.g.
-// candy/plugin-check's "check" word) gets its REAL nested holder
+// candy/plugin-check's "check" word) gets its REAL holder, one child per declared subcommand,
 // included here too, so `charly __cli-model` (and therefore MCP tool generation) sees one leaf
 // per declared child exactly as if it were a static Kong field.
 func buildCLIModel() (*spec.CLIModel, error) {
