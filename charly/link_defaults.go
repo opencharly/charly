@@ -530,7 +530,7 @@ func resolveNodeDefaults(pn *spec.ParsedNode, idx defaultsIndex, docStep, ancest
 			def = mergeDefaultStep(def, docStep)
 		}
 		if origin != "" {
-			steps, err := originDefaultSteps(origin, idx, 0, map[*spec.ParsedNode]bool{})
+			steps, err := originDefaultSteps(origin, pn.Disc, idx, 0, map[*spec.ParsedNode]bool{})
 			if err != nil {
 				return fmt.Errorf("%s: %w", pn.Name, err)
 			}
@@ -642,9 +642,12 @@ func nodeOriginName(body map[string]any, idx defaultsIndex, self string) string 
 // originDefaultSteps returns the origin steps of name in least-specific-first order: for a box,
 // its base box's chain, then the defaults of the candies it composes (in composition order, so a
 // later candy is nearer), then its own `default:` (DESIGN §14.5: the box's own default is more
-// specific than its candies). A non-box origin (a same-kind `from:` template) contributes no step
-// here — the loader's instance-inheritance path already merges its fields.
-func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) ([]any, error) {
+// specific than its candies). A deployment origin that makes the node an instance (D-DEP-9: a
+// `pod` or `vm` naming a `pod` or `vm`, a `kubernetes` naming a `kubernetes`) contributes the
+// source's own origin chain and then its body; any other non-box origin contributes no step.
+// instanceKind is the kind of the node being resolved, and is empty when the origin is reached
+// through a box's base chain.
+func originDefaultSteps(name, instanceKind string, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) ([]any, error) {
 	if depth > maxDefaultChainDepth {
 		return nil, nil
 	}
@@ -659,11 +662,15 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spe
 	}
 	seen[node] = true
 	if !isCandySource(node) {
-		// A same-kind `from:` template (a vm/kubernetes/local deploy's origin) is inherited by the
-		// loader's own instance path, which already merges the origin's fields; adding them again
-		// through the defaults chain would double-apply them and can violate a source⊻from
-		// exclusivity. Only a BOX origin contributes a `default:` step here (DESIGN §14.5).
-		return nil, nil
+		// A deployment origin makes the deployment that names it an INSTANCE only where D-DEP-9
+		// says so: a `pod` or `vm` naming a `pod` or `vm`, a `kubernetes` naming a `kubernetes`.
+		// Every other non-box origin — a volume cloned from a volume (D-VOL-7), a capture box
+		// reaching its captured deployment through the box chain (instanceKind is empty there) —
+		// contributes no step.
+		if !isInstanceOf(instanceKind, node.Disc) {
+			return nil, nil
+		}
+		return deploymentOriginSteps(node, body, scope, depth, seen)
 	}
 	var steps []any
 	// The candies the box composes are the LEAST specific step of its origin (DESIGN §14.5 ranks
@@ -681,7 +688,7 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spe
 	// come back least-specific-first.
 	if base, ok := body["from"].(string); ok && base != "" {
 		for _, candidate := range []string{base, strings.SplitN(base, ":", 2)[0]} {
-			bs, err := originDefaultSteps(candidate, scope, depth+1, seen)
+			bs, err := originDefaultSteps(candidate, "", scope, depth+1, seen)
 			if err != nil {
 				return nil, err
 			}
@@ -693,6 +700,93 @@ func originDefaultSteps(name string, idx defaultsIndex, depth int, seen map[*spe
 		steps = append(steps, d)
 	}
 	return steps, nil
+}
+
+// isInstanceOf reports whether a deployment of kind child naming a deployment of kind source is an
+// instance of it (D-DEP-9): a `pod` or `vm` of a `pod` or `vm`, a `kubernetes` of a `kubernetes`.
+func isInstanceOf(child, source string) bool {
+	machine := func(kind string) bool { return kind == "pod" || kind == "vm" }
+	return (machine(child) && machine(source)) || (child == "kubernetes" && source == "kubernetes")
+}
+
+// deploymentOriginSteps returns the origin steps of a source deployment an instance names: the
+// steps of the source's own origin (a box, a source, or another deployment), least-specific
+// first, then the source's body with the keys that name or default its origin removed.
+func deploymentOriginSteps(node *spec.ParsedNode, body map[string]any, idx defaultsIndex, depth int, seen map[*spec.ParsedNode]bool) ([]any, error) {
+	var steps []any
+	if origin := nodeOriginName(body, idx, node.Name); origin != "" {
+		originSteps, err := originDefaultSteps(origin, node.Disc, idx, depth+1, seen)
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, originSteps...)
+	}
+	own := withoutKey(withoutKey(withoutKey(body, defaultKey), "from"), "image")
+	if len(own) > 0 {
+		steps = append(steps, withoutIdentityBound(own))
+	}
+	return steps, nil
+}
+
+// withoutIdentityBound returns body without the values D-DEP-9 leaves an instance's own: a
+// publication's pinned host port, the realized placement (`host`, `type`) of a mount that names no
+// volume (its implicit volume node), and a cluster's kube context, kubeconfig file and the host
+// port of each node's mapped port. Every other key, and an `auto` publication port, is inherited.
+func withoutIdentityBound(body map[string]any) map[string]any {
+	out := make(map[string]any, len(body))
+	for k, v := range body {
+		switch k {
+		case "kubeconfig_context", "kubeconfig":
+			continue
+		case "publish":
+			out[k] = mapEntries(v, func(entry map[string]any) map[string]any {
+				if _, pinned := entry["port"].(float64); !pinned {
+					return entry
+				}
+				return withoutKey(entry, "port")
+			})
+		case "mount":
+			out[k] = mapEntries(v, func(entry map[string]any) map[string]any {
+				if name, ok := entry["name"].(string); ok && name != "" {
+					return entry
+				}
+				return withoutKey(withoutKey(entry, "host"), "type")
+			})
+		case "node":
+			out[k] = mapEntries(v, func(entry map[string]any) map[string]any {
+				port, ok := entry["port"].(map[string]any)
+				if !ok {
+					return entry
+				}
+				cp := make(map[string]any, len(entry))
+				for ek, ev := range entry {
+					cp[ek] = ev
+				}
+				cp["port"] = withoutKey(port, "host")
+				return cp
+			})
+		default:
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// mapEntries applies f to every map-valued entry of v when v is a map, and returns v otherwise.
+func mapEntries(v any, f func(map[string]any) map[string]any) any {
+	entries, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	out := make(map[string]any, len(entries))
+	for name, raw := range entries {
+		if entry, isMap := raw.(map[string]any); isMap {
+			out[name] = f(entry)
+			continue
+		}
+		out[name] = raw
+	}
+	return out
 }
 
 // candyDefaultSteps returns one layer candy's chain: the candies it composes (less specific), then
