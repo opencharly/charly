@@ -6,7 +6,7 @@ require (
 	cuelang.org/go v0.18.0
 	github.com/alecthomas/kong v1.17.0
 	github.com/opencharly/plugin-builder/candy/plugin-builder v0.2026351.1430
-	github.com/opencharly/plugin-candy-kind/candy/plugin-candy-kind v0.2026350.2041
+	github.com/opencharly/plugin-candy-kind/candy/plugin-candy-kind v0.2026351.2013
 	github.com/opencharly/plugin-distro/candy/plugin-distro v0.2026350.2330
 	github.com/opencharly/plugin-example-external/candy/plugin-example-external v0.2026351.418
 	github.com/opencharly/plugin-example/candy/plugin-example v0.2026351.408
