@@ -1,0 +1,49 @@
+package hostsvc
+
+import (
+	"context"
+	"testing"
+
+	pb "github.com/opencharly/spec/proto"
+)
+
+// The `closure` and `step` rows (DESIGN §4.6) are rows core owns: a host that serves one answers
+// with the callback's bytes, and a host that does not answers `unavailable`, like every row that
+// has no callback.
+
+func TestClosureRowAnswersTheCallbackOrUnavailable(t *testing.T) {
+	var s Server
+	out, err := s.Closure(context.Background(), &pb.ClosureInput{})
+	if err != nil || len(out.GetErrorJson()) == 0 || len(out.GetClosure()) != 0 {
+		t.Fatalf("a host with no OnClosure must answer the row unavailable: err=%v out=%v", err, out)
+	}
+	s.OnClosure = func(context.Context, []byte, []byte) ([]byte, error) { return []byte(`{"plugin":[]}`), nil }
+	out, err = s.Closure(context.Background(), &pb.ClosureInput{})
+	if err != nil || string(out.GetClosure()) != `{"plugin":[]}` || len(out.GetErrorJson()) != 0 {
+		t.Fatalf("the callback's bytes must be the reply: err=%v out=%v", err, out)
+	}
+}
+
+func TestStepRowAnswersTheCallbackOrUnavailable(t *testing.T) {
+	var s Server
+	out, err := s.Step(context.Background(), &pb.StepInput{})
+	if err != nil || len(out.GetErrorJson()) == 0 || len(out.GetStep()) != 0 {
+		t.Fatalf("a host with no OnStep must answer the row unavailable: err=%v out=%v", err, out)
+	}
+	s.OnStep = func(context.Context, []byte, []byte) ([]byte, error) { return []byte(`{"result":[]}`), nil }
+	out, err = s.Step(context.Background(), &pb.StepInput{})
+	if err != nil || string(out.GetStep()) != `{"result":[]}` || len(out.GetErrorJson()) != 0 {
+		t.Fatalf("the callback's bytes must be the reply: err=%v out=%v", err, out)
+	}
+}
+
+func TestInProcClientServesTheClosureAndStepRows(t *testing.T) {
+	s := &Server{OnClosure: func(context.Context, []byte, []byte) ([]byte, error) { return []byte(`{"plugin":[]}`), nil }}
+	c := &inprocClient{srv: s}
+	if out, err := c.Closure(context.Background(), &pb.ClosureInput{}); err != nil || string(out.GetClosure()) != `{"plugin":[]}` {
+		t.Fatalf("the in-process client must reach the closure row: err=%v out=%v", err, out)
+	}
+	if out, err := c.Step(context.Background(), &pb.StepInput{}); err != nil || len(out.GetErrorJson()) == 0 {
+		t.Fatalf("the in-process client must reach the step row, unserved: err=%v out=%v", err, out)
+	}
+}

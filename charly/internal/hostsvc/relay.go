@@ -191,6 +191,31 @@ func (s *Server) Project(ctx context.Context, in *pb.ProjectInput) (*pb.ProjectO
 	return &pb.ProjectOutput{Project: out}, nil
 }
 
+// Closure answers the `closure` host row (DESIGN §4.6, D-PLUG-6): the plugin closure of the
+// call's project, as core resolved it.
+func (s *Server) Closure(ctx context.Context, in *pb.ClosureInput) (*pb.ClosureOutput, error) {
+	if s.OnClosure == nil {
+		return &pb.ClosureOutput{ErrorJson: rowErrorJSON("the host does not serve the closure row")}, nil
+	}
+	out, err := s.OnClosure(ctx, in.GetClosure(), in.GetHeaderJson())
+	if err != nil {
+		return &pb.ClosureOutput{ErrorJson: rowErrorJSON(err.Error())}, nil
+	}
+	return &pb.ClosureOutput{Closure: out}, nil
+}
+
+// Step answers the `step` host row (DESIGN §4.6, D-PROTO-15): runs authored steps against a node.
+func (s *Server) Step(ctx context.Context, in *pb.StepInput) (*pb.StepOutput, error) {
+	if s.OnStep == nil {
+		return &pb.StepOutput{ErrorJson: rowErrorJSON("the host does not serve the step row")}, nil
+	}
+	out, err := s.OnStep(ctx, in.GetStep(), in.GetHeaderJson())
+	if err != nil {
+		return &pb.StepOutput{ErrorJson: rowErrorJSON(err.Error())}, nil
+	}
+	return &pb.StepOutput{Step: out}, nil
+}
+
 // Report answers the `report` host row (DESIGN §4.6): events, progress and diagnostics.
 func (s *Server) Report(ctx context.Context, in *pb.ReportInput) (*pb.ReportOutput, error) {
 	if s.OnReport == nil {
