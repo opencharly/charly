@@ -52,9 +52,8 @@ func (m capMeta) Class() ProviderClass { return m.class }
 // buildCapMeta), never from plugin Go.
 func (m capMeta) DeclaredKindInputDef() string { return m.inputDef }
 
-// CommandParent returns the parent command word this command nests UNDER (e.g. "box" for
-// `charly box generate`), or "" for a top-level command. Both provider twins EMBED capMeta, so
-// both satisfy NestedCommandProvider via promotion; the VALUE comes from the DECLARED wire
+// CommandParent returns the parent command word this command nests UNDER, or "" for a top-level
+// command. Both provider twins EMBED capMeta, so both answer it by promotion; the VALUE comes from the DECLARED wire
 // ProvidedCapability.command_parent (set by buildCapMeta on every placement, compiled-in and
 // out-of-process alike), never from a plugin-code interface — a nested command and its
 // top-level same-word twin are distinct identities in either placement.

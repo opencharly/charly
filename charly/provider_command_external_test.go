@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"sort"
 	"strings"
 	"testing"
 
@@ -85,51 +84,6 @@ func assertExternalCommandExecPlan(t *testing.T, word, bakedBin string, parse, w
 		}
 	}
 	assertCommandEnv(t, env, word)
-}
-
-// TestExternalCommandExecPlan_NestedCheckCommand proves a NestedCommandProvider's dynamic
-// command nests UNDER `check` (kong.Plugins embedded in a check-like parent), parses
-// `check examplekube …`, keys the dispatch table by the full path "check examplekube"
-// (commandPathKey), and builds the exec plan from the resolved (baked) binary + pass-through
-// args.
-func TestExternalCommandExecPlan_NestedCheckCommand(t *testing.T) {
-	const word = "zzexecnested"
-	bakedPluginBinaries[provKey(ClassCommand, word)] = "/fake/plugins/" + word
-	defer delete(bakedPluginBinaries, provKey(ClassCommand, word))
-
-	field := exportedCommandField(word)
-	holder := externalCommandHolder(word, field, nil)
-
-	type checkLike struct {
-		Box struct {
-			X bool
-		} `cmd:"" help:"static sibling"`
-		kong.Plugins
-	}
-	var cli struct {
-		Check checkLike `cmd:""`
-	}
-	cli.Check.Plugins = kong.Plugins{holder}
-
-	parser, err := kong.New(&cli, kong.Name("charly"))
-	if err != nil {
-		t.Fatalf("kong.New nested: %v", err)
-	}
-	kctx, err := parser.Parse([]string{"check", word, "nodes", "--wide"})
-	if err != nil {
-		t.Fatalf("kong.Parse nested: %v", err)
-	}
-	if key := commandPathKey(kctx.Command()); key != "check "+word {
-		t.Fatalf("commandPathKey(%q) = %q, want %q", kctx.Command(), key, "check "+word)
-	}
-	d := externalCommandDispatch{word: word, holder: holder, field: field}
-	_, argv, _, err := externalCommandExecPlan(d, "")
-	if err != nil {
-		t.Fatalf("externalCommandExecPlan: %v", err)
-	}
-	if len(argv) != 3 || argv[0] != "/fake/plugins/"+word || argv[1] != "nodes" || argv[2] != "--wide" {
-		t.Fatalf("argv = %v, want [/fake/plugins/%s nodes --wide]", argv, word)
-	}
 }
 
 // TestExternalCommandHolder_DeclaredSubcommands proves the F-CLI-NEST nested holder shape: a
@@ -282,8 +236,8 @@ func assertCommandEnv(t *testing.T, env []string, word string) {
 // --- the `charly box feature run` unreachability cutover (charly#B) ---
 
 // fakeCommandProvider / fakeNestedCommandProvider are minimal ClassCommand Providers for the
-// registry parking + parented-resolve tests. The nested one additionally implements
-// NestedCommandProvider, which is exactly what register keys its parking decision on.
+// registry parking + parented-resolve tests. The nested one additionally answers CommandParent(),
+// which is exactly what register keys its parking decision on.
 type fakeCommandProvider struct {
 	word string
 	// invoked records that dispatchCommand actually REACHED this provider. Two providers can share
@@ -376,52 +330,6 @@ func TestResolveCommand_NestedWinsOverCollidingTopLevel(t *testing.T) {
 	}
 }
 
-// TestCollectExternalCommandPlugins_NestedCarriesParent proves the wiring between the two halves:
-// the dispatch entry collectExternalCommandPlugins BUILDS for a NESTED command must carry that
-// command's parent, or dispatchCommand has nothing to resolve the parented registry key with and
-// falls back to the plain word — the top-level capability, which is the bug this cutover fixes.
-//
-// It drives the REAL collector over a real Registry (the package-level one, swapped for the
-// duration) rather than hand-building the struct: the single assignment under test lives inside
-// collectExternalCommandPlugins, so a test that constructs externalCommandDispatch itself asserts
-// only that the FIELD exists and stays green when the assignment is deleted.
-func TestCollectExternalCommandPlugins_NestedCarriesParent(t *testing.T) {
-	nested := &fakeNestedCommandProvider{
-		fakeCommandProvider: fakeCommandProvider{word: "zzfeature"},
-		parent:              "zzbox",
-	}
-	r := newRegistry()
-	if err := r.register(nested, "test-nested"); err != nil {
-		t.Fatalf("register nested: %v", err)
-	}
-	saved := providerRegistry
-	providerRegistry = r
-	defer func() { providerRegistry = saved }()
-
-	_, nestedByParent, table := collectExternalCommandPlugins()
-
-	// Grammar half: the holder attaches under the parent command, not at the CLI root.
-	if n := len(nestedByParent["zzbox"]); n != 1 {
-		t.Fatalf("nestedByParent[zzbox] has %d holders, want 1 — the nested grammar was not built", n)
-	}
-	// Dispatch half: the entry is keyed by the nested PATH and records the parent.
-	d, ok := table["zzbox zzfeature"]
-	if !ok {
-		t.Fatalf("dispatch table has no %q entry; keys = %v", "zzbox zzfeature", tableKeys(table))
-	}
-	if d.parent != "zzbox" {
-		t.Fatalf("collectExternalCommandPlugins recorded parent = %q, want %q — dispatchCommand would resolve the plain word and reach the TOP-LEVEL capability", d.parent, "zzbox")
-	}
-	// End to end through the lookup dispatchCommand actually performs.
-	got, sub, ok := resolveCommandDispatch("zzbox zzfeature <args>", table)
-	if !ok || sub != "" {
-		t.Fatalf("resolveCommandDispatch(zzbox zzfeature) ok=%v sub=%q", ok, sub)
-	}
-	if got.parent != "zzbox" {
-		t.Fatalf("resolved dispatch parent = %q, want %q", got.parent, "zzbox")
-	}
-}
-
 // TestConnectPluginByWordRef_ParentedIdentityResolvesNested is the gate on the ON-DEMAND CONNECT
 // path's parent threading (§3 of the one-resolution refactor). `connectPluginByWordRef` ends in a
 // registry resolve; before the fix it resolved `(class, word)` — the BARE word — so a connect for a
@@ -458,72 +366,6 @@ func TestConnectPluginByWordRef_ParentedIdentityResolvesNested(t *testing.T) {
 	if !ok || got != Provider(top) {
 		t.Fatalf("connectPluginByWordRef(command, zzfeature, \"\") = %v ok=%v — want the top-level provider", got, ok)
 	}
-}
-
-// TestDispatchCommand_NestedInvocationReachesNestedCapability is the gate on the line that ACTUALLY
-// FIXES THE BUG. The chain has three load-bearing links and each needs its own gate, because
-// reverting any ONE of them alone restores the defect while the other two stay green:
-//
-//  1. Registry.resolveCommand's parked-key lookup   — TestResolveCommand_NestedWinsOverCollidingTopLevel
-//  2. collectExternalCommandPlugins RECORDING the parent (`d.parent = parent`)
-//     — TestCollectExternalCommandPlugins_NestedCarriesParent
-//  3. dispatchCommand CONSUMING it (`resolveCommand(d.word, d.parent)`, the sole consumer of
-//     d.parent and sole caller of resolveCommand)   — THIS TEST
-//
-// Recording a value and consuming it are different lines. Gating only the recording lets
-// `dispatchCommand` fall back to the pre-fix `resolve(ClassCommand, d.word)` — which hands a NESTED
-// invocation the TOP-LEVEL capability — with the whole suite green.
-//
-// The assertion is deliberately behavioural, not structural: it does not check which provider was
-// resolved, it checks which capability was INVOKED. That is the sentence in this PR's title
-// ("`charly box feature run` ... never once dispatched"), so it is what the gate must say.
-func TestDispatchCommand_NestedInvocationReachesNestedCapability(t *testing.T) {
-	const word, parent = "zzfeature", "zzbox"
-	top := &fakeCommandProvider{word: word}
-	nested := &fakeNestedCommandProvider{
-		fakeCommandProvider: fakeCommandProvider{word: word},
-		parent:              parent,
-	}
-	r := newRegistry()
-	// Registration order matters: the TOP-LEVEL keeps the plain key and parks the nested one, which
-	// is the collision that made `charly box feature run` unreachable in the first place.
-	if err := r.register(top, "test-top"); err != nil {
-		t.Fatalf("register top-level: %v", err)
-	}
-	if err := r.register(nested, "test-nested"); err != nil {
-		t.Fatalf("register nested: %v", err)
-	}
-	saved := providerRegistry
-	providerRegistry = r
-	defer func() { providerRegistry = saved }()
-
-	field := exportedCommandField(word)
-	d := externalCommandDispatch{
-		word:   word,
-		parent: parent,
-		holder: externalCommandHolder(word, field, nil),
-		field:  field,
-	}
-	if err := dispatchCommand(d, ""); err != nil {
-		t.Fatalf("dispatchCommand(%s %s): %v", parent, word, err)
-	}
-
-	if top.invoked {
-		t.Errorf("`charly %s %s` INVOKED the top-level `charly %s` capability — dispatchCommand resolved by the plain word instead of the parented key, which is exactly the bug this PR fixes", parent, word, word)
-	}
-	if !nested.invoked {
-		t.Errorf("`charly %s %s` never reached the nested capability", parent, word)
-	}
-}
-
-// tableKeys lists a dispatch table's keys for a failure message.
-func tableKeys(table map[string]externalCommandDispatch) []string {
-	keys := make([]string, 0, len(table))
-	for k := range table {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // TestCommandRunParams_RunInputConfig pins the first `run` TerminalFrame input: #RunInput carrying

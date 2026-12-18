@@ -37,7 +37,7 @@ func TestPluginServedBoxWordParsesWithoutCollision(t *testing.T) {
 	})
 
 	registerDeclaredExternalCommand("box", "")
-	topCmds, _, _ := collectExternalCommandPlugins()
+	topCmds, _ := collectExternalCommandPlugins()
 
 	var cli CLI
 	cli.Plugins = topCmds

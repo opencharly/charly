@@ -199,7 +199,7 @@ func main() {
 	// PLUS out-of-process command plugins (dynamic reflect.StructOf commands dispatched
 	// manually after parse, since those structs carry no Run() for Kong to call). Top-level
 	// ones embed on the CLI root; nested ones (e.g. `check kube`) embed under their parent.
-	topCmds, _, extCmdTable := collectExternalCommandPlugins()
+	topCmds, extCmdTable := collectExternalCommandPlugins()
 	cmdPlugins := collectCommandPlugins()
 	// `charly check` is the compiled-in command:check plugin (candy/plugin-check), dispatched as a
 	// top-level dynamic command (topCmds → dispatchInProcCommand), so it needs no per-parent nested

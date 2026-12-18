@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"strings"
 
 	"github.com/alecthomas/kong"
 
@@ -49,8 +48,8 @@ func (CliModelCmd) Run() error {
 func buildCLIModel() (*spec.CLIModel, error) {
 	var modelCLI CLI
 	modelCLI.Plugins = collectCommandPlugins()
-	_, _, extCmdTable := collectExternalCommandPlugins()
-	declaringTop, _ := declaringCommandHolders(extCmdTable)
+	_, extCmdTable := collectExternalCommandPlugins()
+	declaringTop := declaringCommandHolders(extCmdTable)
 	modelCLI.Plugins = append(modelCLI.Plugins, declaringTop...)
 	model, err := clireflect.BuildCLIModel(&modelCLI, "charly", CharlyVersion(), "")
 	if err != nil {
@@ -84,24 +83,18 @@ func buildCLIModel() (*spec.CLIModel, error) {
 }
 
 // declaringCommandHolders returns the Kong holders for every command-class capability that
-// DECLARED a subcommand catalog (F-CLI-NEST) — bucketed top-level vs CommandParent-nested by its
-// dispatch-table key (a word, or "<parent> <word>") — so buildCLIModel can fold them into the reflected
+// DECLARED a subcommand catalog (F-CLI-NEST), so buildCLIModel can fold them into the reflected
 // model while PRESERVING the exclusion above for every other (flat, undeclared) command-class
 // capability. The per-leaf kong-reflection walk itself now lives in clireflect.BuildCLIModel (R3, moved
 // out from this file alongside the CommandModel/CUE-generated protocol pipeline) — this helper
 // only selects WHICH holders join that walk.
-func declaringCommandHolders(table map[string]externalCommandDispatch) (top kong.Plugins, nestedByParent map[string]kong.Plugins) {
-	nestedByParent = map[string]kong.Plugins{}
-	for key, d := range table {
+func declaringCommandHolders(table map[string]externalCommandDispatch) kong.Plugins {
+	var top kong.Plugins
+	for _, d := range table {
 		if len(d.subcommands) == 0 {
-			continue
-		}
-		if idx := strings.Index(key, " "); idx >= 0 {
-			parent := key[:idx]
-			nestedByParent[parent] = append(nestedByParent[parent], d.holder)
 			continue
 		}
 		top = append(top, d.holder)
 	}
-	return top, nestedByParent
+	return top
 }
