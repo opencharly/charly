@@ -17,7 +17,7 @@ require (
 	github.com/opencharly/plugin-resource/candy/plugin-resource v0.2026350.2014
 	github.com/opencharly/plugin-sidecar/candy/plugin-sidecar v0.2026351.1429
 	github.com/opencharly/sdk v0.2026352.2236
-	github.com/opencharly/spec v0.2026352.2212
+	github.com/opencharly/spec v0.2026353.247
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0

@@ -7,7 +7,7 @@ require github.com/opencharly/sdk v0.2026352.2236
 require (
 	cuelang.org/go v0.18.0 // indirect
 	github.com/cockroachdb/apd/v3 v3.2.4-0.20261022180432-e9c7a71a8579 // indirect
-	github.com/opencharly/spec v0.2026352.2212 // indirect
+	github.com/opencharly/spec v0.2026353.247 // indirect
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
