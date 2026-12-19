@@ -71,9 +71,19 @@ func (c *inprocClient) Get(ctx context.Context, in *pb.GetInput, _ ...grpc.CallO
 func (c *inprocClient) Put(ctx context.Context, in *pb.PutInput, _ ...grpc.CallOption) (*pb.PutOutput, error) {
 	return c.srv.Put(ctx, in)
 }
+func (c *inprocClient) Read(ctx context.Context, in *pb.ReadInput, _ ...grpc.CallOption) (*pb.ReadOutput, error) {
+	return c.srv.Read(ctx, in)
+}
+func (c *inprocClient) Write(ctx context.Context, in *pb.WriteInput, _ ...grpc.CallOption) (*pb.WriteOutput, error) {
+	return c.srv.Write(ctx, in)
+}
 func (c *inprocClient) Project(ctx context.Context, in *pb.ProjectInput, _ ...grpc.CallOption) (*pb.ProjectOutput, error) {
 	return c.srv.Project(ctx, in)
 }
+func (c *inprocClient) Lease(ctx context.Context, in *pb.LeaseInput, _ ...grpc.CallOption) (*pb.LeaseOutput, error) {
+	return c.srv.Lease(ctx, in)
+}
+
 func (c *inprocClient) Closure(ctx context.Context, in *pb.ClosureInput, _ ...grpc.CallOption) (*pb.ClosureOutput, error) {
 	return c.srv.Closure(ctx, in)
 }

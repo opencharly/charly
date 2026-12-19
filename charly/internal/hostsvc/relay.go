@@ -204,6 +204,19 @@ func (s *Server) Closure(ctx context.Context, in *pb.ClosureInput) (*pb.ClosureO
 	return &pb.ClosureOutput{Closure: out}, nil
 }
 
+// Lease answers the `lease` host row (DESIGN §4.6, D-HW-4): the lease records core holds,
+// recovered or ended by name.
+func (s *Server) Lease(ctx context.Context, in *pb.LeaseInput) (*pb.LeaseOutput, error) {
+	if s.OnLease == nil {
+		return &pb.LeaseOutput{ErrorJson: rowErrorJSON("the host does not serve the lease row")}, nil
+	}
+	out, err := s.OnLease(ctx, in.GetLease(), in.GetHeaderJson())
+	if err != nil {
+		return &pb.LeaseOutput{ErrorJson: rowErrorJSON(err.Error())}, nil
+	}
+	return &pb.LeaseOutput{Lease: out}, nil
+}
+
 // Step answers the `step` host row (DESIGN §4.6, D-PROTO-15): runs authored steps against a node.
 func (s *Server) Step(ctx context.Context, in *pb.StepInput) (*pb.StepOutput, error) {
 	if s.OnStep == nil {
