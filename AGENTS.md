@@ -108,8 +108,8 @@ org's D-REF-10 control, `scripts/check-pins.mjs` of the umbrella, which
   EVERY `box/*` gitlink this repository declares, which is the set a change that edits the
   repository owes, and does not commit. Never hand-pin a gitlink, never check
   out a branch to "catch up", never write the SHA into the index by hand: a hand-pin cannot be
-  judged and is therefore a failure. A pin is never held below its producer's newest release
-  because something fails there; the failure is fixed at its owner.
+  judged and is therefore a failure. Holding a pin below its producer's newest release is
+  C5's workaround and D-REF-10's refusal: the failure is fixed at its owner.
 - **The control is proved before it judges.** The job runs the control's `--self-test` first:
   a stale pin of each kind must be found and a current one must not.
 - **`charly task pins` takes a closed `MODE`** (`status|ff|verify|currency`): `ff`
