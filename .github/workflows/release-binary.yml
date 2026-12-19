@@ -161,6 +161,18 @@ jobs:
         if: env.SKIP != 'true'
         run: |
           cd charly && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -ldflags "-s -w -X main.BuildCalVer=${CALVER}" -o ../bin/charly-linux-amd64 .
+      # The system plugin list (DESIGN D-PLUG-4, D-PLUG-5): the compiled-in plugins each at the tag
+      # of its own module, plus the pinned non-embedded ones. ONE generation, so the native package
+      # (/etc/charly/charly.yml, passed as `--system-config`) and the plugins archive (the config
+      # job's CHARLY_SYSTEM_CONFIG) carry identical bytes.
+      - name: Generate the system plugin list
+        if: env.SKIP != 'true'
+        run: |
+          set -euo pipefail
+          python3 scripts/gen-system-config.py --self-test
+          python3 scripts/gen-system-config.py \
+            --charly-yml charly/charly.yml --go-mod charly/go.mod \
+            --pins scripts/system-plugins.txt --out charly-system.yml
       - name: Build the 12 welded plugins for amd64 + .providers
         if: env.SKIP != 'true'
         run: |
@@ -208,6 +220,7 @@ jobs:
           xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/clone-plugin.sh" < "$RUNNER_TEMP/plugins.txt"
           xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/build-plugin.sh" < "$RUNNER_TEMP/plugins.txt"
           xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/providers-plugin.sh" < "$RUNNER_TEMP/plugins.txt"
+          cp charly-system.yml bin/plugins/charly-system.yml
           tar -czf charly-plugins-linux-amd64.tar.gz -C bin/plugins .
       # A release must not ship a welded plugin the host refuses to load: every project
       # command would carry its warning and lose its words. The pre-cutover welded
@@ -287,6 +300,7 @@ jobs:
           cp "bin/plugins/$p.providers" "bin/plugins-arm64/$p.providers"
           SH
           xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/build-plugin-arm64.sh" < "$RUNNER_TEMP/plugins.txt"
+          cp charly-system.yml bin/plugins-arm64/charly-system.yml
           tar -czf charly-plugins-linux-arm64.tar.gz -C bin/plugins-arm64 .
       - name: Stage the charly candy's charly.yml (the packaging source)
         if: env.SKIP != 'true'
@@ -331,4 +345,5 @@ jobs:
             bin/charly-linux-arm64
             charly-plugins-linux-amd64.tar.gz
             charly-plugins-linux-arm64.tar.gz
+            charly-system.yml
             charly-candy-charly.yml
