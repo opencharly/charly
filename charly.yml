@@ -3645,9 +3645,8 @@ push:
 #
 # `MODE=ff` is the ADVANCE and the only writing mode: it fast-forwards EVERY pin
 # this repo declares to the tip of the branch its intent names, and it does not
-# commit. `MODE=currency` is the question the control asks ("is every pin at the
-# tip of the branch its intent names" — its Message IS the answer, and a behind pin
-# FAILS). `verify` cannot answer it: that mode asserts each checkout matches the
+# commit. `MODE=currency` is the read-only question "is every pin at the tip of the
+# branch its intent names" (its Message IS the answer, and a behind pin FAILS). `verify` cannot answer it: that mode asserts each checkout matches the
 # gitlink the index records, which is a consistency claim, and it passes on a tree
 # that is behind.
 # =============================================================================
@@ -3690,52 +3689,6 @@ ff:
         task:
           task: pins
           param: [MODE=ff]
-        context: [runtime]
-
-# pin-current — the named entry point for the CONTROL half: the thin wrapper that
-# SELECTS the currency mode of the ONE definition above.
-#
-# WHAT IT ASKS: whether every `box/*` pin is at the tip of the branch its own
-# `.gitmodules` entry declares. A pin THIS CHANGE MOVED that is BEHIND FAILS; a
-# behind pin the change did not move is REPORTED and does not fail it (AGENTS.md
-# Part II #3: a pin the org advanced after the change started is the pin wave's
-# job, not this PR's). With CHANGED_SINCE unset, every behind pin fails. There is
-# no neglect bound and no age, and no tag is consulted: currency is a branch
-# question, and a tag marks a merge, not the served tip a gitlink records.
-pin-current:
-  task:
-    description: Ask whether every box/* pin is at the tip of the branch its intent names — a pin this change MOVED and is behind FAILS, a behind pin it did not move is reported; `charly task ff` is the remedy
-    dir: .
-    params:
-      CHANGED_SINCE:
-        description: the commit the change started from (its PR base); a pin unchanged since it is reported when behind, and only a pin the change moved fails — unset, every behind pin fails
-        default: ""
-    plan:
-      - run: ask whether every box/* pin is at the tip of the branch its intent names
-        task:
-          task: pins
-          param: [MODE=currency, "CHANGED_SINCE=${CHANGED_SINCE}"]
-        context: [runtime]
-
-# pin-current-proof — the control's own proof that it CAN fail, on scratch git
-# repos, using the wiring EXTRACTED from the two entities above (so the proof
-# cannot drift from the control it proves).
-#
-# TWO ARMS, and no bound: the 168 h bound is deleted, so a pin recorded at an
-# ANCESTOR of its branch's served tip must go RED (the strict verdict this change
-# ships), and the SAME fixture with the gitlink recorded at the tip must pass.
-# `scripts/check-pin-current.sh` also asserts the extracted wrapper still carries
-# `MODE=currency` and no `STALE_AFTER`, so a regression to the bound fails the
-# proof before either arm runs.
-pin-current-proof:
-  task:
-    description: The control's own proof — pin-current FAILS on a behind pin and PASSES at the tip, on the wiring EXTRACTED from this manifest
-    dir: .
-    plan:
-      - check: the control fails on a behind pin and passes at the tip
-        command: "bash scripts/check-pin-current.sh"
-        stdout:
-          - contains: PIN-CURRENT-PROOF-OK
         context: [runtime]
 
 # =============================================================================
@@ -3837,9 +3790,6 @@ check-task:
           # (opencharly/charly#1079).
           - contains: Fast-forward EVERY pin this repo declares
           - contains: to the tip the remote serves for the ref each path's own .gitmodules entry names
-          # The pin-currency control's own proof must be DECLARED, and its two arms
-          # must RUN here: a behind pin must go red and the tip must pass.
-          - contains: pin-current FAILS on a behind pin and PASSES at the tip
         context:
           - runtime
         command:
@@ -3856,12 +3806,6 @@ check-task:
         task:
           task: pins
           param: [MODE=status]
-        context:
-          - runtime
-      - check: the pin-currency CONTROL's own proof runs end to end through verb:task — a pin recorded behind its branch's served tip must FAIL and the same pin at the tip must pass
-        id: task-pin-current-proof-runs
-        task:
-          task: pin-current-proof
         context:
           - runtime
       # --- the workflow-wave additions to candy/plugin-task (B5) ---------------------

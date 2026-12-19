@@ -80,7 +80,7 @@ generator's own output, never by a build.
   `charly.yml`, run via `charly task <name>`.
 - A workflow that runs `go` on the fleet declares the fleet's `GOPROXY`. The fleet's egress
   cannot reach `proxy.golang.org`, so a host with a cold module cache fails the build with
-  `403 Forbidden`; `ci.yml` and `pin-currency.yml` declare `GOPROXY: https://goproxy.io,direct`,
+  `403 Forbidden`; `ci.yml` declares `GOPROXY: https://goproxy.io,direct`,
   and `release-binary.yml` the pipe form, so `go.sum` and the checksum database verify every
   module's content.
 
@@ -88,39 +88,31 @@ generator's own output, never by a build.
 
 ## The pin-currency control
 
-This repo's `box/*` gitlinks are pins, and a pin that is never advanced drifts. The
-control that keeps them honest is `charly task pin-current`, run by
-`.github/workflows/pin-currency.yml` on every PR that touches the pin surface.
+Every pin of this repository — a `box/*` gitlink, a repository reference or a
+`plugin-x@<release>` row, a module requirement on an `opencharly` module, a reusable workflow
+reference — drifts when nothing advances it. The control that keeps them honest is the
+org's D-REF-10 control, `scripts/check-pins.mjs` of the umbrella, which
+`.github/workflows/pin-currency.yml` runs on every PR that touches the pin surface.
 
-- **What it asks.** Whether every `box/*` gitlink is at the **tip of the branch** its
-  own `.gitmodules` entry declares — the branch each path's intent names. A pin the change
-  MOVED and that is behind FAILS; a behind pin it did not move is REPORTED (the workflow
-  passes the pull request's base commit as `CHANGED_SINCE`; unset, every behind pin fails).
-  There is no neglect bound and no age.
-- **It consults no tag.** Currency is a branch question: the served tip of the
-  declared branch, never a release tag. A tag marks a merge; it says nothing about the
-  branch tip a consumer's gitlink should record.
-- **The only sanctioned advance is `charly task ff`** (the `pins` task with
-  `MODE=ff`). It fast-forwards every pin this repo declares to the tip the remote
-  serves for that branch — it rolls the checkouts that exist and stages their
-  gitlinks, and it does not commit. Never hand-pin a gitlink, never check out a branch
-  to "catch up", never write the SHA into the index by hand; a hand-pin cannot be
-  judged and is therefore a failure.
-- **The control's message IS the answer.** It names the pins that are not at their
-  branch's tip; `charly task ff` is the remedy.
-- **The verb's MODE is a closed set, and only one mode writes.** `charly task pins`
-  takes `MODE` (`status|ff|verify|currency`): `ff` fast-forwards EVERY pin this repo
-  declares and does not commit, while `status`, `verify` and `currency` only read.
-  `pin-current` is the thin wrapper that selects `MODE=currency`, and `ff` selects
-  `MODE=ff`; both exist so the mode choice is made once.
-- **The control is proved in-repo AND at the producer.** `scripts/check-pin-current.sh`
-  (run by the `pin-current-proof` task, by a step of the `check-task` bed and by the
-  `pin-currency` workflow) proves THIS repo's SHIPPED wiring: it EXTRACTS the
-  `pins`/`pin-current` entities from `charly.yml`, asserts the wrapper carries
-  `MODE=currency` and NO `STALE_AFTER`, then shows a behind pin FAILING with the remedy
-  named and the same pin at the served tip passing. The MECHANISM — `MODE=ff`
-  fast-forwards, `currency` fails on a behind pin — is proved by the `git-submodules`
-  verb's own tests in `opencharly/plugin-task`, which owns the verb.
+- **What it asks.** Whether every pin of this repository's tree is at its producer's newest
+  release: a submodule at the tip of the branch its `.gitmodules` entry declares, a reference
+  or a module requirement at the newest CalVer tag, a reusable workflow reference at a release
+  or its producer's default branch. A change that edits this repository owes every pin, so a
+  behind pin FAILS whether or not the change moved it; there is no exemption list, no
+  neglect bound and no age.
+- **It is never copied here.** The workflow checks the umbrella out and runs its script, so
+  D-REF-10 has one owner.
+- **The remedy is the advance, in the same pull request.** Move each pin the control names to
+  its producer's newest release; `charly task ff` (the `pins` task with `MODE=ff`)
+  fast-forwards the `box/*` gitlinks and does not commit. Never hand-pin a gitlink, never check
+  out a branch to "catch up", never write the SHA into the index by hand: a hand-pin cannot be
+  judged and is therefore a failure. A pin is never held below its producer's newest release
+  because something fails there; the failure is fixed at its owner.
+- **The control is proved before it judges.** The job runs the control's `--self-test` first:
+  a stale pin of each kind must be found and a current one must not.
+- **`charly task pins` takes a closed `MODE`** (`status|ff|verify|currency`): `ff`
+  fast-forwards EVERY pin this repo declares and does not commit, while `status`, `verify` and
+  `currency` only read.
 
 *Detail:* the umbrella `AGENTS.md` U3 (pins follow their branch) and
 `/charly-internals:umbrella` (producer-first order and the pin states).
