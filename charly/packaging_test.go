@@ -581,20 +581,42 @@ func TestReleaseWorkflowPublishesEveryArchitecture(t *testing.T) {
 		t.Fatalf("read %s: %v", releaseWorkflow, err)
 	}
 	src := string(data)
+	builder := releasePackageBuilder(t)
+	var workflow struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Run string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &workflow); err != nil {
+		t.Fatalf("parse %s: %v", releaseWorkflow, err)
+	}
 
 	arches := []string{"amd64", "arm64"}
 	for _, a := range arches {
-		// 1. The build: a `go build` invocation targeting this arch.
-		if build := "GOOS=linux GOARCH=" + goArchFor(a); !strings.Contains(src, build) {
-			t.Errorf("release-binary.yml has no %q build — the %s charly binary is never built", build, a)
+		// 1. The build job invokes the shared helper exactly once per architecture,
+		// and that helper targets the requested architecture.
+		call := "bash scripts/build-release-package.sh " + a
+		count := 0
+		for _, step := range workflow.Jobs["build"].Steps {
+			if strings.TrimSpace(step.Run) == call {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Errorf("release build invokes %q %d times, want one", call, count)
+		}
+		if build := "GOOS=linux GOARCH=" + goArchFor(a); !strings.Contains(builder, build) {
+			t.Errorf("shared package builder has no %q build — the %s charly binary is never built", build, a)
 		}
 		// 2. The built binary path, written by that build.
-		if bin := "charly-linux-" + a; !strings.Contains(src, bin) {
-			t.Errorf("release-binary.yml never names %q — the %s charly binary is not produced", bin, a)
+		if bin := "charly-linux-" + a; !strings.Contains(builder, "bin/"+bin) {
+			t.Errorf("shared package builder never names %q — the %s charly binary is not produced", bin, a)
 		}
 		// 3. The plugins tarball (the upload asset the package repos fetch).
-		if tar := "charly-plugins-linux-" + a + ".tar.gz"; !strings.Contains(src, tar) {
-			t.Errorf("release-binary.yml never produces %q — %s would ship without its welded plugins", tar, a)
+		if tar := "charly-plugins-linux-" + a + ".tar.gz"; !strings.Contains(builder, tar) {
+			t.Errorf("shared package builder never produces %q — %s would ship without its welded plugins", tar, a)
 		}
 		// 4. The per-arch CalVer stamp check. Cross binaries cannot execute on the
 		// amd64 runner, so every non-native arch must appear in a `go version -m`
@@ -618,6 +640,16 @@ func TestReleaseWorkflowPublishesEveryArchitecture(t *testing.T) {
 		}
 	}
 
+}
+
+func releasePackageBuilder(t *testing.T) string {
+	t.Helper()
+	const path = "../scripts/build-release-package.sh"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return string(data)
 }
 
 // goArchFor maps the artifact arch suffix to the GOARCH value the workflow passes.
@@ -783,11 +815,15 @@ func TestReleaseWorkflowLoadCheckUsesTheCurrentContract(t *testing.T) {
 		"binary is missing from the bundle",
 		".providers manifest is missing from the bundle",
 		"grep -q '^warning: baked plugin'",
-		"grep '^command:'",
-		"subcommand:",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("release-binary.yml lacks %q in the load/provider check", want)
+		}
+	}
+	builder := releasePackageBuilder(t)
+	for _, want := range []string{"grep '^command:'", "subcommand:"} {
+		if !strings.Contains(builder, want) {
+			t.Errorf("shared package builder lacks %q in provider normalization", want)
 		}
 	}
 	if strings.Contains(src, "'^warning: baked plugin '") {
