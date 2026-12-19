@@ -103,8 +103,10 @@ org's D-REF-10 control, `scripts/check-pins.mjs` of the umbrella, which
 - **It is never copied here.** The workflow checks the umbrella out and runs its script, so
   D-REF-10 has one owner.
 - **The remedy is the advance, in the same pull request.** Move each pin the control names to
-  its producer's newest release; `charly task ff` (the `pins` task with `MODE=ff`)
-  fast-forwards the `box/*` gitlinks and does not commit. Never hand-pin a gitlink, never check
+  its producer's newest release — for a `box/*` gitlink, the tip of the branch its
+  `.gitmodules` entry declares. `charly task ff` (the `pins` task with `MODE=ff`) fast-forwards
+  EVERY `box/*` gitlink this repository declares, which is the set a change that edits the
+  repository owes, and does not commit. Never hand-pin a gitlink, never check
   out a branch to "catch up", never write the SHA into the index by hand: a hand-pin cannot be
   judged and is therefore a failure. A pin is never held below its producer's newest release
   because something fails there; the failure is fixed at its owner.
