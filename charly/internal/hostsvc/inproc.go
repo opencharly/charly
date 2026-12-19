@@ -74,6 +74,12 @@ func (c *inprocClient) Put(ctx context.Context, in *pb.PutInput, _ ...grpc.CallO
 func (c *inprocClient) Project(ctx context.Context, in *pb.ProjectInput, _ ...grpc.CallOption) (*pb.ProjectOutput, error) {
 	return c.srv.Project(ctx, in)
 }
+func (c *inprocClient) Closure(ctx context.Context, in *pb.ClosureInput, _ ...grpc.CallOption) (*pb.ClosureOutput, error) {
+	return c.srv.Closure(ctx, in)
+}
+func (c *inprocClient) Step(ctx context.Context, in *pb.StepInput, _ ...grpc.CallOption) (*pb.StepOutput, error) {
+	return c.srv.Step(ctx, in)
+}
 func (c *inprocClient) Report(ctx context.Context, in *pb.ReportInput, _ ...grpc.CallOption) (*pb.ReportOutput, error) {
 	return c.srv.Report(ctx, in)
 }

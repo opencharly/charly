@@ -6,7 +6,7 @@ require (
 	cuelang.org/go v0.18.0
 	github.com/alecthomas/kong v1.17.0
 	github.com/opencharly/plugin-builder/candy/plugin-builder v0.2026351.1430
-	github.com/opencharly/plugin-candy-kind/candy/plugin-candy-kind v0.2026350.2041
+	github.com/opencharly/plugin-candy-kind/candy/plugin-candy-kind v0.2026351.2013
 	github.com/opencharly/plugin-distro/candy/plugin-distro v0.2026350.2330
 	github.com/opencharly/plugin-example-external/candy/plugin-example-external v0.2026351.418
 	github.com/opencharly/plugin-example/candy/plugin-example v0.2026351.408
@@ -16,8 +16,8 @@ require (
 	github.com/opencharly/plugin-process/candy/plugin-process v0.2026351.418
 	github.com/opencharly/plugin-resource/candy/plugin-resource v0.2026350.2014
 	github.com/opencharly/plugin-sidecar/candy/plugin-sidecar v0.2026351.1429
-	github.com/opencharly/sdk v0.2026351.1807
-	github.com/opencharly/spec v0.2026351.1835
+	github.com/opencharly/sdk v0.2026352.2236
+	github.com/opencharly/spec v0.2026353.247
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0

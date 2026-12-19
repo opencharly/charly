@@ -33,16 +33,16 @@
 # command-only, so they have no require line.
 #
 # Bump a pin the way any other ref is bumped: to a MERGED tag, never a branch.
-plugin-secrets@v2026.342.1731
-plugin-udev@v2026.345.1125
+plugin-secrets@v2026.350.1716
+plugin-udev@v2026.348.1013
 plugin-preempt@v2026.341.1425
-plugin-feature@v2026.346.1521
+plugin-feature@v2026.348.1137
 plugin-vm@v2026.348.0137
-plugin-doctor@v2026.341.1449
-plugin-clean@v2026.346.1510
+plugin-doctor@v2026.351.0410
+plugin-clean@v2026.348.1117
 plugin-settings@v2026.341.1609
 plugin-candy@v2026.343.2159
 plugin-mcp@v2026.347.1126
 
-plugin-review@v2026.352.0723
-plugin-pipeline@v2026.347.0251
+plugin-review@v2026.352.1224
+plugin-pipeline@v2026.348.1129

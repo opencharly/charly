@@ -1,39 +1,38 @@
-# The pin-currency control — the gate that stops a BEHIND pin reaching main.
+# The pin-currency control — the gate that stops a pin left behind its producer reaching main.
 #
-# WHAT IT ASKS. `charly task pin-current` asks whether every `box/*` gitlink is at the
-# tip of the branch its own `.gitmodules` entry declares. A pin THIS CHANGE MOVED that
-# is BEHIND FAILS; a behind pin the change did not move is REPORTED, not failed
-# (AGENTS.md Part II #3 — the org's lag after a change started is the pin wave's job,
-# whose remedy is `charly task ff`). The split is carried by CHANGED_SINCE below. There
-# is no neglect bound and no age, and no tag is consulted — currency is a branch
-# question, and a tag marks a merge, not the served tip a gitlink should record.
+# WHAT IT ASKS. The org's D-REF-10 control, `scripts/check-pins.mjs` of the umbrella, asks
+# whether every pin of this repository's tree is at its producer's newest release: a submodule
+# commit at the tip of its declared branch, a repository reference or a `plugin-x@<release>` row
+# at the newest tag, a module requirement on an `opencharly` module at its newest tag, a
+# reusable workflow reference at a release or its producer's default branch. A change that edits
+# this repository owes every one of them (DESIGN D-REF-10: "A gate checks this, with no
+# exemption list"), so a behind pin FAILS whether or not the change moved it. The remedy is to
+# move the pin in the same pull request. No tag decides a submodule pin's currency.
 #
-# WHY THERE IS NO SCHEDULE. The umbrella's strict pin gate is the org-wide detector of
-# a drift that happened with no PR at all, and a daily red job here would be a second
-# detector of something no change in this repo caused — exactly what teaches readers to
-# ignore this one. The pull_request trigger answers the owner while the change is still
-# open, which is what this workflow is for.
+# THE CONTROL'S OWN PROOF. A gate that cannot fail is theatre. The control's `--self-test` builds
+# scratch repositories and proves a stale pin of each kind is found and a current one is not;
+# the job runs it before it judges the tree.
 #
-# WHY fetch-depth: 0 IS LOAD-BEARING. The currency read asks `git merge-base
-# --is-ancestor` whether the recorded pin is an ancestor of the branch's served tip,
-# and that question needs the two commits' common history. The checkout action's
-# default depth is 1, which cannot answer it: the read would report the pin as
-# unjudgeable on a healthy tree — a false red that teaches everyone to ignore the gate.
+# WHY THERE IS NO SCHEDULE. The umbrella's strict pin gate is the org-wide detector of a drift
+# that happened with no PR at all, and a daily red job here would be a second detector of
+# something no change in this repo caused — exactly what teaches readers to ignore this one. The
+# pull_request trigger answers the owner while the change is still open, which is what this
+# workflow is for.
+#
+# WHY fetch-depth: 0 IS LOAD-BEARING. The control asks which files the change edits
+# (`merge-base(base, head)..head`) and reads the recorded pin of a submodule from the tree; a
+# depth-1 clone cannot answer the first question.
 name: pin-currency
 
 on:
   pull_request:
     paths:
-      - 'charly.yml'
+      - '**/charly.yml'
+      - '**/go.mod'
       - '.gitmodules'
       - 'box/**'
-      - 'charly/go.mod'
-      - '.github/workflows/pin-currency.yml'
-      # The control's OWN proof lives in this script, so a change to it is a change
-      # to the control's gate and must re-run it. Without it in the trigger, the
-      # proof could be weakened in a PR that never runs it.
-      - 'scripts/check-pin-current.sh'
-  workflow_dispatch:
+      - 'scripts/host-command-plugins.txt'
+      - '.github/workflows/**'
 
 permissions:
   contents: read
@@ -47,42 +46,35 @@ concurrency:
 
 jobs:
   pin-currency:
-    # The fleet's egress cannot reach proxy.golang.org module zips: a cold module cache on
-    # any fleet host makes the default proxy answer 403 and the build fails. The job fetches
-    # from goproxy.io with `direct` as the fallback, and go.sum plus the checksum database
-    # verify every module's content — the same source ci.yml declares.
-    env:
-      GOPROXY: https://goproxy.io,direct
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v5
         with:
           submodules: recursive
-          # The full history, for the reason in the header: the currency read asks an
-          # ancestry question (`git merge-base --is-ancestor`) between the recorded pin
-          # and the branch's served tip, and a depth-1 clone cannot answer it.
+          # The full history, for the reason in the header.
           fetch-depth: 0
 
-      - uses: actions/setup-go@v5
+      # The control is the umbrella's script, one owner for D-REF-10 (C4): this repository
+      # runs it, it never copies it.
+      - uses: actions/checkout@v5
         with:
-          go-version-file: charly/go.mod
-          cache-dependency-path: charly/go.sum
-          # The runner's module cache is persistent; setup-go's restore extracts a saved
-          # archive over existing files and tar aborts. The cache already serves modules.
-          cache: false
+          repository: opencharly/opencharly
+          path: umbrella
+          submodules: false
+          fetch-depth: 1
 
-      # R9: the control runs the worktree-local, CalVer-stamped binary built from this
-      # tree — never a shared install, and never a released binary that could carry a
-      # different plugin-task pin than the one this tree declares.
-      - name: Build the worktree-local binary (R9)
-        run: ./scripts/bootstrap-charly.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
 
-      - name: The control's own proof — a behind pin must go red, the tip must pass
-        run: ./bin/charly task pin-current-proof
+      - name: The control's own proof — a stale pin of each kind must be found, a current one must not
+        run: node umbrella/scripts/check-pins.mjs --self-test
 
-      - name: The control — every box/* pin this change MOVED is current; a behind pin it did not move is reported
+      - name: The control — every pin of this repository is at its producer's newest release
         env:
-          # The commit the pull request started from. A pin unchanged since it is
-          # REPORTED when behind; a pin the change moved must be current or this fails.
-          CHANGED_SINCE: ${{ github.event.pull_request.base.sha }}
-        run: ./bin/charly task pin-current --param CHANGED_SINCE="$CHANGED_SINCE"
+          # The commit the pull request started from; the control judges the repository the
+          # change edits against it.
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          node umbrella/scripts/check-pins.mjs --root "$GITHUB_WORKSPACE" \
+            --base "$BASE" --head HEAD --repo opencharly/charly
