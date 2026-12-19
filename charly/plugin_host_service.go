@@ -80,6 +80,7 @@ func coreHostServer() *hostsvc.Server {
 			},
 			Relay:     relayHostRow,
 			OnProject: hostProjectRow,
+			OnClosure: hostClosureRow,
 			OnReport:  hostReportRow,
 			OnAudit:   hostAuditRow,
 		}
@@ -102,6 +103,9 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		},
 		OnProject: func(ctx context.Context, payload, headerJSON []byte) ([]byte, error) {
 			return hostProjectRow(withHostCaller(ctx, caller), payload, headerJSON)
+		},
+		OnClosure: func(ctx context.Context, payload, headerJSON []byte) ([]byte, error) {
+			return hostClosureRow(withHostCaller(ctx, caller), payload, headerJSON)
 		},
 		OnReport: hostReportRow,
 		OnAudit:  hostAuditRow,
