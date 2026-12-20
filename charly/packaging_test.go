@@ -881,6 +881,11 @@ func TestReleaseWorkflowLoadCheckUsesTheCurrentContract(t *testing.T) {
 	if strings.Count(src, "bash scripts/build-release-package.sh amd64-archive bin/plugins charly-system.yml") != 1 {
 		t.Error("amd64 archive must consume the generated system list exactly once")
 	}
+	for _, want := range []string{"grep '^command:'", "sed 's/^command:/subcommand:/'"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("release-binary.yml lacks %q in the load/provider check", want)
+		}
+	}
 	builder := releasePackageBuilder(t)
 	for _, want := range []string{"grep '^command:'", "subcommand:"} {
 		if strings.Contains(builder, want) {
