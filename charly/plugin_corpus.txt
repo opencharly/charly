@@ -90,7 +90,6 @@ github.com/opencharly/plugin-process
 github.com/opencharly/plugin-qdrant
 github.com/opencharly/plugin-quickshell
 github.com/opencharly/plugin-record
-github.com/opencharly/plugin-refs
 github.com/opencharly/plugin-resource
 github.com/opencharly/plugin-review
 github.com/opencharly/plugin-secrets
