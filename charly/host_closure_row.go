@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/opencharly/spec/spec"
@@ -215,13 +216,21 @@ func runOf(embedded map[string]string, repo, release string) string {
 }
 
 // moduleVersionOf turns a release tag `vYYYY.DDD.HHMM` into the plugin candy module's version
-// `v0.YYYYDDD.HHMM`; any other tag has no module version and matches nothing.
+// `v0.YYYYDDD.<HHMM as a number>`: a semantic version's patch carries no leading zero, so the
+// release `v2026.351.0103` is the module `v0.2026351.103`. Any other tag has no module version
+// and matches nothing.
 func moduleVersionOf(release string) string {
 	parts := strings.Split(strings.TrimPrefix(release, "v"), ".")
-	if len(parts) != 3 || len(parts[0]) != 4 {
+	if len(parts) != 3 || len(parts[0]) != 4 || len(parts[1]) != 3 || len(parts[2]) != 4 {
 		return ""
 	}
-	return "v0." + parts[0] + parts[1] + "." + parts[2]
+	for _, p := range parts {
+		if strings.Trim(p, "0123456789") != "" {
+			return ""
+		}
+	}
+	patch, _ := strconv.Atoi(parts[2])
+	return "v0." + parts[0] + parts[1] + "." + strconv.Itoa(patch)
 }
 
 func sortedKeys(m map[string]spec.PluginRef) []string {

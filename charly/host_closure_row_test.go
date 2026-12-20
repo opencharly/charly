@@ -105,6 +105,32 @@ func TestRunOfMatchesTheEmbeddedModuleRelease(t *testing.T) {
 	}
 }
 
+// TestRunOfMatchesAReleaseBeforeTenInTheMorning: the system list names each compiled-in plugin by
+// its repository release, and a release cut before 10:00 has a leading zero its module version
+// does not (`v2026.351.0103` is `v0.2026351.103`), so it still runs in-process (D-CORE-4).
+func TestRunOfMatchesAReleaseBeforeTenInTheMorning(t *testing.T) {
+	embedded := map[string]string{
+		"github.com/opencharly/plugin-harness-kind/candy/plugin-harness-kind": "v0.2026351.103",
+		"github.com/opencharly/plugin-init/candy/plugin-init":                 "v0.2026350.1002",
+		"github.com/opencharly/plugin-clean/candy/plugin-clean":               "v0.2026352.5",
+	}
+	for _, c := range []struct{ repo, release, want string }{
+		{"github.com/opencharly/plugin-harness-kind", "v2026.351.0103", "in_process"},
+		{"github.com/opencharly/plugin-init", "v2026.350.1002", "in_process"},
+		{"github.com/opencharly/plugin-clean", "v2026.352.0005", "in_process"},
+		{"github.com/opencharly/plugin-harness-kind", "v2026.351.0104", "binary"},
+	} {
+		if got := runOf(embedded, c.repo, c.release); got != c.want {
+			t.Errorf("%s@%s: %s, want %s", c.repo, c.release, got, c.want)
+		}
+	}
+	for _, tag := range []string{"v2026.351.103", "v2026.35.0103", "v2026.351.01a3", "v2026.351.0103.1"} {
+		if got := moduleVersionOf(tag); got != "" {
+			t.Errorf("%s is not a release tag: %q", tag, got)
+		}
+	}
+}
+
 // TestHostClosureRowDeniesAnotherCall: only a call serving `charly box validate` may ask for the
 // closure; a core-issued call for any other key is denied (D-PROTO-12).
 func TestHostClosureRowDeniesAnotherCall(t *testing.T) {
