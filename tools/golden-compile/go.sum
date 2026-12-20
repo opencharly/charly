@@ -60,10 +60,10 @@ github.com/moby/sys/mountinfo v0.7.2 h1:1shs6aH5s4o5H2zQLn796ADW1wMrIwHsyJ2v9Kou
 github.com/moby/sys/mountinfo v0.7.2/go.mod h1:1YOa8w8Ih7uW0wALDUgT1dTTSBrZ+HiBLGws92L2RU4=
 github.com/moby/sys/userns v0.2.1 h1:4OvdM7BcPkASbuouHsbW3aeMJSFlYDldBRnXVZhaRk8=
 github.com/moby/sys/userns v0.2.1/go.mod h1:IHUYgu/kao6N8YZlp9Cf444ySSvCmDlmzUcYfDHOl28=
-github.com/opencharly/sdk v0.2026353.1454 h1:r97iA77qQ/8uGi+WqkvKgl+iHybk4ckIzh4Da3p0Rkg=
-github.com/opencharly/sdk v0.2026353.1454/go.mod h1:mxIGIZLFuzlUPutgq8pYthiQP2WlWknCZ/YbiBcgPss=
-github.com/opencharly/spec v0.2026353.1345 h1:1FYBmjLkN8WjKIJab74g/t6C+rKOLD+D09NMVQUb9QA=
-github.com/opencharly/spec v0.2026353.1345/go.mod h1:ylg/mla9EKTJ9yCD+Acgoab7o84o7f8XJiQQFwOG0e0=
+github.com/opencharly/sdk v0.2026354.1016 h1:EP9AXb2GOxlodhSW4eZot0xEFRvLiei3qIFQuTSp9A0=
+github.com/opencharly/sdk v0.2026354.1016/go.mod h1:ICKhFYvPVoIrBHwCe+E5jw/80s9BZgPgIai40fBHLis=
+github.com/opencharly/spec v0.2026354.711 h1:itstfP/jCGXqDHqnS/64f5EagbC52QiLlYhxHiqubu4=
+github.com/opencharly/spec v0.2026354.711/go.mod h1:ylg/mla9EKTJ9yCD+Acgoab7o84o7f8XJiQQFwOG0e0=
 github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 h1:c50vdnxjrjIROnn9BNSSyW0Ip/yb7QTOSB9DCCtfP4s=
 github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247/go.mod h1:RqnyioA3pIEZMkSbOIcrw32YSgETfn/VrLuEikEdPNU=
 github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJwooC2xJA040=
