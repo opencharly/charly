@@ -13,8 +13,10 @@ package main
 // system-wide /etc/charly/charly.yml project from the package config).
 
 import (
+	"errors"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -581,20 +583,46 @@ func TestReleaseWorkflowPublishesEveryArchitecture(t *testing.T) {
 		t.Fatalf("read %s: %v", releaseWorkflow, err)
 	}
 	src := string(data)
+	builder := releasePackageBuilder(t)
+	var workflow struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Run string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &workflow); err != nil {
+		t.Fatalf("parse %s: %v", releaseWorkflow, err)
+	}
 
 	arches := []string{"amd64", "arm64"}
 	for _, a := range arches {
-		// 1. The build: a `go build` invocation targeting this arch.
-		if build := "GOOS=linux GOARCH=" + goArchFor(a); !strings.Contains(src, build) {
-			t.Errorf("release-binary.yml has no %q build — the %s charly binary is never built", build, a)
+		// 1. The build job invokes the shared helper exactly once per architecture,
+		// and that helper targets the requested architecture.
+		mode := a + " bin/plugins charly-system.yml"
+		if a == "amd64" {
+			mode = "amd64-build"
+		}
+		call := "bash scripts/build-release-package.sh " + mode
+		count := 0
+		for _, step := range workflow.Jobs["build"].Steps {
+			if strings.TrimSpace(step.Run) == call {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Errorf("release build invokes %q %d times, want one", call, count)
+		}
+		if build := "GOOS=linux GOARCH=" + goArchFor(a); !strings.Contains(builder, build) {
+			t.Errorf("shared package builder has no %q build — the %s charly binary is never built", build, a)
 		}
 		// 2. The built binary path, written by that build.
-		if bin := "charly-linux-" + a; !strings.Contains(src, bin) {
-			t.Errorf("release-binary.yml never names %q — the %s charly binary is not produced", bin, a)
+		if bin := "charly-linux-" + a; !strings.Contains(builder, "bin/"+bin) {
+			t.Errorf("shared package builder never names %q — the %s charly binary is not produced", bin, a)
 		}
 		// 3. The plugins tarball (the upload asset the package repos fetch).
-		if tar := "charly-plugins-linux-" + a + ".tar.gz"; !strings.Contains(src, tar) {
-			t.Errorf("release-binary.yml never produces %q — %s would ship without its welded plugins", tar, a)
+		if tar := "charly-plugins-linux-" + a + ".tar.gz"; !strings.Contains(builder, tar) {
+			t.Errorf("shared package builder never produces %q — %s would ship without its welded plugins", tar, a)
 		}
 		// 4. The per-arch CalVer stamp check. Cross binaries cannot execute on the
 		// amd64 runner, so every non-native arch must appear in a `go version -m`
@@ -618,6 +646,68 @@ func TestReleaseWorkflowPublishesEveryArchitecture(t *testing.T) {
 		}
 	}
 
+}
+
+func TestReleasePackageRefusesMissingAndEmptyInputs(t *testing.T) {
+	script := releasePackageBuilder(t)
+	for _, mode := range []string{"amd64-archive", "arm64"} {
+		for _, tc := range []struct{ file, diagnostic string }{
+			{"input/plugin-test.providers", "missing or empty provider manifest for plugin-test@v2026.1.1"},
+			{"input/system.yml", "missing or empty system plugin list: input/system.yml"},
+		} {
+			for _, absent := range []bool{false, true} {
+				condition := "empty"
+				if absent {
+					condition = "absent"
+				}
+				t.Run(mode+"/"+filepath.Base(tc.file)+"/"+condition, func(t *testing.T) {
+					root := t.TempDir()
+					files := map[string]string{
+						"scripts/build-release-package.sh": script,
+						"bin/plugins/plugin-test":          "binary fixture",
+						"runner/plugins.txt":               "plugin-test@v2026.1.1\n",
+						"input/plugin-test.providers":      "subcommand:test\n",
+						"input/system.yml":                 "plugin: {}\n",
+					}
+					if absent {
+						delete(files, tc.file)
+					} else {
+						files[tc.file] = ""
+					}
+					for name, contents := range files {
+						path := filepath.Join(root, name)
+						if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					t.Setenv("CALVER", "2026.1.1")
+					t.Setenv("RUNNER_TEMP", filepath.Join(root, "runner"))
+					output, err := exec.Command("bash", filepath.Join(root, "scripts/build-release-package.sh"), mode, "input", "input/system.yml").CombinedOutput()
+					var failed *exec.ExitError
+					if !errors.As(err, &failed) || failed.ExitCode() != 1 || strings.TrimSpace(string(output)) != tc.diagnostic {
+						t.Fatalf("want specific refusal %q; got %v, %q", tc.diagnostic, err, output)
+					}
+					filesOut, err := filepath.Glob(filepath.Join(root, "charly-plugins-*.tar.gz"))
+					if err != nil || len(filesOut) != 0 {
+						t.Fatalf("unexpected archive: %v (%v)", filesOut, err)
+					}
+				})
+			}
+		}
+	}
+}
+
+func releasePackageBuilder(t *testing.T) string {
+	t.Helper()
+	const path = "../scripts/build-release-package.sh"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return string(data)
 }
 
 // goArchFor maps the artifact arch suffix to the GOARCH value the workflow passes.
@@ -783,11 +873,23 @@ func TestReleaseWorkflowLoadCheckUsesTheCurrentContract(t *testing.T) {
 		"binary is missing from the bundle",
 		".providers manifest is missing from the bundle",
 		"grep -q '^warning: baked plugin'",
-		"grep '^command:'",
-		"subcommand:",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("release-binary.yml lacks %q in the load/provider check", want)
+		}
+	}
+	if strings.Count(src, "bash scripts/build-release-package.sh amd64-archive bin/plugins charly-system.yml") != 1 {
+		t.Error("amd64 archive must consume the generated system list exactly once")
+	}
+	for _, want := range []string{"grep '^command:'", "sed 's/^command:/subcommand:/'"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("release-binary.yml lacks %q in the load/provider check", want)
+		}
+	}
+	builder := releasePackageBuilder(t)
+	for _, want := range []string{"grep '^command:'", "subcommand:"} {
+		if strings.Contains(builder, want) {
+			t.Errorf("shared package builder contains provider normalization %q", want)
 		}
 	}
 	if strings.Contains(src, "'^warning: baked plugin '") {
