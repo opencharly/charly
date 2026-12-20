@@ -597,7 +597,11 @@ func TestReleaseWorkflowPublishesEveryArchitecture(t *testing.T) {
 	for _, a := range arches {
 		// 1. The build job invokes the shared helper exactly once per architecture,
 		// and that helper targets the requested architecture.
-		call := "bash scripts/build-release-package.sh " + a
+		mode := a + " bin/plugins charly-system.yml"
+		if a == "amd64" {
+			mode = "amd64-build"
+		}
+		call := "bash scripts/build-release-package.sh " + mode
 		count := 0
 		for _, step := range workflow.Jobs["build"].Steps {
 			if strings.TrimSpace(step.Run) == call {
@@ -820,10 +824,13 @@ func TestReleaseWorkflowLoadCheckUsesTheCurrentContract(t *testing.T) {
 			t.Errorf("release-binary.yml lacks %q in the load/provider check", want)
 		}
 	}
+	if strings.Count(src, "bash scripts/build-release-package.sh amd64-archive bin/plugins charly-system.yml") != 1 {
+		t.Error("amd64 archive must consume the generated system list exactly once")
+	}
 	builder := releasePackageBuilder(t)
 	for _, want := range []string{"grep '^command:'", "subcommand:"} {
-		if !strings.Contains(builder, want) {
-			t.Errorf("shared package builder lacks %q in provider normalization", want)
+		if strings.Contains(builder, want) {
+			t.Errorf("shared package builder contains provider normalization %q", want)
 		}
 	}
 	if strings.Contains(src, "'^warning: baked plugin '") {

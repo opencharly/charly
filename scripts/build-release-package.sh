@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Build only. The caller owns checkout and publication. Start with amd64; arm64 reuses its checked-out pins and capability manifests.
+# Build only. The caller supplies capability manifests and owns publication.
+# Run amd64-build before either archive; arm64 uses the same pinned source checkouts.
 cd -- "$(dirname -- "$0")/.."
 export GITHUB_WORKSPACE="$PWD"
 : "${CALVER:?set CALVER to the requested package version}"
 : "${RUNNER_TEMP:?set RUNNER_TEMP to an isolated build directory}"
 case "${1:-}" in
-amd64)
+amd64-build)
 (
 cd charly && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -buildvcs=false -ldflags "-s -w -X main.BuildCalVer=${CALVER}" -o ../bin/charly-linux-amd64 .
 )
@@ -31,34 +32,33 @@ t="."; [ -d "$d/cmd/serve" ] && t="./cmd/serve"
     go build -buildvcs=false -trimpath -ldflags "-s -w" \
     -o "$GITHUB_WORKSPACE/bin/plugins/$p" "$t" )
 SH
-cat > "$RUNNER_TEMP/providers-plugin.sh" <<'SH'
-set -eu
-spec="$1"; p="${spec%@*}"
-raw="$RUNNER_TEMP/$p.providers.raw"
-./bin/charly-linux-amd64 __plugin-providers ".plugin-src/$p/candy/$p" > "$raw"
-if grep -q '^command:' "$raw"; then
-  # Pre-cutover welded release: its manifest still uses the retired
-  # `command:` class and its kind/verb binaries cannot serve the
-  # method-table transport. The new core reads role words only; map
-  # its command word to `subcommand:` (the binary runs through the
-  # CLI exec lane) and omit its non-command words until that plugin's
-  # port release replaces its pin.
-  grep '^command:' "$raw" | sed 's/^command:/subcommand:/' > "bin/plugins/$p.providers"
-else
-  cp "$raw" "bin/plugins/$p.providers"
-fi
-SH
 # FOUR AT A TIME, not twelve in series: the clones are network-bound and the
 # builds dominate the step's wall clock. Four keeps each `go build`'s own
 # parallelism within the VM's shared 16 vCPU while co-tenant runners still
 # have room.
 xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/clone-plugin.sh" < "$RUNNER_TEMP/plugins.txt"
 xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/build-plugin.sh" < "$RUNNER_TEMP/plugins.txt"
-xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/providers-plugin.sh" < "$RUNNER_TEMP/plugins.txt"
-tar -czf charly-plugins-linux-amd64.tar.gz -C bin/plugins .
 )
 ;;
+amd64-archive)
+manifest_dir="${2:?provide the capability manifest directory}"
+system_list="${3:?provide the system plugin list}"
+test -s "$system_list"
+stage="$(mktemp -d "$RUNNER_TEMP/amd64-bundle.XXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+while IFS= read -r spec; do
+    plugin="${spec%@*}"
+    manifest="$manifest_dir/$plugin.providers"
+    test -s "$manifest" || { printf 'missing provider manifest for %s\n' "$spec" >&2; exit 1; }
+    cp -- "bin/plugins/$plugin" "$manifest" "$stage/"
+done < "$RUNNER_TEMP/plugins.txt"
+cp -- "$system_list" "$stage/charly-system.yml"
+tar -czf charly-plugins-linux-amd64.tar.gz -C "$stage" .
+;;
 arm64)
+export CHARLY_PACKAGE_MANIFEST_DIR="${2:?provide the capability manifest directory}"
+system_list="${3:?provide the system plugin list}"
+test -s "$system_list"
 (
 cd charly && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -buildvcs=false -ldflags "-s -w -X main.BuildCalVer=${CALVER}" -o ../bin/charly-linux-arm64 .
 )
@@ -76,11 +76,14 @@ t="."; [ -d "$d/cmd/serve" ] && t="./cmd/serve"
 ( cd "$d" && GOWORK=off GOOS=linux GOARCH=arm64 CGO_ENABLED=0 \
     go build -buildvcs=false -trimpath -ldflags "-s -w" \
     -o "$GITHUB_WORKSPACE/bin/plugins-arm64/$p" "$t" )
-cp "bin/plugins/$p.providers" "bin/plugins-arm64/$p.providers"
+manifest="$CHARLY_PACKAGE_MANIFEST_DIR/$p.providers"
+test -s "$manifest" || { printf 'missing provider manifest for %s\n' "$spec" >&2; exit 1; }
+cp -- "$manifest" "bin/plugins-arm64/$p.providers"
 SH
 xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/build-plugin-arm64.sh" < "$RUNNER_TEMP/plugins.txt"
+cp -- "$system_list" bin/plugins-arm64/charly-system.yml
 tar -czf charly-plugins-linux-arm64.tar.gz -C bin/plugins-arm64 .
 )
 ;;
-*) printf "usage: %s amd64|arm64\n" "$0" >&2; exit 2 ;;
+*) printf "usage: %s amd64-build | amd64-archive MANIFEST_DIR SYSTEM_LIST | arm64 MANIFEST_DIR SYSTEM_LIST\n" "$0" >&2; exit 2 ;;
 esac

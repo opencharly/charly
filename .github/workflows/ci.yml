@@ -120,6 +120,10 @@ jobs:
             exit 1
           fi
 
+      # The system plugin list generator (DESIGN D-PLUG-4, D-PLUG-5): its mapping and its refusals.
+      - name: System plugin list generator
+        run: python3 scripts/gen-system-config.py --self-test
+
       # The history-narration ratchet: guidance and comments state what IS; history lives in
       # the squash commit (D-CODE-4). The baseline records the current debt, so new narration,
       # growth in a known file, or a stale (over-)baseline fails.
