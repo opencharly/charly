@@ -53,27 +53,31 @@ func hostClosureRow(ctx context.Context, _ []byte, headerJSON []byte) ([]byte, e
 	return json.Marshal(out)
 }
 
-// projectClosure resolves the plugin closure of the project at root: its declarations and those of
-// its imports (D-PLUG-4), how each plugin runs (D-CORE-4), and whether a word the project writes
-// resolves to it — judged by the one word walk, reached through the loader seam (D-VAL-16).
+// projectClosure resolves the plugin closure of the project at root: the plugins the system
+// configuration and the project's own documents and imports declare (D-PLUG-4, D-PLUG-5), how each
+// runs (D-CORE-4), and whether a word the project writes resolves to it — judged by the one word
+// walk, reached through the loader seam (D-VAL-16). One authored walk of the project gives both its
+// declarations and its written words; the effective configuration is never read, because it
+// already carries the system file merged over the project and would report a system plugin as a
+// declaration of the project.
 func projectClosure(root string) (spec.ClosureOutput, error) {
-	cfg, err := LoadConfig(root)
+	data, err := os.ReadFile(filepath.Join(root, spec.UnifiedFileName))
 	if err != nil {
-		return spec.ClosureOutput{}, fmt.Errorf("closure: %w", err)
+		return spec.ClosureOutput{}, fmt.Errorf("closure: reading %s: %w", root, err)
+	}
+	lp, err := hostWalkProject(root, data)
+	if err != nil {
+		return spec.ClosureOutput{}, fmt.Errorf("closure: walking %s: %w", root, err)
 	}
 	system, err := requireProjectLoader().SystemPlugins()
 	if err != nil {
 		return spec.ClosureOutput{}, fmt.Errorf("closure: the system configuration: %w", err)
 	}
-	out, err := closureOf(cfg, system)
+	out, err := closureOf(lp, system)
 	if err != nil {
 		return out, err
 	}
-	words, err := projectWrittenWords(root)
-	if err != nil {
-		return out, err
-	}
-	used, err := requireProjectLoader().UsedPlugins(words, out.Plugin)
+	used, err := requireProjectLoader().UsedPlugins(writtenWords(lp), out.Plugin)
 	if err != nil {
 		return out, fmt.Errorf("closure: %w", err)
 	}
@@ -81,17 +85,9 @@ func projectClosure(root string) (spec.ClosureOutput, error) {
 	return out, nil
 }
 
-// projectWrittenWords returns the plugin words each document of the project writes, keyed by the
+// writtenWords returns the plugin words each document of the walked project writes, keyed by the
 // document, as the walk parsed them (#ParsedProject.words), the imports' documents included.
-func projectWrittenWords(root string) (map[string][]spec.WordUse, error) {
-	data, err := os.ReadFile(filepath.Join(root, spec.UnifiedFileName))
-	if err != nil {
-		return nil, fmt.Errorf("closure: reading %s: %w", root, err)
-	}
-	lp, err := hostWalkProject(root, data)
-	if err != nil {
-		return nil, fmt.Errorf("closure: walking %s: %w", root, err)
-	}
+func writtenWords(lp spec.LoadedProject) map[string][]spec.WordUse {
 	words := map[string][]spec.WordUse{}
 	var collect func(p spec.LoadedProject)
 	collect = func(p spec.LoadedProject) {
@@ -101,13 +97,33 @@ func projectWrittenWords(root string) (map[string][]spec.WordUse, error) {
 			}
 		}
 		for _, ns := range p.Namespaces {
-			if ns != nil {
+			if ns != nil && !ns.Ref {
 				collect(ns.Project)
 			}
 		}
 	}
 	collect(lp)
-	return words, nil
+	return words
+}
+
+// declaredPlugins returns the `plugin:` declarations the documents of one walked project write
+// themselves, read from each document's reserved directives — the same decode the walk's
+// materialization performs.
+func declaredPlugins(p spec.LoadedProject) (map[string]spec.PluginRef, error) {
+	decls := map[string]spec.PluginRef{}
+	for _, d := range p.Docs {
+		if len(d.Directives) == 0 {
+			continue
+		}
+		var sub spec.UnifiedFile
+		if err := yaml.Unmarshal(d.Directives, &sub); err != nil {
+			return nil, fmt.Errorf("closure: %s: decoding directives: %w", d.SrcLabel, err)
+		}
+		for name, ref := range sub.Plugin {
+			decls[name] = ref
+		}
+	}
+	return decls, nil
 }
 
 // systemRoot names the declarations of the system configuration a native package installs in a
@@ -115,11 +131,11 @@ func projectWrittenWords(root string) (map[string][]spec.WordUse, error) {
 // the project's own declaration.
 const systemRoot spec.Name = "system"
 
-// closureOf walks the system configuration's `plugin:`, the project's `plugin:`, each import's
-// `plugin:` under its namespace, and, recursively, each plugin's own repository document at its
-// release (D-PLUG-4), returning one entry per plugin with every path of declarations that brought
-// it in (D-PLUG-8).
-func closureOf(cfg *spec.Config, system map[string]spec.PluginRef) (spec.ClosureOutput, error) {
+// closureOf walks the system configuration's `plugin:`, the walked project's own `plugin:`, each
+// import's `plugin:` under its namespace, and, recursively, each plugin's own repository document at
+// its release (D-PLUG-4), returning one entry per plugin with every path of declarations that
+// brought it in (D-PLUG-8). A plugin both the system and the project declare keeps both paths.
+func closureOf(lp spec.LoadedProject, system map[string]spec.PluginRef) (spec.ClosureOutput, error) {
 	out := spec.ClosureOutput{Plugin: []spec.ClosurePlugin{}}
 	index := map[string]int{}
 	embedded := embeddedModules()
@@ -161,23 +177,24 @@ func closureOf(cfg *spec.Config, system map[string]spec.PluginRef) (spec.Closure
 		}
 		return nil
 	}
-	seen := map[*spec.Config]bool{}
-	var walkConfig func(c *spec.Config, via []spec.Name) error
-	walkConfig = func(c *spec.Config, via []spec.Name) error {
-		if c == nil || seen[c] {
-			return nil
-		}
-		seen[c] = true
-		if err := walk(c.Plugin, via); err != nil {
+	var walkProject func(p spec.LoadedProject, via []spec.Name) error
+	walkProject = func(p spec.LoadedProject, via []spec.Name) error {
+		decls, err := declaredPlugins(p)
+		if err != nil {
 			return err
 		}
-		aliases := make([]string, 0, len(c.Namespaces))
-		for a := range c.Namespaces {
-			aliases = append(aliases, a)
+		if err := walk(decls, via); err != nil {
+			return err
 		}
-		sort.Strings(aliases)
-		for _, a := range aliases {
-			if err := walkConfig(c.Namespaces[a], append(append([]spec.Name{}, via...), spec.Name(a))); err != nil {
+		mounts := make([]*spec.NamespaceMount, 0, len(p.Namespaces))
+		for _, ns := range p.Namespaces {
+			if ns != nil && !ns.Ref {
+				mounts = append(mounts, ns)
+			}
+		}
+		sort.Slice(mounts, func(i, j int) bool { return mounts[i].Alias < mounts[j].Alias })
+		for _, ns := range mounts {
+			if err := walkProject(ns.Project, append(append([]spec.Name{}, via...), spec.Name(ns.Alias))); err != nil {
 				return err
 			}
 		}
@@ -186,7 +203,7 @@ func closureOf(cfg *spec.Config, system map[string]spec.PluginRef) (spec.Closure
 	if err := walk(system, []spec.Name{systemRoot}); err != nil {
 		return out, err
 	}
-	if err := walkConfig(cfg, nil); err != nil {
+	if err := walkProject(lp, nil); err != nil {
 		return out, err
 	}
 	return out, nil

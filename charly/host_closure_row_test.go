@@ -22,6 +22,11 @@ func writeDoc(t *testing.T, dir, body string) {
 	}
 }
 
+// walked is a walked project of one document whose reserved directives are the given YAML.
+func walked(directives string) spec.LoadedProject {
+	return spec.LoadedProject{Docs: []spec.LoadedDoc{{Directives: []byte(directives), SrcLabel: "charly.yml"}}}
+}
+
 // TestClosureOfWalksDeclarationsUnderOverride walks a project that declares one plugin whose own
 // document declares a second one, both served from working trees (D-REF-9): each plugin is one
 // entry with its word, repository, override path, declaring paths and provided keys.
@@ -33,10 +38,7 @@ func TestClosureOfWalksDeclarationsUnderOverride(t *testing.T) {
 	writeDoc(t, foo, "plugin-foo:\n  module: github.com/opencharly/plugin-foo\n  provide:\n    kind: {foo: {}}\n    verb: {foo: {}}\n")
 	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box+",github.com/opencharly/plugin-foo="+foo)
 
-	out, err := closureOf(&spec.Config{Plugin: map[string]spec.PluginRef{
-		"box": {Repo: "github.com/opencharly/plugin-box", Release: "v2026.1.1"},
-		"foo": {Repo: "github.com/opencharly/plugin-foo", Release: "v2026.1.1"},
-	}}, nil)
+	out, err := closureOf(walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1}\n"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +61,7 @@ func TestClosureOfWalksDeclarationsUnderOverride(t *testing.T) {
 
 // TestClosureOfEmptyIsAnEmptyList answers a project with no plugin with an initialized empty list.
 func TestClosureOfEmptyIsAnEmptyList(t *testing.T) {
-	out, err := closureOf(&spec.Config{}, nil)
+	out, err := closureOf(spec.LoadedProject{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,9 +78,8 @@ func TestClosureOfWalksTheImportsUnderTheirNamespace(t *testing.T) {
 	box := filepath.Join(tmp, "plugin-box")
 	writeDoc(t, box, "plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide:\n    subcommand: {box: {}}\n")
 	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box)
-	out, err := closureOf(&spec.Config{Namespaces: map[string]*spec.Config{
-		"lib": {Plugin: map[string]spec.PluginRef{"box": {Repo: "github.com/opencharly/plugin-box", Release: "v2026.1.1"}}},
-	}}, nil)
+	lib := walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n")
+	out, err := closureOf(spec.LoadedProject{Namespaces: []*spec.NamespaceMount{{Alias: "lib", Project: lib}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +171,7 @@ func TestClosureOfTakesTheSystemConfigurationAsARoot(t *testing.T) {
 	writeDoc(t, box, "plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide:\n    subcommand: {box: {}}\n")
 	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box)
 	ref := spec.PluginRef{Repo: "github.com/opencharly/plugin-box", Release: "v2026.1.1"}
-	out, err := closureOf(&spec.Config{Plugin: map[string]spec.PluginRef{"box": ref}}, map[string]spec.PluginRef{"box": ref})
+	out, err := closureOf(walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n"), map[string]spec.PluginRef{"box": ref})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,5 +179,74 @@ func TestClosureOfTakesTheSystemConfigurationAsARoot(t *testing.T) {
 	t.Logf("closure: %s", got)
 	if len(out.Plugin) != 1 || len(out.Plugin[0].Via) != 2 || out.Plugin[0].Via[0][0] != "system" || len(out.Plugin[0].Via[1]) != 1 {
 		t.Fatalf("closure = %s", got)
+	}
+}
+
+// closureProject writes a plugin-box working tree served by override, a system configuration that
+// declares it, and a project whose charly.yml is body, and returns the project's root.
+func closureProject(t *testing.T, body string) string {
+	t.Helper()
+	tmp := t.TempDir()
+	box := filepath.Join(tmp, "plugin-box")
+	writeDoc(t, box, "plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide:\n    subcommand: {box: {}}\n")
+	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box)
+	system := filepath.Join(tmp, "etc", spec.UnifiedFileName)
+	writeDoc(t, filepath.Dir(system), "plugin:\n  box: {repo: opencharly/plugin-box, release: v2026.351.0103}\n")
+	t.Setenv("CHARLY_SYSTEM_CONFIG", system)
+	root := filepath.Join(tmp, "project")
+	writeDoc(t, root, body)
+	return root
+}
+
+// viaOf is the declaring paths of the closure's one plugin, as `a.b` strings.
+func viaOf(t *testing.T, out spec.ClosureOutput) []string {
+	t.Helper()
+	got, _ := json.Marshal(out)
+	t.Logf("closure: %s", got)
+	if len(out.Plugin) != 1 {
+		t.Fatalf("want one plugin, got %s", got)
+	}
+	via := make([]string, 0, len(out.Plugin[0].Via))
+	for _, v := range out.Plugin[0].Via {
+		via = append(via, strings.Join(namesOf(v), "."))
+	}
+	return via
+}
+
+// TestProjectClosureOfASystemOnlyPlugin: a plugin only the system configuration declares has the
+// one `system` path; the project that declares nothing adds none (D-PLUG-5).
+func TestProjectClosureOfASystemOnlyPlugin(t *testing.T) {
+	out, err := projectClosure(closureProject(t, "# a project with no plugin\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if via := viaOf(t, out); strings.Join(via, " ") != "system.box" {
+		t.Fatalf("via = %v, want [system.box]", via)
+	}
+}
+
+// TestProjectClosureOfAPluginTheProjectDeclaresToo: the project declaring the system's plugin at
+// the same release keeps both paths on the one entry (D-PLUG-8).
+func TestProjectClosureOfAPluginTheProjectDeclaresToo(t *testing.T) {
+	out, err := projectClosure(closureProject(t, "plugin:\n  box: {repo: opencharly/plugin-box, release: v2026.351.0103}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if via := viaOf(t, out); strings.Join(via, " ") != "system.box box" {
+		t.Fatalf("via = %v, want [system.box box]", via)
+	}
+}
+
+// TestProjectClosureOfAPluginAnImportDeclares: a plugin an import declares is reached under the
+// import's namespace, beside its system path (D-PLUG-4).
+func TestProjectClosureOfAPluginAnImportDeclares(t *testing.T) {
+	root := closureProject(t, "import:\n  - lib: ./lib/charly.yml\n")
+	writeDoc(t, filepath.Join(root, "lib"), "plugin:\n  box: {repo: opencharly/plugin-box, release: v2026.351.0103}\n")
+	out, err := projectClosure(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if via := viaOf(t, out); strings.Join(via, " ") != "system.box lib.box" {
+		t.Fatalf("via = %v, want [system.box lib.box]", via)
 	}
 }
