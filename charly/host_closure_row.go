@@ -148,6 +148,9 @@ func closureOf(lp spec.LoadedProject, system map[string]spec.PluginRef) (spec.Cl
 			key := repo + "@" + string(p.Release)
 			if i, seen := index[key]; seen {
 				out.Plugin[i].Via = append(out.Plugin[i].Via, at)
+				if p.Digest != "" {
+					out.Plugin[i].Run = "binary"
+				}
 				continue
 			}
 			doc, dir, err := pluginRepoDocument(repo, string(p.Release))
@@ -160,7 +163,7 @@ func closureOf(lp spec.LoadedProject, system map[string]spec.PluginRef) (spec.Cl
 				Release: p.Release,
 				Via:     [][]spec.Name{at},
 				Provide: doc.provide(),
-				Run:     runOf(embedded, repo, string(p.Release)),
+				Run:     runOf(embedded, repo, string(p.Release), p.Digest != ""),
 			}
 			if _, overridden, oerr := repoOverrideRootFor(repo); oerr != nil {
 				return oerr
@@ -222,8 +225,13 @@ func embeddedModules() map[string]string {
 
 // runOf answers how a declared plugin runs (D-CORE-4): in charly's own process only when the binary
 // embeds that exact module at that exact release — a plugin candy's module version
-// `v0.YYYYDDD.HHMM` is its repository release `vYYYY.DDD.HHMM` — and as its own binary otherwise.
-func runOf(embedded map[string]string, repo, release string) string {
+// `v0.YYYYDDD.HHMM` is its repository release `vYYYY.DDD.HHMM` — and no declaration of it carries a
+// digest, which names the release's image and so is pulled, never matched to an embedded plugin; as
+// its own binary otherwise.
+func runOf(embedded map[string]string, repo, release string, digested bool) string {
+	if digested {
+		return "binary"
+	}
 	word := path.Base(repo)
 	module := repo + "/candy/" + word
 	if v, ok := embedded[module]; ok && v == moduleVersionOf(release) {

@@ -92,13 +92,13 @@ func TestClosureOfWalksTheImportsUnderTheirNamespace(t *testing.T) {
 // that exact module at that exact release (D-CORE-4).
 func TestRunOfMatchesTheEmbeddedModuleRelease(t *testing.T) {
 	embedded := map[string]string{"github.com/opencharly/plugin-loader/candy/plugin-loader": "v0.2026351.1423"}
-	if got := runOf(embedded, "github.com/opencharly/plugin-loader", "v2026.351.1423"); got != "in_process" {
+	if got := runOf(embedded, "github.com/opencharly/plugin-loader", "v2026.351.1423", false); got != "in_process" {
 		t.Errorf("exact match: %s", got)
 	}
-	if got := runOf(embedded, "github.com/opencharly/plugin-loader", "v2026.351.1424"); got != "binary" {
+	if got := runOf(embedded, "github.com/opencharly/plugin-loader", "v2026.351.1424", false); got != "binary" {
 		t.Errorf("another release: %s", got)
 	}
-	if got := runOf(embedded, "github.com/opencharly/plugin-box", "v2026.351.1423"); got != "binary" {
+	if got := runOf(embedded, "github.com/opencharly/plugin-box", "v2026.351.1423", false); got != "binary" {
 		t.Errorf("not embedded: %s", got)
 	}
 	if got := moduleVersionOf("main"); got != "" {
@@ -121,7 +121,7 @@ func TestRunOfMatchesAReleaseBeforeTenInTheMorning(t *testing.T) {
 		{"github.com/opencharly/plugin-clean", "v2026.352.0005", "in_process"},
 		{"github.com/opencharly/plugin-harness-kind", "v2026.351.0104", "binary"},
 	} {
-		if got := runOf(embedded, c.repo, c.release); got != c.want {
+		if got := runOf(embedded, c.repo, c.release, false); got != c.want {
 			t.Errorf("%s@%s: %s, want %s", c.repo, c.release, got, c.want)
 		}
 	}
@@ -248,5 +248,18 @@ func TestProjectClosureOfAPluginAnImportDeclares(t *testing.T) {
 	}
 	if via := viaOf(t, out); strings.Join(via, " ") != "system.box lib.box" {
 		t.Fatalf("via = %v, want [system.box lib.box]", via)
+	}
+}
+
+// TestRunOfNeverMatchesADigestedDeclaration: a declaration that carries a digest names the release's
+// image, so the plugin is pulled and runs as its own binary though the binary embeds the same module
+// at the same release (D-CORE-4); any one digested declaration of it decides.
+func TestRunOfNeverMatchesADigestedDeclaration(t *testing.T) {
+	embedded := map[string]string{"github.com/opencharly/plugin-loader/candy/plugin-loader": "v0.2026351.1423"}
+	if got := runOf(embedded, "github.com/opencharly/plugin-loader", "v2026.351.1423", false); got != "in_process" {
+		t.Fatalf("undigested: %s", got)
+	}
+	if got := runOf(embedded, "github.com/opencharly/plugin-loader", "v2026.351.1423", true); got != "binary" {
+		t.Errorf("digested: %s", got)
 	}
 }
