@@ -49,7 +49,7 @@ func TestWeldedCommandWordsReachGrammar(t *testing.T) {
 	}
 
 	registerWeldedCommandWords()
-	_, _, table := collectExternalCommandPlugins()
+	_, table := collectExternalCommandPlugins()
 
 	for word := range weldedCommandRefs {
 		d, ok := table[word]
@@ -57,8 +57,8 @@ func TestWeldedCommandWordsReachGrammar(t *testing.T) {
 			t.Errorf("welded word %q has no external command dispatch entry — the grammar would reject `charly %s`", word, word)
 			continue
 		}
-		if d.word != word || d.parent != "" {
-			t.Errorf("welded word %q dispatch entry = {%q, parent %q}, want a top-level %q", word, d.word, d.parent, word)
+		if d.word != word {
+			t.Errorf("welded word %q dispatch entry = %q, want a top-level %q", word, d.word, word)
 		}
 		// A welded word a COMPILED-IN provider also serves (clean, vm, doctor, …) keeps its
 		// grammar entry but must still resolve to that SAME provider after the seed: the seed

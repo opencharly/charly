@@ -24,12 +24,6 @@ import (
 // inherits charly's terminal stdio/TTY natively (the whole point of the fork/exec seam).
 type externalCommandDispatch struct {
 	word string // the command word: keys the binary resolve
-	// parent is the command this one NESTS under (CommandParent(), e.g. "box" for `charly box
-	// feature`), or "" for a top-level command. Load-bearing at dispatch, not decoration: the
-	// registry parks a nested command whose word COLLIDES with a top-level one at
-	// "command:<word>:<parent>", so resolving by the plain word alone hands a nested invocation
-	// the top-level capability instead (see Registry.resolveCommand).
-	parent string
 	// holder is *struct{ <field> *struct{ Args []string } } (the flat pass-through shape) when
 	// subcommands is empty, or *struct{ <field> *struct{ <Child1> *struct{Args []string} `cmd:""...`; ... } }
 	// (F-CLI-NEST — one level of DECLARED subcommands, each still ending in a pass-through leaf)
@@ -44,32 +38,33 @@ type externalCommandDispatch struct {
 // a static KongCommand()). reflect.StructOf cannot attach methods, so a dynamic command has no
 // Run() handler and Kong's ctx.Run() cannot dispatch it; these are dispatched MANUALLY
 // post-parse via dispatchExternalCommand. Returns the holder structs for kong.Plugins embedding
-// — TOP-LEVEL on the CLI root, or NESTED under a parent command (e.g. `check`) for a provider
-// implementing NestedCommandProvider — plus the dispatch table keyed by the command's OWN
-// registered PATH ("vm" top-level, "box generate" nested) — NOT the full Kong-rendered path a
+// on the CLI root, plus the dispatch table keyed by the command's OWN registered word ("vm") —
+// NOT the full Kong-rendered path a
 // declared subcommand may extend by one more token; resolveCommandDispatch (main.go) is what
 // strips that extra token back off at lookup time. TWO sources, unioned:
 //   - (a) an already-CONNECTED external command provider in the registry (the eager path —
 //     uncommon, since command plugins are never connected for dispatch; carries the
-//     NestedCommandProvider parent for grammar nesting AND the commandSubcommandCarrier catalog);
+//     commandSubcommandCarrier catalog);
 //   - (b) a PRESCANNED command word (prescanProjectCommandWords, run in main before kong.Parse)
 //     — the common path: a TOP-LEVEL grammar holder with no declared subcommands (no Describe has
 //     run yet to learn any).
 //
 // Empty (no external commands) when the project declares no command plugins — the grammar is
 // then byte-for-byte the builtin set.
-func collectExternalCommandPlugins() (topLevel kong.Plugins, nestedByParent map[string]kong.Plugins, table map[string]externalCommandDispatch) {
-	nestedByParent = map[string]kong.Plugins{}
+func collectExternalCommandPlugins() (topLevel kong.Plugins, table map[string]externalCommandDispatch) {
 	table = map[string]externalCommandDispatch{}
 	seen := map[string]bool{} // command words already given a holder
-	// (a) already-registered external command providers (rare at dispatch time, but the
-	// NestedCommandProvider parent info is needed for grammar nesting).
+	// (a) already-registered external command providers (rare at dispatch time). A capability
+	// that names a parent has no core command to nest under, so it gets no grammar word.
 	for _, p := range providerRegistry.allProviders() {
 		if p.Class() != ClassCommand {
 			continue
 		}
 		if _, builtin := p.(CommandProvider); builtin {
 			continue // builtin commands use their static, compiled-in KongCommand()
+		}
+		if commandParentOf(p) != "" {
+			continue
 		}
 		word := p.Reserved()
 		field := exportedCommandField(word)
@@ -80,51 +75,26 @@ func collectExternalCommandPlugins() (topLevel kong.Plugins, nestedByParent map[
 		holder := externalCommandHolder(word, field, subs)
 		d := externalCommandDispatch{word: word, holder: holder, field: field, subcommands: subs}
 		seen[providerIdentity(p)] = true
-		if ncp, ok := p.(NestedCommandProvider); ok {
-			if parent := ncp.CommandParent(); parent != "" {
-				d.parent = parent // dispatch must resolve the FULL identity (word + parent), never the plain word
-				nestedByParent[parent] = append(nestedByParent[parent], holder)
-				table[parent+" "+word] = d
-				continue
-			}
-		}
 		topLevel = append(topLevel, holder)
 		table[word] = d
 	}
 	// (b) prescanned command words — TOP-LEVEL holders, no declared subcommands (no Describe has
-	// run yet). A prescanned NESTED command carries its parent (the manifest's three-segment
-	// `command:<word>:<parent>` form), so it nests under that parent's holder exactly like a
-	// connected nested command — the prescan learns word AND parent, and the connect stays
-	// deferred to dispatch.
+	// run yet); the connect stays deferred to dispatch. A prescanned capability that names a parent
+	// (the manifest's three-segment `command:<word>:<parent>` form) has no core command to nest
+	// under, so it gets no grammar word.
 	for identity, parent := range declaredExternalCommandIdentities() {
 		class, word, _, ok := splitCapability(identity)
-		if !ok || class != ClassCommand || seen[identity] {
+		if !ok || class != ClassCommand || seen[identity] || parent != "" {
 			continue
 		}
 		field := exportedCommandField(word)
 		holder := externalCommandHolder(word, field, nil)
-		d := externalCommandDispatch{word: word, parent: parent, holder: holder, field: field}
+		d := externalCommandDispatch{word: word, holder: holder, field: field}
 		seen[identity] = true
-		if parent != "" {
-			nestedByParent[parent] = append(nestedByParent[parent], holder)
-			table[parent+" "+word] = d
-			continue
-		}
 		topLevel = append(topLevel, holder)
 		table[word] = d
 	}
-	return topLevel, nestedByParent, table
-}
-
-// NestedCommandProvider is an optional refinement of a ClassCommand Provider: it nests its
-// command UNDER an existing parent command (e.g. `check`) rather than at the CLI root. The
-// parent command must embed kong.Plugins for the dynamic subcommand to attach (BoxCmd
-// does). Used by the compiled-in command:box plugin —
-// `charly box generate`/`new`/`validate`/`pkg` nested under `box` (candy/plugin-box); the check
-// verbs kube/spice stay `verb:` providers, a possible future nested-command target.
-type NestedCommandProvider interface {
-	Provider
-	CommandParent() string
+	return topLevel, table
 }
 
 // commandSubcommandCarrier is an optional refinement of a ClassCommand Provider (F-CLI-NEST): it
@@ -156,9 +126,8 @@ func commandPathKey(kongCommand string) string {
 // registered externalCommandDispatch entry plus the declared-subcommand NAME (if any) that must be
 // PREPENDED to the args forwarded to the plugin. A subcommand catalog (F-CLI-NEST) is declared
 // exactly ONE level deep, so at most one extra path token can separate the capability's own
-// registered table key from the fully-rendered path: try the path as-is first (the flat holder, or
-// a CommandParent-nested command with no further declared subcommands — unchanged behavior); if
-// that misses, drop the LAST token (the selected child's name) and retry — a hit there means the
+// registered table key from the fully-rendered path: try the path as-is first (the flat holder with
+// no declared subcommands); if that misses, drop the LAST token (the selected child's name) and retry — a hit there means the
 // dropped token is the child to prepend.
 func resolveCommandDispatch(kongCommand string, table map[string]externalCommandDispatch) (externalCommandDispatch, string, bool) {
 	path := commandPathKey(kongCommand)
@@ -266,17 +235,16 @@ func nestedSubcommandType(subcommands []climodel.CLISubcommand) reflect.Type {
 // resolvable here. A command plugin serving no kind is never connected by it and stays on the
 // exec lane, so `charly mcp serve --stdio` and friends are untouched.
 //
-// sub is the declared-subcommand NAME resolveCommandDispatch recovered ("" for the flat case, or a
-// CommandParent nesting with no further declared subcommands).
+// sub is the declared-subcommand NAME resolveCommandDispatch recovered ("" for the flat case).
 func dispatchCommand(d externalCommandDispatch, sub string) error {
-	prov, ok := providerRegistry.resolveCommand(d.word, d.parent)
+	prov, ok := providerRegistry.resolveCommand(d.word, "")
 	if !ok {
 		// Nothing connected this word yet. Give the project's declared-plugin set its one
 		// chance to register it, then look again — never a guess, never a fallback that
 		// invents a provider that does not exist.
 		if len(declaredKindWords()) > 0 {
 			connectDeclaredKindPlugins(projectDirPreParse())
-			prov, ok = providerRegistry.resolveCommand(d.word, d.parent)
+			prov, ok = providerRegistry.resolveCommand(d.word, "")
 		}
 	}
 	if !ok {
@@ -383,7 +351,7 @@ func dispatchExternalCommand(d externalCommandDispatch, sub string) error {
 // CHARLY_BIN).
 func externalCommandExecPlan(d externalCommandDispatch, sub string) (bin string, argv, env []string, err error) {
 	args := externalCommandArgs(d, sub)
-	bin, err = resolveCommandPluginBinary(context.Background(), d.word, d.parent)
+	bin, err = resolveCommandPluginBinary(context.Background(), d.word)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -434,15 +402,15 @@ func externalCommandArgs(d externalCommandDispatch, sub string) []string {
 // cheap, no repo is derived, the seam is not asked and the baked hit serves exactly as before —
 // the shortcut stays the whole answer for the case it exists for. When the project IS there, the
 // override wins — the same rule, LOUD bypass and provenance lines as the loader path.
-func resolveCommandPluginBinary(ctx context.Context, word, parent string) (string, error) {
-	name, candy, scanErr := projectCommandPluginCandy(word, parent)
+func resolveCommandPluginBinary(ctx context.Context, word string) (string, error) {
+	name, candy, scanErr := projectCommandPluginCandy(word)
 	repoPath, srcDir := "", ""
 	if candy != nil {
 		srcDir = candy.GetSourceDir()
 		repoPath = pluginRepoPath(candy.GetPluginSource())
 	}
-	baked := bakedPluginBinaries[providerKey(ClassCommand, word, parent)]
-	identity := providerKey(ClassCommand, word, parent)
+	baked := bakedPluginBinaries[providerKey(ClassCommand, word, "")]
+	identity := providerKey(ClassCommand, word, "")
 	overrideRoot, overridden, err := repoOverrideRootFor(repoPath)
 	if err != nil {
 		return "", fmt.Errorf("command %q: %w", identity, err)
@@ -479,10 +447,9 @@ func resolveCommandPluginBinary(ctx context.Context, word, parent string) (strin
 	// it), so a project-less or unloadable directory reports that load error instead. That is
 	// the case a package install covers differently — the baked binary answers there and this
 	// leg is never reached.
-	// keyed by the WORD: the welded set is top-level-only by construction (a nested welded
-	// command would need its parent in the key, and none exists today).
+	// keyed by the WORD: the welded set is top-level-only by construction.
 	if ref, ok := weldedCommandRefs[word]; ok {
-		bin, werr := buildWeldedCommandPlugin(ctx, identity, word, parent, ref)
+		bin, werr := buildWeldedCommandPlugin(ctx, identity, word, ref)
 		if werr != nil {
 			return "", fmt.Errorf("command %q: %w", identity, werr)
 		}
@@ -516,7 +483,7 @@ func resolveCommandPluginBinary(ctx context.Context, word, parent string) (strin
 // A project is still needed to run the scan (it carries the project's config + local candies),
 // so a project-less directory reports the load error and nothing else: on a package install the
 // same word is served by the baked binary and never reaches this leg.
-func buildWeldedCommandPlugin(ctx context.Context, identity, word, parent, ref string) (string, error) {
+func buildWeldedCommandPlugin(ctx context.Context, identity, word, ref string) (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
 		return "", fmt.Errorf("resolve cwd: %w", err)
@@ -537,7 +504,7 @@ func buildWeldedCommandPlugin(ctx context.Context, identity, word, parent, ref s
 	if candyMap == nil {
 		return "", fmt.Errorf("welded plugin %s: no candy map for %s", ref, dir)
 	}
-	name, candy := findCommandPluginCandy(candyMap, word, parent)
+	name, candy := findCommandPluginCandy(candyMap, word)
 	if candy == nil {
 		return "", fmt.Errorf("welded plugin %s declares no %s", ref, identity)
 	}
@@ -558,7 +525,7 @@ func buildWeldedCommandPlugin(ctx context.Context, identity, word, parent, ref s
 // from source — a baked hit answers the deployed-container case the shortcut exists for even when
 // a project on disk cannot be loaded (a project pinning a schema this binary predates, a missing
 // ref), and taking the command away there would be a regression, not a diagnostic.
-func projectCommandPluginCandy(word, parent string) (string, spec.CandyReader, error) {
+func projectCommandPluginCandy(word string) (string, spec.CandyReader, error) {
 	dir, err := os.Getwd()
 	if err != nil {
 		return "", nil, fmt.Errorf("resolve cwd: %w", err)
@@ -578,19 +545,19 @@ func projectCommandPluginCandy(word, parent string) (string, spec.CandyReader, e
 	if candyMap == nil {
 		return "", nil, fmt.Errorf("scan candies: no candy map for %s", dir)
 	}
-	name, candy := findCommandPluginCandy(candyMap, word, parent)
+	name, candy := findCommandPluginCandy(candyMap, word)
 	return name, candy, nil
 }
 
 // findCommandPluginCandy returns the scanned-set key + candy of the plugin candy whose
-// declaration provides the command identity (word + parent), or ("", nil) if none does.
-func findCommandPluginCandy(candies map[string]spec.CandyReader, word, parent string) (string, spec.CandyReader) {
+// declaration provides the command identity (word), or ("", nil) if none does.
+func findCommandPluginCandy(candies map[string]spec.CandyReader, word string) (string, spec.CandyReader) {
 	for name, candy := range candies {
 		if candy == nil || !candy.IsPluginCandy() {
 			continue
 		}
 		for _, capability := range candy.GetPluginProviders() {
-			if class, w, p, ok := splitCapability(capability); ok && class == ClassCommand && w == word && p == parent {
+			if class, w, p, ok := splitCapability(capability); ok && class == ClassCommand && w == word && p == "" {
 				return name, candy
 			}
 		}

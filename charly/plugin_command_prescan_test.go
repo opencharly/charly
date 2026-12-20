@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"maps"
 	"testing"
 )
 
@@ -9,9 +10,18 @@ import (
 // command word (registerDeclaredExternalCommand, as the byte-gated prescanPluginManifest does)
 // surfaces in declaredExternalCommandIdentities AND collectExternalCommandPlugins builds a
 // grammar holder + a dispatch entry for it — so `charly <word>` parses before the binary is
-// resolved (the resolve + syscall.Exec are deferred to dispatch). A NESTED command (a non-empty
-// parent) nests under its parent's holder instead, proving the prescan carries the parent.
+// resolved (the resolve + syscall.Exec are deferred to dispatch). A capability that names a
+// parent has no core command to nest under, so it gets neither a holder nor a dispatch entry.
 func TestCommandPrescan_RegisterAndCollect(t *testing.T) {
+	declaredDeployMu.Lock()
+	saved := maps.Clone(declaredExternalCommand)
+	declaredDeployMu.Unlock()
+	t.Cleanup(func() {
+		declaredDeployMu.Lock()
+		declaredExternalCommand = saved
+		declaredDeployMu.Unlock()
+	})
+
 	registerDeclaredExternalCommand("zzprescancmd", "")
 	registerDeclaredExternalCommand("zznestedcmd", "zzparent")
 	ids := declaredExternalCommandIdentities()
@@ -21,25 +31,25 @@ func TestCommandPrescan_RegisterAndCollect(t *testing.T) {
 	if p, ok := ids[providerKey(ClassCommand, "zznestedcmd", "zzparent")]; !ok || p != "zzparent" {
 		t.Fatalf("declaredExternalCommandIdentities nested entry = %q, %v; want parent zzparent", p, ok)
 	}
-	top, nested, table := collectExternalCommandPlugins()
+	top, table := collectExternalCommandPlugins()
 	d, ok := table["zzprescancmd"]
 	if !ok {
 		t.Fatal("collectExternalCommandPlugins built no dispatch entry for the prescanned word")
 	}
-	if d.word != "zzprescancmd" || d.parent != "" {
-		t.Fatalf("top-level dispatch entry = %+v, want word zzprescancmd parent empty", d)
+	if d.word != "zzprescancmd" {
+		t.Fatalf("top-level dispatch entry = %+v, want word zzprescancmd", d)
 	}
 	if d.holder == nil {
 		t.Fatal("top-level dispatch entry has no grammar holder")
 	}
-	if _, ok := nested["zzparent"]; !ok {
-		t.Fatal("a prescanned NESTED command did not nest under its parent")
+	if len(top) != len(table) {
+		t.Fatalf("collectExternalCommandPlugins built %d top-level holders for %d dispatch entries; every entry is top-level", len(top), len(table))
 	}
-	nd, ok := table["zzparent zznestedcmd"]
-	if !ok || nd.parent != "zzparent" {
-		t.Fatalf("nested dispatch entry = %+v, %v; want parent zzparent", nd, ok)
+	for _, key := range []string{"zznestedcmd", "zzparent zznestedcmd"} {
+		if _, ok := table[key]; ok {
+			t.Fatalf("dispatch table holds %q; a capability naming a parent must get no entry", key)
+		}
 	}
-	_ = top
 }
 
 // TestResolveCommandPluginBinary_Baked proves dispatch resolves a command word to its BAKED
@@ -51,7 +61,7 @@ func TestResolveCommandPluginBinary_Baked(t *testing.T) {
 	bakedPluginBinaries[providerKey(ClassCommand, word, "")] = "/usr/lib/charly/plugins/" + word
 	defer delete(bakedPluginBinaries, providerKey(ClassCommand, word, ""))
 
-	bin, err := resolveCommandPluginBinary(context.Background(), word, "")
+	bin, err := resolveCommandPluginBinary(context.Background(), word)
 	if err != nil {
 		t.Fatalf("resolveCommandPluginBinary (baked): %v", err)
 	}

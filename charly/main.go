@@ -52,7 +52,6 @@ type CLI struct {
 	// with --dir.
 	Repo string `name:"repo" env:"CHARLY_PROJECT_REPO" placeholder:"OWNER/REPO[@REF]" help:"Read charly.yml from a remote git repo (e.g. opencharly/charly). Use 'default' for opencharly/charly."`
 
-	Box         BoxCmd                 `cmd:"" name:"box" help:"Build, generate, inspect, and pull container boxes (reads charly.yml)"`
 	Plugin      PluginInternalCmd      `cmd:"" name:"__plugin" hidden:"" help:"internal: plugin server/relay plumbing"`
 	AgentTarget AgentTargetInternalCmd `cmd:"" name:"__agent-target" hidden:"" help:"internal: serve generic provider gRPC over stdio"`
 	CliModel    CliModelCmd            `cmd:"" name:"__cli-model" hidden:"" help:"internal: emit the CLI command tree as JSON (spec.CLIModel) for the out-of-process MCP bridge"`
@@ -67,32 +66,6 @@ type CLI struct {
 	// host-builder's op="cmd" — cmd's slot in the floored pod-lifecycle-dispatch family, joining
 	// op="shell", one op-discriminated builder rather than a dedicated "pod-cmd" kind — directly
 	// over the in-proc reverse channel, so the interactive Attach needs no hidden CLI reentry.)
-
-	// (`charly box build` reaches no hidden CLI reentry. candy/plugin-box's dispatchBuild runs the
-	// build body itself — NormalizeBoxArgs → remote-ref pivot
-	// (buildkit.DetectRemoteBuildRef + the HostBuild("remote-image-resolve") seam) → build-activity
-	// flock → InvokeProvider(build:box) → retention prune — so the CLI never bounces back through
-	// core over HostBuild("cli"). The host-coupled
-	// remainder (the remote-ref clone/cache resolve, the build-engine RESOLVE legs, the bootstrap
-	// builder pre-pass) stays behind thin HostBuild seams the candy invokes.)
-
-	// __box-list-tags is GONE (#118, coneB-volumecptags): candy/plugin-box's dispatchList now
-	// reaches verb:retention directly over InvokeProvider (listImageTags, inspect_list.go) — the
-	// SAME peer-dispatch pruneAfterBuild already used in the same module — instead of reentering
-	// core for the store-live tag inventory. The sibling deploy-overlay inspect formats
-	// (tunnel/bind_mounts) live entirely in candy/plugin-box — they render from the deploy overlay
-	// + the projector-filled view.Ports, so no reentry exists). `box` has NO core CLI reentry.
-
-	// __box-fetch / __box-refresh are GONE (K3 build-tail tail, coneB-buildremnant): candy/
-	// plugin-authoring's command:fetch/command:refresh now reach the host-coupled repo resolver
-	// (ResolveProjectRepo → EnsureRepoDownloaded) directly over the generic "box-fetch-resolve"
-	// HostBuild seam (charly/host_build_box_fetch_resolve.go) — no reentry needed.
-
-	// __box-labels is GONE (K3 reentry-class dissolution): candy/plugin-box's `labels` command now
-	// calls kit.ResolveRuntime/ResolveLocalImageRef/InspectImageLabels directly — all pure
-	// container-storage probes with zero loader coupling, unlike the pkg/inspect-overlay/list-tags/
-	// fetch/refresh siblings above, which genuinely need host-coupled state and stay K5-doomed
-	// reentries for now.
 
 	// `charly version` is a DELIBERATE value/risk EXCEPTION kept core (the Version field below) — NOT
 	// an "unfixable" one. RDD (2026-07-01) refuted the old chicken-and-egg claim:
@@ -224,17 +197,13 @@ func main() {
 	prescanProjectCommandWords()
 	// 6th seam: subcommands contributed by command providers — builtin (static KongCommand)
 	// PLUS out-of-process command plugins (dynamic reflect.StructOf commands dispatched
-	// manually after parse, since those structs carry no Run() for Kong to call). Top-level
-	// ones embed on the CLI root; nested ones (e.g. `check kube`) embed under their parent.
-	topCmds, nestedCmds, extCmdTable := collectExternalCommandPlugins()
+	// manually after parse, since those structs carry no Run() for Kong to call). Every one embeds on
+	// the CLI root.
+	topCmds, extCmdTable := collectExternalCommandPlugins()
 	cmdPlugins := collectCommandPlugins()
 	// `charly check` is the compiled-in command:check plugin (candy/plugin-check), dispatched as a
-	// top-level dynamic command (topCmds → dispatchInProcCommand), so it needs no per-parent nested
-	// wiring here — the check command family is fully plugin-owned.
-	// `charly box` is a hardcoded CLI field (the core grammar spine), so — unlike check — its
-	// nested command providers (the COMPILED-IN candy/plugin-box generate/validate/new/pkg words,
-	// CommandParent()=="box") attach directly onto its embedded kong.Plugins here.
-	cli.Box.Plugins = nestedCmds["box"]
+	// top-level dynamic command (topCmds → dispatchInProcCommand) — the check command family is fully
+	// plugin-owned.
 	cmdPlugins = append(cmdPlugins, topCmds...)
 	cli.Plugins = cmdPlugins
 
