@@ -137,18 +137,56 @@ const systemRoot spec.Name = "system"
 // authority: the closure report and a command's grammar and dispatch read the same declarations
 // through declarationWalk and decide for themselves.
 type declaration struct {
-	Word spec.Name
-	Ref  spec.PluginRef
-	Via  [][]spec.Name
-	doc  pluginRepoDoc
-	dir  string
+	Word  spec.Name
+	Ref   spec.PluginRef
+	Paths []occurrence
+	doc   pluginRepoDoc
+	dir   string
+}
+
+// scope names where a declaration was written. The displayed path of a declaration does not encode
+// it: an import aliased `system` and the system configuration, or an import aliased for a plugin's
+// word and that plugin's own document, read the same.
+type scope string
+
+const (
+	scopeSystem  scope = "system"  // the system configuration a native package installs (D-PLUG-5)
+	scopeProject scope = "project" // the project's own documents
+	scopeImport  scope = "import"  // an import's documents, under its namespace
+	scopePlugin  scope = "plugin"  // a plugin's own repository document
+)
+
+// origin is the typed provenance of one occurrence of a declaration, kept beside its displayed path
+// and never derived from it: the scope that wrote it, the import namespaces that scope sits under,
+// and, for a plugin's own document, the `repo@release` of the plugin that declared it.
+type origin struct {
+	Scope     scope
+	Namespace []spec.Name
+	Owner     string
+}
+
+// occurrence is one path that reached a declaration, kept distinct before the declarations
+// coalesce: the labels the closure report shows, and the origin that wrote it.
+type occurrence struct {
+	Via    []spec.Name
+	Origin origin
+}
+
+// viaPaths returns the labels of every occurrence, as the closure report states them.
+func (d declaration) viaPaths() [][]spec.Name {
+	paths := make([][]spec.Name, 0, len(d.Paths))
+	for _, o := range d.Paths {
+		paths = append(paths, o.Via)
+	}
+	return paths
 }
 
 // pendingDeclaration is one `plugin:` entry found at a path, before its repository is read.
 type pendingDeclaration struct {
-	name string
-	ref  spec.PluginRef
-	via  []spec.Name
+	name   string
+	ref    spec.PluginRef
+	via    []spec.Name
+	origin origin
 }
 
 // digestPin remembers the digest one `(repo, release)` is pinned by and the path that pinned it.
@@ -185,19 +223,23 @@ func declarationKey(ref spec.PluginRef) (repo, key string) {
 // configuration's, then the walked project's own, then each import's under its namespace.
 func rootDeclarations(lp spec.LoadedProject, system map[string]spec.PluginRef) ([]pendingDeclaration, error) {
 	var roots []pendingDeclaration
-	add := func(decls map[string]spec.PluginRef, via []spec.Name) {
+	add := func(decls map[string]spec.PluginRef, via []spec.Name, o origin) {
 		for _, name := range sortedKeys(decls) {
-			roots = append(roots, pendingDeclaration{name: name, ref: decls[name], via: append(append([]spec.Name{}, via...), spec.Name(name))})
+			roots = append(roots, pendingDeclaration{name: name, ref: decls[name], via: append(append([]spec.Name{}, via...), spec.Name(name)), origin: o})
 		}
 	}
-	add(system, []spec.Name{systemRoot})
+	add(system, []spec.Name{systemRoot}, origin{Scope: scopeSystem})
 	var project func(p spec.LoadedProject, via []spec.Name) error
 	project = func(p spec.LoadedProject, via []spec.Name) error {
 		decls, err := declaredPlugins(p)
 		if err != nil {
 			return err
 		}
-		add(decls, via)
+		o := origin{Scope: scopeProject}
+		if len(via) > 0 {
+			o = origin{Scope: scopeImport, Namespace: append([]spec.Name{}, via...)}
+		}
+		add(decls, via, o)
 		mounts := make([]*spec.NamespaceMount, 0, len(p.Namespaces))
 		for _, ns := range p.Namespaces {
 			if ns != nil && !ns.Ref {
@@ -246,7 +288,7 @@ func declarationWalk(lp spec.LoadedProject, system map[string]spec.PluginRef) ([
 				return err
 			}
 			if i, seen := index[key]; seen {
-				out[i].Via = append(out[i].Via, d.via)
+				out[i].Paths = append(out[i].Paths, occurrence{Via: d.via, Origin: d.origin})
 				continue
 			}
 			doc, dir, err := pluginRepoDocument(repo, string(d.ref.Release))
@@ -255,15 +297,20 @@ func declarationWalk(lp spec.LoadedProject, system map[string]spec.PluginRef) ([
 			}
 			index[key] = len(out)
 			out = append(out, declaration{
-				Word: spec.Name(strings.TrimPrefix(path.Base(repo), "plugin-")),
-				Ref:  spec.PluginRef{Repo: spec.Repo(repo), Release: d.ref.Release},
-				Via:  [][]spec.Name{d.via},
-				doc:  doc,
-				dir:  dir,
+				Word:  spec.Name(strings.TrimPrefix(path.Base(repo), "plugin-")),
+				Ref:   spec.PluginRef{Repo: spec.Repo(repo), Release: d.ref.Release},
+				Paths: []occurrence{{Via: d.via, Origin: d.origin}},
+				doc:   doc,
+				dir:   dir,
 			})
 			var own []pendingDeclaration
 			for _, name := range sortedKeys(doc.Plugin) {
-				own = append(own, pendingDeclaration{name: name, ref: doc.Plugin[name], via: append(append([]spec.Name{}, d.via...), spec.Name(name))})
+				own = append(own, pendingDeclaration{
+					name:   name,
+					ref:    doc.Plugin[name],
+					via:    append(append([]spec.Name{}, d.via...), spec.Name(name)),
+					origin: origin{Scope: scopePlugin, Namespace: d.origin.Namespace, Owner: key},
+				})
 			}
 			if err := expand(own); err != nil {
 				return err
@@ -297,7 +344,7 @@ func closureOf(lp spec.LoadedProject, system map[string]spec.PluginRef) (spec.Cl
 			Word:    d.Word,
 			Repo:    d.Ref.Repo,
 			Release: d.Ref.Release,
-			Via:     d.Via,
+			Via:     d.viaPaths(),
 			Provide: d.doc.provide(),
 			Run:     runOf(embedded, repo, string(d.Ref.Release), d.Ref.Digest != ""),
 		}

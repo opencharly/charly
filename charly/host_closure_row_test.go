@@ -297,7 +297,7 @@ func TestDeclarationWalkKeepsThePinAnyPathGives(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ds) != 1 || ds[0].Ref.Digest != spec.Digest(digestA) || ds[0].Word != "box" || len(ds[0].Via) != 2 {
+	if len(ds) != 1 || ds[0].Ref.Digest != spec.Digest(digestA) || ds[0].Word != "box" || len(ds[0].Paths) != 2 {
 		t.Fatalf("declarations = %+v", ds)
 	}
 	out, err := closureOf(walked(boxDecl(repo, digestA)), system)
@@ -315,7 +315,7 @@ func TestDeclarationWalkCoalescesTheSameDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ds) != 1 || len(ds[0].Via) != 2 || ds[0].Ref.Digest != spec.Digest(digestA) {
+	if len(ds) != 1 || len(ds[0].Paths) != 2 || ds[0].Ref.Digest != spec.Digest(digestA) {
 		t.Fatalf("declarations = %+v", ds)
 	}
 }
@@ -352,5 +352,82 @@ func TestDeclarationWalkRefusesADigestConflictInAPluginsOwnDocument(t *testing.T
 	_, err := declarationWalk(walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1, digest: "+digestA+"}\n"), nil)
 	if err == nil || !strings.Contains(err.Error(), "box.foo") || !strings.Contains(err.Error(), digestA) || !strings.Contains(err.Error(), digestB) {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+// scopesOf returns the scope of every occurrence of one declaration, in walk order.
+func scopesOf(d declaration) []scope {
+	out := make([]scope, 0, len(d.Paths))
+	for _, o := range d.Paths {
+		out = append(out, o.Origin.Scope)
+	}
+	return out
+}
+
+// TestDeclarationOriginDistinguishesAnImportAliasedSystem: the system configuration and an import
+// whose alias is `system` declare one plugin; the two occurrences carry the same displayed path and
+// stay distinct by their typed origin, so a consumer never recovers a scope from the label.
+func TestDeclarationOriginDistinguishesAnImportAliasedSystem(t *testing.T) {
+	repo := boxOverride(t, "")
+	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1"}}
+	lp := spec.LoadedProject{Namespaces: []*spec.NamespaceMount{{Alias: "system", Project: walked(boxDecl(repo, ""))}}}
+	ds, err := declarationWalk(lp, system)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ds) != 1 || len(ds[0].Paths) != 2 {
+		t.Fatalf("declarations = %+v", ds)
+	}
+	a, b := ds[0].Paths[0], ds[0].Paths[1]
+	if strings.Join(namesOf(a.Via), ".") != "system.box" || strings.Join(namesOf(b.Via), ".") != "system.box" {
+		t.Fatalf("the displayed paths should collide: %v %v", a.Via, b.Via)
+	}
+	if got := scopesOf(ds[0]); got[0] != scopeSystem || got[1] != scopeImport {
+		t.Fatalf("scopes = %v, want [system import]", got)
+	}
+	if ns := b.Origin.Namespace; len(ns) != 1 || ns[0] != "system" {
+		t.Errorf("the import's namespace = %v", ns)
+	}
+}
+
+// TestDeclarationOriginDistinguishesAnImportFromAPluginsOwnDocument: an import aliased as a plugin's
+// word declares a plugin that plugin's own document also declares; both read `box.foo`, and the
+// origin tells the import from the plugin and names the plugin that declared it.
+func TestDeclarationOriginDistinguishesAnImportFromAPluginsOwnDocument(t *testing.T) {
+	tmp := t.TempDir()
+	foo := filepath.Join(tmp, "plugin-foo")
+	writeDoc(t, foo, "plugin-foo:\n  module: github.com/opencharly/plugin-foo\n")
+	box := filepath.Join(tmp, "plugin-box")
+	writeDoc(t, box, "plugin:\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1}\nplugin-box:\n  module: github.com/opencharly/plugin-box\n")
+	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box+",github.com/opencharly/plugin-foo="+foo)
+	lp := walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n")
+	lp.Namespaces = []*spec.NamespaceMount{{Alias: "box", Project: walked("plugin:\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1}\n")}}
+	ds, err := declarationWalk(lp, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fooDecl declaration
+	for _, d := range ds {
+		if d.Word == "foo" {
+			fooDecl = d
+		}
+	}
+	if len(fooDecl.Paths) != 2 {
+		t.Fatalf("foo = %+v", fooDecl)
+	}
+	var plug, imp occurrence
+	for _, o := range fooDecl.Paths {
+		if strings.Join(namesOf(o.Via), ".") != "box.foo" {
+			t.Fatalf("the displayed paths should collide: %v", o.Via)
+		}
+		switch o.Origin.Scope {
+		case scopePlugin:
+			plug = o
+		case scopeImport:
+			imp = o
+		}
+	}
+	if plug.Origin.Owner != "github.com/opencharly/plugin-box@v2026.1.1" || imp.Origin.Scope != scopeImport || len(imp.Origin.Namespace) != 1 {
+		t.Fatalf("origins: plugin=%+v import=%+v", plug.Origin, imp.Origin)
 	}
 }
