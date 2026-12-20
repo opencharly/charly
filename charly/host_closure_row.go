@@ -291,7 +291,7 @@ func declarationWalk(lp spec.LoadedProject, system map[string]spec.PluginRef) ([
 				out[i].Paths = append(out[i].Paths, occurrence{Via: d.via, Origin: d.origin})
 				continue
 			}
-			doc, dir, err := pluginRepoDocument(repo, string(d.ref.Release))
+			doc, dir, err := readRepoDocument(repo, string(d.ref.Release))
 			if err != nil {
 				return fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(d.via), "."), err)
 			}
@@ -441,6 +441,12 @@ func (d pluginRepoDoc) provide() []spec.Key {
 	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 	return keys
 }
+
+// readRepoDocument is the one place the declaration walk reads a plugin's repository document: a
+// repository and a release in, the document and the directory it came from out. It defaults to
+// pluginRepoDocument; a caller that holds a verified artifact of the release supplies its own reader,
+// so the walk resolves that document and never fetches the repository.
+var readRepoDocument = pluginRepoDocument
 
 // pluginRepoDocument reads a plugin's repository document at a release (or its override tree).
 func pluginRepoDocument(repo, release string) (pluginRepoDoc, string, error) {
