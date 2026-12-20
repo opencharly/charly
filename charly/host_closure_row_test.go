@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/opencharly/spec/spec"
+	"go.yaml.in/yaml/v4"
 )
 
 // writeDoc writes a charly.yml into dir.
@@ -352,6 +353,28 @@ func TestDeclarationWalkRefusesADigestConflictInAPluginsOwnDocument(t *testing.T
 	_, err := declarationWalk(walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1, digest: "+digestA+"}\n"), nil)
 	if err == nil || !strings.Contains(err.Error(), "box.foo") || !strings.Contains(err.Error(), digestA) || !strings.Contains(err.Error(), digestB) {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+// TestDeclarationWalkReadsDocumentsThroughTheReader: with the reader replaced, the walk resolves the
+// declaration's document from it and reads no repository, so a verified artifact's document drives
+// the same walk the report and a command's dispatch read.
+func TestDeclarationWalkReadsDocumentsThroughTheReader(t *testing.T) {
+	t.Setenv("CHARLY_REPO_OVERRIDE", "")
+	repo := "github.com/opencharly/plugin-served-nowhere"
+	var asked []string
+	prev := readRepoDocument
+	t.Cleanup(func() { readRepoDocument = prev })
+	readRepoDocument = func(r, release string) (pluginRepoDoc, string, error) {
+		asked = append(asked, r+"@"+release)
+		return pluginRepoDoc{Nodes: map[string]yaml.Node{}}, "verified", nil
+	}
+	ds, err := declarationWalk(walked(boxDecl(repo, "")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ds) != 1 || ds[0].dir != "verified" || len(asked) != 1 || asked[0] != repo+"@v2026.1.1" {
+		t.Fatalf("declarations = %+v, reader asked %v", ds, asked)
 	}
 }
 
