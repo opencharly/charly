@@ -73,7 +73,7 @@ func projectClosure(root string) (spec.ClosureOutput, error) {
 	if err != nil {
 		return spec.ClosureOutput{}, fmt.Errorf("closure: the system configuration: %w", err)
 	}
-	out, err := closureOf(lp, system)
+	out, err := closureOf(lp, system, gitRepoReader)
 	if err != nil {
 		return out, err
 	}
@@ -266,7 +266,7 @@ func rootDeclarations(lp spec.LoadedProject, system map[string]spec.PluginRef) (
 // that brought it in (D-PLUG-8). A digest any path pins is kept for the one declaration; entries that
 // name one `(repo, release)` with different digests are a load error naming both paths, and one
 // among the entries the walk starts from is reported before any repository is read.
-func declarationWalk(lp spec.LoadedProject, system map[string]spec.PluginRef) ([]declaration, error) {
+func declarationWalk(lp spec.LoadedProject, system map[string]spec.PluginRef, read repoReader) ([]declaration, error) {
 	roots, err := rootDeclarations(lp, system)
 	if err != nil {
 		return nil, err
@@ -291,7 +291,7 @@ func declarationWalk(lp spec.LoadedProject, system map[string]spec.PluginRef) ([
 				out[i].Paths = append(out[i].Paths, occurrence{Via: d.via, Origin: d.origin})
 				continue
 			}
-			doc, dir, err := readRepoDocument(repo, string(d.ref.Release))
+			doc, dir, err := read(spec.PluginRef{Repo: spec.Repo(repo), Release: d.ref.Release, Digest: pins[key].digest})
 			if err != nil {
 				return fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(d.via), "."), err)
 			}
@@ -331,9 +331,9 @@ func declarationWalk(lp spec.LoadedProject, system map[string]spec.PluginRef) ([
 // closureOf reports the declarations of declarationWalk as the plugin closure (D-PLUG-4, D-PLUG-8):
 // how each runs (D-CORE-4) and which keys its repository document provides. The report is built from
 // the walk and adds no authority to it.
-func closureOf(lp spec.LoadedProject, system map[string]spec.PluginRef) (spec.ClosureOutput, error) {
+func closureOf(lp spec.LoadedProject, system map[string]spec.PluginRef, read repoReader) (spec.ClosureOutput, error) {
 	out := spec.ClosureOutput{Plugin: []spec.ClosurePlugin{}}
-	decls, err := declarationWalk(lp, system)
+	decls, err := declarationWalk(lp, system, read)
 	if err != nil {
 		return out, err
 	}
@@ -442,11 +442,17 @@ func (d pluginRepoDoc) provide() []spec.Key {
 	return keys
 }
 
-// readRepoDocument is the one place the declaration walk reads a plugin's repository document: a
-// repository and a release in, the document and the directory it came from out. It defaults to
-// pluginRepoDocument; a caller that holds a verified artifact of the release supplies its own reader,
-// so the walk resolves that document and never fetches the repository.
-var readRepoDocument = pluginRepoDocument
+// repoReader reads one plugin's repository document: the normalized declaration in (repository,
+// release and any digest a path of the walk pins, known before the first read), the document and the
+// directory it came from out. The caller of the walk chooses it per invocation, so a caller holding a
+// verified artifact of the release supplies a reader that resolves that document without fetching
+// the repository, and compares the artifact's verified index with the pin.
+type repoReader func(ref spec.PluginRef) (pluginRepoDoc, string, error)
+
+// gitRepoReader reads the document from the repository's own fetch (D-STORE-3).
+func gitRepoReader(ref spec.PluginRef) (pluginRepoDoc, string, error) {
+	return pluginRepoDocument(string(ref.Repo), string(ref.Release))
+}
 
 // pluginRepoDocument reads a plugin's repository document at a release (or its override tree).
 func pluginRepoDocument(repo, release string) (pluginRepoDoc, string, error) {
