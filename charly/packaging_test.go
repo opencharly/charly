@@ -13,8 +13,10 @@ package main
 // system-wide /etc/charly/charly.yml project from the package config).
 
 import (
+	"errors"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -644,6 +646,58 @@ func TestReleaseWorkflowPublishesEveryArchitecture(t *testing.T) {
 		}
 	}
 
+}
+
+func TestReleasePackageRefusesMissingAndEmptyInputs(t *testing.T) {
+	script := releasePackageBuilder(t)
+	for _, mode := range []string{"amd64-archive", "arm64"} {
+		for _, tc := range []struct{ file, diagnostic string }{
+			{"input/plugin-test.providers", "missing or empty provider manifest for plugin-test@v2026.1.1"},
+			{"input/system.yml", "missing or empty system plugin list: input/system.yml"},
+		} {
+			for _, absent := range []bool{false, true} {
+				condition := "empty"
+				if absent {
+					condition = "absent"
+				}
+				t.Run(mode+"/"+filepath.Base(tc.file)+"/"+condition, func(t *testing.T) {
+					root := t.TempDir()
+					files := map[string]string{
+						"scripts/build-release-package.sh": script,
+						"bin/plugins/plugin-test":          "binary fixture",
+						"runner/plugins.txt":               "plugin-test@v2026.1.1\n",
+						"input/plugin-test.providers":      "subcommand:test\n",
+						"input/system.yml":                 "plugin: {}\n",
+					}
+					if absent {
+						delete(files, tc.file)
+					} else {
+						files[tc.file] = ""
+					}
+					for name, contents := range files {
+						path := filepath.Join(root, name)
+						if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					t.Setenv("CALVER", "2026.1.1")
+					t.Setenv("RUNNER_TEMP", filepath.Join(root, "runner"))
+					output, err := exec.Command("bash", filepath.Join(root, "scripts/build-release-package.sh"), mode, "input", "input/system.yml").CombinedOutput()
+					var failed *exec.ExitError
+					if !errors.As(err, &failed) || failed.ExitCode() != 1 || strings.TrimSpace(string(output)) != tc.diagnostic {
+						t.Fatalf("want specific refusal %q; got %v, %q", tc.diagnostic, err, output)
+					}
+					filesOut, err := filepath.Glob(filepath.Join(root, "charly-plugins-*.tar.gz"))
+					if err != nil || len(filesOut) != 0 {
+						t.Fatalf("unexpected archive: %v (%v)", filesOut, err)
+					}
+				})
+			}
+		}
+	}
 }
 
 func releasePackageBuilder(t *testing.T) string {

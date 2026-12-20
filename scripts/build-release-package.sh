@@ -6,6 +6,15 @@ cd -- "$(dirname -- "$0")/.."
 export GITHUB_WORKSPACE="$PWD"
 : "${CALVER:?set CALVER to the requested package version}"
 : "${RUNNER_TEMP:?set RUNNER_TEMP to an isolated build directory}"
+# Run amd64-build first to create the pin list and shared source checkouts in this workspace.
+check_package_inputs() {
+    local manifest_dir="$1" system_list="$2" spec
+    test -s "$system_list" || { printf 'missing or empty system plugin list: %s\n' "$system_list" >&2; return 1; }
+    test -s "$RUNNER_TEMP/plugins.txt" || { printf 'missing package pin list; run amd64-build first\n' >&2; return 1; }
+    while IFS= read -r spec; do
+        test -s "$manifest_dir/${spec%@*}.providers" || { printf 'missing or empty provider manifest for %s\n' "$spec" >&2; return 1; }
+    done < "$RUNNER_TEMP/plugins.txt"
+}
 case "${1:-}" in
 amd64-build)
 (
@@ -43,13 +52,12 @@ xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/build-plugin.sh" < "$RUNNER_TEMP/plugins.t
 amd64-archive)
 manifest_dir="${2:?provide the capability manifest directory}"
 system_list="${3:?provide the system plugin list}"
-test -s "$system_list"
+check_package_inputs "$manifest_dir" "$system_list"
 stage="$(mktemp -d "$RUNNER_TEMP/amd64-bundle.XXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 while IFS= read -r spec; do
     plugin="${spec%@*}"
     manifest="$manifest_dir/$plugin.providers"
-    test -s "$manifest" || { printf 'missing provider manifest for %s\n' "$spec" >&2; exit 1; }
     cp -- "bin/plugins/$plugin" "$manifest" "$stage/"
 done < "$RUNNER_TEMP/plugins.txt"
 cp -- "$system_list" "$stage/charly-system.yml"
@@ -58,14 +66,13 @@ tar -czf charly-plugins-linux-amd64.tar.gz -C "$stage" .
 arm64)
 export CHARLY_PACKAGE_MANIFEST_DIR="${2:?provide the capability manifest directory}"
 system_list="${3:?provide the system plugin list}"
-test -s "$system_list"
+check_package_inputs "$CHARLY_PACKAGE_MANIFEST_DIR" "$system_list"
 (
 cd charly && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -buildvcs=false -ldflags "-s -w -X main.BuildCalVer=${CALVER}" -o ../bin/charly-linux-arm64 .
 )
 (
 set -euo pipefail
 mkdir -p bin/plugins-arm64
-grep -vE '^[[:space:]]*(#|$)' scripts/host-command-plugins.txt > "$RUNNER_TEMP/plugins.txt"
 # The amd64 step already cloned each repo at its pin into .plugin-src; reuse
 # that checkout so both arches build the SAME commit, not two resolutions.
 cat > "$RUNNER_TEMP/build-plugin-arm64.sh" <<'SH'
@@ -77,7 +84,6 @@ t="."; [ -d "$d/cmd/serve" ] && t="./cmd/serve"
     go build -buildvcs=false -trimpath -ldflags "-s -w" \
     -o "$GITHUB_WORKSPACE/bin/plugins-arm64/$p" "$t" )
 manifest="$CHARLY_PACKAGE_MANIFEST_DIR/$p.providers"
-test -s "$manifest" || { printf 'missing provider manifest for %s\n' "$spec" >&2; exit 1; }
 cp -- "$manifest" "bin/plugins-arm64/$p.providers"
 SH
 xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/build-plugin-arm64.sh" < "$RUNNER_TEMP/plugins.txt"
