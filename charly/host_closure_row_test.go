@@ -263,3 +263,94 @@ func TestRunOfNeverMatchesADigestedDeclaration(t *testing.T) {
 		t.Errorf("digested: %s", got)
 	}
 }
+
+// digestA and digestB are two different digests of one release's image.
+var (
+	digestA = "sha256:" + strings.Repeat("a", 64)
+	digestB = "sha256:" + strings.Repeat("b", 64)
+)
+
+// boxOverride serves plugin-box from a working tree (D-REF-9) and returns its repository.
+func boxOverride(t *testing.T, extra string) string {
+	t.Helper()
+	box := filepath.Join(t.TempDir(), "plugin-box")
+	writeDoc(t, box, extra+"plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide:\n    subcommand: {box: {}}\n")
+	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box)
+	return "github.com/opencharly/plugin-box"
+}
+
+func boxDecl(repo, digest string) string {
+	d := ""
+	if digest != "" {
+		d = ", digest: " + digest
+	}
+	return "plugin:\n  box: {repo: " + repo + ", release: v2026.1.1" + d + "}\n"
+}
+
+// TestDeclarationWalkKeepsThePinAnyPathGives: the system names a release without a digest and the
+// project names it with one; the walk yields one declaration with both paths and the digest, so the
+// report and a command's dispatch read the same pinned selection (D-PLUG-8).
+func TestDeclarationWalkKeepsThePinAnyPathGives(t *testing.T) {
+	repo := boxOverride(t, "")
+	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1"}}
+	ds, err := declarationWalk(walked(boxDecl(repo, digestA)), system)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ds) != 1 || ds[0].Ref.Digest != spec.Digest(digestA) || ds[0].Word != "box" || len(ds[0].Via) != 2 {
+		t.Fatalf("declarations = %+v", ds)
+	}
+	out, err := closureOf(walked(boxDecl(repo, digestA)), system)
+	if err != nil || len(out.Plugin) != 1 || out.Plugin[0].Run != "binary" {
+		t.Fatalf("closure = %+v, %v", out.Plugin, err)
+	}
+}
+
+// TestDeclarationWalkCoalescesTheSameDigest: two paths that pin one release by the same digest are
+// one declaration with both paths.
+func TestDeclarationWalkCoalescesTheSameDigest(t *testing.T) {
+	repo := boxOverride(t, "")
+	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1", Digest: spec.Digest(digestA)}}
+	ds, err := declarationWalk(walked(boxDecl(repo, digestA)), system)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ds) != 1 || len(ds[0].Via) != 2 || ds[0].Ref.Digest != spec.Digest(digestA) {
+		t.Fatalf("declarations = %+v", ds)
+	}
+}
+
+// TestDeclarationWalkRefusesDifferentDigestsBeforeAnyFetch: two entries the walk starts from that
+// pin one release by different digests are a load error naming both paths, raised before any
+// repository is read — the repository here is served nowhere, so a read would fail differently
+// (D-PLUG-8).
+func TestDeclarationWalkRefusesDifferentDigestsBeforeAnyFetch(t *testing.T) {
+	t.Setenv("CHARLY_REPO_OVERRIDE", "")
+	repo := "github.com/opencharly/plugin-served-nowhere"
+	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1", Digest: spec.Digest(digestA)}}
+	_, err := declarationWalk(walked(boxDecl(repo, digestB)), system)
+	if err == nil {
+		t.Fatal("different digests for one release must fail")
+	}
+	for _, want := range []string{digestA, digestB, "at system.box and", "at box", "plugin-served-nowhere@v2026.1.1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+}
+
+// TestDeclarationWalkRefusesADigestConflictInAPluginsOwnDocument: a plugin's own `plugin:` that
+// names a release the project pins by another digest is the same load error, naming the path that
+// reached it through the plugin.
+func TestDeclarationWalkRefusesADigestConflictInAPluginsOwnDocument(t *testing.T) {
+	tmp := t.TempDir()
+	foo := filepath.Join(tmp, "plugin-foo")
+	writeDoc(t, foo, "plugin-foo:\n  module: github.com/opencharly/plugin-foo\n")
+	box := filepath.Join(tmp, "plugin-box")
+	writeDoc(t, box, "plugin:\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1, digest: "+digestB+"}\nplugin-box:\n  module: github.com/opencharly/plugin-box\n")
+	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box+",github.com/opencharly/plugin-foo="+foo)
+	_, err := declarationWalk(walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1, digest: "+digestA+"}\n"), nil)
+	if err == nil || !strings.Contains(err.Error(), "box.foo") || !strings.Contains(err.Error(), digestA) || !strings.Contains(err.Error(), digestB) {
+		t.Fatalf("error = %v", err)
+	}
+}

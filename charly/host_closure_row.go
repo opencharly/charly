@@ -131,64 +131,73 @@ func declaredPlugins(p spec.LoadedProject) (map[string]spec.PluginRef, error) {
 // the project's own declaration.
 const systemRoot spec.Name = "system"
 
-// closureOf walks the system configuration's `plugin:`, the walked project's own `plugin:`, each
-// import's `plugin:` under its namespace, and, recursively, each plugin's own repository document at
-// its release (D-PLUG-4), returning one entry per plugin with every path of declarations that
-// brought it in (D-PLUG-8). A plugin both the system and the project declare keeps both paths.
-func closureOf(lp spec.LoadedProject, system map[string]spec.PluginRef) (spec.ClosureOutput, error) {
-	out := spec.ClosureOutput{Plugin: []spec.ClosurePlugin{}}
-	index := map[string]int{}
-	embedded := embeddedModules()
-	var walk func(decls map[string]spec.PluginRef, via []spec.Name) error
-	walk = func(decls map[string]spec.PluginRef, via []spec.Name) error {
-		for _, name := range sortedKeys(decls) {
-			p := decls[name]
-			repo, _ := spec.NormalizeRepoSpec(string(p.Repo))
-			at := append(append([]spec.Name{}, via...), spec.Name(name))
-			key := repo + "@" + string(p.Release)
-			if i, seen := index[key]; seen {
-				out.Plugin[i].Via = append(out.Plugin[i].Via, at)
-				if p.Digest != "" {
-					out.Plugin[i].Run = "binary"
-				}
-				continue
-			}
-			doc, dir, err := pluginRepoDocument(repo, string(p.Release))
-			if err != nil {
-				return fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(at), "."), err)
-			}
-			entry := spec.ClosurePlugin{
-				Word:    spec.Name(strings.TrimPrefix(path.Base(repo), "plugin-")),
-				Repo:    spec.Repo(repo),
-				Release: p.Release,
-				Via:     [][]spec.Name{at},
-				Provide: doc.provide(),
-				Run:     runOf(embedded, repo, string(p.Release), p.Digest != ""),
-			}
-			if _, overridden, oerr := repoOverrideRootFor(repo); oerr != nil {
-				return oerr
-			} else if overridden {
-				entry.Release = ""
-				entry.Override = spec.Text(dir)
-				entry.Run = "binary"
-			}
-			index[key] = len(out.Plugin)
-			out.Plugin = append(out.Plugin, entry)
-			if err := walk(doc.Plugin, at); err != nil {
-				return err
-			}
-		}
+// declaration is one plugin of the closure as the declarations that reach it select it: its word,
+// its reference with the digest any path pins (D-PLUG-8), every path of declarations that brought it
+// in, and its repository document at that release. It carries no command owner and confers no
+// authority: the closure report and a command's grammar and dispatch read the same declarations
+// through declarationWalk and decide for themselves.
+type declaration struct {
+	Word spec.Name
+	Ref  spec.PluginRef
+	Via  [][]spec.Name
+	doc  pluginRepoDoc
+	dir  string
+}
+
+// pendingDeclaration is one `plugin:` entry found at a path, before its repository is read.
+type pendingDeclaration struct {
+	name string
+	ref  spec.PluginRef
+	via  []spec.Name
+}
+
+// digestPin remembers the digest one `(repo, release)` is pinned by and the path that pinned it.
+type digestPin struct {
+	digest spec.Digest
+	at     []spec.Name
+}
+
+// notePin records that the declaration at `at` names key with digest d. Entries that name one
+// `(repo, release)` with different digests are a load error naming both paths (D-PLUG-8); an entry
+// with no digest adds none and keeps the pin another path gives.
+func notePin(pins map[string]digestPin, key string, d spec.Digest, at []spec.Name) error {
+	if d == "" {
 		return nil
 	}
-	var walkProject func(p spec.LoadedProject, via []spec.Name) error
-	walkProject = func(p spec.LoadedProject, via []spec.Name) error {
+	have, ok := pins[key]
+	if !ok {
+		pins[key] = digestPin{digest: d, at: at}
+		return nil
+	}
+	if have.digest != d {
+		return fmt.Errorf("closure: plugin %s is declared with digest %s at %s and with digest %s at %s",
+			key, have.digest, strings.Join(namesOf(have.at), "."), d, strings.Join(namesOf(at), "."))
+	}
+	return nil
+}
+
+func declarationKey(ref spec.PluginRef) (repo, key string) {
+	repo, _ = spec.NormalizeRepoSpec(string(ref.Repo))
+	return repo, repo + "@" + string(ref.Release)
+}
+
+// rootDeclarations lists the `plugin:` entries the closure starts from, in walk order: the system
+// configuration's, then the walked project's own, then each import's under its namespace.
+func rootDeclarations(lp spec.LoadedProject, system map[string]spec.PluginRef) ([]pendingDeclaration, error) {
+	var roots []pendingDeclaration
+	add := func(decls map[string]spec.PluginRef, via []spec.Name) {
+		for _, name := range sortedKeys(decls) {
+			roots = append(roots, pendingDeclaration{name: name, ref: decls[name], via: append(append([]spec.Name{}, via...), spec.Name(name))})
+		}
+	}
+	add(system, []spec.Name{systemRoot})
+	var project func(p spec.LoadedProject, via []spec.Name) error
+	project = func(p spec.LoadedProject, via []spec.Name) error {
 		decls, err := declaredPlugins(p)
 		if err != nil {
 			return err
 		}
-		if err := walk(decls, via); err != nil {
-			return err
-		}
+		add(decls, via)
 		mounts := make([]*spec.NamespaceMount, 0, len(p.Namespaces))
 		for _, ns := range p.Namespaces {
 			if ns != nil && !ns.Ref {
@@ -197,17 +206,109 @@ func closureOf(lp spec.LoadedProject, system map[string]spec.PluginRef) (spec.Cl
 		}
 		sort.Slice(mounts, func(i, j int) bool { return mounts[i].Alias < mounts[j].Alias })
 		for _, ns := range mounts {
-			if err := walkProject(ns.Project, append(append([]spec.Name{}, via...), spec.Name(ns.Alias))); err != nil {
+			if err := project(ns.Project, append(append([]spec.Name{}, via...), spec.Name(ns.Alias))); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	if err := walk(system, []spec.Name{systemRoot}); err != nil {
+	if err := project(lp, nil); err != nil {
+		return nil, err
+	}
+	return roots, nil
+}
+
+// declarationWalk walks the system configuration's `plugin:`, the walked project's own `plugin:`,
+// each import's `plugin:` under its namespace, and, recursively, each plugin's own repository
+// document at its release (D-PLUG-4), returning one declaration per `(repo, release)` with every path
+// that brought it in (D-PLUG-8). A digest any path pins is kept for the one declaration; entries that
+// name one `(repo, release)` with different digests are a load error naming both paths, and one
+// among the entries the walk starts from is reported before any repository is read.
+func declarationWalk(lp spec.LoadedProject, system map[string]spec.PluginRef) ([]declaration, error) {
+	roots, err := rootDeclarations(lp, system)
+	if err != nil {
+		return nil, err
+	}
+	pins := map[string]digestPin{}
+	for _, r := range roots {
+		_, key := declarationKey(r.ref)
+		if err := notePin(pins, key, r.ref.Digest, r.via); err != nil {
+			return nil, err
+		}
+	}
+	var out []declaration
+	index := map[string]int{}
+	var expand func(ds []pendingDeclaration) error
+	expand = func(ds []pendingDeclaration) error {
+		for _, d := range ds {
+			repo, key := declarationKey(d.ref)
+			if err := notePin(pins, key, d.ref.Digest, d.via); err != nil {
+				return err
+			}
+			if i, seen := index[key]; seen {
+				out[i].Via = append(out[i].Via, d.via)
+				continue
+			}
+			doc, dir, err := pluginRepoDocument(repo, string(d.ref.Release))
+			if err != nil {
+				return fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(d.via), "."), err)
+			}
+			index[key] = len(out)
+			out = append(out, declaration{
+				Word: spec.Name(strings.TrimPrefix(path.Base(repo), "plugin-")),
+				Ref:  spec.PluginRef{Repo: spec.Repo(repo), Release: d.ref.Release},
+				Via:  [][]spec.Name{d.via},
+				doc:  doc,
+				dir:  dir,
+			})
+			var own []pendingDeclaration
+			for _, name := range sortedKeys(doc.Plugin) {
+				own = append(own, pendingDeclaration{name: name, ref: doc.Plugin[name], via: append(append([]spec.Name{}, d.via...), spec.Name(name))})
+			}
+			if err := expand(own); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := expand(roots); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		_, key := declarationKey(out[i].Ref)
+		out[i].Ref.Digest = pins[key].digest
+	}
+	return out, nil
+}
+
+// closureOf reports the declarations of declarationWalk as the plugin closure (D-PLUG-4, D-PLUG-8):
+// how each runs (D-CORE-4) and which keys its repository document provides. The report is built from
+// the walk and adds no authority to it.
+func closureOf(lp spec.LoadedProject, system map[string]spec.PluginRef) (spec.ClosureOutput, error) {
+	out := spec.ClosureOutput{Plugin: []spec.ClosurePlugin{}}
+	decls, err := declarationWalk(lp, system)
+	if err != nil {
 		return out, err
 	}
-	if err := walkProject(lp, nil); err != nil {
-		return out, err
+	embedded := embeddedModules()
+	for _, d := range decls {
+		repo := string(d.Ref.Repo)
+		entry := spec.ClosurePlugin{
+			Word:    d.Word,
+			Repo:    d.Ref.Repo,
+			Release: d.Ref.Release,
+			Via:     d.Via,
+			Provide: d.doc.provide(),
+			Run:     runOf(embedded, repo, string(d.Ref.Release), d.Ref.Digest != ""),
+		}
+		if _, overridden, oerr := repoOverrideRootFor(repo); oerr != nil {
+			return out, oerr
+		} else if overridden {
+			entry.Release = ""
+			entry.Override = spec.Text(d.dir)
+			entry.Run = "binary"
+		}
+		out.Plugin = append(out.Plugin, entry)
 	}
 	return out, nil
 }
