@@ -11,7 +11,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// host_step_row.go — the `step` host row (DESIGN §4.6, D-PROTO-15): core runs the authored steps a
+// host_step_row.go — the `step` host row (D-PROTO-15): core runs the authored steps a
 // subcommand sends against a node of the call's project. The request names the node and the
 // steps; core resolves the node's venue, builds each #CheckInput, calls the verb owners and
 // applies each step's modifiers and matchers once (D-ROLE-5) through the stepkit walk.
