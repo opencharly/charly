@@ -363,9 +363,9 @@ func TestDeclarationWalkReadsDocumentsThroughTheReader(t *testing.T) {
 	t.Setenv("CHARLY_REPO_OVERRIDE", "")
 	repo := "github.com/opencharly/plugin-served-nowhere"
 	var asked []spec.PluginRef
-	read := func(ref spec.PluginRef) (pluginRepoDoc, string, error) {
+	read := func(ref spec.PluginRef) (repoRead, error) {
 		asked = append(asked, ref)
-		return pluginRepoDoc{Nodes: map[string]yaml.Node{}}, "verified", nil
+		return repoRead{Doc: pluginRepoDoc{Nodes: map[string]yaml.Node{}}, Dir: "verified"}, nil
 	}
 	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1"}}
 	ds, err := declarationWalk(walked(boxDecl(repo, digestA)), system, read)
@@ -452,5 +452,38 @@ func TestDeclarationOriginDistinguishesAnImportFromAPluginsOwnDocument(t *testin
 	}
 	if plug.Origin.Owner != "github.com/opencharly/plugin-box@v2026.1.1" || imp.Origin.Scope != scopeImport || len(imp.Origin.Namespace) != 1 {
 		t.Fatalf("origins: plugin=%+v import=%+v", plug.Origin, imp.Origin)
+	}
+}
+
+// TestClosurePlacementIsTheWalksRecord: whether a repository is answered by an authorized working
+// tree (D-REF-9) is decided once, by the reader the walk calls, and recorded on the declaration; the
+// closure report reads that record and asks nothing else, so a reader that says "override" gives an
+// override entry with no release, and one that says "release" gives a release, whatever the
+// environment holds when the report is built.
+func TestClosurePlacementIsTheWalksRecord(t *testing.T) {
+	t.Setenv("CHARLY_REPO_OVERRIDE", "")
+	repo := "github.com/opencharly/plugin-served-nowhere"
+	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1"}}
+	readerFor := func(override bool) repoReader {
+		return func(spec.PluginRef) (repoRead, error) {
+			return repoRead{Doc: pluginRepoDoc{Nodes: map[string]yaml.Node{}}, Dir: "/work/tree", Override: override}, nil
+		}
+	}
+	for _, c := range []struct {
+		name         string
+		override     bool
+		wantRelease  spec.Release
+		wantOverride spec.Text
+	}{
+		{"working tree", true, "", "/work/tree"},
+		{"release", false, "v2026.1.1", ""},
+	} {
+		out, err := closureOf(spec.LoadedProject{}, system, readerFor(c.override))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if len(out.Plugin) != 1 || out.Plugin[0].Release != c.wantRelease || out.Plugin[0].Override != c.wantOverride {
+			t.Fatalf("%s: entry = %+v, want release %q override %q", c.name, out.Plugin, c.wantRelease, c.wantOverride)
+		}
 	}
 }

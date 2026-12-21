@@ -142,6 +142,10 @@ type declaration struct {
 	Paths []occurrence
 	doc   pluginRepoDoc
 	dir   string
+	// Override is true when the declaration's repository is answered by an authorized working tree
+	// (D-REF-9) and not by a release: decided once, by the reader, before the declaration is
+	// registered, so every consumer of the walk reads the same placement.
+	Override bool
 }
 
 // scope names where a declaration was written. The displayed path of a declaration does not encode
@@ -291,23 +295,24 @@ func declarationWalk(lp spec.LoadedProject, system map[string]spec.PluginRef, re
 				out[i].Paths = append(out[i].Paths, occurrence{Via: d.via, Origin: d.origin})
 				continue
 			}
-			doc, dir, err := read(spec.PluginRef{Repo: spec.Repo(repo), Release: d.ref.Release, Digest: pins[key].digest})
+			got, err := read(spec.PluginRef{Repo: spec.Repo(repo), Release: d.ref.Release, Digest: pins[key].digest})
 			if err != nil {
 				return fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(d.via), "."), err)
 			}
 			index[key] = len(out)
 			out = append(out, declaration{
-				Word:  spec.Name(strings.TrimPrefix(path.Base(repo), "plugin-")),
-				Ref:   spec.PluginRef{Repo: spec.Repo(repo), Release: d.ref.Release},
-				Paths: []occurrence{{Via: d.via, Origin: d.origin}},
-				doc:   doc,
-				dir:   dir,
+				Word:     spec.Name(strings.TrimPrefix(path.Base(repo), "plugin-")),
+				Ref:      spec.PluginRef{Repo: spec.Repo(repo), Release: d.ref.Release},
+				Paths:    []occurrence{{Via: d.via, Origin: d.origin}},
+				doc:      got.Doc,
+				dir:      got.Dir,
+				Override: got.Override,
 			})
 			var own []pendingDeclaration
-			for _, name := range sortedKeys(doc.Plugin) {
+			for _, name := range sortedKeys(got.Doc.Plugin) {
 				own = append(own, pendingDeclaration{
 					name:   name,
-					ref:    doc.Plugin[name],
+					ref:    got.Doc.Plugin[name],
 					via:    append(append([]spec.Name{}, d.via...), spec.Name(name)),
 					origin: origin{Scope: scopePlugin, Namespace: d.origin.Namespace, Owner: key},
 				})
@@ -348,9 +353,7 @@ func closureOf(lp spec.LoadedProject, system map[string]spec.PluginRef, read rep
 			Provide: d.doc.provide(),
 			Run:     runOf(embedded, repo, string(d.Ref.Release), d.Ref.Digest != ""),
 		}
-		if _, overridden, oerr := repoOverrideRootFor(repo); oerr != nil {
-			return out, oerr
-		} else if overridden {
+		if d.Override {
 			entry.Release = ""
 			entry.Override = spec.Text(d.dir)
 			entry.Run = "binary"
@@ -447,11 +450,25 @@ func (d pluginRepoDoc) provide() []spec.Key {
 // directory it came from out. The caller of the walk chooses it per invocation, so a caller holding a
 // verified artifact of the release supplies a reader that resolves that document without fetching
 // the repository, and compares the artifact's verified index with the pin.
-type repoReader func(ref spec.PluginRef) (pluginRepoDoc, string, error)
+type repoReader func(ref spec.PluginRef) (repoRead, error)
 
-// gitRepoReader reads the document from the repository's own fetch (D-STORE-3).
-func gitRepoReader(ref spec.PluginRef) (pluginRepoDoc, string, error) {
-	return pluginRepoDocument(string(ref.Repo), string(ref.Release))
+// repoRead is what a reader answers for one declaration: the document, the directory it came from,
+// and whether an authorized working tree answered it (D-REF-9) instead of a release.
+type repoRead struct {
+	Doc      pluginRepoDoc
+	Dir      string
+	Override bool
+}
+
+// gitRepoReader reads the document from the repository's own fetch (D-STORE-3), or from the
+// working tree an authorized repository override names, and says which.
+func gitRepoReader(ref spec.PluginRef) (repoRead, error) {
+	_, overridden, err := repoOverrideRootFor(string(ref.Repo))
+	if err != nil {
+		return repoRead{}, err
+	}
+	doc, dir, err := pluginRepoDocument(string(ref.Repo), string(ref.Release))
+	return repoRead{Doc: doc, Dir: dir, Override: overridden}, err
 }
 
 // pluginRepoDocument reads a plugin's repository document at a release (or its override tree).
