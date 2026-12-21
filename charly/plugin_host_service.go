@@ -25,7 +25,7 @@ import (
 	"github.com/opencharly/charly/charly/internal/hostsvc"
 )
 
-// plugin_host_service.go — the host service core serves to plugins (DESIGN §4.6, D-PROTO-1,
+// plugin_host_service.go — the host service core serves to plugins (D-PROTO-1,
 // D-PROTO-12, D-PROTO-13). internal/hostsvc answers the host rows (exec, get, put, project,
 // report, commit, audit) and forwards every other row to the key's owner; this file wires core's
 // pieces into it: the venue registry the dispatch binds live executors under, the state store, and

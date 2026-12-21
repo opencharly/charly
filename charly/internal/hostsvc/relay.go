@@ -179,7 +179,7 @@ func rowErrorJSON(message string) []byte {
 	return b
 }
 
-// Project answers the `project` host row (DESIGN §4.6): the resolved value of a node.
+// Project answers the `project` host row (D-PROTO-12): the resolved value of a node.
 func (s *Server) Project(ctx context.Context, in *pb.ProjectInput) (*pb.ProjectOutput, error) {
 	if s.OnProject == nil {
 		return &pb.ProjectOutput{ErrorJson: rowErrorJSON("the host does not serve the project row")}, nil
@@ -191,7 +191,7 @@ func (s *Server) Project(ctx context.Context, in *pb.ProjectInput) (*pb.ProjectO
 	return &pb.ProjectOutput{Project: out}, nil
 }
 
-// Closure answers the `closure` host row (DESIGN §4.6, D-PLUG-6): the plugin closure of the
+// Closure answers the `closure` host row (D-PLUG-6): the plugin closure of the
 // call's project, as core resolved it.
 func (s *Server) Closure(ctx context.Context, in *pb.ClosureInput) (*pb.ClosureOutput, error) {
 	if s.OnClosure == nil {
@@ -204,7 +204,7 @@ func (s *Server) Closure(ctx context.Context, in *pb.ClosureInput) (*pb.ClosureO
 	return &pb.ClosureOutput{Closure: out}, nil
 }
 
-// Lease answers the `lease` host row (DESIGN §4.6, D-HW-4): the lease records core holds,
+// Lease answers the `lease` host row (D-HW-4): the lease records core holds,
 // recovered or ended by name.
 func (s *Server) Lease(ctx context.Context, in *pb.LeaseInput) (*pb.LeaseOutput, error) {
 	if s.OnLease == nil {
@@ -217,7 +217,7 @@ func (s *Server) Lease(ctx context.Context, in *pb.LeaseInput) (*pb.LeaseOutput,
 	return &pb.LeaseOutput{Lease: out}, nil
 }
 
-// Step answers the `step` host row (DESIGN §4.6, D-PROTO-15): runs authored steps against a node.
+// Step answers the `step` host row (D-PROTO-15): runs authored steps against a node.
 func (s *Server) Step(ctx context.Context, in *pb.StepInput) (*pb.StepOutput, error) {
 	if s.OnStep == nil {
 		return &pb.StepOutput{ErrorJson: rowErrorJSON("the host does not serve the step row")}, nil
@@ -229,7 +229,7 @@ func (s *Server) Step(ctx context.Context, in *pb.StepInput) (*pb.StepOutput, er
 	return &pb.StepOutput{Step: out}, nil
 }
 
-// Report answers the `report` host row (DESIGN §4.6): events, progress and diagnostics.
+// Report answers the `report` host row (D-PROTO-12): events, progress and diagnostics.
 func (s *Server) Report(ctx context.Context, in *pb.ReportInput) (*pb.ReportOutput, error) {
 	if s.OnReport == nil {
 		return &pb.ReportOutput{ErrorJson: rowErrorJSON("the host does not serve the report row")}, nil
@@ -240,7 +240,7 @@ func (s *Server) Report(ctx context.Context, in *pb.ReportInput) (*pb.ReportOutp
 	return &pb.ReportOutput{Report: []byte(`{}`)}, nil
 }
 
-// Audit answers the `audit` host row (DESIGN §4.6, D-AUDIT): appends one audit record.
+// Audit answers the `audit` host row (D-AUDIT): appends one audit record.
 func (s *Server) Audit(ctx context.Context, in *pb.AuditInput) (*pb.AuditOutput, error) {
 	if s.OnAudit == nil {
 		return &pb.AuditOutput{ErrorJson: rowErrorJSON("the host does not serve the audit row")}, nil

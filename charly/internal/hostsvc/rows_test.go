@@ -7,7 +7,7 @@ import (
 	pb "github.com/opencharly/spec/proto"
 )
 
-// The `closure` and `step` rows (DESIGN §4.6) are rows core owns: a host that serves one answers
+// The `closure` and `step` rows (D-PROTO-12) are rows core owns: a host that serves one answers
 // with the callback's bytes, and a host that does not answers `unavailable`, like every row that
 // has no callback.
 

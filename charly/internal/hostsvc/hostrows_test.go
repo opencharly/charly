@@ -9,7 +9,7 @@ import (
 )
 
 // TestHostRowsAnsweredByCore pins that project, report and audit are answered by the host's own
-// callbacks (DESIGN §4.6), never relayed to a plugin; and that an unwired row answers unavailable
+// callbacks (D-PROTO-12), never relayed to a plugin; and that an unwired row answers unavailable
 // with an #Error rather than a silent empty reply.
 func TestHostRowsAnsweredByCore(t *testing.T) {
 	var gotReport, gotAudit bool

@@ -86,7 +86,7 @@ type Server struct {
 	// implements it over its registry and the D-ROLE-7 permission checks.
 	Relay Relay
 	// OnProject, OnClosure, OnLease, OnStep, OnReport and OnAudit answer the six host rows core owns
-	// (DESIGN §4.6) — never relayed. Each receives the row's payload JSON and the call header JSON;
+	// (D-PROTO-12) — never relayed. Each receives the row's payload JSON and the call header JSON;
 	// a nil callback answers the row `unavailable`.
 	OnProject func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)
 	OnClosure func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)

@@ -17,7 +17,7 @@ import (
 )
 
 // closureCallKey is the one key whose call may ask core for the plugin closure: the `box` command,
-// whose `validate` prints it (DESIGN §4.6, D-PLUG-6). Any other call is denied (D-PROTO-12).
+// whose `validate` prints it (D-PLUG-6). Any other call is denied (D-PROTO-12).
 const closureCallKey = "subcommand:box"
 
 // hostClosureRow answers the host `closure` row: the plugin closure of the call's project as core
