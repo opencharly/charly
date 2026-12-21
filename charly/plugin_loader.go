@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/spec"
 
 	"cuelang.org/go/cue"
@@ -797,13 +798,8 @@ func contentDigestOf(path string) string {
 //	baked    — a prebuilt provider binary (bake_plugin:, or $CHARLY_PLUGIN_DIR)
 //	else     — host-built from the plugin candy's own source dir (the cache path keyed by it)
 //
-// overrideRoot arrives as DATA from the loader seam (spec.ProjectLoader.RepoOverrideDir, asked
-// by resolvePluginBinary through requireProjectLoader) — there is deliberately NO core re-parse
-// of the env var here. loaderkit.RepoOverrideDir is its ONE implementation and charly core may
-// not import the sdk (import_purity_test.go forbids ANY sdk import in the host); #587's first
-// arm re-parsed the env to answer this same question, which is why it was withdrawn and routed
-// to this wave. The seam is the clean replacement, and the override is asked about the plugin's
-// REPO (pluginRepoPath) rather than inferred from a directory-path prefix.
+// overrideRoot is the caller's answer from repoOverrideRootFor, asked about the plugin's repository
+// (pluginRepoPath) and never inferred from a directory prefix.
 func pluginServedLine(ref, srcDir, bin, overrideRoot string, baked bool) string {
 	id := pluginArtifactID(bin, contentDigestOf(bin))
 	if id == "" {
@@ -865,19 +861,15 @@ func pluginRepoPath(source string) string {
 	return repoPath
 }
 
-// repoOverrideRootFor asks the REGISTERED loader seam whether repoPath is served from a local
-// CHARLY_REPO_OVERRIDE tree, and which one — the ONLY way charly core may answer that question,
-// because the env parse is loaderkit.RepoOverrideDir's single implementation and core is
-// import-purity-bound to the spec module (import_purity_test.go). repoPath == "" short-circuits:
-// a plugin with no remote repo has nothing an override could match, so the seam is never asked.
-// A malformed entry / missing or non-directory target is a HARD error from the seam — the
-// override was set deliberately, so a typo must fail loud rather than silently fall through to a
-// baked binary.
+// repoOverrideRootFor answers whether repoPath is served from a local CHARLY_REPO_OVERRIDE tree, and
+// which one (D-REF-9). An empty repoPath, a plugin with no remote repository, matches no override. A
+// malformed entry or a target that is no directory is an error: the override was set on purpose, so
+// it never falls through to a baked binary.
 func repoOverrideRootFor(repoPath string) (string, bool, error) {
 	if repoPath == "" {
 		return "", false, nil
 	}
-	return requireProjectLoader().RepoOverrideDir(repoPath)
+	return proc.RepoOverrideDir(repoPath, os.Getenv(proc.RepoOverrideEnv))
 }
 
 // overridePluginBinary is the OVERRIDE arm of the plugin-binary precedence rule (LOCAL OVERRIDE >
@@ -913,11 +905,7 @@ func overridePluginBinary(ctx context.Context, name, srcDir, repoPath, overrideR
 //
 // A LOCAL OVERRIDE outranks the baked search: the user pointed this plugin's REPO at a
 // working tree, so the bytes served MUST come from that tree — a prebuilt binary silently
-// serving an overridden repo is how a run executes code nobody is editing (the discarded-bed-run
-// class #587 RCA'd, whose first arm was withdrawn for re-parsing the env in core). "Does an
-// override apply to THIS plugin's repo, and to which tree?" is loaderkit's RepoOverrideDir
-// decision; core asks it through the seam (repoOverrideRootFor →
-// spec.ProjectLoader.RepoOverrideDir) and never re-parses the env itself. The bypass is named
+// serving an overridden repo is how a run executes code nobody is editing. The bypass is named
 // LOUDLY, and the served-artifact line then names both the override root and the tree the build
 // actually ran from (pluginServedLine's override arm).
 func resolvePluginBinary(ctx context.Context, srcDir, name, repoPath string) (string, string, error) {

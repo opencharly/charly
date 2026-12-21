@@ -507,9 +507,8 @@ func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, g
 	// --- the OUT-OF-PROCESS dev overrides (opencharly/charly#835) ---
 	// A COMPILED-IN plugin's -dev-plugin override rides go.work.dev, which the BUILD reads. An
 	// out-of-process plugin is built by the HOST at run time, long after any build-time artefact is
-	// out of scope — and the seam that serves it (spec.ProjectLoader.RepoOverrideDir, whose one
-	// implementation lives in plugin-loader's own repo) cannot import anything generated here. The
-	// env var that seam already parses is the only channel both sides share, so a dev build emits
+	// out of scope. CHARLY_REPO_OVERRIDE is the one way to run a repository from a working tree
+	// (D-REF-9), so a dev build emits
 	// its out-of-process overrides as entries for it; main seeds them, and a user's own
 	// CHARLY_REPO_OVERRIDE always wins.
 	compiledSet := make(map[string]bool, len(names))

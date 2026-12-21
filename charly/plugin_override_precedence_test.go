@@ -1,63 +1,29 @@
 package main
 
-// plugin_override_precedence_test.go — the OVERRIDE-PRECEDENCE contract of the plugin-binary
-// resolver (charly #587's named follow-up wave, step 3/3): a local CHARLY_REPO_OVERRIDE tree for
-// a plugin's REPO outranks a baked provider binary, and core asks that question ONLY through the
-// spec.ProjectLoader seam — never by re-parsing the env (import_purity_test.go + R3).
-//
-// #587's first arm answered the same question by re-parsing CHARLY_REPO_OVERRIDE in core (a
-// directory-prefix match) and was withdrawn for exactly that: loaderkit.RepoOverrideDir owns the
-// ONE parse. The cases below pin the seam form — the root arrives from
-// spec.ProjectLoader.RepoOverrideDir, is keyed by the plugin's REPO (pluginRepoPath, parsed from
-// the candy's source ref), outranks the baked search, and a seam ERROR (a malformed or missing
-// override target) fails the plugin load loud instead of silently serving other bytes.
+// plugin_override_precedence_test.go — the override-precedence contract of the plugin-binary
+// resolver (D-REF-9): a CHARLY_REPO_OVERRIDE tree for a plugin's repository outranks a baked provider
+// binary. Core asks spec/proc's one parse of the variable, keyed by the plugin's repository
+// (pluginRepoPath, from the candy's source ref); a malformed entry or a missing tree fails the plugin
+// load and never serves other bytes.
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/opencharly/spec/proc"
-	"github.com/opencharly/spec/spec"
 )
 
-// fakeOverrideLoader is a spec.ProjectLoader whose ONLY implemented method is the override seam.
-// The embedded interface is nil, so any OTHER seam method called on it panics — a test that
-// accidentally routes different work here fails loudly rather than silently passing.
-type fakeOverrideLoader struct {
-	spec.ProjectLoader
-	root  string
-	found bool
-	err   error
-	asked []string
-}
-
-func (f *fakeOverrideLoader) RepoOverrideDir(repoPath string) (string, bool, error) {
-	f.asked = append(f.asked, repoPath)
-	return f.root, f.found, f.err
-}
-
-// swapProjectLoader installs l as the registered loader for the duration of one test.
-func swapProjectLoader(t *testing.T, l spec.ProjectLoader) {
-	t.Helper()
-	saved := activeProjectLoader
-	activeProjectLoader = l
-	t.Cleanup(func() { activeProjectLoader = saved })
-}
-
-// TestPluginRepoPath_NamesTheRepoOfAPluginSource: the seam is asked about the plugin's REPO, so
+// TestPluginRepoPath_NamesTheRepoOfAPluginSource: an override is matched by the plugin's repo, so
 // the derivation from the candy's source: declaration must yield exactly the key an override
 // entry matches (spec.ParseRemoteRef — the same parse the remote-image resolve path uses). A
 // source that names no remote repo (a ./-relative or absolute path, a bare single-segment name)
-// yields "": nothing for an override to match, and the seam is never asked.
+// yields "": nothing for an override to match.
 //
-// The SHORT form (`owner/repo`, with or without a candy sub-path) is included deliberately: a
-// bare owner/repo LHS is what the seam's OWN normalization prefixes github.com to, so a candy
-// source written that way must name github.com/owner/repo — deriving "" there left the override
-// silently unasked and unapplied (the B14(c) divergence caught on #592). `candy/plugin-local`
+// The short form (`owner/repo`, with or without a candy sub-path) names github.com/owner/repo, as the
+// left side of an override entry does, so the two sides agree. `candy/plugin-local`
 // (a two-segment RELATIVE dir) normalizes the same way, which is consistent: a user writing
 // that exact LHS into CHARLY_REPO_OVERRIDE gets the same `github.com/candy/plugin-local` key, so
 // the two sides agree instead of diverging.
@@ -82,8 +48,8 @@ func TestPluginRepoPath_NamesTheRepoOfAPluginSource(t *testing.T) {
 	}
 }
 
-// TestResolvePluginBinary_OverrideOutranksBakedBinary is the wave's core claim: when the seam
-// reports the plugin's repo as overridden, the BAKED binary MUST NOT serve — the bytes come from
+// TestResolvePluginBinary_OverrideOutranksBakedBinary is the wave's core claim: when an
+// override names the plugin's repo, the BAKED binary MUST NOT serve — the bytes come from
 // the override tree — and both the bypass and the served tree are named on stderr.
 func TestResolvePluginBinary_OverrideOutranksBakedBinary(t *testing.T) {
 	if testing.Short() {
@@ -101,8 +67,7 @@ func TestResolvePluginBinary_OverrideOutranksBakedBinary(t *testing.T) {
 	root := t.TempDir()
 	srcDir := writeMinimalPluginModule(t, root, "plugin-h4")
 	const repo = "github.com/opencharly/plugin-h4"
-	loader := &fakeOverrideLoader{root: root, found: true}
-	swapProjectLoader(t, loader)
+	t.Setenv(proc.RepoOverrideEnv, repo+"="+root)
 
 	var bin, overrideRoot string
 	var err error
@@ -111,9 +76,6 @@ func TestResolvePluginBinary_OverrideOutranksBakedBinary(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("the override arm must build from the overridden source: %v", err)
-	}
-	if len(loader.asked) != 1 || loader.asked[0] != repo {
-		t.Fatalf("the seam must be asked EXACTLY about the plugin's repo: asked=%v want [%s]", loader.asked, repo)
 	}
 	if overrideRoot != root {
 		t.Fatalf("resolvePluginBinary override root = %q, want %q", overrideRoot, root)
@@ -137,8 +99,8 @@ func TestResolvePluginBinary_OverrideOutranksBakedBinary(t *testing.T) {
 	}
 }
 
-// TestResolvePluginBinary_NoOverrideLeavesTheBakedPathIntact is the CONTROL: the seam IS asked
-// (the repo is known), answers "no override", and the baked binary serves exactly as before.
+// TestResolvePluginBinary_NoOverrideLeavesTheBakedPathIntact is the control: an override of another
+// repository leaves this one's baked binary serving.
 func TestResolvePluginBinary_NoOverrideLeavesTheBakedPathIntact(t *testing.T) {
 	bakedDir := t.TempDir()
 	bakedBin := filepath.Join(bakedDir, "plugin-h4")
@@ -149,15 +111,11 @@ func TestResolvePluginBinary_NoOverrideLeavesTheBakedPathIntact(t *testing.T) {
 	isolatePluginSearch(t, bakedDir)
 
 	const repo = "github.com/opencharly/plugin-h4"
-	loader := &fakeOverrideLoader{found: false}
-	swapProjectLoader(t, loader)
+	t.Setenv(proc.RepoOverrideEnv, "github.com/opencharly/other="+t.TempDir())
 
 	bin, overrideRoot, err := resolvePluginBinary(context.Background(), t.TempDir(), "plugin-h4", repo)
 	if err != nil || bin != bakedBin || overrideRoot != "" {
 		t.Fatalf("with no override the baked binary must serve unchanged; got (%q,%q,%v), want (%q,\"\",nil)", bin, overrideRoot, err, bakedBin)
-	}
-	if len(loader.asked) != 1 || loader.asked[0] != repo {
-		t.Fatalf("the seam must still be asked about the repo: asked=%v", loader.asked)
 	}
 	line := captureStderr(t, func() { reportPluginServed("plugin-h4", "", bin, overrideRoot) })
 	if !strings.Contains(line, "served from baked binary "+bakedBin) {
@@ -165,10 +123,9 @@ func TestResolvePluginBinary_NoOverrideLeavesTheBakedPathIntact(t *testing.T) {
 	}
 }
 
-// TestResolvePluginBinary_OverrideSeamErrorFailsLoud: a malformed entry / missing override target
-// is a hard error from the seam (loaderkit's fail-loud verdict); the resolver must propagate it
-// rather than fall through to a baked binary — a typo must never silently serve other bytes.
-func TestResolvePluginBinary_OverrideSeamErrorFailsLoud(t *testing.T) {
+// TestResolvePluginBinary_MalformedOverrideFailsLoud: a malformed entry is an error the resolver
+// returns, with a baked binary at hand that it does not fall back to.
+func TestResolvePluginBinary_MalformedOverrideFailsLoud(t *testing.T) {
 	bakedDir := t.TempDir()
 	bakedBin := filepath.Join(bakedDir, "plugin-h4")
 	if err := os.WriteFile(bakedBin, []byte("prebuilt"), 0o755); err != nil {
@@ -177,24 +134,20 @@ func TestResolvePluginBinary_OverrideSeamErrorFailsLoud(t *testing.T) {
 	writeProviders(t, bakedDir, "plugin-h4", "verb:h4")
 	isolatePluginSearch(t, bakedDir)
 
-	boom := errors.New("CHARLY_REPO_OVERRIDE: malformed entry \"broken\" (want repoPath=localDir)")
-	swapProjectLoader(t, &fakeOverrideLoader{err: boom})
+	t.Setenv(proc.RepoOverrideEnv, "broken")
 
 	bin, overrideRoot, err := resolvePluginBinary(context.Background(), t.TempDir(), "plugin-h4", "github.com/opencharly/plugin-h4")
-	if !errors.Is(err, boom) {
-		t.Fatalf("the seam error must propagate; got (%q,%q,%v)", bin, overrideRoot, err)
+	if err == nil || !strings.Contains(err.Error(), `malformed entry "broken"`) {
+		t.Fatalf("the malformed override must fail the resolution; got (%q,%q,%v)", bin, overrideRoot, err)
 	}
 	if bin != "" || overrideRoot != "" {
 		t.Fatalf("a failed override question must not resolve a binary; got (%q,%q)", bin, overrideRoot)
 	}
 }
 
-// TestResolvePluginBinary_RealSeamServesTheOverrideTree drives the REAL compiled-in loader
-// (TestMain loads it) with a real CHARLY_REPO_OVERRIDE value, so the answer provably comes from
-// loaderkit's single parse through spec.ProjectLoader.RepoOverrideDir: the SHORT repo form is
-// normalized (opencharly/plugin-h4 → github.com/opencharly/plugin-h4), a repo with no entry is
-// NOT reported as overridden, and a missing override target fails loud through the real parse.
-func TestResolvePluginBinary_RealSeamServesTheOverrideTree(t *testing.T) {
+// TestResolvePluginBinary_ShortFormServesTheOverrideTree: an entry written `owner/repo` names the
+// github.com repository, a repository with no entry is not overridden, and a missing tree is an error.
+func TestResolvePluginBinary_ShortFormServesTheOverrideTree(t *testing.T) {
 	if testing.Short() {
 		t.Skip("the override arm host-builds a real module")
 	}
@@ -207,10 +160,10 @@ func TestResolvePluginBinary_RealSeamServesTheOverrideTree(t *testing.T) {
 
 	bin, overrideRoot, err := resolvePluginBinary(context.Background(), srcDir, "plugin-h4", "github.com/opencharly/plugin-h4")
 	if err != nil {
-		t.Fatalf("the real seam must resolve the override: %v", err)
+		t.Fatalf("the short-form entry must resolve: %v", err)
 	}
 	if overrideRoot != root {
-		t.Fatalf("real-seam override root = %q, want %q (the short-form entry must normalize)", overrideRoot, root)
+		t.Fatalf("override root = %q, want %q (the short-form entry must normalize)", overrideRoot, root)
 	}
 	if wantDir := filepath.Join(cache, "plugin-build", "views"); filepath.Dir(bin) != wantDir {
 		t.Fatalf("the overridden source must be host-built into the store's view dir %s; got %s", wantDir, bin)
@@ -224,17 +177,12 @@ func TestResolvePluginBinary_RealSeamServesTheOverrideTree(t *testing.T) {
 	}
 }
 
-// TestRepoOverrideRootFor_SkipsTheSeamForARePOlessSource pins the short-circuit: a plugin whose
-// source names no remote repo never consults the seam (the nil-interface fake would panic if it
-// did), so a local candy dir's plugins are untouched by an override setting.
-func TestRepoOverrideRootFor_SkipsTheSeamForARepolessSource(t *testing.T) {
-	loader := &fakeOverrideLoader{}
-	swapProjectLoader(t, loader)
+// TestRepoOverrideRootFor_RepolessSourceMatchesNoOverride: a plugin whose source names no remote
+// repository is untouched by the setting, a malformed one included.
+func TestRepoOverrideRootFor_RepolessSourceMatchesNoOverride(t *testing.T) {
+	t.Setenv(proc.RepoOverrideEnv, "broken")
 	if root, ok, err := repoOverrideRootFor(""); root != "" || ok || err != nil {
-		t.Fatalf("repoOverrideRootFor(\"\") = (%q,%v,%v), want the no-question default", root, ok, err)
-	}
-	if len(loader.asked) != 0 {
-		t.Fatalf("the seam must NOT be asked for a repo-less plugin; asked=%v", loader.asked)
+		t.Fatalf("repoOverrideRootFor(\"\") = (%q,%v,%v), want no override", root, ok, err)
 	}
 }
 
@@ -255,17 +203,11 @@ func writeCommandPluginProject(t *testing.T, root, name, word, source string) st
 	return srcDir
 }
 
-// TestResolveCommandPluginBinary_OverrideOutranksTheBakedManifest closes the arm the baked-only
-// COMMAND shortcut left open (#592 block 1): `charly <plugin-command>` returned a baked binary for
-// the word BEFORE any override question was asked, so a local CHARLY_REPO_OVERRIDE for that
-// plugin's repo did not outrank it — the PR's own claimed precedence (LOCAL OVERRIDE > baked
-// binary > host build) did not hold on the command path. A command word's repo is in NO manifest
-// (the .providers file records class:word), so the project scan is what names it, and the baked hit
-// is now taken only once the seam has answered "no override" for THAT repo.
-//
-// It drives the REAL seam (the compiled-in loader TestMain loads) with a real env value: the
-// override LHS is the candy's own source: declaration in the SHORT form (owner/repo), so the match
-// itself proves the short form reaches the seam as github.com/owner/repo (#592 block 3).
+// TestResolveCommandPluginBinary_OverrideOutranksTheBakedManifest: on the command path an override
+// of the plugin's repository outranks the baked binary the .providers manifest names for the word. The
+// manifest records class:word and no repository, so the project scan names it. The override entry is
+// the short form (owner/repo) of the candy's own source: declaration, so the match proves both sides
+// normalize to github.com/owner/repo.
 func TestResolveCommandPluginBinary_OverrideOutranksTheBakedManifest(t *testing.T) {
 	if testing.Short() {
 		t.Skip("the override arm host-builds a real module")
@@ -295,8 +237,8 @@ func TestResolveCommandPluginBinary_OverrideOutranksTheBakedManifest(t *testing.
 	writeCommandPluginProject(t, project, candyName, word, "opencharly/"+candyName)
 	t.Chdir(project)
 
-	// The override LHS is the SHORT form of the candy's own source: ref — it can only match if the
-	// derivation normalized it to github.com/opencharly/<candy> the way the seam's parse does.
+	// The entry is the short form of the candy's own source: ref, so it matches only when the
+	// derivation normalized that to github.com/opencharly/<candy>.
 	root := t.TempDir()
 	t.Setenv(proc.RepoOverrideEnv, "opencharly/"+candyName+"="+root)
 
@@ -319,9 +261,8 @@ func TestResolveCommandPluginBinary_OverrideOutranksTheBakedManifest(t *testing.
 		t.Fatalf("the command path must log the override provenance (the exec'd plugin IS the process); stderr:\n%s", stderr)
 	}
 
-	// CONTROL: no override → the baked manifest hit serves, unchanged (the deployed-container path
-	// the shortcut exists for) — and this time with the candy DECLARED in the project, so the scan
-	// really did run and the seam really did answer "no".
+	// Control: with no override the baked manifest hit serves, with the candy declared in the project,
+	// so the scan ran.
 	t.Setenv(proc.RepoOverrideEnv, "")
 	bin2, err2 := resolveCommandPluginBinary(context.Background(), word)
 	if err2 != nil || bin2 != bakedBin {
@@ -329,10 +270,9 @@ func TestResolveCommandPluginBinary_OverrideOutranksTheBakedManifest(t *testing.
 	}
 }
 
-// TestResolveCommandPluginBinary_BakedServesWithNoProjectHit is the CONTROL for the arm the
-// shortcut exists for — the deployed container: `.providers` maps the word to a baked binary and
-// the cwd is NOT a project, so no repo is derivable, the seam is never asked, and the baked binary
-// serves byte-identically to the pre-fix behavior.
+// TestResolveCommandPluginBinary_BakedServesWithNoProjectHit is the control for a deployed
+// container: `.providers` maps the word to a baked binary and the working directory is no project, so
+// no repository is derivable and the baked binary serves.
 func TestResolveCommandPluginBinary_BakedServesWithNoProjectHit(t *testing.T) {
 	const word = "zzbakednoproj"
 	bakedDir := t.TempDir()
@@ -344,8 +284,6 @@ func TestResolveCommandPluginBinary_BakedServesWithNoProjectHit(t *testing.T) {
 	bakedPluginBinaries[provKey(ClassCommand, word)] = bakedBin
 	defer delete(bakedPluginBinaries, provKey(ClassCommand, word))
 
-	// A project-less cwd: NO repo is derivable, so the seam has nothing to be asked about and the
-	// baked shortcut is the whole answer (the deployed-container path).
 	t.Chdir(t.TempDir())
 
 	bin, err := resolveCommandPluginBinary(context.Background(), word)
