@@ -56,7 +56,7 @@ func hostClosureRow(ctx context.Context, _ []byte, headerJSON []byte) ([]byte, e
 // projectClosure resolves the plugin closure of the project at root: the plugins the system
 // configuration and the project's own documents and imports declare (D-PLUG-4, D-PLUG-5), how each
 // runs (D-CORE-4), and whether a word the project writes resolves to it — judged by the one word
-// walk, reached through the loader seam (D-VAL-16). One authored walk of the project gives both its
+// walk (D-VAL-16). One authored walk of the project gives both its
 // declarations and its written words; the effective configuration is never read, because it
 // already carries the system file merged over the project and would report a system plugin as a
 // declaration of the project.
@@ -69,7 +69,7 @@ func projectClosure(root string) (spec.ClosureOutput, error) {
 	if err != nil {
 		return spec.ClosureOutput{}, fmt.Errorf("closure: walking %s: %w", root, err)
 	}
-	system, err := requireProjectLoader().SystemPlugins()
+	system, err := systemPluginRoots()
 	if err != nil {
 		return spec.ClosureOutput{}, fmt.Errorf("closure: the system configuration: %w", err)
 	}
@@ -77,7 +77,7 @@ func projectClosure(root string) (spec.ClosureOutput, error) {
 	if err != nil {
 		return out, err
 	}
-	used, err := requireProjectLoader().UsedPlugins(writtenWords(lp), out.Plugin)
+	used, err := usedPlugins(writtenWords(lp), out.Plugin)
 	if err != nil {
 		return out, fmt.Errorf("closure: %w", err)
 	}
