@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +40,7 @@ func TestClosureOfWalksDeclarationsUnderOverride(t *testing.T) {
 	writeDoc(t, foo, "plugin-foo:\n  module: github.com/opencharly/plugin-foo\n  provide:\n    kind: {foo: {}}\n    verb: {foo: {}}\n")
 	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box+",github.com/opencharly/plugin-foo="+foo)
 
-	out, err := closureOf(walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1}\n"), nil, gitRepoReader)
+	out, err := closureOf(walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1}\n"), nil, gitRepoSource)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +63,7 @@ func TestClosureOfWalksDeclarationsUnderOverride(t *testing.T) {
 
 // TestClosureOfEmptyIsAnEmptyList answers a project with no plugin with an initialized empty list.
 func TestClosureOfEmptyIsAnEmptyList(t *testing.T) {
-	out, err := closureOf(spec.LoadedProject{}, nil, gitRepoReader)
+	out, err := closureOf(spec.LoadedProject{}, nil, gitRepoSource)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestClosureOfWalksTheImportsUnderTheirNamespace(t *testing.T) {
 	writeDoc(t, box, "plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide:\n    subcommand: {box: {}}\n")
 	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box)
 	lib := walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n")
-	out, err := closureOf(spec.LoadedProject{Namespaces: []*spec.NamespaceMount{{Alias: "lib", Project: lib}}}, nil, gitRepoReader)
+	out, err := closureOf(spec.LoadedProject{Namespaces: []*spec.NamespaceMount{{Alias: "lib", Project: lib}}}, nil, gitRepoSource)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +173,7 @@ func TestClosureOfTakesTheSystemConfigurationAsARoot(t *testing.T) {
 	writeDoc(t, box, "plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide:\n    subcommand: {box: {}}\n")
 	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box)
 	ref := spec.PluginRef{Repo: "github.com/opencharly/plugin-box", Release: "v2026.1.1"}
-	out, err := closureOf(walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n"), map[string]spec.PluginRef{"box": ref}, gitRepoReader)
+	out, err := closureOf(walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n"), map[string]spec.PluginRef{"box": ref}, gitRepoSource)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,6 +281,28 @@ func boxOverride(t *testing.T, extra string) string {
 	return "github.com/opencharly/plugin-box"
 }
 
+// boxTree writes plugin-box's repository document into a directory and returns the repository and
+// the directory, without any override: a release the caller's source answers from that tree.
+func boxTree(t *testing.T, extra string) (string, string) {
+	t.Helper()
+	box := filepath.Join(t.TempDir(), "plugin-box")
+	writeDoc(t, box, extra+"plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide:\n    subcommand: {box: {}}\n")
+	return "github.com/opencharly/plugin-box", box
+}
+
+// treesSource answers each repository's document from its directory and no repository by an override,
+// so the digest rules of D-PLUG-8 apply to every release it serves.
+func treesSource(trees map[string]string) repoSource {
+	return repoSource{Read: func(ref spec.PluginRef) (repoRead, error) {
+		dir, ok := trees[string(ref.Repo)]
+		if !ok {
+			return repoRead{}, fmt.Errorf("no tree for %s", ref.Repo)
+		}
+		doc, err := repoDocumentAt(dir, string(ref.Repo), string(ref.Release))
+		return repoRead{Doc: doc, Dir: dir}, err
+	}}
+}
+
 func boxDecl(repo, digest string) string {
 	d := ""
 	if digest != "" {
@@ -292,16 +315,17 @@ func boxDecl(repo, digest string) string {
 // project names it with one; the walk yields one declaration with both paths and the digest, so the
 // report and a command's dispatch read the same pinned selection (D-PLUG-8).
 func TestDeclarationWalkKeepsThePinAnyPathGives(t *testing.T) {
-	repo := boxOverride(t, "")
+	repo, dir := boxTree(t, "")
+	src := treesSource(map[string]string{repo: dir})
 	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1"}}
-	ds, err := declarationWalk(walked(boxDecl(repo, digestA)), system, gitRepoReader)
+	ds, err := declarationWalk(walked(boxDecl(repo, digestA)), system, src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(ds) != 1 || ds[0].Ref.Digest != spec.Digest(digestA) || ds[0].Word != "box" || len(ds[0].Paths) != 2 {
 		t.Fatalf("declarations = %+v", ds)
 	}
-	out, err := closureOf(walked(boxDecl(repo, digestA)), system, gitRepoReader)
+	out, err := closureOf(walked(boxDecl(repo, digestA)), system, src)
 	if err != nil || len(out.Plugin) != 1 || out.Plugin[0].Run != "binary" {
 		t.Fatalf("closure = %+v, %v", out.Plugin, err)
 	}
@@ -310,9 +334,9 @@ func TestDeclarationWalkKeepsThePinAnyPathGives(t *testing.T) {
 // TestDeclarationWalkCoalescesTheSameDigest: two paths that pin one release by the same digest are
 // one declaration with both paths.
 func TestDeclarationWalkCoalescesTheSameDigest(t *testing.T) {
-	repo := boxOverride(t, "")
+	repo, dir := boxTree(t, "")
 	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1", Digest: spec.Digest(digestA)}}
-	ds, err := declarationWalk(walked(boxDecl(repo, digestA)), system, gitRepoReader)
+	ds, err := declarationWalk(walked(boxDecl(repo, digestA)), system, treesSource(map[string]string{repo: dir}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +353,7 @@ func TestDeclarationWalkRefusesDifferentDigestsBeforeAnyFetch(t *testing.T) {
 	t.Setenv("CHARLY_REPO_OVERRIDE", "")
 	repo := "github.com/opencharly/plugin-served-nowhere"
 	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1", Digest: spec.Digest(digestA)}}
-	_, err := declarationWalk(walked(boxDecl(repo, digestB)), system, gitRepoReader)
+	_, err := declarationWalk(walked(boxDecl(repo, digestB)), system, gitRepoSource)
 	if err == nil {
 		t.Fatal("different digests for one release must fail")
 	}
@@ -349,8 +373,8 @@ func TestDeclarationWalkRefusesADigestConflictInAPluginsOwnDocument(t *testing.T
 	writeDoc(t, foo, "plugin-foo:\n  module: github.com/opencharly/plugin-foo\n")
 	box := filepath.Join(tmp, "plugin-box")
 	writeDoc(t, box, "plugin:\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1, digest: "+digestB+"}\nplugin-box:\n  module: github.com/opencharly/plugin-box\n")
-	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box+",github.com/opencharly/plugin-foo="+foo)
-	_, err := declarationWalk(walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1, digest: "+digestA+"}\n"), nil, gitRepoReader)
+	trees := treesSource(map[string]string{"github.com/opencharly/plugin-box": box, "github.com/opencharly/plugin-foo": foo})
+	_, err := declarationWalk(walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1, digest: "+digestA+"}\n"), nil, trees)
 	if err == nil || !strings.Contains(err.Error(), "box.foo") || !strings.Contains(err.Error(), digestA) || !strings.Contains(err.Error(), digestB) {
 		t.Fatalf("error = %v", err)
 	}
@@ -363,10 +387,10 @@ func TestDeclarationWalkReadsDocumentsThroughTheReader(t *testing.T) {
 	t.Setenv("CHARLY_REPO_OVERRIDE", "")
 	repo := "github.com/opencharly/plugin-served-nowhere"
 	var asked []spec.PluginRef
-	read := func(ref spec.PluginRef) (repoRead, error) {
+	read := repoSource{Read: func(ref spec.PluginRef) (repoRead, error) {
 		asked = append(asked, ref)
 		return repoRead{Doc: pluginRepoDoc{Nodes: map[string]yaml.Node{}}, Dir: "verified"}, nil
-	}
+	}}
 	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1"}}
 	ds, err := declarationWalk(walked(boxDecl(repo, digestA)), system, read)
 	if err != nil {
@@ -394,7 +418,7 @@ func TestDeclarationOriginDistinguishesAnImportAliasedSystem(t *testing.T) {
 	repo := boxOverride(t, "")
 	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1"}}
 	lp := spec.LoadedProject{Namespaces: []*spec.NamespaceMount{{Alias: "system", Project: walked(boxDecl(repo, ""))}}}
-	ds, err := declarationWalk(lp, system, gitRepoReader)
+	ds, err := declarationWalk(lp, system, gitRepoSource)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,10 +446,9 @@ func TestDeclarationOriginDistinguishesAnImportFromAPluginsOwnDocument(t *testin
 	writeDoc(t, foo, "plugin-foo:\n  module: github.com/opencharly/plugin-foo\n")
 	box := filepath.Join(tmp, "plugin-box")
 	writeDoc(t, box, "plugin:\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1}\nplugin-box:\n  module: github.com/opencharly/plugin-box\n")
-	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box+",github.com/opencharly/plugin-foo="+foo)
 	lp := walked("plugin:\n  box: {repo: github.com/opencharly/plugin-box, release: v2026.1.1}\n")
 	lp.Namespaces = []*spec.NamespaceMount{{Alias: "box", Project: walked("plugin:\n  foo: {repo: github.com/opencharly/plugin-foo, release: v2026.1.1}\n")}}
-	ds, err := declarationWalk(lp, nil, gitRepoReader)
+	ds, err := declarationWalk(lp, nil, treesSource(map[string]string{"github.com/opencharly/plugin-box": box, "github.com/opencharly/plugin-foo": foo}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,35 +478,76 @@ func TestDeclarationOriginDistinguishesAnImportFromAPluginsOwnDocument(t *testin
 	}
 }
 
+// overrideSource is a source whose repositories in over are answered by the working tree /work/tree
+// (D-REF-9) and all others by a release; it counts every read.
+func overrideSource(over map[string]bool, reads *[]spec.PluginRef) repoSource {
+	return repoSource{
+		Override: func(repo string) (string, bool, error) { return "/work/tree", over[repo], nil },
+		Read: func(ref spec.PluginRef) (repoRead, error) {
+			*reads = append(*reads, ref)
+			return repoRead{Doc: pluginRepoDoc{Nodes: map[string]yaml.Node{}}, Dir: "/dir/" + string(ref.Release)}, nil
+		},
+	}
+}
+
 // TestClosurePlacementIsTheWalksRecord: whether a repository is answered by an authorized working
-// tree (D-REF-9) is decided once, by the reader the walk calls, and recorded on the declaration; the
-// closure report reads that record and asks nothing else, so a reader that says "override" gives an
-// override entry with no release, and one that says "release" gives a release, whatever the
-// environment holds when the report is built.
+// tree (D-REF-9) is decided once, by the source the walk is given, and recorded on the declaration;
+// the closure report reads that record and asks nothing else, so an overridden repository gives an
+// override entry with no release and a release gives a release.
 func TestClosurePlacementIsTheWalksRecord(t *testing.T) {
 	t.Setenv("CHARLY_REPO_OVERRIDE", "")
 	repo := "github.com/opencharly/plugin-served-nowhere"
 	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1"}}
-	readerFor := func(override bool) repoReader {
-		return func(spec.PluginRef) (repoRead, error) {
-			return repoRead{Doc: pluginRepoDoc{Nodes: map[string]yaml.Node{}}, Dir: "/work/tree", Override: override}, nil
-		}
-	}
 	for _, c := range []struct {
 		name         string
 		override     bool
 		wantRelease  spec.Release
 		wantOverride spec.Text
 	}{
-		{"working tree", true, "", "/work/tree"},
+		{"working tree", true, "", "/dir/v2026.1.1"},
 		{"release", false, "v2026.1.1", ""},
 	} {
-		out, err := closureOf(spec.LoadedProject{}, system, readerFor(c.override))
+		var reads []spec.PluginRef
+		out, err := closureOf(spec.LoadedProject{}, system, overrideSource(map[string]bool{repo: c.override}, &reads))
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		if len(out.Plugin) != 1 || out.Plugin[0].Release != c.wantRelease || out.Plugin[0].Override != c.wantOverride {
 			t.Fatalf("%s: entry = %+v, want release %q override %q", c.name, out.Plugin, c.wantRelease, c.wantOverride)
 		}
+	}
+}
+
+// TestOverrideCollapsesEveryReleaseOfARepository: under an authorized override every reference to
+// the repository resolves to the one working tree, whatever release or digest it names, so the walk
+// records one declaration with every path and reads the repository once, and the digest conflict of
+// D-PLUG-8 does not apply to it (D-REF-9).
+func TestOverrideCollapsesEveryReleaseOfARepository(t *testing.T) {
+	repo := "github.com/opencharly/plugin-box"
+	lp := walked("plugin:\n  box: {repo: " + repo + ", release: v2026.1.2, digest: " + digestB + "}\n")
+	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1", Digest: spec.Digest(digestA)}}
+	var reads []spec.PluginRef
+	ds, err := declarationWalk(lp, system, overrideSource(map[string]bool{repo: true}, &reads))
+	if err != nil {
+		t.Fatalf("an overridden repository named at two releases and digests must not conflict: %v", err)
+	}
+	if len(ds) != 1 || len(ds[0].Paths) != 2 || !ds[0].Override || ds[0].Ref.Release != "" || ds[0].Ref.Digest != "" || len(reads) != 1 {
+		t.Fatalf("declarations = %+v, reads = %+v, want one override declaration with both paths and one read", ds, reads)
+	}
+}
+
+// TestDistinctReleasesOfARepositoryStayDistinctWithoutAnOverride: with no override the two releases
+// of one repository are two declarations, read separately, as D-PLUG-8 has it.
+func TestDistinctReleasesOfARepositoryStayDistinctWithoutAnOverride(t *testing.T) {
+	repo := "github.com/opencharly/plugin-box"
+	lp := walked("plugin:\n  box: {repo: " + repo + ", release: v2026.1.2}\n")
+	system := map[string]spec.PluginRef{"box": {Repo: spec.Repo(repo), Release: "v2026.1.1"}}
+	var reads []spec.PluginRef
+	ds, err := declarationWalk(lp, system, overrideSource(nil, &reads))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ds) != 2 || len(reads) != 2 || ds[0].Override || ds[1].Override {
+		t.Fatalf("declarations = %+v, reads = %+v, want two release declarations and two reads", ds, reads)
 	}
 }
