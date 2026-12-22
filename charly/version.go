@@ -1,11 +1,5 @@
 package main
 
-import (
-	"time"
-
-	"github.com/opencharly/spec/spec"
-)
-
 // BuildCalVer is the CalVer build identity of THIS binary, injected at compile
 // time via `-ldflags "-X main.BuildCalVer=<calver>"` (see scripts/bootstrap-charly.sh,
 // which derives it from the git commit date through scripts/calver.sh — the
@@ -32,42 +26,3 @@ func CharlyVersion() string {
 	}
 	return "unknown"
 }
-
-// ComputeCalVer computes a CalVer version in the format YYYY.DDD.HHMM
-// where:
-//   - YYYY = year (e.g., 2026)
-//   - DDD  = day of year (1-366)
-//   - HHMM = hour and minute in UTC (0000-2359)
-//
-// This produces valid semver: all three components are non-negative integers.
-// Versions sort correctly both lexically and numerically.
-//
-// NB: this is the current clock reading, stamped into an artifact created at this
-// moment (image build tag, check-run dir, deploy alias). It is NOT the identity
-// of the charly binary — that is CharlyVersion()/BuildCalVer. Never use ComputeCalVer()
-// to report the running binary's version.
-// ComputeCalVer / ComputeCalVerAt delegate to spec: the computation lives in
-// spec (spec.ComputeCalVer) so candy/plugin-build's plugin-side RESOLVE stamps the SAME tag when the
-// host leaves req.Tag empty (R3, one source) AND charly core reaches it over its spec+proto-only
-// import surface. These charly-side names are retained for the ~14 host call sites.
-func ComputeCalVer() string {
-	return spec.ComputeCalVer()
-}
-
-// ComputeCalVerAt computes CalVer for a specific time (for testing).
-func ComputeCalVerAt(t time.Time) string {
-	return spec.ComputeCalVerAt(t)
-}
-
-// calver.ParsedCalVer is the parsed YYYY.DDD.HHMM calendar version. The parsed type + its parser
-// live in the spec module's calver package (#55 value extraction) so BOTH core (the loader
-// version gate) and the candy (the migration chain) reference the ONE copy. (The struct is named
-// ParsedCalVer in spec because spec already binds `CalVer = string`, the CUE wire scalar.) Every
-// consumer reads calver.ParsedCalVer/calver.ParseCalVer directly; calver.ParseCalVer is the strict canonical
-// "YYYY.DDD.HHMM" parser: a non-canonical value parses as ok=false, which the migration runner
-// treats as "older than every real CalVer".
-//
-// There is no in-core LatestSchemaVersion() shim: no schema HEAD, no version stamp, and no
-// load-time version gate. Compatibility
-// has ONE mechanism — the CLOSED CUE schema, which rejects a leftover `version:` with a hard
-// `field not allowed` error; `charly migrate` strips the key.

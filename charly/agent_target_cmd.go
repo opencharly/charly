@@ -26,5 +26,5 @@ func (c *AgentTargetServeCmd) Run() error {
 	in, out := transport.StdioFiles()
 	return transport.ServeStdio(in, out, func(server *grpc.Server) {
 		pb.RegisterCharlyServer(server, coreHostServer())
-	}, grpc.MaxRecvMsgSize(maxReverseChannelMsgBytes), grpc.MaxSendMsgSize(maxReverseChannelMsgBytes))
+	})
 }

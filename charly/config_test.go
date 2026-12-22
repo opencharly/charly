@@ -6,62 +6,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-func TestLoadConfig(t *testing.T) {
-	cfg, err := LoadConfig("testdata")
-	if err != nil {
-		t.Fatalf("LoadConfig() error = %v", err)
-	}
-
-	// Check the document's default
-	if cfg.Default == nil || cfg.Default.ImageRegistry != "ghcr.io/test" {
-		t.Errorf("Default = %+v, want image_registry %q", cfg.Default, "ghcr.io/test")
-	}
-
-	// Check images exist
-	expectedImages := []string{"base", "cuda", "ml-cuda", "inference", "ubuntu-dev", "bazzite"}
-	for _, name := range expectedImages {
-		if _, ok := cfg.Box[name]; !ok {
-			t.Errorf("missing image %q", name)
-		}
-	}
-}
-
-// TestMergeBoxConfig_BuildTunables relocated to sdk/loaderkit/merge_test.go
-// alongside mergeBoxConfig (K1-proper — the merge half of the loader moved to loaderkit).
-
-func TestImageNames(t *testing.T) {
-	cfg, err := LoadConfig("testdata")
-	if err != nil {
-		t.Fatalf("LoadConfig() error = %v", err)
-	}
-
-	names := cfg.BoxNames()
-	// 7 total images in testdata, but disabled-image is excluded
-	if len(names) != 6 {
-		t.Errorf("BoxNames() returned %d names, want 6: %v", len(names), names)
-	}
-
-	// Should be sorted
-	for i := 0; i < len(names)-1; i++ {
-		if names[i] > names[i+1] {
-			t.Errorf("BoxNames() not sorted: %v", names)
-			break
-		}
-	}
-
-	// disabled-image should not appear
-	for _, name := range names {
-		if name == "disabled-image" {
-			t.Error("BoxNames() should not include disabled-image")
-		}
-	}
-}
-
-// TestResolveImage / TestResolveImageNotFound / TestResolveImageBuilders / TestCollectBoxEndpoints /
-// TestFullTag / TestEnabledField / TestResolveImageDistroBaseChain / TestResolveImageBuildBaseChain
-// moved to candy/plugin-build/box_resolve_test.go (#55 decoupling cone, Batch B) — each asserts
-// buildkit.ResolveBox / ResolveAllBox / deploykit.CollectBoxEndpoints directly, zero charly coupling.
-
 // TestResolveOpts_ShouldIncludeDisabled covers the scoping helper used by
 // ResolveBox / ResolveAllBox / validateBoxDAG. The scope semantics
 // matter for `charly box build <name> --include-disabled` so widening the

@@ -64,28 +64,16 @@ so there is no second path to keep in sync.
 
 #### Before every push
 
-Run what the repository's own `go` workflow runs — every module it covers (`charly/` and
-`tools/*` alike), not only the module you edited. The one command is `charly task mods-tidy`:
-its `run` step adopts the shared pins and tidies each lockstep module, and its `check` step
-proves every lockstep module carries them. The org-required check set is only the validator,
-so a red repository `go` job is caught no earlier than the push, and a lockstep module left on
-a stale pin reddens `main`'s CI after the merge; the sweep is therefore a pre-push control,
-run beside `go test ./...` from `charly/`.
+Run what the repository's own `go` workflow runs (`.github/workflows/ci.yml`): the tests, the
+start and call tests again under the race detector, `gofmt`, the plugin list generator's self-test
+and the lint. The org-required check set is only the validator, so nothing catches a red `go` job
+earlier than the push.
 
-### Add a CLI command
+### Add a command or a rule
 
-1. Define the command struct in the file that owns its area (or a new file).
-2. Add it to the `CLI` struct in `charly/main.go`.
-3. Implement its `Run()` method.
-4. Add `*_test.go` coverage beside it.
-5. `cd charly && go test ./... && go build -o ../bin/charly .`
-
-### Add a validation rule
-
-A host-natural check that needs the raw loader goes in
-`candy/plugin-box/validate_schema_rules.go`; the per-kind/op/candy/graph rule engine lives in
-the compiled-in `command:box` plugin (`candy/plugin-box`) over the resolved-project envelope.
-Add per-entity and per-op rules there (`/charly-internals:plugin` for placement).
+A command, and a rule about a kind, belong to a plugin (`/charly-internals:plugin`): core's own commands are
+the ones in the `CLI` struct of `charly/main.go`, which no word names. A rule over a whole load that DESIGN
+gives core stands in `charly/project_load.go`, beside the call of each kind's `validate`.
 
 ### Change the charly.yml schema
 
@@ -115,8 +103,7 @@ inside a container is `/charly-tools:charly`, and rebuildable targets are
 - The MCP server and the declarative `mcp:` verb — `/charly-build:charly-mcp-cmd`,
   `/charly-coder:charly-mcp`.
 - The out-of-process live-container verbs — `/charly-check:wl`, `/charly-check:cdp`,
-  `/charly-check:vnc`, `/charly-check:dbus` (served by `candy/plugin-wl`, `candy/plugin-cdp`,
-  `candy/plugin-vnc`, `candy/plugin-dbus`).
+  `/charly-check:vnc`, `/charly-check:dbus`, each served by the plugin of its word.
 
 ## When it goes wrong
 
@@ -124,29 +111,25 @@ inside a container is `/charly-tools:charly`, and rebuildable targets are
 |---|---|---|
 | `disk quota exceeded` from a build or lint | `TMPDIR`/`GOTMPDIR` on a capped tmpfs | Point both at one short on-disk directory (`references/environment.md`) |
 | `parallel golangci-lint is running` with one lane | golangci-lint reports a missing `TMPDIR` directory as a lock collision | Create the `TMPDIR` directory first |
-| `Unrecognized remote plugin message` / `Failed to read any lines from plugin's stdout` | a socket path over the 107-byte `sun_path` budget under a long `TMPDIR` | Shorten `TMPDIR`/`GOTMPDIR` |
 | Bash output capture exits 1 with no output, `python3` exits 120 | cumulative `/tmp` cap reached | Remove your own temp dirs; keep `TMPDIR` on disk |
 | An intermediate image reuses a stale binary | podman cache on an existing intermediate tag | `charly clean --invalidate '<name>*'`, then rebuild |
 | A test that host-builds a plugin takes ~15 s on every run, or a `go build` a test starts compiles the sdk from nothing | the test moved `XDG_CACHE_HOME` to a temp dir and Go's default build cache (`$XDG_CACHE_HOME/go-build`) followed it, so every child `go` starts cold | `TestMain` pins the real cache as `GOCACHE` (`pinGoBuildCache`) before any test runs; a test never unsets `GOCACHE`, and one that moves a cache root checks what else lives under it (`charly/gocache_pin_test.go`) |
-| A baked plugin answers instead of the project candy | a baked word short-circuits the project scan | Prove the project loaded (`references/environment.md`) |
-| A timing test reds only on a loaded self-hosted runner | its window measures more than the mechanism bounds — a composite spawn+handshake, or a fixed window asserted against scheduler delay | Size the window to the mechanism and the host: a NAMED margin above the longest measured value, or a window scaled by a measured scheduling overshoot, never a constant raised until green (`charly/plugin_connect_deadline_test.go`, `charly/plugin_activity_test.go`) |
+| A timing test reds only on a loaded self-hosted runner | its window measures more than the mechanism bounds — a composite spawn+handshake, or a fixed window asserted against scheduler delay | Size the window to the mechanism and the host: a NAMED margin above the longest measured value, or a window scaled by a measured scheduling overshoot, never a constant raised until green |
 
 ## References
 
-- `references/loader.md` — the loader, the import/namespace resolver, the remote-ref seams and
-  capabilities. Load before reading `charly/loader_threaded.go` or `sdk/loaderkit`.
+- `references/loader.md` — the stages of a load, their files, and how a word finds its plugin. Load before
+  reading or changing any of them.
 - `references/sdd.md` — Schema Driven Design and the `spec/spec` package. Load before any
   CUE or generated-type work.
-- `references/subsystems.md` — the external substrates, the InstallPlan IR, the VM path and
-  self-exec. Load for deploy/substrate work.
-- `references/source-map.md` — the file-by-file source map. Load when locating a file.
+- `references/source-map.md` — core's files outside the loader, and the tests that hold its structure. Load
+  when locating a file.
 - `references/schema-change-recipe.md` — the step-by-step recipe for changing the `charly.yml`
   schema. Load at "Change the charly.yml schema".
-- `references/implementation-insights.md` — Go-side design notes not obvious from reading the
-  source cold (Kong flag namespace, env-var proxy, `yaml.v3` Node API, path-traversal guard,
-  the project-dir resolver). Load when touching those areas.
+- `references/implementation-insights.md` — what the source does not show on a cold read: the flag
+  namespace, the order of parsing, and how an authored document is edited. Load when touching those areas.
 - `references/project-layout.md` — the repository tree, the submodule convention, module info
   and the intermediate-image cache. Load for orientation or a build-cache question.
 - `references/environment.md` — the sandbox `/tmp` limits, the `TMPDIR`/`GOTMPDIR` discipline
-  and the baked-vs-project plugin resolution procedure. Load at "When it goes wrong".
+  and a bed whose guest runs the build under test. Load at "When it goes wrong".
 - `references/cold-read.md` — the reader tasks that prove this skill usable.

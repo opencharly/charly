@@ -15,94 +15,16 @@ import (
 
 // CLI defines the command-line interface structure
 type CLI struct {
-	// Plugins holds the subcommands contributed by COMMAND-class providers — the 6th
-	// provider seam. Populated from collectCommandPlugins() before kong.Parse (below)
-	// and embedded into the grammar by Kong (anonymous kong.Plugins embed). Empty
-	// today; non-machinery commands migrate into command providers in Phase 1-4.
+	// Plugins are the commands of the plugins of the project.
 	kong.Plugins
 
-	// Host enables "run this command on a remote machine" semantics.
-	// When set, charly re-execs itself over SSH on the target host:
-	//
-	//   charly --host o.example.org status        # runs `charly status` on o.example.org
-	//   charly --host o vm list                   # alias lookup via `charly settings set hosts.o …`
-	//
-	// Commands marked LocalOnly (settings, version, ssh tunnel) are
-	// not re-execed — they always run on the local machine. See
-	// charly/host_exec.go for the exec dispatch.
-	Host             string   `name:"host" env:"CHARLY_HOST" help:"Remote host (alias or user@host[:port]) to run this command on via SSH"`
-	HostIdentityFile string   `name:"host-identity-file" env:"CHARLY_HOST_IDENTITY_FILE" help:"SSH identity file for --host" type:"path"`
-	HostOption       []string `name:"host-option" env:"CHARLY_HOST_OPTION" help:"OpenSSH option for --host (repeatable, KEY=VALUE)"`
-
-	// Dir is the project directory that every build-mode command resolves
-	// charly.yml / candy/ relative to. Default is the process
-	// cwd. Useful for MCP servers and remote agents that run outside a
-	// project checkout — set CHARLY_PROJECT_DIR or pass -C / --dir to point at
-	// a mounted project root. Build-mode commands call os.Getwd()
-	// unconditionally; when this flag is set, main() chdirs before Kong's
-	// ctx.Run() so every existing call site picks up the change.
-	Dir string `short:"C" name:"dir" env:"CHARLY_PROJECT_DIR" help:"Project directory containing charly.yml (default: cwd)" type:"path"`
-
-	// Repo points charly at a remote git repo as the project source instead
-	// of cwd / --dir. Spec is OWNER/REPO[@REF] (auto-prefixed with
-	// github.com/) or HOST/OWNER/REPO[@REF]. The literal "default" expands
-	// to opencharly/charly. main() resolves this to a local cache path
-	// (the cache root's repos/...) and falls through into the existing --dir
-	// chdir block, so every os.Getwd() site Just Works. Mutually exclusive
-	// with --dir.
-	Repo string `name:"repo" env:"CHARLY_PROJECT_REPO" placeholder:"OWNER/REPO[@REF]" help:"Read charly.yml from a remote git repo (e.g. opencharly/charly). Use 'default' for opencharly/charly."`
+	coreOptions `embed:""`
 
 	Plugin      PluginInternalCmd      `cmd:"" name:"__plugin" hidden:"" help:"internal: plugin server/relay plumbing"`
 	AgentTarget AgentTargetInternalCmd `cmd:"" name:"__agent-target" hidden:"" help:"internal: serve generic provider gRPC over stdio"`
 	CliModel    CliModelCmd            `cmd:"" name:"__cli-model" hidden:"" help:"internal: emit the CLI command tree as JSON (spec.CLIModel) for the out-of-process MCP bridge"`
 
-	// __plugin-providers prints a candy's plugin.providers (one <class>:<word> per line) —
-	// the single source the PKGBUILD uses to bake the host /usr/lib/charly/plugins/.providers
-	// manifest from the candy declaration (so the CLI-served command:secrets word, absent from
-	// the gRPC Describe, is not missed). Reuses collectPluginProviders.
-	PluginProviders PluginProvidersCmd `cmd:"" name:"__plugin-providers" hidden:"" help:"internal: print a candy's plugin.providers (one <class>:<word> per line)"`
-
-	// (`charly cmd` reaches no hidden CLI reentry: candy/plugin-cmd drives the "pod-lifecycle"
-	// host-builder's op="cmd" — cmd's slot in the floored pod-lifecycle-dispatch family, joining
-	// op="shell", one op-discriminated builder rather than a dedicated "pod-cmd" kind — directly
-	// over the in-proc reverse channel, so the interactive Attach needs no hidden CLI reentry.)
-
-	// `charly version` is a DELIBERATE value/risk EXCEPTION kept core (the Version field below) — NOT
-	// an "unfixable" one. RDD (2026-07-01) refuted the old chicken-and-egg claim:
-	// `bin/charly version` is only a convenience (the CalVer is already computed by the bootstrap build via
-	// scripts/calver.sh, and reading it from a sidecar / recomputing at the superproject root
-	// sidesteps the submodule mismatch), so externalizing IS feasible. It is excluded because it sheds
-	// ZERO deps, removes ~5 core lines, and would make R9's canonical identity command depend on the
-	// plugin-resolution subsystem across 3 package repos — worst-value, highest-blast-radius of any
-	// externalization. Keeper-decided to keep core. (vm was the last such machinery command; P10
-	// externalized it onto the COMPILED-IN command:vm plugin — candy/plugin-vm — which reaches the
-	// config loader + deploy ledger + egress over generic seams and the libvirt/gpu/arbiter engines
-	// over verb dispatch, so it OWNS its `charly vm …` CLI with no hidden core command.)
-
-	// Every non-machinery command — the deploy-lifecycle + leaf-domain set (ssh,
-	// start, stop, status, restart, update, remove, logs,
-	// shell, cmd, cp, volume, service, config, deploy, reap-orphans) PLUS check
-	// — is no longer a hardcoded field: each arrives via cli.Plugins as a builtin
-	// CommandProvider in its own plugin_command_<name>.go (collectCommandPlugins()).
-	// (mcp/secrets/udev/tmux/preempt/feature/vm/alias AND clean/settings/candy/doctor AND migrate are now
-	// EXTERNAL or COMPILED-IN command CANDIES served by candy/plugin-* , dispatched via syscall.Exec
-	// (out-of-process) or an in-proc command:<word> Invoke (compiled-in); see collectExternalCommandPlugins.
-	// migrate/clean/settings/candy/doctor/feature/preempt/vm/alias OWN their engine/command in
-	// candy/plugin-<name> (NONE uses a hidden core command): clean/settings/feature reach a shared
-	// core subsystem over a generic HostBuild seam (retention/settings/feature), doctor needs no seam
-	// at all (it gathers its host facts itself in hostfacts.go, peer verb:gpu/verb:credential), preempt reaches
-	// its peer verb:arbiter over InvokeProvider, vm reaches config/ledger/egress over generic seams +
-	// libvirt/gpu/arbiter over verb dispatch, alias reaches image labels via HostBuild("cli") reentry,
-	// candy needs no seam (pure yaml via kit), migrate owns its engine. All compiled-in, so command:<word>
-	// resolves at init() independent of any config — migrate must run when the config is exactly what cannot load.)
-	// KongCommand() returns the existing <Name>Cmd struct verbatim, so the Run handler (and
-	// the core machinery it calls) is unchanged: only the CLI registration LOCATION moved.
-	// The whole `charly check` family is the compiled-in command:check plugin (candy/plugin-check),
-	// dispatched as a top-level dynamic command. Only the machinery commands box / __plugin / migrate / version
-	// (plus the hidden __* internals above) stay hardcoded on the CLI struct. (version stays core as a
-	// deliberate value/risk EXCEPTION — NOT unfixable: RDD 2026-07-01 proved externalizing is feasible
-	// but zero-value + highest-blast-radius, weakening R9's canonical identity command; keeper-decided
-	// to keep core. See the NOTE above the __* internals.)
+	// version is core's own: it names the binary itself, so it answers whatever the project is.
 	Version VersionCmd `cmd:"" help:"Print computed CalVer tag"`
 }
 
@@ -114,21 +36,15 @@ func (c *VersionCmd) Run() error {
 	v := CharlyVersion()
 	fmt.Println(v)
 	if v == "unknown" {
-		// A non-zero exit lets scripts gate on an UNSTAMPED binary (build with
-		// `scripts/bootstrap-charly.sh`); the version is still printed to stdout above (#74).
+		// A script can tell an unstamped binary by the exit code; the version is printed all the same.
 		return fmt.Errorf("unstamped binary (version %q) — build with `scripts/bootstrap-charly.sh`", v)
 	}
 	return nil
 }
 
-// reapPlugins kills every connected out-of-process plugin server (each clientCloser's bounded
-// shutdown via the registry). The host's authoritative reaper: run it on every charly exit path
-// so a plugin child is never orphaned.
-// Best-effort + idempotent (Registry.Close); safe to call from a signal handler,
-// a defer, and the explicit post-dispatch site.
+// reapPlugins stops every plugin process this process started. It may run more than once.
 func reapPlugins() {
-	_ = providerRegistry.Close()
-	removePluginSocketDir()
+	plugins.Close()
 }
 
 // seedDevRepoOverrides installs the out-of-process -dev-plugin overrides this build was generated
@@ -160,6 +76,13 @@ func main() {
 	// command dispatches; it lasts the process (the returned restore is for a test's own use).
 	proc.RegisterCharlyCLI(BuildCalVer)
 
+	// Everything below runs as if charly had been started in the directory `-C` names. Where it does not
+	// exist, `--host` can still send the command to the machine that has it.
+	dir, unreachable := commandDirectory(os.Args[1:])
+	if unreachable == nil {
+		unreachable = os.Chdir(dir)
+	}
+
 	// Load project .env into process environment before any config resolution.
 	// Real env vars take precedence over .env values.
 	if dir, err := os.Getwd(); err == nil {
@@ -168,44 +91,22 @@ func main() {
 		}
 	}
 
-	// A dev build may carry OUT-OF-PROCESS -dev-plugin overrides. A compiled-in plugin's override
-	// rides go.work.dev, which the BUILD reads; an out-of-process plugin is built by the HOST at run
-	// time, and the seam that serves it parses CHARLY_REPO_OVERRIDE — the one channel both sides
-	// share (opencharly/charly#835). Seeded AFTER the .env load and only when unset, so an
-	// user's own value always wins.
+	// A dev build names the working trees of the plugins that run beside it. The .env file and the environment win.
 	seedDevRepoOverrides()
 
 	var cli CLI
-	// Pre-parse: learn the project's external COMMAND words (byte-gated, best-effort) so the
-	// next line can put a Kong grammar holder in place for each BEFORE kong.Parse — an external
-	// command plugin's word must be in the grammar to parse `charly <word>`, but connecting its
-	// provider needs the project dir (itself a Kong flag). The provider stays UNconnected here;
-	// the build+connect is lazy (dispatchExternalCommand). A project with no command plugins
-	// registers nothing, so the grammar below is byte-for-byte the builtin set.
-	//
-	// FIRST discover plugins BAKED into the image (bake_plugin:) — their command words enter the
-	// grammar with NO project to scan, so the in-container charly-mcp service's `charly mcp serve`
-	// resolves the external `mcp` command (a no-op on a dev host with no baked plugins).
-	discoverBakedPluginWords()
-	// THEN the WELDED command words — the plugins every native package bakes beside the binary,
-	// generated into weldedCommandRefs from scripts/host-command-plugins.txt. A dev/worktree
-	// build has no baked .providers manifest, and a welded word is not declared by most
-	// projects, so without this seed `charly secrets`/`mcp`/`udev`/… were unknown verbs even
-	// though a package install serves them. The plugin is host-built from the pinned ref only
-	// when the word is actually dispatched (resolveCommandPluginBinary).
-	registerWeldedCommandWords()
-	prescanProjectCommandWords()
-	// 6th seam: subcommands contributed by command providers — builtin (static KongCommand)
-	// PLUS out-of-process command plugins (dynamic reflect.StructOf commands dispatched
-	// manually after parse, since those structs carry no Run() for Kong to call). Every one embeds on
-	// the CLI root.
-	topCmds, extCmdTable := collectExternalCommandPlugins()
-	cmdPlugins := collectCommandPlugins()
-	// `charly check` is the compiled-in command:check plugin (candy/plugin-check), dispatched as a
-	// top-level dynamic command (topCmds → dispatchInProcCommand) — the check command family is fully
-	// plugin-owned.
-	cmdPlugins = append(cmdPlugins, topCmds...)
-	cli.Plugins = cmdPlugins
+	// The plugins of the project bring its commands, so it is read before the command line is parsed. When it
+	// cannot be read, the built-in plugins still bring theirs: `charly migrate` runs in just such a project.
+	registered, unread := thisProject()
+	if unread != nil {
+		fmt.Fprintf(os.Stderr, "charly: only the built-in commands are here, because the project cannot be read: %v\n", unread)
+		if registered, unread = registerProjects(&project{}, nil, builtinPlugins, repoSource{}); unread != nil {
+			fmt.Fprintf(os.Stderr, "charly: %v\n", unread)
+			os.Exit(1)
+		}
+	}
+	var commands map[string]pluginCommand
+	cli.Plugins, commands = pluginCommands(registered)
 
 	ctx := kong.Parse(&cli,
 		kong.Name("charly"),
@@ -213,15 +114,7 @@ func main() {
 		kong.UsageOnError(),
 	)
 
-	// --host: re-exec over SSH (unless we're running a LocalOnly
-	// command like `settings`, `version`, or `ssh tunnel`). Doing
-	// this AFTER Kong parse ensures --help / invalid-flag cases print
-	// locally; doing it BEFORE ctx.Run() ensures no local state is
-	// touched when we're about to forward the command. hostenv.ReexecOverSSH
-	// (#55 coneG, relocated from sdk/kit — a host primitive, now a spec
-	// fabric slice) is pure stdlib+spec — this dispatch glue resolves the
-	// two charly-core-only inputs (the active controller binary, this
-	// binary's CalVer identity) it cannot resolve itself and threads them in.
+	// After the parse, so that help and a bad flag are answered here, and before the command touches this host.
 	if shouldReexecForHost(&cli, ctx.Command()) {
 		controllerBin, err := activeCharlyBinary()
 		if err != nil {
@@ -232,56 +125,22 @@ func main() {
 		os.Exit(hostenv.ReexecOverSSH(cli.Host, cli.HostIdentityFile, cli.HostOption, controllerBin, CharlyVersion(), wantTTY))
 	}
 
-	// Resolve --repo before --dir. Both end up driving the same chdir
-	// intervention below. Mutually exclusive: --repo would race with --dir.
-	if cli.Repo != "" {
-		if cli.Dir != "" {
-			fmt.Fprintln(os.Stderr, "charly: --repo and --dir are mutually exclusive")
-			os.Exit(1)
-		}
-		path, err := ResolveProjectRepo(cli.Repo)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "charly: cannot resolve --repo %q: %v\n", cli.Repo, err)
-			os.Exit(1)
-		}
-		cli.Dir = path
+	if unreachable != nil {
+		fmt.Fprintf(os.Stderr, "charly: %v\n", unreachable)
+		os.Exit(1)
 	}
 
-	// Honour -C / --dir / CHARLY_PROJECT_DIR (and --repo, after the resolver
-	// above) before dispatch. Chdir is the single-point intervention:
-	// every build-mode command reaches project files through os.Getwd(),
-	// so one chdir here propagates to all of them without touching 10+
-	// call sites.
-	if cli.Dir != "" {
-		if err := os.Chdir(cli.Dir); err != nil {
-			fmt.Fprintf(os.Stderr, "charly: cannot chdir to --dir %q: %v\n", cli.Dir, err)
-			os.Exit(1)
-		}
-	}
-
-	// Sweep the charly temps that earlier SIGKILL'd invocations left behind (spec proc
-	// SweepStaleTemps: unheld, unopened, older than its safety floor).
+	// Remove the temporary files that a killed charly left behind (spec proc SweepStaleTemps).
 	//
-	// Plugin-leak hygiene (AGENTS.md R3): reap every connected out-of-process plugin server
-	// on exit so charly never orphans `__plugin serve` children. Three layers, because
-	// os.Exit skips deferred funcs: the shutdown hook armed at the top of main covers
-	// catchable signals (Ctrl-C / `systemctl stop`), the defer covers a normal return and a
-	// panic unwind, and an explicit reap before each os.Exit that follows a plugin
-	// connection (after dispatch below, and the preflight refusal) covers those. SIGKILL /
-	// crash — the one class none of these catch — is the plugin SDK's parent-death watch's
-	// job, and the next run's sweep.
+	// Every plugin process is stopped however this one ends: by the hook armed at the top of main for a signal,
+	// by the defer for a return or a panic, and by the call before each os.Exit, which skips the defer. If this
+	// process is killed, its sockets close, and a plugin ends with them.
 	proc.SweepStaleTemps()
 	defer reapPlugins()
 
-	// A dynamic command plugin's command has no Run() method, so dispatch it manually:
-	// dispatchCommand routes by placement — a COMPILED-IN command candy in-proc via Invoke(opRun),
-	// an OUT-OF-PROCESS one by syscall.Exec (F8) — with the pass-through args; everything else runs
-	// through Kong's normal ctx.Run(). resolveCommandDispatch (not a bare table lookup) because a
-	// capability that declares a subcommand catalog (F-CLI-NEST) renders ONE extra Kong path token
-	// (e.g. "check live <args>") beyond its own registered table key ("check").
 	var err error
-	if d, sub, ok := resolveCommandDispatch(ctx.Command(), extCmdTable); ok {
-		err = dispatchCommand(d, sub)
+	if command, ok := typedCommand(ctx.Command(), commands); ok {
+		err = dispatchCommand(command)
 	} else {
 		err = ctx.Run()
 	}
@@ -294,10 +153,8 @@ func main() {
 	// `charly check` distinguishes "the thing under test is broken" from "the
 	// command/usage/infra errored" via a distinct exit code: 0 = pass,
 	// 1 = command error (Kong's FatalIfErrorf default), 2 = check checks
-	// failed, 3 = skipped for an absent host prereq. The check command family is the
-	// candy/plugin-check command plugin, which signals its exit code across the module
-	// boundary via *exitcode.ExitCodeError (the host cannot classify the plugin's own error
-	// TYPES). `charly box feature run` (core) uses the SAME exitcode.ExitCodeError contract.
+	// failed, 3 = skipped for an absent host prereq. A command says
+	// its exit code by an *exitcode.ExitCodeError.
 	if err != nil {
 		if ece, ok := errors.AsType[*exitcode.ExitCodeError](err); ok && ece.Code != 0 {
 			fmt.Fprintln(os.Stderr, FormatCLIError(err))

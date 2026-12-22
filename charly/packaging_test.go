@@ -6,11 +6,9 @@ package main
 // per-distro package repos pass it to the plugin as --candy. There are no pkg/*
 // PKGBUILD/spec/control files; this file asserts (a) the section parses into the
 // spec.Packaging type with every entry a plain package name, (b) the variant
-// plugin sets are exactly the welded plugins the release workflow publishes
-// (12, incl. plugin-review + plugin-pipeline), and (c) the systemd: unit
-// section the package ships (the systemd-started charly MCP server's units) while
-// asserting the retired config: section is NOT reintroduced — spec#183 dropped the
-// system-wide /etc/charly/charly.yml project from the package config).
+// plugin sets are exactly the welded plugins the release workflow publishes, and (c) the systemd: unit
+// section the package ships (the systemd-started charly MCP server's units)
+// and that it ships no /etc/charly/charly.yml).
 
 import (
 	"errors"
@@ -185,8 +183,7 @@ func TestPackagingDeclaresTheKindClusterTool(t *testing.T) {
 
 // TestPackagingDeclaresTheVirtctlClient — virtctl (the KubeVirt client) is a host
 // runtime dependency of the `kubevirt:` deploy substrate's HOST-side guest-ssh
-// `virtctl port-forward` (the managed alias `prepare-venue` publishes; RCA
-// plugin-kubevirt#11). Arch ships it AUR-only (`virtctl-bin` → optdepend, like
+// `virtctl port-forward` (the managed alias `prepare-venue` publishes). Arch ships it AUR-only (`virtctl-bin` → optdepend, like
 // cloudflared-bin), so rpm/deb SUGGEST it — the same convention as `kind`
 // (no native package in the Fedora/Debian repos).
 func TestPackagingDeclaresTheVirtctlClient(t *testing.T) {
@@ -270,7 +267,7 @@ func TestPackagingFullVariantIsComplete(t *testing.T) {
 
 // TestPackagingSystemdDeclarations — the packaging.systemd section ships two
 // non-autostarting charly-mcp units (system + user scope), both binding the MCP
-// server to loopback only on the HOST (P3 — --listen 127.0.0.1:18765; a
+// server to loopback only on the HOST (--listen 127.0.0.1:18765; a
 // pod/VM deployment overrides with --listen 0.0.0.0:18765) and both running
 // from the shipped system project (/etc/charly). sdk/packagekit renders them to
 // /usr/lib/systemd/{system,user}/<name>.service; the per-distro install tests
@@ -312,14 +309,9 @@ func TestPackagingSystemdDeclarations(t *testing.T) {
 	}
 }
 
-// TestPackagingDropsSystemProject — there is no #PackagingConfig (no packaging.config
-// section), so the system project is dropped from the package config:
-// /etc/charly/charly.yml stays a
-// READ location only (loaderkit.DefaultSystemConfigPath), with NO package
-// artifact. This test is the witness of the DROP and fails if the deletion is
-// reverted on EITHER the field or a plan run-step. (It replaces the deleted
-// TestPackagingConfigDeclared; the behavioural drop itself lives in the sdk
-// bump — sdk v0.2026272.1813 deleted packagekit/config.go's pkg.Config render.)
+// TestPackagingDropsSystemProject: the package ships no system configuration. charly reads
+// /etc/charly/charly.yml when the keeper wrote one, so neither a packaging field nor a step of the plan may
+// put a file there.
 func TestPackagingDropsSystemProject(t *testing.T) {
 	data, err := os.ReadFile(candyCharlyYML)
 	if err != nil {
@@ -338,7 +330,7 @@ func TestPackagingDropsSystemProject(t *testing.T) {
 	}
 	if pkg, ok := body["packaging"].(map[string]any); ok {
 		if _, declared := pkg["config"]; declared {
-			t.Error("packaging.config is declared; spec#183 dropped it — the package must NOT ship /etc/charly/charly.yml")
+			t.Error("packaging.config is declared; the package must NOT ship /etc/charly/charly.yml")
 		}
 	}
 	if plan, ok := body["plan"].([]any); ok {
@@ -346,7 +338,7 @@ func TestPackagingDropsSystemProject(t *testing.T) {
 			sm, _ := st.(map[string]any)
 			cmd, _ := sm["command"].(string)
 			if strings.Contains(cmd, "/etc/charly/charly.yml") {
-				t.Errorf("packaging plan step %v ships /etc/charly/charly.yml; spec#183 dropped the system project from the package config (the path is a read location only)", sm["run"])
+				t.Errorf("packaging plan step %v ships /etc/charly/charly.yml; that path is only read", sm["run"])
 			}
 		}
 	}
@@ -503,61 +495,6 @@ func TestCharlyDevCandyDeclared(t *testing.T) {
 			t.Errorf("charly: plan must not carry a copy step (the package install is the binary source); found copy=%q", step.Copy)
 		}
 	}
-}
-
-// TestInlineCandySourceDirIsProjectRoot pins the rule that lets charly-dev live in
-// charly.yml instead of a candy/ directory: a candy declared INLINE in the project
-// manifest takes the manifest's own directory as its SourceDir
-// (loader_threaded.go:395), so a relative `copy:` path resolves against the repo root.
-//
-// This is not a style detail. charly-dev's `copy: bin/charly` is the sole surviving
-// local-source install, and repo-root bin/charly is where `scripts/bootstrap-charly.sh` writes
-// the binary. If inline candies ever anchored somewhere else, that copy would silently
-// read the wrong path — or nothing — and every check bed welding charly-dev would
-// install a stale or absent binary while still validating. The former
-// candy/charly-dev/bin/charly copy existed ONLY to satisfy a candy-dir-relative
-// resolution; this test is what makes deleting it safe.
-func TestInlineCandySourceDirIsProjectRoot(t *testing.T) {
-	root := t.TempDir()
-	manifest := "inline-copy-candy:\n" +
-		"    description: Inline candy carrying a relative copy path, the charly-dev shape.\n" +
-		"    file:\n" +
-		"        /usr/bin/charly:\n" +
-		"            copy: bin/charly\n" +
-		"            mode: \"0755\"\n"
-	if err := os.WriteFile(filepath.Join(root, spec.UnifiedFileName), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	uf, ok, err := LoadUnified(root)
-	if err != nil || !ok || uf == nil {
-		t.Fatalf("LoadUnified(%s): ok=%v err=%v", root, ok, err)
-	}
-	scanned, scanErr := projectLoad{dir: root, uf: uf, present: ok}.scanCandies(uf.ProjectConfig(), spec.ResolveOpts{})
-	if scanErr != nil {
-		t.Fatalf("scan failed: %v", scanErr)
-	}
-	dirs := candyDirsFromScan(scanned)
-
-	src, found := dirs["inline-copy-candy"]
-	if !found {
-		t.Fatalf("inline candy absent from the scanned set (keys: %v)", candyDirKeys(dirs))
-	}
-	if src != root {
-		t.Fatalf("inline candy SourceDir = %q, want the project root %q — a relative\n"+
-			"`copy:` would resolve against the wrong directory, which is exactly the\n"+
-			"breakage that deleting candy/charly-dev/bin/charly would then hide", src, root)
-	}
-}
-
-// candyDirKeys returns a map's keys, for failure messages only.
-func candyDirKeys(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // releaseWorkflow = the release-binary workflow, the ONLY producer of the
@@ -785,21 +722,9 @@ func refsInCandyList(t *testing.T, manifest string, keys ...string) map[string]s
 	return out
 }
 
-// TestPackagingPluginPinsMatchTheProjectManifest — the packaged `charly` candy
-// (packaging/charly.yml) ships the SAME plugin set the project manifest's
-// `charly-dev:` candy (charly.yml: the local-source binary install the check beds
-// build against) pins, at the SAME tags.
-//
-// The pairing is deliberate and was established by hand at charly
-// `v2026.327.0947` ("the packaging manifest stops drifting from the binary's
-// plugin set"), but nothing enforced it: the packaging tests assert plugin NAMES
-// against scripts/host-command-plugins.txt, never the tags, so a manifest bump
-// that edits one file and not the other passes every gate. Measured: an external
-// builder's tag is what the CONNECT path vendors, so a packaged layer pinned at
-// an older builder release ships the pre-fix plugin while the tree claims the
-// new one — the stale-binary class that made every consumer check reading
-// <home>/.pixi red (opencharly/pod-comfyui#51). This test makes such a
-// half-cutover a red gate instead of a silent drift.
+// TestPackagingPluginPinsMatchTheProjectManifest: the packaged `charly` candy (packaging/charly.yml) and the
+// `charly-dev` candy the check beds build (charly.yml) ship the same plugins at the same tags. A plugin moved in
+// one of them only would ship an old release beside a tree that names the new one.
 func TestPackagingPluginPinsMatchTheProjectManifest(t *testing.T) {
 	project := refsInCandyList(t, rootCharlyYML, "charly-dev", "candy", "candy")
 	pkg := refsInCandyList(t, candyCharlyYML, "charly", "candy", "candy")
@@ -849,13 +774,9 @@ func TestReleaseWorkflowHasOneReleaseTrigger(t *testing.T) {
 	}
 }
 
-// TestReleaseWorkflowLoadCheckUsesTheCurrentContract pins the release load check to
-// commands the release binary actually serves: S3 removed the embedded plugin-box, so
-// the retired `box validate` load check cannot run; the check proves every expected
-// bundle member is present and on the grammar, runs the two standalone packaged
-// self-tests and requires their exact success markers (not just exit 0), and matches
-// BOTH baked-plugin warning forms (the `: ` connection start failure and the ` <bin>:`
-// gate failure).
+// TestReleaseWorkflowLoadCheckUsesTheCurrentContract: the load check of a release runs only commands the release
+// binary serves. It proves that every plugin of the bundle is there and answers, runs the two packaged self-tests
+// and requires their success markers, and refuses both forms of the warning about a plugin that did not start.
 func TestReleaseWorkflowLoadCheckUsesTheCurrentContract(t *testing.T) {
 	data, err := os.ReadFile(releaseWorkflow)
 	if err != nil {

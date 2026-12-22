@@ -29,7 +29,7 @@
 # The PIN is part of this file because each plugin lives in its own repo: the
 # release workflow clones `opencharly/<name>` at `<tag>` and builds `candy/<name>`
 # from that checkout. charly/go.mod is not a usable pin source here: it requires
-# only the compiled-in ones, and secrets, udev, mcp, review and pipeline are
+# only the built-in ones, and secrets, udev, mcp, review and pipeline are
 # command-only, so they have no require line.
 #
 # Bump a pin the way any other ref is bumped: to a MERGED tag, never a branch.

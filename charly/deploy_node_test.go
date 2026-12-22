@@ -7,20 +7,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// deploy_node_test.go — tests for DeployNode tree walking and
-// dotted-path resolution. TestWalkPreOrder_RootThenChildren / TestWalkPostOrder_ChildrenThenRoot
-// / TestResolveNodePath_* / TestSortedChildKeys_Deterministic /
-// TestMergeDeployConfigsLocalCutoverFields / TestMergeDeployConfigsPreservesAllFields relocated
-// to candy/plugin-fleet (#55 decoupling, Batch A) — they asserted deploykit tree/merge
-// functions directly, zero charly dep.
-
-// TestValidateDeploymentTree_AcceptsDottedIdentity: the deploy-identity grammar is
-// dot-LEGAL (spec#172, the unified-deploy-identity cutover). `.` joins the
-// namespace/member path (`charly.check-docs`) and `/` separates the optional instance
-// (`versa/ecovoyage`) — a namespaced deploy writes its dotted identity as the overlay
-// key, so a well-formed dotted key MUST be accepted (the old dot-ban poisoned the whole
-// overlay). A MALFORMED identity — an empty path segment (leading/trailing/doubled `.`)
-// or an empty instance — stays rejected, citing the defect.
+// TestValidateDeploymentTree_AcceptsDottedIdentity: in the identity of a deployment `.` joins a namespace and a
+// name, and `/` separates the optional instance. An empty part of either is refused.
 func TestValidateDeploymentTree_AcceptsDottedIdentity(t *testing.T) {
 	deploy := map[string]spec.DeployNode{
 		"charly.check-docs": {Target: "host"},

@@ -1,123 +1,105 @@
 ---
 name: plugin
 description: |-
-  Authoring/modifying a charly PLUGIN — a candy with a `plugin:` block contributing Providers (verbs/kinds/deploy-targets/steps/builders/commands), its CUE schema, builtin or external. Covers the unified Provider model, per-plugin CUE-schema contract, SDK, loader.
+  Authoring or changing a charly plugin: which word and role it is, its candy with `module:` and `provide:`, its CUE module, its server on the plugin SDK, running it from a working tree, and what belongs in core instead. Load before writing a plugin, changing a plugin's schema or manifest, or deciding whether code goes into core, `sdk`, `spec` or a plugin.
 ---
 
-# Plugins — the unified Provider + per-plugin CUE-schema model
+# plugin — write a charly plugin
 
-A **plugin is a candy** (`candy/<name>/charly.yml`) carrying a `plugin:` block. The single addition that
-makes a candy a plugin is that block:
+## When to load
 
-```yaml
-my-plugin:
-  candy:
-    description: |-                 # mandatory (the candy schema)
-      What this plugin provides.
-    plugin:
-      providers: [verb:myprobe]     # "<class>:<word>" — class ∈ kind|verb|deploy|step|builder|command|build
-      source: github.com/org/repo/candy/my-plugin   # EXTERNAL (out-of-tree) is the DEFAULT for new plugins;
-                                                  # `source: builtin` is the LEGACY in-repo linkage form
-      primary:
-        myprobe: marker             # scalar sugar target: `myprobe: hello` == {marker: hello}
-    plan:
-      - check: the myprobe verb dispatches and passes   # the candy's own acceptance; optional (D-VAL-1)
-        myprobe: { marker: hello }  # the verb sugar — map value = the plugin input verbatim
-        context: [runtime]
-```
+Before you create a plugin, change what one serves, edit its CUE schema, or decide where a piece of code
+belongs. DESIGN's heading *Building a plugin* is the procedure and its rules; this skill says how each step
+is done with today's `spec` and `sdk`.
 
-A candy with no `plugin:` block is an ordinary candy; one WITH it is a plugin. Full candy authoring surface
-applies (`/charly-image:layer`), including the mandatory `description:` (the candy schema) and
-the ADE `plan:`. A `check:` step is optional: a check is the candy's own acceptance when it has
-one, and a candy without one is proven by the checks of the stacks that compose it (D-VAL-1).
+The **candy** is the node of `charly.yml` that says what the plugin serves. A **key** is a role and a word,
+such as `verb:port`. A **row** is one method of DESIGN's method table, which core or a plugin answers for a key.
 
-## Placement — EXTERNAL by default for new plugins
+## Rules that never bend
 
-A plugin is authored placement-agnostic (the same provider serves both placements, F8) and the DEFAULT
-for a NEW plugin is **external** (out-of-tree, out-of-process): projects compose it via the
-`@github.com/<org>/<repo>/candy/<name>:<ref>` candy ref, and charly connects it by word at runtime
-(host-builds `./cmd/serve`, speaks go-plugin gRPC) with ZERO charly-module changes — clean
-core/sdk/plugin separation per the boundary law below. Compiling a plugin INTO the charly binary
-(`compiled_plugins:` + a go.mod require + pluginsgen) is a per-charly-build DECISION reserved for
-curated kernel-adjacent builtins; the strategic direction migrates those external over time, so do
-not reach for it for a new plugin. Never write the placement into the description prose (it drifts;
-the docs compute it from `compiled_plugins:`).
+1. **One word, one plugin, one repository** (D-LAW-10, D-PLUG-1). The repository is `plugin-<word>`, and the
+   plugin's candy, its Go module and its CUE module stand at the root of it.
+2. **The manifest is the only declaration.** What a plugin serves is `provide:` in its candy. `describe`
+   answers the same keys, or the plugin does not load (D-PROTO-5).
+3. **Schema first.** A word's shape is a CUE definition in the plugin's own module, and its Go type is
+   generated from it (D-SCH-2, `references/schema.md`).
+4. **A plugin is written once for both places it runs.** A copy the charly binary carries and one started as
+   a process get the same calls and the same rights (D-PROTO-3). So it uses the directory, the output and the
+   context a call gives it, never those of its process.
+5. **It keeps nothing between calls**, and starts with an empty environment (D-PROTO-2, D-PROTO-4).
+6. **It imports `spec` and `sdk`, never core and never another plugin** (D-MOD-1). It reaches both by a
+   request to core (`references/calls.md`).
 
-**A compiled-in plugin is the version `charly/go.mod` requires.** Its words and schemas are that
-release's, so a schema the plugin's repository has released does not exist in charly until the
-require moves. A require that lags fails only where the missing word is used: a plugin-egress
-require without the `containerd_config` schema fails every `config:` step validated as that kind at
-generate (`no egress schema registered for kind "containerd_config"`) while the rest of charly
-works. Move a compiled-in require to the release that carries the word, `go mod tidy`, and prove it
-on the bed that drives that word (`check-containerd-v4-egress-vm` for the egress validator).
+## The procedure
 
-## A plugin's declarations are a PUBLISHED surface
+1. **Decide that it is a word.** An engine is a driver, a resource a capability, an operating system a data
+   node. `references/boundary-law.md` decides between a plugin, core, `sdk` and `spec`.
+2. **Choose the role** from DESIGN's table under *Building a plugin*: `kind`, `driver`, `verb`, `subcommand`,
+   `type` or `api`. A command is a `subcommand`, and an observation a check makes is a `verb`. A behaviour that
+   fits none is a gap in DESIGN and is settled there first.
+3. **Write the candy**, `charly.yml` at the root of the repository:
 
-`charly docs generate` (see `/charly-build:docs`) renders one **opencharly.ai** page per plugin
-candy from three things this file already requires: the `plugin.providers` list, the per-plugin
-`schema/*.cue`, and the candy `description:`. Two consequences:
+   ```yaml
+   repo: example.org/me/plugin-hello
+   hello:
+       description: Greets whom you name.
+       module: example.org/me/plugin-hello
+       provide:
+           subcommand: {hello: {}}
+   ```
 
-- An empty, stale or placeholder `description:` is a public-docs defect, not just an ADE gate
-  miss — it is the prose a reader gets for that plugin.
-- **Placement is computed, never transcribed:** the page states compiled-in vs runtime by reading
-  `charly/charly.yml`'s `compiled_plugins:`, so moving a plugin between placements updates its
-  documentation automatically. Never write the placement into the description prose; it will
-  drift the moment the list changes.
-- **A move of `source:` or of the module directory is a change for charly too.** charly commits
-  the word→provider index `pluginsgen` derives (`charly/plugins_refs_generated.go`), so after the
-  move it names a provider the corpus does not serve, and `TestPluginsRefsIndexSound` fails
-  every charly pull request. The producer's change names that index as a consumer, and charly
-  regenerates it (`scripts/bootstrap-charly.sh`) in its own pull request right after the
-  producer's tag.
+   `need:` and `use:` name the apis and words it relies on, and `package:` what the operating system must have.
+4. **Write the schema and the server.** `references/worked-example.md` is a complete command that
+   runs, and a verb. To change a word that exists, follow *Change a field* in `references/schema.md`.
+5. **Run it from your working tree.** In the plugin's own repository its words are there already:
 
-The same three declarations are how an OUT-OF-TREE plugin documents itself — the generator cannot
-reach a repo it does not have, so its author publishes from the identical surface.
+   ```sh
+   charly -C <the plugin's repository> hello.hello Ada
+   ```
 
-## A payload field reaches the host through ONE mapping
+   In another project, declare the plugin as step 7 shows, and put your tree in its place for that one command
+   (D-REF-9). The tag is not looked up then, so a plugin without a release takes any, such as `latest`:
 
-A command plugin sends the host a typed `#...Payload` over a HostBuild seam, and the host copies it
-onto its own command struct. A field the copy omits fails silently: the plugin parses the flag,
-sends it, and the host acts as if it were never set — the shape and the plugin both look complete.
-Write the copy as ONE function (`updateCmdFromPayload` in
-`charly/host_build_pod_lifecycle_dispatch.go` is the shape) with a test that sets every payload
-field and asserts each one arrives, so a new field has one place to land.
+   ```sh
+   CHARLY_REPO_OVERRIDE=example.org/me/plugin-hello=<your tree> charly -C <project> hello.hello Ada
+   ```
 
-## Reference Index
+   charly builds the tree, says which binary it runs, and starts it.
+6. **Prove it**: `go vet ./...`, `go test ./...`, and the checks of the plugin's candy (`/charly-check:check`).
+7. **Release it.** In charly's organization a merge makes the release (`/charly-internals:git-workflow`);
+   anywhere else a git tag does, best in the CalVer form (D-REF-11). A project uses it by an entry of
+   its `plugin:`, named for the repository without `plugin-`:
 
-| Topic | File |
-|---|---|
-| The kernel/plugin boundary law (E/M/B/D/R, the decision procedure, the incomplete-seam self-test incl. the per-kind-map tell + the generated-index precedent, the host-boundary-object trap, the resolve-to-envelope canonical shape) — sole owner of this doctrine — plus the v2 target architecture end-state | `references/boundary-law.md` |
-| The placement default (external) and the one transport-invisible Provider, the `build` class, the in-proc reverse channel | `references/authoring-placement.md` |
-| The placement matrix — builtin/external × in-proc/out-of-process at deploy and build time, the lifecycle phases (F9) and the flat vs structural kind decode (F5) | `references/authoring-placement-matrix.md` |
-| The builtin linkage form (`source: builtin` vs the external github-ref `source:`) | `references/authoring-builtin-linkage.md` |
-| The four authoring recipes (external, compiled-in, host-coupled kit, external command) | `references/authoring-recipes.md` |
-| The per-plugin CUE schema contract (dev-time Go params, runtime schema-over-Describe RPC), the load gate + validator, and why plugin schemas are self-contained | `references/cue-schema-contract.md` |
+   ```yaml
+   plugin:
+       hello: '@example.org/me/plugin-hello:<tag>'
+   ```
 
-## Verification
+**How the word is written.** Only the word of charly's own plugin of that name is written bare (`check`).
+Every other word is written under its plugin's namespace, `hello.hello` above, so that it never hides one of
+charly's (D-PLUG-7).
 
-- `go test ./...` — the registry/transport/schema seams (`TestPluginGRPCRoundTrip`,
-  `TestExternalPluginEndToEnd` proves the schema travels over RPC, `TestPluginSchemaSpliceValidation`,
-  `TestBuiltinPluginSchemasSplice` is the CI gate that every builtin schema splices).
-- `charly task cue-gen` — regenerates the spec module's own types in the spec repo; each plugin's `params` package is regenerated in its OWN repo by the same pipeline. Both are reproducible (a second run is a no-op).
-- `charly box validate` — the candy + `plugin:` block (`candy/plugin-box/validate_rules.go`'s
-  `IsPlugin` check — an explicit, documented 1:1 port of the candy-validation rule —
-  verifies each capability is well-formed and, for the LEGACY `source: builtin` linkage form, that
-  the provider is actually compiled in; an external `source: github.com/...` candy needs no
-  compiled-in wiring at all).
-- C11: a disposable bed composing a builtin AND an external plugin, driven to a fresh `charly update` — the
-  builtin's baked check + the external's out-of-process check both pass.
+**Built in or on demand** is DESIGN's to say (D-PLUG-11), and changes nothing in the plugin. The rest of this
+paragraph is for work on `opencharly/charly` itself: a built-in plugin is listed in `compiled_plugins:` of `charly/charly.yml` and required in `charly/go.mod`;
+`scripts/bootstrap-charly.sh` generates the rest, and takes `--dev-plugin <plugin>=<checkout>` to build one
+from a working tree.
 
-## Cross-References
+## When it goes wrong
 
-- `/charly-internals:go` — the provider registry + the reserved-word spine (verbs/kinds/deploy/steps/builders/commands).
-- `/charly-image:layer` — the candy authoring surface the `plugin:` block extends.
-- `/charly-check:check` — the plugin-verb check steps (`<word>: <input>` sugar) + ADE (a plugin's own acceptance plan).
-- `/charly-build:validate` — `charly box validate` rules.
-- `/charly-internals:install-plan` — the `pluginDeployTarget` deploy lifecycle (`OpExecute` reverse channel, ledger record) + the `OpEmit` build-time fragment; the deploy wire types CUE-sourced at `spec/schema/deploy.cue` / `spec/schema/buildwire.cue` / `spec/schema/seam.cue`.
-- `/charly-build:generate` + `/charly-internals:generate-source` — the build-time plugin connect seam + the `EmitTasks` placement-agnostic plugin-verb dispatch (`OpEmit` → fragment).
+| Symptom | Cause | The ONE action |
+|---|---|---|
+| `only the built-in commands are here, because the project cannot be read` | The project has an error, so none of its plugins is known | Fix the error the same line names |
+| ``the entry of … is written `<name>:` `` | A `plugin:` entry has another name than its repository | Use the name it gives |
+| ``the project states no `repo:` `` | A plugin's words are named after its repository | Write `repo:` at the top of `charly.yml` |
+| `unexpected argument <word>` | The word is written without its namespace, or no plugin serves it | Read the commands `charly --help` lists |
+| `it serves <key>, and its schema does not define <name>` | The CUE module lacks the definition of that word (D-SCH-10) | Define the name it gives |
+| `states <key> in its document and does not serve it` | `describe` leaves out a key of `provide:` | Make the two say the same |
+| The command prints nothing | It writes to the output of its process | Write to `Stdout` and `Stderr` of the call |
 
-## When to Use This Skill
+## References
 
-Invoke before authoring or editing any `plugin:` block, any `sdk/**` code, the plugin SDK, a
-compiled-in plugin candy (`compiled_plugins:`) or host-coupled kit candy, an external plugin module, or the
-plugin schema/param gen pipeline.
+- `references/worked-example.md` — steps 3 and 4: every file of a small command plugin, and a verb.
+- `references/schema.md` — step 4: the CUE module, the names core looks for, the generated Go.
+- `references/calls.md` — step 4: what a plugin asks of core, and how it answers with an error.
+- `references/boundary-law.md` — step 1: what belongs in core, and what in a plugin.
+- `cold-read.md` — the reader tasks that prove this skill usable.

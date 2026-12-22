@@ -4,24 +4,21 @@ Design notes for the Go-side architecture that aren't obvious from reading the s
 
 ### Kong flag-namespace collision
 
-Top-level flags and subcommand flags share one global namespace: declaring the same flag on both `CLI` (`charly/main.go`) and a subcommand struct panics with `duplicate flag --<name>` at Kong parse time. Drop the subcommand flag and let users pass the top-level form; keep a subcommand flag only when it has no top-level twin. `candy/plugin-mcp/serve.go`'s `McpServeCmd` parses inside the plugin's own grammar, where `--no-default-repo` is a serve-local flag with no top-level twin.
-
-### Env-var proxy for parent-flag detection
-
-Code that cannot reach the parsed parent `CLI` struct reads the flag's bound env var instead: Kong populates env vars from flags, so `os.Getenv("CHARLY_PROJECT_DIR")` is a reliable proxy whether the user passed `--dir` or the env var. `projectDirPreParse` (`charly/plugin_command_prescan.go`) — the pre-`kong.Parse` command-word prescan — uses this to resolve the project dir. The externalized MCP server avoids the proxy entirely: `candy/plugin-mcp/serve.go` computes a managed `--dir`/`--repo` child-argv prefix per tool call (`computeProjectPrefix`), and `childCharlyEnv` strips `CHARLY_PROJECT_DIR`/`CHARLY_PROJECT_REPO` from the child env so the prefix stays authoritative.
+Top-level flags and subcommand flags share one global namespace: declaring the same flag on both `CLI` (`charly/main.go`) and a subcommand struct panics with `duplicate flag --<name>` at Kong parse time. Drop the subcommand flag and let users pass the top-level form; keep a subcommand flag only when it has no top-level twin. A plugin's command parses its own arguments, so its flags never meet these.
 
 ### `yaml.v3` Node API is the reason edits preserve comments
 
-Unmarshal-to-value + re-marshal scrambles comments, key order, and node styles. Every `charly.yml` editor in the authoring surface (`kit.SetByDotPath` in `sdk/kit/yaml.go`; `kit.AddBox` in `sdk/kit/scaffold.go`; `addCandyToBox` / `removeCandyFromBox` in `candy/plugin-authoring/authoring_edit.go`; `appendCandyPackages` in `candy/plugin-candy/command.go`) navigates `*yaml.Node` trees directly and serializes with `yaml.Marshal(root)` only at the end. Tests (`sdk/kit/yaml_test.go`, `charly/scaffold_project_test.go`, `candy/plugin-authoring/authoring_edit_test.go`) verify that leading file comments, sibling keys, and per-key inline comments survive round trips.
+Unmarshal-to-value and re-marshal scrambles comments, key order and node styles. Code that edits an authored
+document walks `*yaml.Node` trees and marshals the root once at the end.
 
-### Scalar-to-sequence upgrade (scaffold `package:` null)
+### A flag of `charly` is read before the project
 
-The layer scaffold writes `rpm:\n  packages:\n  # Add RPM packages here\n` — the value of `package:` parses as scalar-null, not a sequence, so a naive `candiesNode.Content = append(...)` silently no-ops. `appendCandyPackages` (`candy/plugin-candy/command.go`) checks `pkgsNode.Kind != yaml.SequenceNode` and upgrades in place (`Kind = yaml.SequenceNode; Tag = "!!seq"; Value = ""; Content = nil`), preserving the key+comment association on serialization. Any "upgrade a null scalar to a collection" path needs the same pattern.
+The commands of a project are part of the grammar, and the project is the one `-C` names. So
+`commandDirectory` (`charly/command_line.go`) parses the options of `charly` itself first, with everything
+from the first word of the command left alone: `-C` after a command is an option of that command. `main`
+then changes to the directory, opens the project there and parses the whole line.
 
-### Path-traversal guard on the `box write` / `box cat` escape hatch
+### A command is found without loading the project
 
-`resolveProjectFile(projectDir, relPath)` in `candy/plugin-authoring/authoring_edit.go` is the single safety boundary for agent-driven file writes: it rejects absolute paths, calls `filepath.Clean`, then uses `filepath.Rel` + a prefix check to confirm the result stays inside the project root. Any future free-form file read/write verb goes through the same helper.
-
-### Project-dir resolver is a multi-step resolver, not one
-
-`charly/main.go` resolves the project dir in steps: `--repo` resolves to a cache path first (`spec.NormalizeRepoSpec` in `spec/spec/repo_identity.go`, then `charly/loader_threaded.go`'s `ResolveProjectRepo` → `loaderkit.EnsureRepoDownloaded`), then falls through into the `os.Chdir(cli.Dir)` block. The two paths are mutually exclusive (fast-fail if both are set). Downstream code just reads `os.Getwd()` — no per-command plumbing. Tested in `charly/main_repo_test.go` (hermetic via `CHARLY_REPO_CACHE` pre-seeding).
+`openProject` stops after Register, so `charly --help`, a mistyped command and `charly version` cost no parse
+and no plugin. Code on that path must not call `loadThis`.

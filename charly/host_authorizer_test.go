@@ -14,10 +14,10 @@ import (
 // and everything else (a direct verb check) is denied.
 func TestAuthorizeHostRow(t *testing.T) {
 	nodePayload, _ := json.Marshal(spec.NodeInput{Identity: "web", Body: spec.Opaque{}, Reference: map[string]spec.Resolved{}})
-	recordCoreCall("c-verb", "verb:kube", "proj", "web")
-	recordCoreCall("c-host", "host:core", "proj", "web")
-	recordCoreCall("c-api", "api:build", "proj", "web")
-	recordCoreCall("c-kind", "kind:vm", "proj", "web")
+	recordCoreCall("c-verb", hostCoreCall{Key: "verb:kube", Project: "proj", Identity: "web", Deadline: time.Now().Add(time.Minute)})
+	recordCoreCall("c-host", hostCoreCall{Key: "host:core", Project: "proj", Identity: "web", Deadline: time.Now().Add(time.Minute)})
+	recordCoreCall("c-api", hostCoreCall{Key: "api:build", Project: "proj", Identity: "web", Deadline: time.Now().Add(time.Minute)})
+	recordCoreCall("c-kind", hostCoreCall{Key: "kind:vm", Project: "proj", Identity: "web", Deadline: time.Now().Add(time.Minute)})
 	hostAuthMu.Lock()
 	hostCallerCaps["plugin-check"] = map[string]bool{"verb:kube": true, "host:core": true, "api:build": true, "kind:vm": true}
 	hostCallerCaps["other"] = map[string]bool{"api:build": true}
@@ -38,25 +38,25 @@ func TestAuthorizeHostRow(t *testing.T) {
 	})
 
 	verbHdr := []byte(`{"call_id":"c-verb","key":"verb:kube","project":"proj"}`)
-	if err := authorizeHostRow("plugin-check", "check", "verb:kube", verbHdr, nodePayload); err == nil {
+	if _, err := authorizeHostRow("plugin-check", "check", "verb:kube", verbHdr, nodePayload); err == nil {
 		t.Fatal("a direct verb check from a plugin must be denied (D-ROLE-7)")
 	}
-	if err := authorizeHostRow("plugin-check", "get", "host:core", []byte(`{"call_id":"c-host","key":"host:core","project":"proj"}`), nil); err == nil {
+	if _, err := authorizeHostRow("plugin-check", "get", "host:core", []byte(`{"call_id":"c-host","key":"host:core","project":"proj"}`), nil); err == nil {
 		t.Fatal("a host row must be answered by the host service, never relayed")
 	}
 	apiHdr := []byte(`{"call_id":"c-api","key":"api:build","project":"proj"}`)
-	if err := authorizeHostRow("plugin-check", "call", "api:build", apiHdr, nil); err == nil {
+	if _, err := authorizeHostRow("plugin-check", "call", "api:build", apiHdr, nil); err == nil {
 		t.Fatal("an api key not listed by the caller must be denied")
 	}
 	kindHdr := []byte(`{"call_id":"c-kind","key":"kind:vm","project":"proj"}`)
-	if err := authorizeHostRow("plugin-check", "venue", "kind:vm", kindHdr, nodePayload); err == nil {
+	if _, err := authorizeHostRow("plugin-check", "venue", "kind:vm", kindHdr, nodePayload); err == nil {
 		t.Fatal("a kind method must be denied while no project membership is wired")
 	}
-	if err := authorizeHostRow("plugin-check", "call", "api:build", []byte(`{"key":"api:build","project":"proj"}`), nil); err == nil {
+	if _, err := authorizeHostRow("plugin-check", "call", "api:build", []byte(`{"key":"api:build","project":"proj"}`), nil); err == nil {
 		t.Fatal("a plugin-asserted call without a core record must be denied (D-PROTO-12)")
 	}
-	recordCoreCall("c-plain", "api:build", "", "web")
-	if err := authorizeHostRow("plugin-check", "call", "api:build", []byte(`{"call_id":"c-plain","key":"api:build"}`), nil); err == nil {
+	recordCoreCall("c-plain", hostCoreCall{Key: "api:build", Project: "", Identity: "web", Deadline: time.Now().Add(time.Minute)})
+	if _, err := authorizeHostRow("plugin-check", "call", "api:build", []byte(`{"call_id":"c-plain","key":"api:build"}`), nil); err == nil {
 		t.Fatal("a recorded call without a project must be denied")
 	}
 	hostAuthMu.Lock()
@@ -68,119 +68,72 @@ func TestAuthorizeHostRow(t *testing.T) {
 	hostAuthMu.Unlock()
 	recordProjectNodes("proj", map[string]bool{"web": true})
 
-	if err := authorizeHostRow("plugin-check", "call", "api:build", apiHdr, nil); err != nil {
+	if _, err := authorizeHostRow("plugin-check", "call", "api:build", apiHdr, nil); err != nil {
 		t.Errorf("a listed api key must be permitted: %v", err)
 	}
-	if err := authorizeHostRow("other", "call", "api:build", apiHdr, nil); err == nil {
+	if _, err := authorizeHostRow("other", "call", "api:build", apiHdr, nil); err == nil {
 		t.Errorf("an api key must be permitted only for the caller that lists it")
 	}
-	if err := authorizeHostRow("plugin-record", "venue", "kind:vm", kindHdr, nodePayload); err != nil {
+	if _, err := authorizeHostRow("plugin-record", "venue", "kind:vm", kindHdr, nodePayload); err != nil {
 		t.Errorf("a kind method of a node in the call's project must be permitted: %v", err)
 	}
-	if err := authorizeHostRow("plugin-record", "venue", "kind:vm", []byte(`{"call_id":"c-kind","key":"kind:vm","project":"other"}`), nodePayload); err == nil {
+	if _, err := authorizeHostRow("plugin-record", "venue", "kind:vm", []byte(`{"call_id":"c-kind","key":"kind:vm","project":"other"}`), nodePayload); err == nil {
 		t.Errorf("a kind method outside the call's project must be denied")
 	}
-	if err := authorizeHostRow("plugin-record", "venue", "kind:vm", kindHdr, []byte(`{"identity":"other"}`)); err == nil {
+	if _, err := authorizeHostRow("plugin-record", "venue", "kind:vm", kindHdr, []byte(`{"identity":"other"}`)); err == nil {
 		t.Errorf("a node outside the call's project must be denied")
 	}
 }
 
-// TestPluginCandyAPIsRecordedFromNeedAndUse drives the real production lookup:
-// recordPluginCandyAPIs reads the candy's `need: api:` and `use: api:` entries and registers them
-// under both the plugin's name (the out-of-process socket caller) and its provider keys (in-proc
-// callers).
-func TestPluginCandyAPIsRecordedFromNeedAndUse(t *testing.T) {
-	model := spec.CandyModel{
-		Need: &spec.CandyNeed{Api: map[string]struct{}{"build": {}}},
-		Use:  &spec.CandyUse{Api: map[string]struct{}{"sign": {}}},
-	}
-	view := spec.CandyView{IsPlugin: true, PluginProviders: []string{"verb:demoprobe"}}
-	recordPluginCandyAPIs("plugin-demo", testCandy("demo", model, view))
-	t.Cleanup(func() {
-		hostAuthMu.Lock()
-		delete(hostCallerAPIs, "plugin-demo")
-		delete(hostCallerAPIs, "verb:demoprobe")
-		hostAuthMu.Unlock()
-	})
-	for _, caller := range []string{"plugin-demo", "verb:demoprobe"} {
-		if !hostCallerListsAPI(caller, "build") || !hostCallerListsAPI(caller, "sign") {
-			t.Fatalf("%s: need/use api words not recorded", caller)
+// TestAPluginMayCallTheApisItsCandyLists: core knows a plugin by its key, wherever it runs (D-CAP-5, D-PROTO-12).
+func TestAPluginMayCallTheApisItsCandyLists(t *testing.T) {
+	p := servingPlugin{Key: "github.com/acme/plugin-demo@v1", Provide: []spec.Key{"verb:probe"}, APIs: []spec.Word{"build", "sign"}}
+	for _, dir := range []string{"/src/demo", ""} {
+		p.Dir = dir
+		knowCaller(t, p)
+		for caller, known := range map[string]bool{p.Key: true, "verb:probe": false} {
+			for api, listed := range map[string]bool{"build": true, "sign": true, "other": false} {
+				if got := hostCallerListsAPI(caller, api); got != (known && listed) {
+					t.Errorf("in %q: %s may call %s = %v", dir, caller, api, got)
+				}
+			}
 		}
-		if hostCallerListsAPI(caller, "other") {
-			t.Fatalf("%s: an unlisted api word was permitted", caller)
-		}
+		forgetCaller(p)
 	}
 }
 
-// TestHostProjectRowLoadsAndRegistersProject drives the real project row over a fixture project:
-// the materialized project comes back as a #Resolved value, the project digest is carried in the
-// call header, and the project's node identities are reachable by the D-ROLE-7 kind arm.
-func TestHostProjectRowLoadsAndRegistersProject(t *testing.T) {
-	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", fedoraSourceNodes+`web:
-  description: web image
-  from: fedora-src
-`)
-	digest := projectDigestForDir(root)
-	oldDigest := currentProjectDigest()
+// inUse makes a project of one box the validated project of this process, for the length of the test.
+func inUse(t *testing.T) *loadedProject {
+	t.Helper()
+	p, _ := loadOf(t, "web: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	outcome.Store(&loadOutcome{project: p})
+	t.Cleanup(func() { outcome.Store(nil) })
+	return p
+}
+
+// TestTheProjectRowAnswersANode (D-PROTO-2, the heading Resolution): a node of the project comes back as its kind
+// resolved it, one that is none of its nodes is refused, and so is every node until the project is valid.
+func TestTheProjectRowAnswersANode(t *testing.T) {
+	recordCoreCall("c-proj", hostCoreCall{Key: "kind:pod", Project: "proj", Identity: "app", Deadline: time.Now().Add(time.Minute)})
+	knowCaller(t, servingPlugin{Key: "demo@v1", Provide: []spec.Key{"kind:pod"}})
 	t.Cleanup(func() {
-		setActiveProjectDigest(oldDigest)
 		hostAuthMu.Lock()
 		delete(hostCoreCalls, "c-proj")
-		delete(hostProjectRoots, digest)
-		delete(hostProjectNodes, digest)
-		delete(hostCallerCaps, "plugin-substrate")
-		delete(hostCallerPlugins, "plugin-substrate")
 		hostAuthMu.Unlock()
 	})
-	setActiveProjectDigest(digest)
-	recordProjectRoot(digest, root)
-	recordCoreCall("c-proj", "kind:web", digest, "web")
-	recordPluginCandyAPIs("plugin-substrate", testCandy("substrate",
-		spec.CandyModel{}, spec.CandyView{IsPlugin: true, PluginProviders: []string{"kind:web"}}))
-	header := []byte(`{"call_id":"c-proj","project":"` + digest + `"}`)
-	ctx := withHostCaller(context.Background(), "plugin-substrate")
-
-	payload, _ := json.Marshal(map[string]any{"identity": root})
-	out, err := hostProjectRow(ctx, payload, header)
-	if err != nil {
-		t.Fatalf("hostProjectRow: %v", err)
+	ctx := withHostCaller(context.Background(), "demo@v1")
+	header := []byte(`{"call_id":"c-proj","project":"proj"}`)
+	if out, err := hostProjectRow(ctx, []byte(`{"identity":"web"}`), header); err == nil {
+		t.Errorf("before the project is validated: %s", out)
 	}
-	var res spec.Resolved
-	if err := json.Unmarshal(out, &res); err != nil {
-		t.Fatalf("decode #Resolved: %v", err)
+	inUse(t)
+	out, err := hostProjectRow(ctx, []byte(`{"identity":"web"}`), header)
+	var got spec.Resolved
+	if err != nil || json.Unmarshal(out, &got) != nil || got.Kind != "candy" || got.Value["resolved"] != "web" {
+		t.Errorf("web = %s, %v", out, err)
 	}
-	if res.Kind != "project" || res.Value == nil || res.Digest == "" {
-		t.Fatalf("project row reply = %+v, want kind project, value and digest", res)
-	}
-	if !hostNodeInCallProject(digest, "web") {
-		t.Fatalf("project %s does not list node web", digest)
-	}
-	nodePayload, _ := json.Marshal(map[string]any{"identity": "web"})
-	nodeOut, err := hostProjectRow(ctx, nodePayload, header)
-	if err != nil {
-		t.Fatalf("hostProjectRow node: %v", err)
-	}
-	var nodeRes spec.Resolved
-	if err := json.Unmarshal(nodeOut, &nodeRes); err != nil || nodeRes.Kind == "" {
-		t.Fatalf("node row reply = %s err=%v, want a resolved node", nodeOut, err)
-	}
-	outside := t.TempDir()
-	writeFixture(t, outside, "charly.yml", fedoraSourceNodes)
-	outsidePayload, _ := json.Marshal(map[string]any{"identity": outside})
-	if _, err := hostProjectRow(ctx, outsidePayload, header); err == nil {
-		t.Fatal("an arbitrary directory outside the call's project must be denied")
-	}
-	hdr, err := rowHeader("kind:web", "web", time.Time{})
-	if err != nil {
-		t.Fatalf("rowHeader: %v", err)
-	}
-	var h callHeader
-	if err := json.Unmarshal(hdr, &h); err != nil {
-		t.Fatalf("decode call header: %v", err)
-	}
-	if h.Project != digest {
-		t.Fatalf("call header project = %q, want %q", h.Project, digest)
+	if out, err := hostProjectRow(ctx, []byte(`{"identity":"nowhere"}`), header); err == nil {
+		t.Errorf("a node the project does not have: %s", out)
 	}
 }
 
@@ -188,7 +141,7 @@ func TestHostProjectRowLoadsAndRegistersProject(t *testing.T) {
 // owning capability, the header must name a core-issued call, and the venue identity must be the
 // call's node or a node in its project.
 func TestHostExecAllowed(t *testing.T) {
-	recordCoreCall("c-exec", "kind:pod", "proj", "web")
+	recordCoreCall("c-exec", hostCoreCall{Key: "kind:pod", Project: "proj", Identity: "web", Deadline: time.Now().Add(time.Minute)})
 	recordProjectNodes("proj", map[string]bool{"web": true, "sidecar": true})
 	hostAuthMu.Lock()
 	hostCallerCaps["plugin-substrate"] = map[string]bool{"kind:pod": true}
@@ -225,4 +178,20 @@ func TestHostExecAllowed(t *testing.T) {
 	if hostExecAllowed("plugin-other")(context.Background(), "web", "kind:pod", hdr) {
 		t.Error("a different plugin must not exec this venue")
 	}
+}
+
+// knowCaller records what the plugin p may ask of core, for the length of the test.
+func knowCaller(t *testing.T, p servingPlugin) {
+	t.Helper()
+	recordHostCaller(p)
+	t.Cleanup(func() { forgetCaller(p) })
+}
+
+func forgetCaller(p servingPlugin) {
+	hostAuthMu.Lock()
+	defer hostAuthMu.Unlock()
+	delete(hostCallerAPIs, p.Key)
+	delete(hostCallerSecrets, p.Key)
+	delete(hostCallerCaps, p.Key)
+	delete(hostCallerPlugins, p.Key)
 }

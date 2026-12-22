@@ -1,6 +1,6 @@
 # The plugins every registry holds that the charly binary does not embed, one `<name>@<tag>` per
 # line (blank lines and `#` comments are ignored): the pin file of the system plugin list that
-# scripts/gen-system-config.py writes beside the compiled-in plugins of charly/charly.yml.
+# scripts/gen-system-config.py writes beside the built-in plugins of charly/charly.yml.
 #
 # A pin is a release that exists (D-REF-10): `plugin-box@<tag>` is added when plugin-box has a merged
 # tag and a release image. Until then the generated list has no `box` entry.

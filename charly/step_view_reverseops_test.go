@@ -6,13 +6,12 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestStepToView_CapturesReverseOps proves the Fork-A capture: stepToView computes each
+// TestStepToView_CapturesReverseOps proves that stepToView computes each
 // step's host-side Reverse() into InstallStepView.ReverseOps, so an out-of-process plugin
 // that EXECUTES a plugin-renderable step itself can ECHO them for record-and-replay teardown
 // (the Reverse() rule stays ONCE in package main). The deploy-time-stateful kinds carry
 // faithful ops once the host has captured their state (EnvFile/PriorEnabled) before
-// projecting — exercised here by setting those fields, the same way
-// candy/plugin-fleet's prepareReverseState does on the live venue (S3b).
+// projecting, which this test does by setting those fields.
 func TestStepToView_CapturesReverseOps(t *testing.T) {
 	t.Run("file step → rm-file-system", func(t *testing.T) {
 		v := spec.StepToView(&spec.FileStep{Dest: "/etc/marker", File: spec.File{Copy: "/tmp/src"}, CandyName: "x"})

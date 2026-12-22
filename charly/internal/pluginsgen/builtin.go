@@ -1,0 +1,110 @@
+package main
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/opencharly/spec/refs"
+)
+
+// builtinDir holds, per built-in plugin, the files the binary carries of it: its repository document,
+// its candy and its CUE module, as they stand in its repository at the rev it is built from (D-CORE-4).
+const builtinDir = "charly/builtin"
+
+// goTag is the Go tag of a CalVer release: v0.<year><day of year>.<hour and minute, no leading zero>.
+var goTag = regexp.MustCompile(`^v0\.(\d{4})(\d{3})\.(\d{1,4})$`)
+
+// calVerOf returns the CalVer tag a module version was released as.
+func calVerOf(version string) (string, error) {
+	m := goTag.FindStringSubmatch(version)
+	if m == nil {
+		return "", fmt.Errorf("%s is no released version: a built-in plugin is built from a CalVer release", version)
+	}
+	return fmt.Sprintf("v%s.%s.%04s", m[1], m[2], m[3]), nil
+}
+
+// writeBuiltins writes to dir the files the binary carries of the built-in plugins named, from their
+// repositories at the versions charly/go.mod requires, and returns each plugin's entry as Go source.
+func writeBuiltins(root, dir string, names []string) (map[string]string, error) {
+	if err := os.RemoveAll(dir); err != nil {
+		return nil, err
+	}
+	entries := map[string]string{}
+	for _, name := range names {
+		entry, err := writeBuiltin(root, dir, name)
+		if err != nil {
+			return nil, fmt.Errorf("built-in plugin %s: %w", name, err)
+		}
+		entries[name] = entry
+	}
+	return entries, nil
+}
+
+func writeBuiltin(root, dir, name string) (string, error) {
+	repo := repositoryOf(name)
+	version, err := moduleVersion(filepath.Join(root, "charly", "go.mod"), repo)
+	if err != nil {
+		return "", err
+	}
+	tag, err := calVerOf(version)
+	if err != nil {
+		return "", err
+	}
+	m, err := downloadModule(root, repo, version)
+	if err != nil {
+		return "", err
+	}
+	if m.Origin.Hash == "" {
+		return "", fmt.Errorf("the module proxy names no commit for %s@%s", repo, version)
+	}
+	tree, err := refs.DownloadRepoFiles(repo, tag)
+	if err != nil {
+		return "", err
+	}
+	if p, ok := refs.ReadRepoCacheProvenance(tree); !ok || p.Commit != m.Origin.Hash {
+		return "", fmt.Errorf("%s is commit %q in the repository and %q in the module", tag, p.Commit, m.Origin.Hash)
+	}
+	if err := copyCarried(tree, filepath.Join(dir, name)); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("builtinPlugin{Repo: %q, Rev: %q, Tag: %q, Tree: builtinTree(%q)}", repo, m.Origin.Hash, tag, name), nil
+}
+
+// copyCarried copies from a repository's tree what the binary carries: each charly.yml and each CUE
+// file. The repository document has to be among them.
+func copyCarried(from, to string) error {
+	if _, err := os.Stat(filepath.Join(from, "charly.yml")); err != nil {
+		return fmt.Errorf("no repository document: %w", err)
+	}
+	return filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == "testdata" || (path != from && strings.HasPrefix(d.Name(), ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Name() != "charly.yml" && filepath.Ext(path) != ".cue" {
+			return nil
+		}
+		rel, err := filepath.Rel(from, path)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(to, rel)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+}

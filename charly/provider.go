@@ -1,33 +1,22 @@
 package main
 
 import (
-	"context"
-	"encoding/json"
-	"strings"
+	"slices"
 
 	"github.com/opencharly/spec/spec"
 )
 
-// Provider is the ONE extension abstraction. Every role word of DESIGN §4.2 — kind,
-// verb, subcommand, type, api and host — is served by a Provider, which may be
-// IN-PROCESS (a compiled-in plugin) or OUT-OF-PROCESS (a plugin served over the one
-// Charly method-table service). The registry and every call site treat both
-// identically — the transport is invisible above the registry (see registry.go).
-//
-// `Invoke` is core's internal call into a Provider; provider_rows.go sends the
-// matching typed method-table row (D-ROLE-2).
-type Provider interface {
-	// Reserved is the reserved word this provider serves ("exampleprobe","cdp",
-	// "box","local","pixi"). It is the registry key within the provider's Class.
-	Reserved() string
-	// Class is the DESIGN §4.2 role the reserved word belongs to. A word may exist in two
-	// roles (e.g. "kubernetes" is both a kind and a verb), so the registry keys on
-	// (Class, Reserved), never Reserved alone.
-	Class() ProviderClass
-	// Invoke runs one operation. op.Op names the method-table row or a charly-internal
-	// selector; op.Params carries the row's payload JSON. Result.JSON is the reply's
-	// payload JSON.
-	Invoke(ctx context.Context, op *Operation) (*Result, error)
+// provider is one key of a running plugin. Whether the plugin is built in or has its own process makes no
+// difference to a caller (D-PROTO-3).
+type provider struct {
+	*pluginInstance
+	plugin string // its key, `repo@rev`
+	key    spec.Key
+}
+
+// serves reports whether the plugin lists the method for the key (D-PROTO-5).
+func (p provider) serves(method string) bool {
+	return slices.Contains(p.methods[p.key], spec.Word(method))
 }
 
 // ProviderClass is the extension family a reserved word belongs to. A plugin's
@@ -53,101 +42,4 @@ var providerClasses = map[ProviderClass]bool{
 	ClassType:    true,
 	ClassAPI:     true,
 	ClassHost:    true,
-}
-
-// splitCapability parses a capability IDENTITY string "<class>:<word>[:<parent>]" as
-// authored in a candy's `plugin.providers:` list. The optional THIRD segment exists ONLY
-// for class=command — a command nests under a parent CLI word (e.g. "command:generate:box"
-// for `charly box generate`) — so a non-command capability carrying a parent is malformed
-// and rejected. parent is "" for every two-segment form. The wire form (proto
-// ProvidedCapability.command_parent) is already structured; this parses the YAML-authored
-// and `.providers`-baked strings only.
-func splitCapability(s string) (class ProviderClass, word, parent string, ok bool) {
-	parts := strings.Split(s, ":")
-	if len(parts) < 2 || len(parts) > 3 {
-		return "", "", "", false
-	}
-	c := ProviderClass(parts[0])
-	if !providerClasses[c] || parts[1] == "" {
-		return "", "", "", false
-	}
-	word = parts[1]
-	if len(parts) == 3 {
-		// The third segment is the command-only parent. A non-command or empty parent is
-		// off-grammar: only commands nest, and a parent is a real word.
-		if c != ClassCommand || parts[2] == "" {
-			return "", "", "", false
-		}
-		parent = parts[2]
-	}
-	return c, word, parent, true
-}
-
-// providerKey renders a capability's registry IDENTITY — "<class>:<word>", with ":"+parent
-// appended for a nested command. THE one key grammar (R3): the registry, the baked
-// `.providers` word manifests, the generated index, and every diagnostic use it, so a
-// nested command and its top-level same-word twin are two distinct, unambiguous identities
-// rather than a collision the registry has to disambiguate by heuristic.
-func providerKey(class ProviderClass, word, parent string) string {
-	if parent != "" {
-		return string(class) + ":" + word + ":" + parent
-	}
-	return string(class) + ":" + word
-}
-
-// Operation is core's internal invocation envelope for a Provider. The provider's row adapter
-// (provider_rows.go) turns it into one typed row of the method-table service (DESIGN §4.2):
-// Params is the operation's payload JSON and Identity the authored node identity a kind row takes
-// (#NodeInput.identity). Op is a charly-internal selector and never crosses the wire.
-type Operation struct {
-	Reserved string          `json:"reserved"`           // the reserved word
-	Op       string          `json:"op"`                 // internal selector for the operation
-	Params   json.RawMessage `json:"params"`             // operation payload JSON
-	Env      json.RawMessage `json:"env"`                // operation context (unused by the typed rows)
-	Identity string          `json:"identity,omitempty"` // the authored node identity (kind rows)
-}
-
-// Result is a provider call's reply: the row's payload JSON, decoded by the call site.
-type Result struct {
-	JSON json.RawMessage `json:"json"`
-}
-
-// PluginSchema is a plugin unit's CUE contract, obtained THROUGH the transport
-// (gRPC Describe for an external, an in-proc handoff for a builtin) — never read
-// from a candy's schema/ dir. CueSource is the package-less, SELF-CONTAINED .cue
-// body the host splices onto its base schema (base & plugin) to validate authored
-// plugin_input; InputDefs maps each provider key ("verb:externalprobe") to the CUE
-// def that validates its plugin_input ("#ExternalprobeInput").
-type PluginSchema struct {
-	CueSource string
-	InputDefs map[string]string
-}
-
-// PluginUnit is one self-contained plugin as the host sees it — its providers plus
-// its schema. Built-in and external plugins both arrive as a *PluginUnit from
-// PluginTransport.Connect, so the host code that loads, gates, and validates a
-// plugin NEVER branches on which kind it is (the zero-distinction seam).
-type PluginUnit struct {
-	Providers []Provider
-	Schema    PluginSchema
-	// Requires is the unit's declared inter-plugin dependencies (F-A3), lifted from
-	// the wire Capabilities.requires into the CUE-authored spec.PluginRequirement shape
-	// (capability identity + source + optional). The host resolves every one before the
-	// unit is treated as loaded (registerPluginUnitRequires) — in every placement.
-	Requires []spec.PluginRequirement
-}
-
-// Operation selectors (Operation.Op) are charly-internal string constants defined in
-// provider_rows.go (`opRun`, `opLoad`, `opValidate`, ...); they never cross the wire —
-// provider_rows.go maps each selector to its method-table row (D-ROLE-2). This file re-exports
-// no op constant (the ZERO-ALIASES rule enforced by TestNoAliasForms_ZeroPackageLevelReexports).
-
-// marshalParams / unmarshalResult are the small helpers the in-proc adapters and
-// the gRPC stubs share so the envelope is built one way (R3).
-func marshalJSON(v any) (json.RawMessage, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	return json.RawMessage(b), nil
 }

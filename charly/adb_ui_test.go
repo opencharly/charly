@@ -7,11 +7,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// The dumpsys-window focus extraction (parseCurrentFocus) + the `adb current-focus` /
-// `adb wait-ui-settled` UI-readiness methods left core in the adb → external-plugin
-// dep-shed; their unit coverage lives in candy/plugin-adb. This file keeps the generic
-// stdin-heredoc guard test, which is not adb-specific.
-
 // TestWrapContainerCommand verifies the generic stdin-heredoc guard: an
 // in-container command script must be wrapped in a brace group with stdin from
 // /dev/null so a stdin-consuming subcommand (adb shell / ssh / read) cannot eat

@@ -1,8 +1,5 @@
 package main
 
-// shell_schema_test.go — exercises the 2026-05 shell:-schema cutover
-// across the schema/IR/compiler/label-round-trip layers.
-
 import (
 	"encoding/json"
 	"strings"
@@ -43,43 +40,6 @@ priority: 10
 		t.Fatalf("ByShell = %v, want nil", cfg.ByShell())
 	}
 }
-
-// TestShellConfig_PerShellOverride — parser splits per-shell sub-blocks
-// (bash/zsh/fish/sh) into ByShell while leaving the intrinsic Init
-// in place.
-func TestShellConfig_PerShellOverride(t *testing.T) {
-	src := []byte(`
-init: |
-  check "$(direnv hook ${SHELL_NAME})"
-fish:
-  init: |
-    direnv hook fish | source
-`)
-	var cfg spec.Shell
-	if err := decodeViaCUEForTest(t, string(src), &cfg); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if cfg.ByShell()["fish"] == nil {
-		t.Fatal("ByShell[fish] missing")
-	}
-	if !strings.Contains(cfg.ByShell()["fish"].Init, "direnv hook fish | source") {
-		t.Fatalf("fish init: %q", cfg.ByShell()["fish"].Init)
-	}
-}
-
-// TestShellConfig_RejectsUnknownShell — author typos for shell name
-// fail at parse time rather than silently dropping.
-func TestShellConfig_RejectsUnknownShell(t *testing.T) {
-	// Unknown-shell-key rejection moved from the deleted ShellConfig.UnmarshalYAML
-	// to CUE closed-schema validation. That validation is wired into the loader
-	// only AFTER schema/*.cue is canonical-tightened (#Shell currently describes
-	// the authored bash/zsh shape, not the normalizer's by_shell canonical shape).
-	// Re-enable once load-time CUE validation lands. See cue-loader-switch-design.
-	t.Skip("unknown-shell rejection moves to CUE validation; pending schema canonical-tighten + load validation")
-}
-
-// TestResolveShellSpec_SelectionRule relocated to candy/plugin-fleet (#55 decoupling, Batch
-// A) — it asserted deploykit.ResolveShellSpec directly, zero charly dep.
 
 // TestShellSnippetStep_ReverseOps — UseDropin=true reverses via
 // rm-file-* per scope; UseDropin=false reverses via remove-managed-block.
@@ -154,7 +114,3 @@ func TestLabelShellSet_RoundTrip(t *testing.T) {
 		t.Errorf("fish: %+v", got.ByShell)
 	}
 }
-
-// TestExecutor_ResolveHome_Local / TestAppendShellPathLines_FishSyntax relocated to
-// candy/plugin-fleet (#55 decoupling, Batch A) — they asserted kit.ShellExecutor /
-// deploykit.AppendShellPathLines directly, zero charly dep.

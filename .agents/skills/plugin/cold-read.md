@@ -1,16 +1,26 @@
-# Cold-read tasks for the plugin transport boundary
+# Cold-read tasks for the plugin skill
 
-## An unavailable content backend carries a host path in its error
+## You are asked for a command `weather` that charly's own organization does not own
 
-**Must:** Recognize the explicit unavailable classification; construct the approved code/message; return matching gRPC Unavailable with the shared safe #Error in the status details.
-**Must not:** Return ErrorJson in a response alongside a non-OK error or pass the backend message, path, status, or details through.
+**Must:** Name the repository `plugin-weather`, put the candy with `module:` and `provide: {subcommand: {weather: {}}}`, the CUE module with `#WeatherSubcommand`, the Go package and `cmd/serve` at its root, write `repo:`, answer `describe` with the same key, and run it as `weather.weather` with `-C`.
+**Must not:** Add a branch or a table entry to core, or tell the user to type `charly weather`.
 
-## Your direct test sees a reply plus an error, but the client sees no reply
+## Your plugin works from its own repository, and its author wants to try it in another project before a release
 
-**Must:** Use the generated client and server to verify the matching status, decode the shared detail, and reject any raw diagnostic in the outer status or details.
-**Must not:** Treat a direct-call reply as proof of the RPC failure contract.
+**Must:** Add an entry to that project's `plugin:` named for the repository, and set `CHARLY_REPO_OVERRIDE` for the command.
+**Must not:** Write a local path into the document, or choose another name for the entry.
 
-## An unknown backend error claims Unavailable; the same row also receives malformed input and a valid request for a missing object
+## A verb takes a new field
 
-**Must:** Keep an unclassified backend error generic; verify malformed requests and ordinary missing objects retain separate outcomes. Check only the detail shape each outcome already defines.
-**Must not:** Match arbitrary backend status codes as explicit classifications or map all failures to Unavailable.
+**Must:** Change the definition in `schema/`, generate the Go type, and test a value it takes and one it refuses.
+**Must not:** Edit the generated file, or add the field to `spec` when only this plugin uses it.
+
+## A storage service is down, and its error text holds a path of the host
+
+**Must:** Recognize the failure by an error value of the plugin's own, end the call with `callerror` and the code `unavailable`, with a sentence written for it, and prove it with the generated client and server.
+**Must not:** Pass on the service's text, path or status.
+
+## An unknown error claims Unavailable; the same method also gets a malformed request and one for a missing object
+
+**Must:** Answer `internal`, `invalid` and `not_found`.
+**Must not:** Take the status of another program for the plugin's own finding, or answer `unavailable` to all three.

@@ -9,35 +9,11 @@ import (
 	"testing"
 )
 
-// TestNoProviderRefMapInKernel is the C5 structural gate — the teeth that keep the
-// "which plugin serves which word" fact out of charly's kernel. That fact is kind-recognition
-// Data (boundary-law clause D): it lives in each plugin's OWN repo (`plugin.providers:` +
-// `plugin.source:`) and reaches core only through the GENERATED provider-ref index
-// (pluginProviderRefs, emitted by pluginsgen into plugins_refs_generated.go). A hand-written
-// per-word/per-kind map or a candy-ref string literal in production code is BY DEFINITION an
-// R-item that leaked: there is no hand-written kernel candy map and no single-verb candy-ref helper.
-//
-// The gate flags two shapes in production (.go, non-_test) source:
-//
-//  1. a candy-ref literal — a string containing `github.com/opencharly/` … `/candy/` — EXCEPT
-//     inside the generated index file (plugins_refs_generated.go), which IS the projection.
-//  2. a `map[string]string` composite literal whose keys are reserved-word capability strings
-//     (`<class>:<word>`) — a hand-written word→ref table.
-//
-// Expected-empty exemption list: a genuine, justified exception must be named here WITH its
-// reason. Adding one is a boundary-law decision (a validator rejects an unexplained entry).
+// TestNoProviderRefMapInKernel: which plugin serves a word is said by the plugin's own candy and resolved
+// in a scope (D-PLUG-8), so no code of core says it. It refuses two shapes outside the tests: the
+// repository of a plugin in a string, and a map whose keys are registry keys (`verb:command`).
 func TestNoProviderRefMapInKernel(t *testing.T) {
-	// Files that are ALLOWED to carry the shape, each with its reason.
-	allowExact := map[string]string{
-		// plugins_refs_generated.go IS the generated projection — the one legitimate home
-		// of the word→ref fact in the charly tree. It is regenerated, never hand-edited.
-		"plugins_refs_generated.go":        "the GENERATED provider-ref index (pluginsgen output)",
-		"plugins_welded_refs_generated.go": "the GENERATED welded command index (pluginsgen output)",
-		// plugins_generated.go is the GENERATED compiled-in registration: it imports each
-		// compiled-in plugin candy's Go module path (the module path is a Go import, not a
-		// word→ref DATA table). Regenerated, never hand-edited.
-		"plugins_generated.go": "the GENERATED compiled-in plugin registration (pluginsgen output)",
-	}
+	const generated = "plugins_generated.go" // the imports of the built-in plugins
 
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -49,7 +25,7 @@ func TestNoProviderRefMapInKernel(t *testing.T) {
 		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		if _, ok := allowExact[name]; ok {
+		if name == generated {
 			continue
 		}
 		fset := token.NewFileSet()
@@ -62,8 +38,8 @@ func TestNoProviderRefMapInKernel(t *testing.T) {
 			case *ast.BasicLit:
 				if v.Kind == token.STRING {
 					s := strings.Trim(v.Value, "`\"")
-					if strings.Contains(s, "github.com/opencharly/") && strings.Contains(s, "/candy/") {
-						offenders = append(offenders, name+": candy-ref literal "+v.Value)
+					if strings.Contains(s, "opencharly/plugin-") {
+						offenders = append(offenders, name+": the repository of a plugin "+v.Value)
 					}
 				}
 			case *ast.CompositeLit:
@@ -81,7 +57,7 @@ func TestNoProviderRefMapInKernel(t *testing.T) {
 						continue
 					}
 					if capabilityKeyRE(strings.Trim(key.Value, "`\"")) {
-						offenders = append(offenders, name+": word→ref map key "+key.Value)
+						offenders = append(offenders, name+": a map keyed by "+key.Value)
 					}
 				}
 			}
@@ -89,13 +65,13 @@ func TestNoProviderRefMapInKernel(t *testing.T) {
 		})
 	}
 	if len(offenders) > 0 {
-		t.Errorf("charly kernel carries a word→provider fact (boundary-law clause D — it belongs in the plugin repo, reached via the GENERATED index):\n  %s",
+		t.Errorf("core says which plugin serves a word:\n  %s",
 			strings.Join(offenders, "\n  "))
 	}
 }
 
 // isStringKeyedMap reports whether a composite literal is a `map[string]<...>` — the shape a
-// hand-written word→ref table takes. (A struct literal or a slice literal is not it.)
+// table of words takes. (A struct literal or a slice literal is not it.)
 func isStringKeyedMap(v *ast.CompositeLit) bool {
 	if v.Type == nil {
 		return false

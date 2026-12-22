@@ -338,10 +338,7 @@ charly:
                   working_directory: /etc/charly
         plan:
             # The package intentionally does NOT ship /etc/charly/charly.yml.
-            # spec#183 DELETED #PackagingConfig (the retired packaging.config section)
-            # under the keeper directive to fully drop the system project from the
-            # package config: /etc/charly/charly.yml stays a READ location only
-            # (loaderkit.DefaultSystemConfigPath), with no package artifact. The
+            # Charly reads the system configuration there when there is one (D-PLUG-5). The
             # charly-mcp systemd units keep WorkingDirectory=/etc/charly, which is
             # simply empty until a project is placed there.
             - check: the charly binary resolves on the deployment's PATH

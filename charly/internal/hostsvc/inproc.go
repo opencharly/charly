@@ -1,10 +1,10 @@
 package hostsvc
 
-// inproc.go — a pb.CharlyClient over a compiled-in plugin's pb.CharlyServer.
+// inproc.go — a pb.CharlyClient over a built-in plugin's pb.CharlyServer.
 //
-// A compiled-in plugin is registered as a pb.CharlyServer (the same value an out-of-process plugin
+// A built-in plugin is registered as a pb.CharlyServer (the same value an out-of-process plugin
 // serves through transport.Main). The host speaks to every plugin through the one pb.CharlyClient
-// interface, so this adapter is the bridge for the in-process placement: D-PROTO-3 — a compiled-in
+// interface, so this adapter is the bridge for the in-process placement: D-PROTO-3 — a built-in
 // plugin is called, validated and permitted exactly as a fetched one is. Unary rows call the
 // server directly; streaming rows run the server's streaming method over channels.
 
@@ -20,7 +20,7 @@ import (
 
 type inprocClient struct{ srv pb.CharlyServer }
 
-// NewInProcClient wraps a compiled-in plugin's server as the client the host calls it through.
+// NewInProcClient wraps a built-in plugin's server as the client the host calls it through.
 func NewInProcClient(srv pb.CharlyServer) pb.CharlyClient { return &inprocClient{srv: srv} }
 
 func (c *inprocClient) Validate(ctx context.Context, in *pb.ValidateInput, _ ...grpc.CallOption) (*pb.ValidateOutput, error) {
@@ -53,6 +53,10 @@ func (c *inprocClient) Venue(ctx context.Context, in *pb.VenueInput, _ ...grpc.C
 func (c *inprocClient) Grant(ctx context.Context, in *pb.GrantInput, _ ...grpc.CallOption) (*pb.GrantOutput, error) {
 	return c.srv.Grant(ctx, in)
 }
+func (c *inprocClient) Forward(ctx context.Context, in *pb.ForwardInput, _ ...grpc.CallOption) (*pb.ForwardOutput, error) {
+	return c.srv.Forward(ctx, in)
+}
+
 func (c *inprocClient) Check(ctx context.Context, in *pb.CheckInput, _ ...grpc.CallOption) (*pb.CheckOutput, error) {
 	return c.srv.Check(ctx, in)
 }
@@ -99,7 +103,7 @@ func (c *inprocClient) Commit(ctx context.Context, in *pb.CommitInput, _ ...grpc
 func (c *inprocClient) Audit(ctx context.Context, in *pb.AuditInput, _ ...grpc.CallOption) (*pb.AuditOutput, error) {
 	return c.srv.Audit(ctx, in)
 }
-func (c *inprocClient) Describe(ctx context.Context, in *pb.Empty, _ ...grpc.CallOption) (*pb.Capabilities, error) {
+func (c *inprocClient) Describe(ctx context.Context, in *pb.Empty, _ ...grpc.CallOption) (*pb.DescribeOutput, error) {
 	return c.srv.Describe(ctx, in)
 }
 func (c *inprocClient) Shutdown(ctx context.Context, in *pb.Empty, _ ...grpc.CallOption) (*pb.Empty, error) {

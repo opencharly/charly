@@ -18,8 +18,8 @@ touching the matching code:
 |---|---|
 | Go source work (adding/modifying `charly` commands) | `/charly-internals:go` |
 | Go code quality / `golangci-lint` / `dupl` / `.golangci.yml` | `/charly-internals:go-quality`, `/charly-internals:engineering-rules` |
-| `spec/schema/*.cue` / `charly task cue-gen` / `cue_types_gen.go` / SDD | `/charly-internals:go`, `/charly-internals:plugin` |
-| Plugin authoring / the plugin SDK / `compiled_plugins:` / host seams | `/charly-internals:plugin` |
+| `spec/schema/*.cue` / `charly task cue-gen` / `cue_types_gen.go` / SDD | `/charly-internals:go` |
+| Writing a plugin, its schema or its manifest / the plugin SDK / `compiled_plugins:` / whether code belongs in core or a plugin | `/charly-internals:plugin` |
 | IR / InstallPlan / EmitTarget / OCITarget | `/charly-internals:install-plan` |
 | `charly box build` / `charly box generate` / Containerfile | `/charly-build:build`, `/charly-build:generate`, `/charly-internals:generate-source` |
 | `charly box validate` / schema error | `/charly-build:validate` |
@@ -43,16 +43,13 @@ whatever the boundary law's shorthand suggests.
 
 ## The kernel/plugin boundary law
 
-Core is a generic plugin host. It owns only plugin loading, prescan/dispatch (including the
-per-node kind-decode registry resolve + provider invoke a plugin's Materializer seam calls
-back into — the fold/not-found POLICY itself is a plugin), provider transport, and the
-reverse-channel broker. Concrete kinds, schemas, validation, resolution, build, deploy, and
-check behavior belong in plugin candies or SDK kits. A concrete-kind need creates a plugin;
-a cross-plugin need creates a generic host seam.
+Core is a generic plugin host (D-LAW-3): it reads and links a project, finds the plugin that serves a word,
+starts and calls plugins, and answers what they ask of their host. A kind, a verb, a command, a capability
+type or a driver is its plugin's, end to end (D-PLUG-1). What a plugin needs of core or of another plugin is
+one request for one key (D-ROLE-3).
 
 Core imports only permitted contract surfaces, gains no kind-word switches or per-kind
-maps, and never adds or grows alias files. *Detail (placement, transport, concurrency,
-generated artifacts, egress):* `/charly-internals:plugin` — mandatory when dispatched.
+maps, and never adds or grows alias files. *Detail:* `/charly-internals:plugin`.
 
 ## SDD in the core
 
@@ -62,11 +59,9 @@ types are generated with `charly task cue-gen` (`cue exp gengotypes` →
 is a no-op; any generation exception requires RCA and a live schema spike. *Detail:*
 `/charly-internals:go`.
 
-`charly/plugins_refs_generated.go` is generated as well, from the corpus at each plugin
-repo's default-branch HEAD. That corpus is a source this checkout does not pin, so
-`scripts/check-generated-clean.sh` RESTORES the file when a build regenerates it
-differently — a stale committed index therefore changes only by a commit that carries the
-generator's own output, never by a build.
+`charly/plugins_generated.go` and `charly/builtin/` are generated as well, by
+`scripts/bootstrap-charly.sh` from the plugins `charly/charly.yml` lists at the versions
+`charly/go.mod` requires. `scripts/check-generated-clean.sh` fails when a build changes them.
 
 ## C10 and the core Go gate
 

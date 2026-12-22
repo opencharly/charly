@@ -1,6 +1,6 @@
 package main
 
-// capability_gather_test.go — A-0's R7 proof: the D-CAP-3 vocabulary end to end on `env` (the one
+// capability_gather_test.go — the D-CAP-3 vocabulary end to end on `env` (the one
 // capability type with both an authored want surface and an authored provide surface), plus the
 // REFUSAL for a type that has none.
 //
@@ -43,12 +43,12 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-func envNeed(names ...string) *spec.CandyNeed {
-	m := make(map[string]struct{}, len(names))
+func envNeed(names ...string) spec.CandyNeed {
+	entries := map[string]any{}
 	for _, n := range names {
-		m[n] = struct{}{}
+		entries[n] = map[string]any{}
 	}
-	return &spec.CandyNeed{Env: m}
+	return spec.CandyNeed{"env": entries}
 }
 
 func envProvides(m map[string]string) map[string]string { return m }
@@ -113,11 +113,11 @@ func TestGatherCapabilitiesVocabulary(t *testing.T) {
 }
 
 // TestGatherRefusesATypeWithNoProvideSurface is the refusal: `secret` has needs and uses in the
-// capability table but no authored provide surface (spec#368), so a secret need must raise
+// capability table but no authored provide surface, so a secret need must raise
 // ErrNoProvideSurface — NOT ErrUnbound, which would claim a search happened.
 func TestGatherRefusesATypeWithNoProvideSurface(t *testing.T) {
 	app := spec.Candy{Name: "app"}
-	app.Need = &spec.CandyNeed{Secret: map[string]struct{}{"lab-key": {}}}
+	app.Need = spec.CandyNeed{"secret": map[string]any{"lab-key": map[string]any{}}}
 	// A lookalike: another candy in the tree that DOES carry an env provide, so the refusal cannot be
 	// an accident of an empty tree.
 	prov := spec.Candy{Name: "prov", EnvProvides: envProvides(map[string]string{"FOO": "1"})}
@@ -150,9 +150,7 @@ func TestGatherRefusesATypeWithNoProvideSurface(t *testing.T) {
 // needsolver.Use and the unbound case below fails the load it must survive.
 func TestGatherUsesFallBackWhenUnbound(t *testing.T) {
 	app := spec.Candy{Name: "app"}
-	app.Use = &spec.CandyUse{Env: map[string]struct {
-		Default spec.InitNeutral `yaml:"default,omitempty" json:"default,omitempty"`
-	}{"NOBODY_OFFERS_THIS": {}}}
+	app.Use = spec.CandyUse{"env": map[string]any{"NOBODY_OFFERS_THIS": map[string]any{}}}
 
 	// No visible member provides env:NOBODY_OFFERS_THIS. A NEED here would be ErrUnbound; a
 	// USE falls back, so the gather must return no error -- and D-CAP-3 says it RECORDS the unbound
@@ -205,7 +203,7 @@ func TestGatherUsesFallBackWhenUnbound(t *testing.T) {
 // why the defect was invisible: a test with one item per collection cannot see a double-count.
 func TestGatherCollectsAProvidersProvidesOncePerType(t *testing.T) {
 	app := spec.Candy{Name: "app"}
-	app.Need = &spec.CandyNeed{Env: map[string]struct{}{"FOO": {}, "BAR": {}}}
+	app.Need = envNeed("FOO", "BAR")
 
 	prov := spec.Candy{Name: "prov"}
 	prov.EnvProvides = map[string]string{"FOO": "http://prov:80", "BAR": "http://prov:81"}
@@ -237,11 +235,7 @@ func TestGatherCollectsAProvidersProvidesOncePerType(t *testing.T) {
 // path. This one uses a type with NO surface, which is the only fixture that can catch it.
 func TestGatherUseOfASurfacelessTypeGoesWithout(t *testing.T) {
 	app := spec.Candy{Name: "app"}
-	app.Use = &spec.CandyUse{Secret: map[string]struct {
-		Src      spec.AbsPath `yaml:"src,omitempty" json:"src,omitempty"`
-		Dst      spec.AbsPath `yaml:"dst,omitempty" json:"dst,omitempty"`
-		Optional bool         `yaml:"optional,omitempty" json:"optional,omitempty"`
-	}{"lab-key": {}}}
+	app.Use = spec.CandyUse{"secret": map[string]any{"lab-key": map[string]any{}}}
 
 	// secret has no provide surface, so a NEED here must fail loudly -- and a USE must not.
 	got, err := GatherStackCapabilities("app", map[string]spec.Candy{"app": app}, map[string]bool{"app": true})
@@ -258,7 +252,7 @@ func TestGatherUseOfASurfacelessTypeGoesWithout(t *testing.T) {
 	// And the contrast that makes it D-CAP-1 rather than an oversight: the SAME capability as a
 	// `need:` is refused, because a need may not go without.
 	needApp := spec.Candy{Name: "app"}
-	needApp.Need = &spec.CandyNeed{Secret: map[string]struct{}{"lab-key": {}}}
+	needApp.Need = spec.CandyNeed{"secret": map[string]any{"lab-key": map[string]any{}}}
 	_, err = GatherStackCapabilities("app", map[string]spec.Candy{"app": needApp}, map[string]bool{"app": true})
 	if err == nil {
 		t.Fatal("a `need:` of a surface-less type must fail the load (D-CAP-1)")

@@ -6,11 +6,8 @@
 project/
 ├── bin/charly                     # Built by `scripts/bootstrap-charly.sh` (gitignored)
 ├── charly/                        # Go module (Kong CLI, go-containerregistry)
-│   └── charly.yml                 # The binary's embedded default config (//go:embed,
-│                                  # embed_defaults.go): distro/builder/init/resource
-│                                  # build vocabulary + the sidecar: template library,
-│                                  # parsed by the SAME unified loader as a project
-│                                  # charly.yml; a project ships none of it.
+│   ├── charly.yml                 # The plugins a build puts into the binary
+│   └── builtin/                   # Generated: what the binary carries of each of them
 ├── .build/                        # Generated Containerfiles (gitignored)
 ├── charly.yml                     # Image definitions + the kind:task maintenance surface
 ├── scripts/bootstrap-charly.sh    # The ONE non-charly entrypoint (builds bin/charly)
@@ -27,22 +24,11 @@ Clone with `--recurse-submodules`, or run `git submodule update --init` after a 
 
 ## The Go module
 
-- Go version: 1.26.8 (the `go` directive of `charly/go.mod`)
-- Module path: `charly/go.mod`
-- Key dependencies: `kong` (CLI), `go-containerregistry` (OCI), `github.com/opencharly/sdk` and
-  `github.com/opencharly/spec` (the contract modules, at the shared pinned versions; no
-  `replace`). `go-keyring` is NOT a core dependency: it links only into the out-of-process
-  `candy/plugin-secrets` plugin.
+- `charly/go.mod` states the Go version and the module path.
+- `github.com/opencharly/spec` holds the contract and `github.com/opencharly/sdk` what a plugin is built with. Both
+  are required at their newest release, with no `replace`.
 - Core imports only the permitted contract surfaces (the boundary law in `AGENTS.md`); the
   compiler enforces the import-purity test (`charly/import_purity_test.go`).
-
-## The embedded default config
-
-`charly/charly.yml` is `//go:embed`ded and parsed by the same unified loader as a project
-`charly.yml`; it supplies the distro/builder/init/resource build vocabulary and the sidecar
-template library. It is schema-validated at load time against the spec schema
-(`TestEmbeddedDefaults_SchemaConformance`), and `TestEmbeddedDefaults_SameLoaderPath` proves
-the embed flows through the identical loader core.
 
 ## Intermediate images and the build cache
 

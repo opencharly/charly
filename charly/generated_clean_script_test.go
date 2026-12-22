@@ -26,20 +26,14 @@ func generatedCleanScript(t *testing.T) string {
 	return script
 }
 
-// generatedCleanFiles is the fixture's committed set. It is deliberately NOT read from the
-// script's --list: the test asserts --list EQUALS this, so silently dropping a path from
-// the guard (weakening it) fails here instead of passing unnoticed.
-//
-// It carries a TRACKED go.work.sum even though this repo no longer tracks one: the fixture
-// is a synthetic repo for exercising the guard, and a tracked-and-drifted workspace sum is
-// the only shape that proves the "inconsistent go.work.sum" class is GONE rather than
-// dormant — an untracked file never trips a `git diff` class either way.
+// generatedCleanFiles is what the fixture commits. It is written out rather than read from --list, so a file
+// dropped from the script fails the test of the list. go.work.sum is in it because only a tracked file could
+// trip the script, and the script does not watch that one.
 var generatedCleanFiles = []string{
 	"go.work",
 	"go.work.sum",
 	"charly/plugins_generated.go",
-	"charly/plugins_welded_refs_generated.go",
-	"charly/plugins_refs_generated.go",
+	"charly/builtin/plugin-fake/charly.yml",
 }
 
 // runGitIn runs a git command in dir and fails the test if it does not succeed.
@@ -52,7 +46,7 @@ func runGitIn(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// generatedCleanFixture builds a temp git repo holding those four files, committed and
+// generatedCleanFixture builds a temp git repo holding those files, committed and
 // clean — the state a checkout is in before a build.
 func generatedCleanFixture(t *testing.T) string {
 	t.Helper()
@@ -119,24 +113,15 @@ func runGeneratedCleanScript(t *testing.T, dir string, args ...string) generated
 	return generatedCleanRun{stdout: stdout.String(), stderr: stderr.String(), code: code}
 }
 
-// TestGeneratedCleanScriptClassifiesEveryRewrittenFile pins the guard's canonical list and
-// the two classes it splits into. The classes are the whole point: a file DERIVED FROM
-// TRACKED INPUTS must fail here (this checkout can be fixed), while the upstream-derived
-// index must not (nobody here can fix it, and in a detached submodule the remedy is
-// forbidden) — see TestPluginsRefsIndexSound for the well-defined gate that replaces
-// byte-equality for that file.
-func TestGeneratedCleanScriptClassifiesEveryRewrittenFile(t *testing.T) {
+// TestGeneratedCleanScriptNamesEveryRewrittenFile pins the list of files the script watches, and its silence
+// on a clean tree.
+func TestGeneratedCleanScriptNamesEveryRewrittenFile(t *testing.T) {
 	dir := generatedCleanFixture(t)
 	got := runGeneratedCleanScript(t, dir, "--list")
 	if got.code != 0 {
 		t.Fatalf("--list exit = %d, want 0\nstderr: %s", got.code, got.stderr)
 	}
-	want := []string{
-		"inconsistent go.work",
-		"inconsistent charly/plugins_generated.go",
-		"inconsistent charly/plugins_welded_refs_generated.go",
-		"upstream charly/plugins_refs_generated.go",
-	}
+	want := []string{"go.work", "charly/plugins_generated.go", "charly/builtin"}
 	if gotList := strings.TrimRight(got.stdout, "\n"); gotList != strings.Join(want, "\n") {
 		t.Fatalf("--list =\n%s\nwant\n%s", gotList, strings.Join(want, "\n"))
 	}
@@ -151,12 +136,11 @@ func TestGeneratedCleanScriptClassifiesEveryRewrittenFile(t *testing.T) {
 	}
 }
 
-// TestGeneratedCleanScriptFailsOnInconsistentDrift: a file derived from TRACKED inputs is
-// stale, so the checkout contradicts itself. It FAILS, names the path, shows the diff — and
-// leaves the file ALONE, because the remedy is a human decision to review and commit it.
-func TestGeneratedCleanScriptFailsOnInconsistentDrift(t *testing.T) {
+// TestGeneratedCleanScriptFailsOnDrift: a changed file fails the run and is named with its difference, and it
+// stays as it is, because whether to commit it is a decision.
+func TestGeneratedCleanScriptFailsOnDrift(t *testing.T) {
 	dir := generatedCleanFixture(t)
-	for _, rel := range []string{"go.work", "charly/plugins_generated.go"} {
+	for _, rel := range []string{"go.work", "charly/plugins_generated.go", "charly/builtin/plugin-fake/charly.yml"} {
 		writeGeneratedCleanFile(t, dir, rel, "# drift "+rel+"\n")
 		got := runGeneratedCleanScript(t, dir)
 		if got.code != 1 {
@@ -166,93 +150,30 @@ func TestGeneratedCleanScriptFailsOnInconsistentDrift(t *testing.T) {
 			t.Errorf("%s drifted: stderr does not name it\n%s", rel, got.stderr)
 		}
 		if !strings.Contains(got.stderr, "STALE") {
-			t.Errorf("%s drifted: stderr does not report the class\n%s", rel, got.stderr)
+			t.Errorf("%s drifted: stderr does not call it stale\n%s", rel, got.stderr)
 		}
 		if body := readGeneratedCleanFile(t, dir, rel); body != "# drift "+rel+"\n" {
-			t.Errorf("%s drifted: the guard rewrote it (%q) — an inconsistent file must be left for review, never restored", rel, body)
+			t.Errorf("%s drifted: the guard rewrote it (%q) — it must be left for review", rel, body)
 		}
 		// Restore the fixture for the next iteration.
 		writeGeneratedCleanFile(t, dir, rel, committedBody(rel))
 	}
 }
 
-// TestGeneratedCleanScriptDoesNotClassifyTheWorkspaceSum pins the deliberate drop of the
-// "inconsistent go.work.sum" class (opencharly/charly#1065): the workspace has ONE member,
-// whose go.sum carries every hash, so the workspace has no checksum lock of its own — the
-// tracked file was a fossil of the pre-cutover multi-member workspace, where 134 of its
-// 180 lines named a version no lock in this repo carries. The guard classifies the TRACKED
-// files the build rewrites, and a file this repo does not track is not its business, so a
-// tracked-and-drifted go.work.sum in the tree must NOT fail the run. The control that owns
-// the fact is TestWorkspaceHasOneMemberAndNoSumFile
-// (charly/internal/pluginsgen/main_test.go), which fails if the file sits beside go.work at
-// all — tracked or not.
-//
-// The fixture keeps go.work.sum TRACKED and drifted on purpose: an untracked file would
-// never trip the old class either (`git diff` ignores untracked paths), so only a tracked
-// one proves the class is gone rather than merely dormant.
-//
-// The drift is left UNSTAGED, deliberately. The guard compares the WORKING TREE against the
-// INDEX (`git diff --quiet -- <path>`), so a staged drift is invisible to it: with the drift
-// staged, the guard would see nothing to classify and this test would pass whether or not
-// the class existed — a test that cannot fail is invalid (R7). Unstaged, the guard sees the
-// drift, and the class would fail the run and name the file; with the class gone, the guard
-// never looks at go.work.sum and the run is clean. That is the discrimination.
-func TestGeneratedCleanScriptDoesNotClassifyTheWorkspaceSum(t *testing.T) {
+// TestGeneratedCleanScriptIgnoresTheWorkspaceSum: the workspace has one member, whose go.sum carries every
+// hash, so go.work.sum is no file of the build; TestWorkspaceHasOneMemberAndNoSumFile keeps it out of the tree.
+// The fixture tracks it and changes it without staging, because `git diff` sees nothing else.
+func TestGeneratedCleanScriptIgnoresTheWorkspaceSum(t *testing.T) {
 	dir := generatedCleanFixture(t)
 	const rel = "go.work.sum"
 	writeGeneratedCleanFile(t, dir, rel, "# drift "+rel+"\n")
 
 	got := runGeneratedCleanScript(t, dir)
 	if got.code != 0 {
-		t.Fatalf("a drifted go.work.sum: exit = %d, want 0 — the workspace sum is not a class any more (opencharly/charly#1065)\nstderr: %s", got.code, got.stderr)
+		t.Fatalf("a drifted go.work.sum: exit = %d, want 0\nstderr: %s", got.code, got.stderr)
 	}
 	if strings.Contains(got.stdout+got.stderr, rel) {
 		t.Errorf("a drifted go.work.sum: the guard named it\nstdout: %s\nstderr: %s", got.stdout, got.stderr)
-	}
-}
-
-// TestGeneratedCleanScriptRestoresUpstreamDriftAndSucceeds is the opencharly/charly#792
-// regression: pluginsgen's index is a projection of the corpus's DEFAULT BRANCHES, so an
-// upstream plugin adding a provider makes the tracked index stale on a build that succeeded
-// for every reason under this repository's control. The guard must NAME it, RESTORE the
-// tracked file so the tree stays clean at its gitlink, and still exit 0 — the build's
-// artifact is not in question.
-func TestGeneratedCleanScriptRestoresUpstreamDriftAndSucceeds(t *testing.T) {
-	dir := generatedCleanFixture(t)
-	const rel = "charly/plugins_refs_generated.go"
-	writeGeneratedCleanFile(t, dir, rel, "# drift from an upstream plugin\n")
-
-	got := runGeneratedCleanScript(t, dir)
-	if got.code != 0 {
-		t.Fatalf("upstream drift: exit = %d, want 0 (an upstream change is not this checkout's defect)\nstderr: %s", got.code, got.stderr)
-	}
-	if !strings.Contains(got.stderr, "NOTICE") || !strings.Contains(got.stderr, rel) {
-		t.Errorf("upstream drift: stderr must NOTICE the file by name\n%s", got.stderr)
-	}
-	if body := readGeneratedCleanFile(t, dir, rel); body != committedBody(rel) {
-		t.Fatalf("upstream drift: %s = %q, want it restored to the committed content (%q)", rel, body, committedBody(rel))
-	}
-}
-
-// TestGeneratedCleanScriptHandlesBothClassesInOneRun: the classes are independent, so one
-// run must not stop at the first. An upstream restore must still happen on a run that FAILS
-// for an inconsistent file — otherwise the tree keeps a drift nobody can act on, and the
-// next run re-reports it forever.
-func TestGeneratedCleanScriptHandlesBothClassesInOneRun(t *testing.T) {
-	dir := generatedCleanFixture(t)
-	const upstream = "charly/plugins_refs_generated.go"
-	writeGeneratedCleanFile(t, dir, "go.work", "# drift\n")
-	writeGeneratedCleanFile(t, dir, upstream, "# drift from an upstream plugin\n")
-
-	got := runGeneratedCleanScript(t, dir)
-	if got.code != 1 {
-		t.Fatalf("both classes drifted: exit = %d, want 1 (the inconsistent file must still fail the run)\nstderr: %s", got.code, got.stderr)
-	}
-	if body := readGeneratedCleanFile(t, dir, upstream); body != committedBody(upstream) {
-		t.Errorf("both classes drifted: %s = %q, want it restored even though the run failed", upstream, body)
-	}
-	if body := readGeneratedCleanFile(t, dir, "go.work"); body != "# drift\n" {
-		t.Errorf("both classes drifted: go.work = %q, want the inconsistent file left for review", body)
 	}
 }
 

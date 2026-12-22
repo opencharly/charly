@@ -4,18 +4,13 @@ package main
 // "Core is a PLUGIN HOST" standing rules: rather than
 // pinning charly/'s file SET, this gate asserts every file's IMPORT SURFACE
 // directly. charly/ is the plugin HOST — it loads plugins, dispatches to
-// plugins, and brokers the wire; it must never import an sdk MECHANISM KIT
-// (kit/buildkit/deploykit/loaderkit/vmshared, nor the sdk root plugin-authoring
-// package — those are for PLUGINS to import, never the host) and must carry no
+// plugins, and brokers the wire; of sdk it imports the store and the packages a host needs, and it must carry no
 // re-export alias file OR re-export alias FORM: a filename glob cannot see a re-export
 // hiding in an innocuously-named file, or an inline `type X = spec.Y`/`var x = spec.Y`/
 // `const x = spec.Y` top-level declaration anywhere in charly/.
 // TestNoAliasForms_ZeroPackageLevelReexports below matches the SHAPE, not the filename.
 //
-// The allowlist is DERIVED from the current, reviewed import set — not
-// invented — and is a hard-fail floor: an import outside it, or ANY
-// `github.com/opencharly/sdk` import (root or any subpackage), fails the gate
-// with the offending file:line so the violation is immediately actionable.
+// An import outside the lists below fails with its file and line.
 
 import (
 	"fmt"
@@ -45,54 +40,15 @@ var allowedThirdPartyPrefixes = []string{
 	"gopkg.in/yaml.v3",           // comment-preserving *yaml.Node edits (manifest decode)
 }
 
-// allowedOpencharlyPrefixes is the reviewed opencharly-module allowlist.
-//   - github.com/opencharly/spec is the wire-type + Op-vocabulary contract every
-//     host and plugin shares (the proto/plugin-api wire contract lives at
-//     spec/proto, itself under this prefix) — the ONE opencharly dependency the
-//     host mechanism code may reach for.
-//   - github.com/opencharly/charly is THIS repo's own module tree: charly/ core
-//     imports specific candy/plugin-* SIBLING MODULES ONLY for the B-bootstrap
-//     compiled-in-plugin registry (plugins_generated.go, pluginsgen-generated,
-//     reproducibility-gated) and the build-engine plugin-connect seam
-//     (host_build_buildengine.go) — a same-repo registry-seed import, NOT an
-//     sdk-mechanism-kit import, so it is its own reviewed exception, distinct
-//     from (and never a loophole for) the sdk ban below.
-//   - github.com/opencharly/plugin-* is the STANDALONE plugin-module tree (the
-//     candy de-submodule cutover, Phase 2): the compiled-in-plugin registry
-//     (plugins_generated.go) imports the compiled-in plugin candies at their
-//     standalone module paths (github.com/opencharly/plugin-<name>/candy/<name>)
-//     — the same B-bootstrap registry-seed exception as the in-repo
-//     candy/plugin-* imports it replaces, now cross-repo. The prefix is
-//     deliberately narrow (plugin- only): it cannot be a loophole for the sdk
-//     ban below, and it matches the kind-prefixed standalone plugin repos.
+// allowedOpencharlyPrefixes are the modules of the org core may import whole: spec, the contract of every host and
+// plugin, and core itself. Of sdk, which core is built on (D-MOD-1), it may import the store
+// (allowedSDKStorePrefix) and the packages of allowedSDKHostPackages; the rest is what a plugin is built with.
 //
-// github.com/opencharly/sdk is the layer core is built on (DESIGN §3: spec ← sdk ←
-// charly), so the host reaches sdk through the narrow, reviewed set below:
-//   - `sdk/storekit` (allowedSDKStorePrefix): the store core builds on.
-//   - `sdk` root and `sdk/auditkit` (allowedSDKHostPackages): the root package carries
-//     the in-proc host executor a compiled-in plugin resolves through
-//     (sdk.ContextWithExecutor / sdk.ExecutorForInvoke — D-PROTO-3, D-CORE-4), and
-//     auditkit is the ONE writer the `audit` host row appends a record through
-//     (DESIGN §4.6, D-AUDIT-1).
-//
-// Every other sdk mechanism kit stays for plugins only.
-//
-// ⚑ THIS GATE'S VERDICT SPACE IS DELIBERATELY CHANGED by the relocation below, and the change is
-// described here as what it is rather than as "no change to what this gate permits". Before: ANY
-// github.com/opencharly/sdk import failed this gate. Now: an import in a file the
-// residualSDKImportSites inventory DECLARES is reported as tracked debt (t.Logf) and the gate passes;
-// an import anywhere else still fails it hard; and a DECLARED row whose file no longer imports its
-// kit fails the companion test below (the debt is paid — prune the row). So a listed file IS
-// permitted to import its declared kit, keyed per file, and the inventory is the permission.
-//
-// That is not a loosening: it is the accounting a relocated mechanism's residual call sites must
-// carry — tracked until-K<n> debt with a NAMED EXIT. What keeps it from being a hole is that the
-// widenable thing is a FILE + its exit, never a path prefix: an entry must name a kit, at least
-// one call site and an until-K<n> exit, and it is validated against the tree in both directions.
+// An import of another sdk package passes only in a file residualSDKImportSites names, with the change that ends
+// it. A named file that does not import its package fails.
 var allowedOpencharlyPrefixes = []string{
 	"github.com/opencharly/spec",
 	"github.com/opencharly/charly",
-	"github.com/opencharly/plugin-",
 }
 
 // allowedSDKStorePrefix is the ONE sdk mechanism core builds on: the store, whose own import set
@@ -102,7 +58,7 @@ var allowedOpencharlyPrefixes = []string{
 const allowedSDKStorePrefix = "github.com/opencharly/sdk/storekit"
 
 // allowedSDKHostPackages are the exact sdk packages DESIGN assigns to the host (DESIGN §3,
-// §4.6): the root package's in-proc executor for a compiled-in plugin (D-PROTO-3, D-CORE-4), and
+// §4.6): the root package's in-proc executor for a built-in plugin (D-PROTO-3, D-CORE-4), and
 // auditkit, the one audit writer the `audit` host row appends through (D-AUDIT-1). Exact paths,
 // never a prefix: a new sdk import in core is a reviewed decision.
 var allowedSDKHostPackages = []string{
@@ -114,32 +70,19 @@ var allowedSDKHostPackages = []string{
 // one entry per file, naming the call sites it carries and the exit that dissolves them. It is
 // EVIDENCE, and the KEY is the path form the gate itself uses: the walk in
 // TestImportPurity_HostImportsOnlySpecAndVettedThirdParty is rooted at charly/, so a key is
-// charly/-relative ("plugin_loader.go"), NOT repo-relative. An entry without a named exit is a
+// charly/-relative ("plugin_running.go"), NOT repo-relative. An entry without a named exit is a
 // boundary-law violation rather than debt.
 //
-// The relocation that created these: the plugin BUILD CACHE's body left core in the phase-1
-// store cutover (charly#896 / PR #910) — the loader there names no cache root, no source-PATH
-// digest, no `go build` invocation, no content-stamp sidecar and no in-cache lock file. What
-// remains here are the call sites that must name the relocated mechanism.
+// What core still names is the build of a plugin from source, which the build cache of the sdk owns.
 var residualSDKImportSites = map[string]struct {
 	Kit   string
 	Sites []string
 	Exit  string
 }{
-	"plugin_loader.go": {
-		Kit: "github.com/opencharly/sdk/buildcache",
-		Sites: []string{
-			"resolvePluginBinary — the host-build arm (was buildPluginBinary)",
-			"overridePluginBinary — the LOCAL-OVERRIDE arm, shared with resolveCommandPluginBinary",
-		},
-		Exit: "until-K6: dissolve when the plugin CACHE/LOADING itself moves into a plugin — the boundary law's own kernel floor names \"plugin cache/loading (~1k)\" as the remaining core. The build half is plugin-side; the resolve/connect half remains here.",
-	},
-	"host_build_registry.go": {
-		Kit: "github.com/opencharly/sdk/buildcache",
-		Sites: []string{
-			"hostBuildPluginBinary — the F10 \"plugin-binary\" HostBuild leg a plugin calls back into",
-		},
-		Exit: "until-K6: same exit as the loader's sites — this leg exists only because core is where a plugin-binary build is served; it moves with the cache/loading split.",
+	"plugin_running.go": {
+		Kit:   "github.com/opencharly/sdk/buildcache",
+		Sites: []string{"pluginBinary, which builds a plugin whose source is on this host"},
+		Exit:  "the build of a plugin from source moves out of the sdk, whose baking of plugins into an image is the only other user",
 	},
 }
 
@@ -200,7 +143,7 @@ func scanImportPurity(root string) (sdkViolations, otherViolations []string, err
 					path, line, importPath))
 				continue
 			}
-			if hasAllowedPrefix(importPath, allowedOpencharlyPrefixes) || hasAllowedPrefix(importPath, allowedThirdPartyPrefixes) || isStandalonePluginModule(importPath) {
+			if hasAllowedPrefix(importPath, allowedOpencharlyPrefixes) || hasAllowedPrefix(importPath, allowedThirdPartyPrefixes) || isPluginRegistration(path, importPath) {
 				continue
 			}
 			otherViolations = append(otherViolations, fmt.Sprintf(
@@ -304,15 +247,33 @@ func TestImportPurity_StoreIsTheOnlySDKMechanismTheWalkPermits(t *testing.T) {
 	}
 }
 
+// TestOnlyTheRegistrationImportsAPlugin: the generated registration may import a built-in plugin, and no other
+// file of core may.
+func TestOnlyTheRegistrationImportsAPlugin(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"plugins_generated.go", "other.go"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("package fixture\n\nimport _ \"github.com/opencharly/plugin-lamp\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, others, err := scanImportPurity(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(others) != 1 || !strings.HasPrefix(others[0], filepath.Join(root, "other.go")+":3:") {
+		t.Errorf("violations = %v, want the one of other.go", others)
+	}
+}
+
 // TestResidualSDKImports_DeclaredAndStillLive keeps the debt honest in BOTH directions, which is
 // the whole point of tracking it mechanically rather than citing it in prose:
 //   - every declared entry must name a kit, at least one call site, and a NAMED EXIT (an entry
 //     without an exit is a boundary-law violation wearing a tracker's clothes);
-//   - every declared file must ACTUALLY import the kit it declares — a stale entry describes a
-//     tree that no longer exists, and a tracker nobody prunes is how a residue becomes permanent;
+//   - every declared file must ACTUALLY import the kit it declares — a stale entry describes
+//     another tree;
 //   - an entry for a file that does not exist is the same defect.
 //
-// It does not (and must not) decide whether the debt is acceptable — that is the exit wave's call.
+// It does not decide whether the debt is acceptable.
 func TestResidualSDKImports_DeclaredAndStillLive(t *testing.T) {
 	if len(residualSDKImportSites) == 0 {
 		return // no debt: nothing to check
@@ -324,8 +285,8 @@ func TestResidualSDKImports_DeclaredAndStillLive(t *testing.T) {
 		if len(entry.Sites) == 0 {
 			t.Errorf("residualSDKImportSites[%q]: no call site named — an inventory row must say WHICH site carries the import", file)
 		}
-		if !strings.Contains(entry.Exit, "until-K") {
-			t.Errorf("residualSDKImportSites[%q]: exit %q names no K-wave (want a \"until-K<n>\" with a named exit) — an entry without an exit is a boundary-law violation", file, entry.Exit)
+		if entry.Exit == "" {
+			t.Errorf("residualSDKImportSites[%q]: no exit named — an entry without an exit is a boundary-law violation", file)
 		}
 
 		data, err := os.ReadFile(file)
@@ -359,16 +320,9 @@ func isStdlibImport(importPath string) bool {
 	return !strings.Contains(first, ".")
 }
 
-// isStandalonePluginModule reports whether importPath is a STANDALONE plugin
-// module (the candy de-submodule cutover, Phase 2): github.com/opencharly/
-// plugin-<name>/candy/<name> — the compiled-in-plugin registry's cross-repo
-// registry-seed import (plugins_generated.go), the same B-bootstrap exception
-// as the in-repo candy/plugin-* imports it replaces. The shape is precise
-// (kind-prefixed repo + /candy/ subpath) so it cannot be a loophole for the
-// sdk ban or an unvetted third-party module.
-func isStandalonePluginModule(importPath string) bool {
-	return strings.HasPrefix(importPath, "github.com/opencharly/plugin-") &&
-		strings.Contains(importPath, "/candy/")
+// isPluginRegistration: only the generated registration of the built-in plugins imports one (D-MOD-1).
+func isPluginRegistration(file, importPath string) bool {
+	return filepath.Base(file) == "plugins_generated.go" && strings.HasPrefix(importPath, "github.com/opencharly/plugin-")
 }
 
 // hasAllowedPrefix reports whether importPath equals one of prefixes, or is a
@@ -405,39 +359,20 @@ func TestZeroAliases_NoAliasFilesInCharlyCore(t *testing.T) {
 		len(found), strings.Join(found, "\n"))
 }
 
-// aliasFormTargetImportPaths are the imports this gate polices: github.com/opencharly/spec/spec
-// (the shared wire-TYPE vocabulary — Config/CalVer/RunMode/CredentialHealth/CheckEnv/…, the
-// surface the 8 pre-W0 inline forms and gpu_shim.go's filename-evading forms all re-exported),
-// plus github.com/opencharly/spec/ops (the Op* TRANSPORT-PROTOCOL vocabulary) and
-// github.com/opencharly/spec/schema (the embedded CUE schema FS) — K5 W4 closes the W0-registered
-// IOU that carved those two out: `const OpRun = ops.OpRun` (provider.go, 258 call sites) and
-// `var schemaFS = sdkschema.FS` (cue_schema.go, 2 call sites) are the EXACT same re-export shape
-// TestNoAliasForms_ZeroPackageLevelReexports already catches for spec/spec, just spelled with
-// `const`/pointed at a sibling spec/* package — there was never a genuine wire-contract reason to
-// exempt them (both are plain intra-module renames, unlike the sdk Main/proto family, which
-// IS the real plugin-API wire contract and stays untouched by this gate). Both are now FULLY
-// repointed (0 remaining call sites, including the 4 files that needed a narrow, reviewed
-// team-lead fence exception to touch — see provider.go's comment). Narrowing by RESOLVED IMPORT
-// PATH (not the qualifier's local name) so a differently-aliased import can't dodge the gate.
+// aliasFormTargetImportPaths are the packages of spec whose names core uses as they are: the wire types, the
+// method names and the embedded schema. The gate goes by the resolved import path, so an import under another
+// name is judged too.
 var aliasFormTargetImportPaths = []string{
 	"github.com/opencharly/spec/spec",
 	"github.com/opencharly/spec/ops",
 	"github.com/opencharly/spec/schema",
 }
 
-// TestNoAliasForms_ZeroPackageLevelReexports is the FORM-based half of the ZERO-ALIASES gate
-// (W0): TestZeroAliases_NoAliasFilesInCharlyCore only catches a re-export FILE named
-// *_aliases.go/*_alias.go; it says nothing about a re-export hiding in an innocuously-named
-// file (gpu_shim.go) or an inline top-level `type X = spec.Y` / `var x = spec.Y` / `const x =
-// spec.Y` declaration anywhere in charly/*.go (8 such forms across 6 files, pre-W0). This test
-// parses every non-test charly/*.go file's AST and fails on any top-level type/var/const
-// declaration whose RHS is EXACTLY a bare selector into aliasFormTargetImportPath — never a call
-// (`spec.F()`), a composite literal, or a closure, which are legitimate package-level bindings,
-// not re-export aliases. Grouped declarations (`const ( A = spec.X\n B = spec.Y )`) are walked
-// per-ValueSpec, so the RunModeLive/RunModeBox shape (grouped, not single-line) is caught too.
-// Test-file-local aliases (substrate_spec_aliases_test.go) stay allowed — they exist ONLY to let
-// TestNoConcreteKindInKernel assert PRODUCTION code holds no concrete-kind type; a test fixture
-// binding is not a re-export residue.
+// TestNoAliasForms_ZeroPackageLevelReexports is the FORM-based half of the ZERO-ALIASES gate:
+// TestZeroAliases_NoAliasFilesInCharlyCore catches a re-export file by its name; this one parses every non-test
+// file and fails on a top-level type, var or const whose value is exactly a name of one of those packages. A call,
+// a composite literal and a closure are bindings, not aliases. A grouped declaration is judged name by name.
+
 // aliasFormTargetQualifiers resolves astF's imports to the set of local qualifier names bound to
 // any of aliasFormTargetImportPaths, so the gate follows a renamed import (`import myspec
 // "github.com/opencharly/spec/spec"`) and ignores an unrelated package merely named "spec" by

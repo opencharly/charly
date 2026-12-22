@@ -1,40 +1,24 @@
 package main
 
-import (
-	"errors"
-	"fmt"
+import "fmt"
 
-	"github.com/opencharly/spec/transport"
-)
-
-// PluginInternalCmd is the hidden `__plugin` command group — the plugin
-// server/relay plumbing the registry spawns. Users never type it; the normal
-// verbs (charly check, charly deploy add, …) drive it invisibly.
+// PluginInternalCmd groups what charly's own scripts ask about the plugins of a project.
 type PluginInternalCmd struct {
-	Serve PluginServeCmd `cmd:"" help:"serve the host service over the Unix-socket gRPC transport (internal)"`
-	List  PluginListCmd  `cmd:"" help:"list the registered providers and their capabilities"`
+	List PluginListCmd `cmd:"" help:"list each word of the project and the plugin it resolves to"`
 }
 
-// PluginServeCmd serves the host service on CHARLY_PLUGIN_SOCKET over the one Charly service
-// (D-PROTO-1, D-PROTO-2); transport.Serve blocks serving and its parent-death watch
-// self-terminates this process if the host dies without reaping.
-type PluginServeCmd struct{}
-
-func (c *PluginServeCmd) Run() error {
-	srv := coreHostServer()
-	if srv == nil {
-		return errors.New("__plugin serve: the host service is unavailable")
-	}
-	transport.Serve(srv)
-	return nil
-}
-
-// PluginListCmd prints the registered providers ("<class>:<word>"), one per line.
+// PluginListCmd prints each word of this process's project with the plugin it resolves to.
 type PluginListCmd struct{}
 
-func (c *PluginListCmd) Run() error { //nolint:unparam // Kong Run signature requires the error return
-	for _, p := range providerRegistry.allProviders() {
-		fmt.Printf("%s:%s\n", p.Class(), p.Reserved())
+func (c *PluginListCmd) Run() error {
+	project, err := thisProject()
+	if err != nil {
+		return err
+	}
+	for _, p := range project.Scopes[0].Words.schemaPlugins(project.builtins()) {
+		for _, key := range p.Keys {
+			fmt.Printf("%s\t%s\n", key, p.Label)
+		}
 	}
 	return nil
 }

@@ -8,7 +8,7 @@ import (
 )
 
 // TestPluginCorpusIsSorted holds the corpus convention: the hand-maintained repo list is read as
-// a SET (corpusRepoList sorts it), so its order carries no meaning — keeping it sorted makes every
+// a set, so its order carries no meaning — keeping it sorted makes every
 // addition's placement deterministic and a duplicate visible. The file's header states the same
 // rule; this test is what keeps it true.
 func TestPluginCorpusIsSorted(t *testing.T) {

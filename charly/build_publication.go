@@ -8,8 +8,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// build_publication.go — the publication step of core's Build stage driver (design-cue, charly#1362;
-// DESIGN D-STORE-3, D-STORE-7). A kind's Build handler puts the artifact's content blobs through
+// build_publication.go — the publication step of core's Build stage driver (D-STORE-3,
+// D-STORE-7). A kind's Build handler puts the artifact's content blobs through
 // the host `put content` row and returns #BuildOutput{artifact: {form, digest}}. Before that
 // receipt is usable by any consumer, the stage driver records the reachable OCI image entry over
 // the host's image store with StoreKit's PublishIndex (the same index lock protocol the cleaner

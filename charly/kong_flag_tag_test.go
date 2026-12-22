@@ -15,11 +15,11 @@ package main
 // --skip-secret-service` were documented and broken the same way.
 //
 // This gate keeps every flag on `name:`: any `long:` key in any struct tag under
-// charly/ or in a compiled-in plugin module fails, with the file:line and the flag
+// charly/ or in a built-in plugin module fails, with the file:line and the flag
 // Kong would ACTUALLY ship, so the author sees the divergence rather than
 // discovering it from a bug report.
 //
-// Scope is this repo's own Go tree (charly/) plus the module dir each compiled-in
+// Scope is this repo's own Go tree (charly/) plus the module dir each built-in
 // plugin resolves to. The submodules carry no Kong grammar; a tag added there is that
 // repo's gate to add.
 
@@ -41,18 +41,16 @@ import (
 )
 
 // kongGrammarTrees are the directories, relative to the repo root, that hold
-// this repo's Kong grammar structs. The compiled-in plugin grammars live in the standalone
+// this repo's Kong grammar structs. The built-in plugin grammars live in the standalone
 // plugin modules (proxy-pinned in charly/go.mod); this gate walks the charly tree AND the
-// module dir `go list -m` resolves for each compiled-in plugin.
+// module dir `go list -m` resolves for each built-in plugin.
 var kongGrammarTrees = []string{"charly"}
 
 // scanFloor guards against a VACUOUS pass. If the walk finds fewer than this
 // many `name:`-tagged fields, it did not read the tree it reports on — a moved
-// directory or a broken path would otherwise show up as a green test. It is calibrated to
-// the surface the walk reads on every runner: the charly tree holds 11 such fields and
-// the compiled-in plugin modules at their pinned versions hold none (`go list -m` resolves
-// 11 plugin module dirs, all without a `name:` tag). Older plugin versions that a module
-// cache may also hold are not read, so the result never depends on cache contents.
+// directory or a broken path would otherwise show up as a green test. Only the
+// modules at their pinned versions are read, so the result never depends on what a module
+// cache holds beside them.
 const scanFloor = 8
 
 func TestKongFlagTags_NoIgnoredLongTagSurvives(t *testing.T) {
@@ -67,8 +65,8 @@ func TestKongFlagTags_NoIgnoredLongTagSurvives(t *testing.T) {
 	var offenders []string
 	nameTags, filesScanned := 0, 0
 
-	// The compiled-in plugin grammars live in the standalone plugin modules, proxy-pinned in
-	// charly/go.mod; `go list -m` resolves each compiled-in plugin module's dir and the walk
+	// The built-in plugin grammars live in the standalone plugin modules, proxy-pinned in
+	// charly/go.mod; `go list -m` resolves each built-in plugin module's dir and the walk
 	// scans exactly those dirs.
 	pluginTrees := pluginModuleGrammarTrees(t)
 
@@ -185,11 +183,11 @@ func kongFlagName(field string) string {
 	return "?"
 }
 
-// pluginModuleGrammarTrees returns the on-disk dirs of the compiled-in plugin modules, resolved
+// pluginModuleGrammarTrees returns the on-disk dirs of the built-in plugin modules, resolved
 // by the Go tool itself (`go list -m`, run in this module): the tool honours GOMODCACHE, GOFLAGS
 // and a go.work file, and `go mod download` fetches a module the runner's cache does not hold yet,
 // so the result never depends on what an earlier step left in the cache. The plugin grammars live
-// in the standalone plugin modules; an inert `long:` tag in a compiled-in plugin's Kong grammar
+// in the standalone plugin modules; an inert `long:` tag in a built-in plugin's Kong grammar
 // fails the gate.
 func pluginModuleGrammarTrees(t *testing.T) []string {
 	t.Helper()

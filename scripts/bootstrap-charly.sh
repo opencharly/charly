@@ -3,19 +3,19 @@
 #
 # The ONE non-charly entrypoint, by necessity: a `charly task` can only run once a
 # charly binary exists, so the build that PRODUCES that binary cannot itself be a
-# charly task. Everything else a repository needs (push, setup, cue-gen, mods-tidy,
+# charly task. Everything else a repository needs (push, setup, cue-gen,
 # verify, …) is a `kind: task` entity in charly.yml, run via `./bin/charly task <name>`.
 #
 # This replaces Taskfile's `build:binary` / `setup:all` / `build:install-portable`:
 #   ./scripts/bootstrap-charly.sh              # build to bin/charly (the default)
 #   ./scripts/bootstrap-charly.sh --install    # also install to $HOME/.local/bin
-#   ./scripts/bootstrap-charly.sh --dev-plugin <candy-name>=<repo-checkout> …
+#   ./scripts/bootstrap-charly.sh --dev-plugin <plugin>=<repo-checkout> …
 #                                              # DEV BUILD (see below), repeatable
 #
-# --dev-plugin builds a compiled-in plugin FROM A LOCAL CHECKOUT instead of its pinned
-# module-proxy tag, so a bed run on this binary exercises the plugin's UNMERGED source
-# (opencharly/charly#775). <repo-checkout> is that plugin's repo root; its candy/<name>
-# must declare module github.com/opencharly/<name>/candy/<name>. pluginsgen emits the
+# --dev-plugin builds a built-in plugin FROM A LOCAL CHECKOUT instead of its pinned
+# module-proxy tag, so a bed run on this binary exercises the plugin's UNMERGED source.
+# <repo-checkout> is that plugin's repo root, which
+# declares module github.com/opencharly/<name>. pluginsgen emits the
 # go.work.dev workspace that resolves it and this build selects it with GOWORK, so the
 # committed go.work is untouched and no plain build can inherit the
 # override. NOT a release build — never install one.
@@ -27,7 +27,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 # Arguments, parsed up front so an unknown flag is an error instead of being ignored.
-# dev_specs holds the raw <candy-name>=<repo-checkout> specs; an array, never a string,
+# dev_specs holds the raw <plugin>=<repo-checkout> specs; an array, never a string,
 # because a checkout path may contain spaces.
 install=0
 dev_specs=()
@@ -35,7 +35,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --install) install=1; shift ;;
     --dev-plugin)
-      [ $# -ge 2 ] || { echo "bootstrap-charly: --dev-plugin needs <candy-name>=<repo-checkout>" >&2; exit 2; }
+      [ $# -ge 2 ] || { echo "bootstrap-charly: --dev-plugin needs <plugin>=<repo-checkout>" >&2; exit 2; }
       dev_specs+=("$2"); shift 2 ;;
     --dev-plugin=*) dev_specs+=("${1#--dev-plugin=}"); shift ;;
     *) echo "bootstrap-charly: unknown argument: $1" >&2; exit 2 ;;
@@ -44,7 +44,7 @@ done
 
 mkdir -p bin
 
-# Regenerate the compiled-in plugin wiring from charly.yml `compiled_plugins:` BEFORE
+# Regenerate the built-in plugin wiring from charly.yml `compiled_plugins:` BEFORE
 # the go build that needs it: pluginsgen emits charly/plugins_generated.go
 # (registerCompiledPlugin per selected plugin candy) + the repo-root go.work. GOWORK=off
 # so a stale go.work can't fail workspace load before regeneration; the generator
@@ -59,11 +59,10 @@ mkdir -p bin
 dev_flags=()
 for spec in ${dev_specs[@]+"${dev_specs[@]}"}; do dev_flags+=(-dev-plugin "$spec"); done
 
-echo "bootstrap-charly: regenerating compiled-in plugin wiring"
+echo "bootstrap-charly: regenerating built-in plugin wiring"
 (cd charly && GOWORK=off go run ./internal/pluginsgen \
   -root .. -config charly/charly.yml \
   -out charly/plugins_generated.go -gowork go.work -gowork-dev go.work.dev \
-  -outrefs charly/plugins_refs_generated.go -corpus charly/plugin_corpus.txt \
   ${dev_flags[@]+"${dev_flags[@]}"})
 
 # Stamp the binary's CalVer identity (`charly version` -> main.BuildCalVer) at build
@@ -82,7 +81,7 @@ echo "bootstrap-charly: regenerating compiled-in plugin wiring"
 if [ ${#dev_specs[@]} -gt 0 ]; then
   GOWORK_PATH="$ROOT/go.work.dev"
   echo "bootstrap-charly: DEV BUILD — NOT A RELEASE BUILD." >&2
-  echo "bootstrap-charly: resolving compiled-in plugins from LOCAL checkouts:" >&2
+  echo "bootstrap-charly: resolving built-in plugins from LOCAL checkouts:" >&2
   for spec in "${dev_specs[@]}"; do echo "bootstrap-charly:   $spec" >&2; done
   echo "bootstrap-charly: the committed go.work is not used or touched." >&2
 else
@@ -101,19 +100,9 @@ CALVER="$(bash scripts/calver.sh)"
 # leaves the contract's clean tree.
 rm -f go.work.sum
 
-# pluginsgen and workspace-mode Go both REWRITE TRACKED files, so a nominally successful
-# build must not leave an unexplained dirty tree. plugins_generated.go + go.work follow from
-# charly.yml and the go.mod pins, and
-# plugins_refs_generated.go follows from each corpus plugin's default branch. The check
-# classifies what changed and acts on the CLASS: a file derived from tracked inputs is this
-# checkout's own inconsistency, so it FAILS here for review and commit; the upstream-derived
-# index is NAMED and restored, because nothing in this checkout can fix it and in a detached
-# umbrella submodule the commit remedy is forbidden (opencharly/charly#792).
-# There is no go.work.sum in that set, and there is no longer a go.work.sum at all: the
-# workspace has ONE member, whose go.sum carries every hash (opencharly/charly#1065).
-# The class list lives in the check, not here — it is the ONE definition (run it with
-# --list). Exit 2 means there is no git lineage to compare against (a source export): the
-# check has already said so, and it is not a build failure.
+# pluginsgen and workspace-mode Go both rewrite tracked files. They follow from charly.yml and the go.mod
+# pins, so a build that changes one shows that this checkout contradicts itself, and it fails for review and
+# commit. Exit 2 means there is no git lineage to compare against (a source export), which is no failure.
 guard=0
 bash scripts/check-generated-clean.sh || guard=$?
 case "$guard" in

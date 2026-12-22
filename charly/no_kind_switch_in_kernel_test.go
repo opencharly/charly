@@ -1,28 +1,9 @@
 package main
 
-// TestNoKindSwitchInKernel is a W5-terminus CI tells-test (task #16) enforcing the
-// kernel/plugin boundary law's core clause (AGENTS.md "The kernel/plugin boundary
-// law"): "a kind-word switch... is an incomplete seam". It complements the narrower,
-// pre-existing TestNoSubstrateWordSwitchInDeployConsult (no_substrate_word_switch_gate_test.go,
-// P9) — that gate only catches a bare `.Target == "word"` BinaryExpr over the substrate
-// words across charly/+sdk/deploykit; THIS gate catches the broader STRUCTURAL shape —
-// an actual `switch` statement or an if/else-if chain of >=3 arms — dispatching on ANY
-// of the full deploy-substrate vocabulary (pod/vm/kubernetes/local/kindcluster/
-// kubevirt, plus the entity words candy/deploy), scoped to charly/ core only (the kernel).
-//
-// A single stray `if x == "candy"` (kind-recognition Data — the loader/materialize
-// files legitimately read pn.Disc == "candy" to route box-vs-layer parsing, per the
-// boundary law's own carve-out for "kind-recognition Data") is NOT flagged: a lone
-// if-arm is not a DISPATCH shape. The gate fires only when the code structurally
-// resembles a multi-way kind dispatch: a switch with >=1 case matching the vocabulary
-// (a switch already implies "compare one value against several"), or an if-chain with
-// >=3 arms where at least one arm compares to a vocabulary word.
-//
-// Exemption mechanism: kindSwitchExemptions below, each entry a file:line + a
-// justification string reviewed by the orchestrator. Expected EMPTY at authoring
-// (W0/A3 already killed the known live violations, host_build_deploy_entity_resolve.go's
-// kind-switch among them — that file no longer exists in this tree). A hit here is a
-// FINDING to report to the program lead, never a silent allowlist add.
+// TestNoKindSwitchInKernel holds the boundary law (D-CORE-2): core dispatches on no kind's word. It judges the
+// structure — a `switch` with a case, or an if-chain of three or more arms with an arm, that compares with a word
+// of the vocabulary below. TestNoSubstrateWordSwitchInDeployConsult is the narrower one, over a comparison of a
+// deployment's target alone. A lone `if` is no dispatch and is not flagged.
 
 import (
 	"go/ast"
@@ -35,20 +16,13 @@ import (
 	"testing"
 )
 
-// kindSwitchVocabulary is the deploy-substrate + entity kind-word vocabulary this gate
-// polices, per the W5 brief: the 6 deploy substrates (pod/vm/kubernetes/local/
-// kindcluster/kubevirt) plus the 2 entity/verb words (candy/deploy) whose
-// accidental re-introduction as a dispatch key would also be a kernel/plugin boundary
-// violation. The former "group" word DIED with the group-kind
-// removal (Cutover C task 1) — it is no longer a kind word in any vocabulary.
+// kindSwitchVocabulary is the words this gate judges: the deployment kinds, `candy` and `deploy`.
 var kindSwitchVocabulary = map[string]bool{
 	"pod": true, "vm": true, "kubernetes": true, "local": true, "kindcluster": true, "kubevirt": true,
 	"candy": true, "deploy": true,
 }
 
-// kindSwitchExemptions is the reviewed, justified exemption list. Expected EMPTY.
-// A future entry MUST carry "file:line" -> "one-line justification reviewed by the
-// orchestrator" — never an unreviewed drive-by add.
+// kindSwitchExemptions is the reviewed exemptions, `file:line` to the reason. There is none.
 var kindSwitchExemptions = map[string]string{}
 
 // kindSwitchViolation is one detected switch/if-chain kind-word dispatch site.

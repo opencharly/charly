@@ -1,34 +1,81 @@
-// closure_words.go — one walk over the words a project's documents write (D-VAL-16, D-VAL-25).
+// closure_words.go — which plugin serves a word (D-PLUG-8, D-VAL-16, D-VAL-25).
 //
-// A document writes plugin words: the kinds, verbs and capability types it names. Every one of them
-// is served by a plugin of the project's plugin closure (D-PLUG-4), or by a plugin candy of the same
-// document; a word no plugin serves is an error at its file:line (D-PLUG-4), and a word whose
-// repository the closure reaches at two releases, with none of them declared by the project, has no
-// one release to resolve to (D-VAL-25).
+// A document writes plugin words: the kinds, verbs and capability types it names. A project and every
+// project it imports resolves the words of its own documents by itself, in one order: its own plugin
+// candy, its own `plugin:` entry, the one rev its plugin closure reaches, the built-in plugin. A word
+// none of them serves is an error at its file:line, and so is one its closure reaches at two revs
+// that the project does not declare.
 //
-// The walk RETURNS its resolution as well as judging it: one row per written word, with the release
-// its repository resolved to and the plugin that serves it. A second reader takes the rows rather
-// than walking again (C4) — the `used` column of a plugin report, and the unused-declaration error
-// of D-PLUG-6, which reads whether a declaration served any word.
+// The resolution is returned as well as judged, one row per written word, so the closure report's
+// `used` column reads it instead of walking again.
 package main
 
 import (
 	"fmt"
+	"io/fs"
+	"path"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/opencharly/spec/spec"
 )
 
-// walkPlugin is one plugin of a project's plugin closure: the release it resolved to, whether
-// the project's own document declares it (rather than reaching it through another plugin's
-// document), and the words it serves as "<class>:<word>".
-type walkPlugin struct {
-	Repo     string
-	Release  string
-	Declared bool
-	Words    []string
+// servingPlugin is one plugin a word can resolve to: its key, its repository, and what its document
+// states. Provide holds the keys it serves, `<class>:<word>`, as that document writes them, and Words the
+// same keys in the same order as the documents of a project write them. The key of a plugin of the closure or of a built-in one is `repo@rev`. A
+// project's own plugin candy has no repository: its key is the directory of the document that holds
+// it and its node name, which Dir and Node give apart. Dir is the directory of the document that states
+// the plugin, where its Go module stands; the copy the binary carries has none, for nothing is built of it.
+type servingPlugin struct {
+	Key     string
+	Repo    string
+	Dir     string
+	Node    string
+	Module  spec.Module
+	Tree    fs.FS
+	Provide []spec.Key
+	Words   []spec.Key
+	APIs    []spec.Word                 // it needs or uses
+	Secrets map[spec.Name]spec.HostPath // it needs or uses, with the host file its candy names
 }
+
+// stating is p with what the document of its repository repo states.
+func (p servingPlugin) stating(repo string, doc pluginRepoDoc) servingPlugin {
+	p.Module, p.Provide, p.Words, p.APIs, p.Secrets = doc.Module, doc.Keys, writtenKeys(repo, doc.Keys), doc.APIs, doc.Secrets
+	return p
+}
+
+// firstPartyOwner owns charly's own plugins, whose words are written without a namespace.
+const firstPartyOwner = "github.com/opencharly"
+
+// writtenKeys are the keys a plugin serves as documents write them. A first-party repository is named for its
+// one word (D-PLUG-1), and only that word is written bare. Every other word is written under the plugin's
+// namespace, so it never shadows a first-party one (D-PLUG-7). A command is typed the same way. An api has a
+// name of its own: it is under the namespace when a word of its plugin is, or when the plugin is of another owner.
+func writtenKeys(repo string, keys []spec.Key) []spec.Key {
+	firstParty := path.Dir(repo) == firstPartyOwner
+	bare := func(key spec.Key) bool {
+		role, word, _ := strings.Cut(string(key), ":")
+		return role == "api" || firstParty && strings.ReplaceAll(word, "_", "-") == string(pluginWord(repo))
+	}
+	apart := !firstParty || slices.ContainsFunc(keys, func(k spec.Key) bool { return !bare(k) })
+	written := slices.Clone(keys)
+	for i, key := range keys {
+		role, word, _ := strings.Cut(string(key), ":")
+		if !bare(key) || role == "api" && apart {
+			written[i] = spec.Key(role + ":" + string(pluginWord(repo)) + "." + word)
+		}
+	}
+	return written
+}
+
+// ownPlugin is the plugin candy named node of the document in dir.
+func ownPlugin(dir, node string, tree fs.FS) servingPlugin {
+	return servingPlugin{Key: dir + "#" + node, Dir: dir, Node: node, Tree: tree}
+}
+
+func (p servingPlugin) serves(word spec.Key) bool { return slices.Contains(p.Words, word) }
 
 // documentWords is one document's written words, as the parse classified them.
 type documentWords struct {
@@ -36,146 +83,77 @@ type documentWords struct {
 	Words    []spec.WordUse
 }
 
-// wordRow is one written word resolved: the document and line it is written on, the plugin of the
-// closure that serves it, and the release that plugin's repository resolved to.
+// wordScope is one project of the load, the root or an import, with what its words resolve to.
+type wordScope struct {
+	Docs     []documentWords
+	Own      []servingPlugin // the project's own plugin candies
+	Declared []servingPlugin // the plugins the project's own `plugin:` declares
+	Reached  []servingPlugin // every plugin of its plugin closure, the declared ones included
+}
+
+// wordRow is one written word resolved: the document and line it is written on, and the plugin that
+// serves it.
 type wordRow struct {
 	Document string
 	Line     int
-	Class    string
-	Word     string
-	Repo     string
-	Release  string
-	ServedBy bool
+	Word     spec.Key
+	Plugin   servingPlugin
 }
 
-// walkWords resolves every word the documents write against the closure. A word no plugin serves
-// fails at its document and line (D-VAL-16), and the rows read so far come back with that error. A
-// word whose repository the closure reaches at two releases, with none of them declared by the
-// project, fails naming the word, the plugins and both releases (D-VAL-25).
-func walkWords(docs []documentWords, closure []walkPlugin) ([]wordRow, error) {
-	served := map[string][]walkPlugin{}
-	for _, p := range closure {
-		for _, w := range p.Words {
-			served[w] = append(served[w], p)
-		}
-	}
-
+// resolveWords resolves every word the scope's documents write.
+func resolveWords(s wordScope, builtin []servingPlugin) ([]wordRow, error) {
 	var rows []wordRow
-	for _, doc := range docs {
+	for _, doc := range s.Docs {
 		for _, w := range doc.Words {
-			key := w.Class + ":" + string(w.Word)
-			plugin, ok := pickServing(served[key])
-			row := wordRow{Document: doc.Document, Line: int(w.Line), Class: w.Class, Word: string(w.Word)}
-			if ok {
-				row.Repo, row.Release, row.ServedBy = plugin.Repo, plugin.Release, true
+			key := spec.Key(w.Class + ":" + string(w.Word))
+			plugin, err := resolveWord(s, builtin, key)
+			if err != nil {
+				return rows, fmt.Errorf("%s:%d: %s word %q %w", doc.Document, w.Line, w.Class, w.Word, err)
 			}
-			rows = append(rows, row)
-			if !ok {
-				return rows, fmt.Errorf("%s:%d: %s word %q is served by no plugin of this project's plugin closure: declare the plugin that owns it, or remove the word", doc.Document, w.Line, w.Class, w.Word)
-			}
-			// D-VAL-25, for THIS word: the repository it resolved to must be reached at one release,
-			// or the project must declare which one. A repository the closure carries twice but no
-			// word resolves to says nothing about the words written.
-			if err := oneRelease(row, served[key]); err != nil {
-				return rows, err
-			}
+			rows = append(rows, wordRow{Document: doc.Document, Line: int(w.Line), Word: key, Plugin: plugin})
 		}
 	}
 	return rows, nil
 }
 
-// oneRelease enforces D-VAL-25 for one written word: the plugins that serve it are the project's own
-// declaration, or they are one release. Two releases with none declared fail naming the word, the
-// plugins and both releases, which is what the requirement asks the error to carry.
-func oneRelease(row wordRow, serving []walkPlugin) error {
-	declared := false
-	releases := map[string]bool{}
-	for _, p := range serving {
-		releases[p.Release] = true
-		if p.Declared {
-			declared = true
+// resolveWord returns the plugin that serves word in the scope, by the order of D-PLUG-8.
+// The word's repository is the one of any plugin known to serve it. The rev the order selects for
+// that repository serves the word or the word is an error: no other rev is put in its place.
+func resolveWord(s wordScope, builtin []servingPlugin, word spec.Key) (servingPlugin, error) {
+	var own []servingPlugin
+	for _, p := range s.Own {
+		if p.serves(word) {
+			own = append(own, p)
 		}
 	}
-	if declared || len(releases) < 2 {
-		return nil
-	}
-	tags := make([]string, 0, len(releases))
-	for tag := range releases {
-		tags = append(tags, tag)
-	}
-	sort.Strings(tags)
-	names := make([]string, 0, len(serving))
-	for _, p := range serving {
-		names = append(names, p.Repo+"@"+p.Release)
-	}
-	sort.Strings(names)
-	return fmt.Errorf("%s:%d: %s word %q resolves to two releases, %s, served by %s, and the project declares neither: declare the one it uses", row.Document, row.Line, row.Class, row.Word, strings.Join(tags, " and "), strings.Join(names, ", "))
-}
-
-// pickServing returns the plugin that serves a word. A word served by one plugin is that plugin; one
-// served by several is the project's own declaration, when it declares one of them, so two plugins
-// never both claim the word by accident.
-func pickServing(plugins []walkPlugin) (walkPlugin, bool) {
-	if len(plugins) == 0 {
-		return walkPlugin{}, false
-	}
-	for _, p := range plugins {
-		if p.Declared {
-			return p, true
+	owners := map[string]bool{}
+	for _, p := range slices.Concat(own, s.Reached, builtin) {
+		if p.serves(word) {
+			owners[p.Repo] = true
 		}
 	}
-	return plugins[0], true
-}
-
-// usedPlugins judges the words the project's documents write against its plugin closure through the
-// one walk (D-VAL-16, D-VAL-25) and returns the closure with each plugin's Used set. A plugin's
-// Provide keys are the words it serves; it is the project's own declaration when one of its Via
-// paths has one name; a plugin answered by a working tree (D-REF-9) resolves to its override path.
-// The walk's error, a word no plugin serves or one resolved at two releases, comes back as it is.
-func usedPlugins(docs map[string][]spec.WordUse, closure []spec.ClosurePlugin) ([]spec.ClosurePlugin, error) {
-	resolved := func(p spec.ClosurePlugin) string {
-		if p.Override != "" {
-			return string(p.Override)
-		}
-		return string(p.Release)
-	}
-	plugins := make([]walkPlugin, len(closure))
-	for i, p := range closure {
-		words := make([]string, len(p.Provide))
-		for j, k := range p.Provide {
-			words[j] = string(k)
-		}
-		declared := false
-		for _, via := range p.Via {
-			if len(via) == 1 {
-				declared = true
+	for _, step := range [][]servingPlugin{own, s.Declared, s.Reached, builtin} {
+		found := map[string]servingPlugin{}
+		for _, p := range step {
+			if owners[p.Repo] {
+				found[p.Key] = p
 			}
 		}
-		plugins[i] = walkPlugin{Repo: string(p.Repo), Release: resolved(p), Declared: declared, Words: words}
-	}
-	names := make([]string, 0, len(docs))
-	for n := range docs {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	written := make([]documentWords, len(names))
-	for i, n := range names {
-		written[i] = documentWords{Document: n, Words: docs[n]}
-	}
-	rows, err := walkWords(written, plugins)
-	if err != nil {
-		return nil, err
-	}
-	served := map[string]bool{}
-	for _, r := range rows {
-		if r.ServedBy {
-			served[r.Repo+"@"+r.Release] = true
+		if len(found) == 0 {
+			continue
 		}
+		keys := make([]string, 0, len(found))
+		for k := range found {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		if len(keys) > 1 {
+			return servingPlugin{}, fmt.Errorf("resolves to %s, and the project does not choose one: declare the one it uses", strings.Join(keys, " and "))
+		}
+		if !found[keys[0]].serves(word) {
+			return servingPlugin{}, fmt.Errorf("is not served by %s, the version this project resolves that plugin to", keys[0])
+		}
+		return found[keys[0]], nil
 	}
-	out := make([]spec.ClosurePlugin, len(closure))
-	for i, p := range closure {
-		p.Used = served[string(p.Repo)+"@"+resolved(p)]
-		out[i] = p
-	}
-	return out, nil
+	return servingPlugin{}, fmt.Errorf("is served by no plugin of this project's plugin closure, no built-in plugin and no plugin candy of its own: declare the plugin that owns it, or remove the word")
 }

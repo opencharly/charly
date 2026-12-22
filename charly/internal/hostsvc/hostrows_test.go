@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	pb "github.com/opencharly/spec/proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // TestHostRowsAnsweredByCore pins that project, report and audit are answered by the host's own
@@ -37,14 +39,14 @@ func TestHostRowsAnsweredByCore(t *testing.T) {
 	}
 
 	empty := &Server{}
-	if o, _ := empty.Project(context.Background(), &pb.ProjectInput{}); len(o.GetErrorJson()) == 0 {
+	if _, err := empty.Project(context.Background(), &pb.ProjectInput{}); status.Code(err) != codes.Unavailable {
 		t.Error("an unwired project row must answer an #Error")
 	}
-	if o, _ := empty.Report(context.Background(), &pb.ReportInput{}); len(o.GetErrorJson()) == 0 {
+	if _, err := empty.Report(context.Background(), &pb.ReportInput{}); status.Code(err) != codes.Unavailable {
 		t.Error("an unwired report row must answer an #Error")
 	}
 	failing := &Server{OnAudit: func(context.Context, []byte, []byte) error { return errors.New("disk full") }}
-	if o, _ := failing.Audit(context.Background(), &pb.AuditInput{}); len(o.GetErrorJson()) == 0 {
+	if _, err := failing.Audit(context.Background(), &pb.AuditInput{}); status.Code(err) != codes.Internal {
 		t.Error("a failing audit append must answer an #Error")
 	}
 }

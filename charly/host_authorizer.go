@@ -3,10 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
 )
@@ -39,13 +40,13 @@ func hostCallerFrom(ctx context.Context) string {
 // project digest carried in call headers).
 var (
 	hostAuthMu            sync.RWMutex
-	hostCallerAPIs        = map[string]map[string]bool{}   // caller identity -> api words
-	hostCallerCaps        = map[string]map[string]bool{}   // caller identity -> provided capabilities
-	hostCallerPlugins     = map[string]string{}            // caller identity -> logical plugin (candy) name
-	hostProjectNodes      = map[string]map[string]bool{}   // project digest -> node identities
-	hostProjectDeployKind = map[string]map[string]string{} // project digest -> deployment identity -> kind word
-	hostProjectRoots      = map[string]string{}            // project digest -> project directory
-	hostCoreCalls         = map[string]hostCoreCall{}      // core-issued call id -> call record
+	hostCallerAPIs        = map[string]map[string]bool{}             // caller identity -> api words
+	hostCallerSecrets     = map[string]map[spec.Name]spec.HostPath{} // caller identity -> secrets, with the host file of each
+	hostCallerCaps        = map[string]map[string]bool{}             // caller identity -> provided capabilities
+	hostCallerPlugins     = map[string]string{}                      // caller identity -> logical plugin (candy) name
+	hostProjectNodes      = map[string]map[string]bool{}             // project digest -> node identities
+	hostProjectDeployKind = map[string]map[string]string{}           // project digest -> deployment identity -> kind word
+	hostCoreCalls         = map[string]hostCoreCall{}                // core-issued call id -> call record
 	activeProjectDigest   string
 )
 
@@ -56,16 +57,20 @@ type hostCoreCall struct {
 	Key      string
 	Project  string
 	Identity string
+	Deadline time.Time
 }
 
-// recordCoreCall records one core-issued call. Called by rowHeader for every row core sends.
-func recordCoreCall(callID, key, project, identity string) {
-	if callID == "" {
-		return
-	}
+// recordCoreCall records a call core makes, until forgetCoreCall ends it.
+func recordCoreCall(callID string, call hostCoreCall) {
 	hostAuthMu.Lock()
 	defer hostAuthMu.Unlock()
-	hostCoreCalls[callID] = hostCoreCall{Key: key, Project: project, Identity: identity}
+	hostCoreCalls[callID] = call
+}
+
+func forgetCoreCall(callID string) {
+	hostAuthMu.Lock()
+	defer hostAuthMu.Unlock()
+	delete(hostCoreCalls, callID)
 }
 
 // hostCoreCallByID returns the core-issued record for callID.
@@ -76,73 +81,24 @@ func hostCoreCallByID(callID string) (hostCoreCall, bool) {
 	return rec, ok
 }
 
-// recordProjectRoot records the directory a project digest was loaded from.
-func recordProjectRoot(project, dir string) {
-	if project == "" || dir == "" {
-		return
+// recordHostCaller records, before the plugin p can call core, what its document states: the keys it serves,
+// as the plugin names them, and the apis and secrets it may ask for (D-CAP-5, D-CAP-10, D-PROTO-12).
+func recordHostCaller(p servingPlugin) {
+	apis, provides := map[string]bool{}, map[string]bool{}
+	for _, word := range p.APIs {
+		apis[string(word)] = true
+	}
+	for _, key := range p.Provide {
+		provides[string(key)] = true
 	}
 	hostAuthMu.Lock()
 	defer hostAuthMu.Unlock()
-	hostProjectRoots[project] = dir
-}
-
-// hostProjectRoot returns the directory recorded for a project digest.
-func hostProjectRoot(project string) string {
-	hostAuthMu.RLock()
-	defer hostAuthMu.RUnlock()
-	return hostProjectRoots[project]
-}
-
-// recordPluginCandyAPIs records the api words a plugin candy lists under need: or use: for every
-// identity a request from that plugin can arrive under: the plugin name core uses for its
-// out-of-process socket and each provider key its in-proc calls carry (D-PROTO-12, D-ROLE-7).
-func recordPluginCandyAPIs(name string, candy spec.CandyReader) {
-	if candy == nil {
-		return
-	}
-	raw, ok := candy.(interface {
-		RawCandy() (spec.CandyModel, spec.CandyView)
-	})
-	if !ok {
-		return
-	}
-	model, _ := raw.RawCandy()
-	apis := map[string]bool{}
-	if model.Need != nil {
-		for word := range model.Need.Api {
-			apis[word] = true
-		}
-	}
-	if model.Use != nil {
-		for word := range model.Use.Api {
-			apis[word] = true
-		}
-	}
-	keys := []string{name}
-	caps := map[string]bool{}
-	for _, capability := range candy.GetPluginProviders() {
-		caps[capability] = true
-		class, word, parent, ok := splitCapability(capability)
-		if !ok {
-			continue
-		}
-		key := providerKey(class, word, parent)
-		keys = append(keys, key)
-		caps[key] = true
-	}
-	hostAuthMu.Lock()
-	defer hostAuthMu.Unlock()
-	for _, key := range keys {
-		if key != "" {
-			hostCallerAPIs[key] = apis
-			hostCallerCaps[key] = caps
-			hostCallerPlugins[key] = name
-		}
-	}
+	hostCallerAPIs[p.Key], hostCallerSecrets[p.Key] = apis, p.Secrets
+	hostCallerCaps[p.Key], hostCallerPlugins[p.Key] = provides, p.Key
 }
 
 // hostCallerListsAPI reports whether caller's plugin candy lists apiWord under need: or use:
-// (D-CAP-5). The lookup is populated by recordPluginCandyAPIs when a plugin candy is loaded.
+// (D-CAP-5). The lookup is populated by recordHostCaller when the plugin starts.
 func hostCallerListsAPI(caller, apiWord string) bool {
 	hostAuthMu.RLock()
 	defer hostAuthMu.RUnlock()
@@ -225,44 +181,11 @@ func hostNodeInCallProject(project, node string) bool {
 	return hostProjectNodes[project][node]
 }
 
-// projectNodeIdentities collects every top-level node identity of a materialized project —
-// boxes, candies, deploys, plugin-kind entities and each namespace's qualified nodes.
-func projectNodeIdentities(uf *spec.UnifiedFile) map[string]bool {
-	out := map[string]bool{}
-	seen := map[*spec.UnifiedFile]bool{}
-	var walk func(prefix string, u *spec.UnifiedFile)
-	walk = func(prefix string, u *spec.UnifiedFile) {
-		if u == nil || seen[u] {
-			return
-		}
-		seen[u] = true
-		for name := range u.Box {
-			out[prefix+name] = true
-		}
-		for name := range u.Candy {
-			out[prefix+name] = true
-		}
-		for name := range u.Deploy {
-			out[prefix+name] = true
-		}
-		for _, kind := range u.PluginKinds {
-			for name := range kind {
-				out[prefix+name] = true
-			}
-		}
-		for ns, child := range u.Namespaces {
-			walk(prefix+ns+".", child)
-		}
-	}
-	walk("", uf)
-	return out
-}
-
-// authorizeHostRow applies D-ROLE-7 to a plugin-originated request for row of key.
-func authorizeHostRow(caller, row, key string, headerJSON, payload []byte) error {
-	parts := strings.Split(key, ":")
-	if len(parts) < 2 || len(parts) > 3 || parts[1] == "" {
-		return fmt.Errorf("denied: key %q is not <role>:<word>[:<parent>] (D-ROLE-6)", key)
+// authorizeHostRow applies D-ROLE-7 to a request of a plugin for a row of key, and gives the call it is made for.
+func authorizeHostRow(caller, row, key string, headerJSON, payload []byte) (hostCoreCall, error) {
+	role, word, ok := strings.Cut(key, ":")
+	if !ok || word == "" || strings.Contains(word, ":") {
+		return hostCoreCall{}, callerror.Errorf("denied", "key %q is not <role>:<word> (D-ROLE-6)", key)
 	}
 	var h struct {
 		CallID  string `json:"call_id"`
@@ -271,38 +194,34 @@ func authorizeHostRow(caller, row, key string, headerJSON, payload []byte) error
 	_ = json.Unmarshal(headerJSON, &h)
 	rec, ok := hostCoreCallByID(h.CallID)
 	if !ok {
-		return fmt.Errorf("denied: call %q is not a core-issued call (D-PROTO-12)", h.CallID)
+		return hostCoreCall{}, callerror.Errorf("denied", "call %q is not a core-issued call (D-PROTO-12)", h.CallID)
 	}
 	if rec.Project == "" {
-		return fmt.Errorf("denied: call %q carries no project", h.CallID)
+		return hostCoreCall{}, callerror.Errorf("denied", "call %q carries no project", h.CallID)
 	}
 	if h.Project != "" && h.Project != rec.Project {
-		return fmt.Errorf("denied: call %q names project %q, core recorded %q", h.CallID, h.Project, rec.Project)
+		return hostCoreCall{}, callerror.Errorf("denied", "call %q names project %q, core recorded %q", h.CallID, h.Project, rec.Project)
 	}
 	if caller == "" || !hostCallerProvides(caller, rec.Key) {
-		return fmt.Errorf("denied: caller %q does not serve the call's key %s", caller, rec.Key)
-	}
-	role, word := parts[0], parts[1]
-	if len(parts) == 3 && role != string(ClassCommand) {
-		return fmt.Errorf("denied: key %q carries a parent outside the subcommand role", key)
+		return hostCoreCall{}, callerror.Errorf("denied", "caller %q does not serve the call's key %s", caller, rec.Key)
 	}
 	switch role {
 	case "host":
-		return fmt.Errorf("denied: host row %s is answered by the host service, not relayed", row)
+		return hostCoreCall{}, callerror.Errorf("denied", "host row %s is answered by the host service, not relayed", row)
 	case "api":
 		if hostCallerListsAPI(caller, word) {
-			return nil
+			return rec, nil
 		}
-		return fmt.Errorf("denied: caller %q does not list api:%s under need or use", caller, word)
+		return hostCoreCall{}, callerror.Errorf("denied", "caller %q does not list api:%s under need or use", caller, word)
 	case "kind":
 		var node spec.NodeInput
 		_ = json.Unmarshal(payload, &node)
 		if node.Identity != "" && hostNodeInCallProject(rec.Project, string(node.Identity)) {
-			return nil
+			return rec, nil
 		}
-		return fmt.Errorf("denied: %s is not a kind method of a node in the call's project", key)
+		return hostCoreCall{}, callerror.Errorf("denied", "%s is not a kind method of a node in the call's project", key)
 	}
-	return fmt.Errorf("denied: a plugin may not call %s", key)
+	return hostCoreCall{}, callerror.Errorf("denied", "a plugin may not call %s", key)
 }
 
 // hostExecAllowed authorizes a host `exec` request: the caller serves the venue's owning

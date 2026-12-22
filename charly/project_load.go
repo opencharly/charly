@@ -1,0 +1,363 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/opencharly/sdk/storekit"
+	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/spec"
+	"go.yaml.in/yaml/v4"
+)
+
+// loadedProject is a project and every project it reaches, parsed and linked. A node is known through the
+// whole load by its identity after the namespace that reaches its project.
+type loadedProject struct {
+	*projectRegistry
+	*projectLink
+	Digest spec.Digest // of every document and schema of the load, and of the revs of its plugins (D-LOAD-4)
+	revs   bool        // whether each of those plugins has a rev
+
+	ask     kindCall
+	refs    map[*linkedNode]spec.Ref
+	named   map[spec.Ref]*linkedNode
+	unknown []error // why no plugin serves the kind of a node
+
+	mu     sync.Mutex
+	values map[*linkedNode]func() (spec.Resolved, error)
+}
+
+// kindCall sends the method of a kind to the plugin that serves it, and reads its answer into out.
+type kindCall func(ctx context.Context, p servingPlugin, method, kind string, identity spec.Ref, in, out any) error
+
+// load parses and links the project r registers, with the `default:` of the local document as the least
+// specific step an author writes (D-DEF-3).
+func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, error) {
+	r, err := r.parsed()
+	if err != nil {
+		return nil, err
+	}
+	root := r.Scopes[0].Project
+	var step *yaml.Node
+	if root.Key != local {
+		if step, err = localDefault(local, root.kinds); err != nil {
+			return nil, err
+		}
+	}
+	l, err := r.link(step)
+	if err != nil {
+		return nil, err
+	}
+	p := &loadedProject{
+		projectRegistry: r, projectLink: l, ask: ask,
+		refs: map[*linkedNode]spec.Ref{}, named: map[spec.Ref]*linkedNode{},
+		values: map[*linkedNode]func() (spec.Resolved, error){},
+	}
+	scopes := map[*project]*projectScope{}
+	for _, s := range r.Scopes {
+		scopes[s.Project] = s
+	}
+	builtins := r.builtins()
+	for _, n := range l.all {
+		s := scopes[n.Project]
+		name := spec.Ref(strings.Join(append(namesOf(s.Namespace), n.Identity), "."))
+		if other := p.named[name]; other != nil {
+			return nil, fmt.Errorf("%s: %s has the name of the node at %s: bind one of the two repositories under `import:` by another name", n.at(), name, other.at())
+		}
+		p.refs[n], p.named[name] = name, n
+		if n.Plugin, err = resolveWord(s.Words, builtins, spec.Key("kind:"+n.Kind)); err != nil {
+			p.unknown = append(p.unknown, fmt.Errorf("%s: %s: kind %q %w", n.at(), p.refs[n], n.Kind, err))
+		}
+	}
+	p.Digest, p.revs = r.digest(step)
+	return p, nil
+}
+
+// localDefault is the `default:` of the local document, nil when the host has none.
+func localDefault(file string, kinds kindTable) (*yaml.Node, error) {
+	local, err := localProject(file)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range local.Files {
+		var document yaml.Node
+		if err := yaml.Unmarshal(f.Data, &document); err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+		if len(document.Content) == 0 {
+			continue
+		}
+		if step := field(document.Content[0], "default"); step != nil {
+			written := parsedDocument{File: file, Directives: map[string]*yaml.Node{"default": step}}
+			return step, written.judge(kinds)
+		}
+	}
+	return nil, nil
+}
+
+// digest names what a load is read from (D-LOAD-4): its documents and schemas, the revs of its plugin closure
+// and those of the built-in plugins its words use. It says whether each plugin has one: that of a working tree
+// has not.
+func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs bool) {
+	h := sha256.New()
+	add := func(parts ...string) {
+		for _, part := range parts {
+			fmt.Fprintf(h, "%d:%s", len(part), part)
+		}
+	}
+	plugins := map[string]bool{}
+	for _, p := range r.Reached {
+		plugins[p.Key] = true
+	}
+	for _, s := range r.Scopes {
+		add(s.Project.Key, string(s.Project.kinds.digest[:]))
+		for _, f := range s.Project.Files {
+			add(f.Name, string(f.Data))
+		}
+		for _, doc := range s.Project.Words {
+			for _, w := range doc.Words {
+				if p, err := resolveWord(s.Words, r.builtins(), spec.Key(w.Class+":"+string(w.Word))); err == nil {
+					plugins[p.Key] = true
+				}
+			}
+		}
+	}
+	add(slices.Sorted(maps.Keys(plugins))...)
+	if local != nil {
+		written, _ := yaml.Marshal(local)
+		add(string(written))
+	}
+	revs = !slices.ContainsFunc(slices.Collect(maps.Keys(plugins)), func(key string) bool { return !atRev.MatchString(key) })
+	return spec.Digest(fmt.Sprintf("sha256:%x", h.Sum(nil))), revs
+}
+
+// validate judges every node by its schema and has its kind judge it by the rules a schema cannot state,
+// and reports all they find together (DESIGN's heading "Validation"). What the kinds say of a load is kept in
+// store: they are asked again only when a document, a schema or the rev of a plugin is another (D-LOAD-4). A
+// load with a plugin of a working tree is not kept, for no rev says what that plugin is.
+func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) error {
+	errs := slices.Clone(p.unknown)
+	for _, s := range p.Scopes {
+		for _, doc := range s.Project.Docs {
+			errs = append(errs, doc.judge(s.Project.kinds))
+		}
+	}
+	judged := map[*linkedNode]bool{}
+	nodes := map[string]spec.KindNode{}
+	for _, n := range p.Order {
+		body, err := n.body()
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		nodes[string(p.refs[n])] = p.kindNode(n, body.Value)
+		if err := n.judge(); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		judged[n] = true
+	}
+	errs = append(errs, p.rules()...)
+	if !p.revs {
+		store = nil
+	}
+	var verdict *loadVerdict
+	if store != nil && errors.Join(errs...) == nil {
+		var err error
+		if verdict, err = recalled(store, p.Digest); err != nil {
+			return err
+		}
+	}
+	if verdict == nil {
+		said, err := p.askKinds(ctx, judged, nodes)
+		if err := errors.Join(append(errs, err)...); err != nil {
+			said.print()
+			return err
+		}
+		if verdict = &said; store != nil {
+			if err := record(store, p.Digest, said); err != nil {
+				return err
+			}
+		}
+	}
+	verdict.print()
+	return nil
+}
+
+func (v loadVerdict) print() {
+	for _, warning := range v.Warning {
+		fmt.Fprintln(os.Stderr, "warning:", warning)
+	}
+}
+
+// askKinds has the kind of every node judge it. A kind is asked about no node whose body, or that of a node it
+// references, the schema refuses; it is told of every other node all the same, since a rule over the load is
+// wrong about a node it does not know of.
+func (p *loadedProject) askKinds(ctx context.Context, judged map[*linkedNode]bool, nodes map[string]spec.KindNode) (loadVerdict, error) {
+	verdict := loadVerdict{Warning: []string{}}
+	var errs []error
+	stacks := map[string][]spec.Ref{}
+	for _, n := range p.Order {
+		if n.kind() == "box" {
+			stacks[string(p.refs[n])] = p.composes(n)
+		}
+	}
+	for _, n := range p.Order {
+		broken := slices.ContainsFunc(n.Refs, func(ref nodeReference) bool { return !judged[ref.To] })
+		if broken || !judged[n] || n.Plugin.Key == "" {
+			continue
+		}
+		own := nodes[string(p.refs[n])]
+		in := spec.ValidateInput{
+			Identity: p.refs[n], Body: own.Body, Reference: own.Reference, Repo_root: spec.Directory(n.Project.Dir),
+			Node: maps.Clone(nodes), Stack: stacks,
+		}
+		delete(in.Node, string(p.refs[n]))
+		var out spec.ValidateOutput
+		if err := p.ask(ctx, n.Plugin, opValidate, n.Kind, p.refs[n], in, &out); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %s: %w", n.at(), p.refs[n], err))
+			continue
+		}
+		for _, d := range out.Diagnostic {
+			said := fmt.Errorf("%s: %s: %s", n.at(), p.refs[n], callerror.DiagnosticText(d))
+			if d.Severity == "warning" {
+				verdict.Warning = append(verdict.Warning, said.Error())
+				continue
+			}
+			errs = append(errs, said)
+		}
+	}
+	return verdict, errors.Join(errs...)
+}
+
+// kindNode is a node as the rule of another one sees it: it names no directory, for a rule opens files of its
+// own node only (D-ROLE-8, D-PROTO-13).
+func (p *loadedProject) kindNode(n *linkedNode, body spec.Opaque) spec.KindNode {
+	references := map[string]spec.Ref{}
+	for _, ref := range n.Refs {
+		references[p.refersTo(ref)] = p.refs[ref.To]
+	}
+	return spec.KindNode{
+		Identity: spec.Ref(n.Identity), Kind: spec.Word(n.Kind), Body: body, Reference: references,
+		Image_registry: p.registryOf(n.Project),
+	}
+}
+
+// composes is the stack of a box less the box itself: the boxes it is from, the candies it requires and
+// those written inside it, each before what is installed on it (D-CANDY-2).
+func (p *loadedProject) composes(box *linkedNode) []spec.Ref {
+	refs := []spec.Ref{}
+	for _, n := range p.stacks[box] {
+		if n.linkedNode != box {
+			refs = append(refs, p.refs[n.linkedNode])
+		}
+	}
+	return refs
+}
+
+// refersTo is the key of a reference in the input of a kind: the reference as the node writes it, and the
+// identity of the node where it names a repository.
+func (p *loadedProject) refersTo(ref nodeReference) string {
+	if namesRepository(ref.Name) {
+		return string(p.refs[ref.To])
+	}
+	return ref.Name
+}
+
+// body is the body of a node as its kind receives it, its defaults applied, with its digest.
+func (n *linkedNode) body() (spec.Resolved, error) {
+	written, err := plain(n.Resolved)
+	if err != nil {
+		return spec.Resolved{}, fmt.Errorf("%s: %s: %w", n.at(), n.Identity, err)
+	}
+	value, _ := written.(map[string]any)
+	data, err := json.Marshal(value)
+	if err != nil {
+		return spec.Resolved{}, fmt.Errorf("%s: %s: %w", n.at(), n.Identity, err)
+	}
+	return spec.Resolved{Kind: spec.Word(n.Kind), Digest: spec.Digest(fmt.Sprintf("sha256:%x", sha256.Sum256(data))), Value: value}, nil
+}
+
+// plain is a written value as JSON has it. A date is the text its author wrote.
+func plain(n *yaml.Node) (any, error) {
+	n = resolved(n)
+	switch n.Kind {
+	case yaml.MappingNode:
+		out := map[string]any{}
+		for key, value := range entries(n) {
+			v, err := plain(value)
+			if err != nil {
+				return nil, err
+			}
+			out[key.Value] = v
+		}
+		return out, nil
+	case yaml.SequenceNode:
+		out := make([]any, len(n.Content))
+		for i, element := range n.Content {
+			var err error
+			if out[i], err = plain(element); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
+	}
+	if n.ShortTag() == "!!timestamp" {
+		return n.Value, nil
+	}
+	var v any
+	err := n.Decode(&v)
+	return v, err
+}
+
+// value is the resolved value of the node a reference of the load names: what its kind makes of its body and
+// of the resolved values it references (DESIGN's heading "Resolution"). Each node is resolved once.
+func (p *loadedProject) value(ctx context.Context, ref spec.Ref) (spec.Resolved, error) {
+	n := p.named[ref]
+	if n == nil {
+		known := slices.Collect(maps.Keys(p.named))
+		names := map[string]bool{}
+		for _, name := range known {
+			names[string(name)] = true
+		}
+		return spec.Resolved{}, fmt.Errorf("the project has no node %q%s", ref, nearest(string(ref), names))
+	}
+	return p.resolveNode(ctx, n)
+}
+
+func (p *loadedProject) resolveNode(ctx context.Context, n *linkedNode) (spec.Resolved, error) {
+	p.mu.Lock()
+	value := p.values[n]
+	if value == nil {
+		value = sync.OnceValues(func() (spec.Resolved, error) { return p.askValue(ctx, n) })
+		p.values[n] = value
+	}
+	p.mu.Unlock()
+	return value()
+}
+
+func (p *loadedProject) askValue(ctx context.Context, n *linkedNode) (spec.Resolved, error) {
+	body, err := n.body()
+	if err != nil {
+		return spec.Resolved{}, err
+	}
+	in := spec.NodeInput{Identity: p.refs[n], Body: body.Value, Reference: map[string]spec.Resolved{}}
+	for _, ref := range n.Refs {
+		if in.Reference[p.refersTo(ref)], err = p.resolveNode(ctx, ref.To); err != nil {
+			return spec.Resolved{}, err
+		}
+	}
+	var out spec.ResolveOutput
+	if err := p.ask(ctx, n.Plugin, opResolve, n.Kind, p.refs[n], in, &out); err != nil {
+		return spec.Resolved{}, fmt.Errorf("%s: %s: %w", n.at(), p.refs[n], err)
+	}
+	return spec.Resolved{Kind: spec.Word(n.Kind), Digest: out.Digest, Value: out.Value}, nil
+}

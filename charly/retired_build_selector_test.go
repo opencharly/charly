@@ -1,22 +1,7 @@
 package main
 
-// retired_build_selector_test.go — the retired BUILDER SELECTOR (opencharly/charly#1087).
-//
-// `CHARLY_BUILD_ENGINE` is not part of the contract: the image builder is BuildKit, so
-// `EngineConfig.Build`, the resolved runtime's build-engine field and the `CHARLY_BUILD_ENGINE`
-// key are absent from `spec/hostenv`, and a leftover `engine.build` is inert
-// (spec/hostenv/retired_build_selector_test.go pins that). The variable changes nothing on its own.
-//
-// The Go-level arms pin the CONTRACT. This file pins the SURFACE: the retired knob's NAME
-// must not survive in this repo's own example/config surfaces, where a user copies it into
-// `~/.config/charly/.env` and expects it to do something. `.env.example` is hand-maintained
-// — nothing rewrites it when a knob dies — and the line DID survive a green gate, which is
-// this file's reason to exist.
-//
-// The arm is CLAIM-KEYED (the retired name itself), not keyword-shaped: a comment, an
-// example line and a config key are the same finding, because a user reads all three the
-// same way. The name may survive only in the files that NARRATE the retirement; history is
-// `git log`, not a tracked file. Everywhere else it is a finding.
+// retired_build_selector_test.go — `CHARLY_BUILD_ENGINE` is no setting: BuildKit is the image builder. Setting it
+// changes nothing, so no file of this repository may offer or name it, beside the two tests that say so.
 //
 // The sweep reads the repo's TRACKED files, and it derives that set from the INDEX.
 // The modes that are EXEMPT from that set live in ONE committed file —
@@ -202,7 +187,7 @@ func TestEnvExampleOffersOnlyLiveKnobs(t *testing.T) {
 	}
 	text := string(data)
 	if !strings.Contains(text, "CHARLY_RUN_ENGINE") {
-		t.Errorf("%s no longer offers CHARLY_RUN_ENGINE — the run engine is still live, so the example must keep it", example)
+		t.Errorf("%s does not offer CHARLY_RUN_ENGINE, which selects the run engine", example)
 	}
 	if strings.Contains(text, retiredBuildEngineName) {
 		t.Errorf("%s still offers the retired knob %q", example, retiredBuildEngineName)

@@ -1,0 +1,302 @@
+package main
+
+import (
+	"maps"
+	"slices"
+	"strings"
+
+	"cuelang.org/go/cue"
+	"github.com/opencharly/spec/spec"
+	"go.yaml.in/yaml/v4"
+)
+
+// withDefaults is the body of a node with every default applied, once, before any plugin sees the node
+// (the heading "Defaults", D-DEF-3). It reads what a field is from the composed schema and names no kind,
+// verb or capability word. Each value keeps the document node it was written as, so its line and the
+// scope of a reference in it stay known.
+func (l *projectLink) withDefaults(n *linkedNode) *yaml.Node {
+	out := &yaml.Node{Kind: yaml.MappingNode, Line: n.Body.Line}
+	forms := n.forms()
+	for _, step := range append(l.defaultSteps(n), schemaDefault(forms)) {
+		for key, value := range entries(step) {
+			if len(fieldsOf(forms, key.Value)) > 0 {
+				out = mergeValue(out, mapping(key, value), forms)
+			}
+		}
+	}
+	return l.expand(n, out, forms)
+}
+
+// defaultSteps are the steps of the chain, most specific first. A command's flags come before them, and
+// the schema's own default after.
+func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
+	steps := []*yaml.Node{n.Body}
+	if !n.deployment() {
+		return steps
+	}
+	add := func(step *yaml.Node) {
+		if step != nil && step.Kind == yaml.MappingNode {
+			steps = append(steps, step)
+		}
+	}
+	for in := n; in.Parent != nil; in = in.Parent {
+		if !in.IsBeside {
+			for at := in.Parent; at != nil; at = at.Origin {
+				add(field(at.Body, "default"))
+			}
+		}
+	}
+	for source := n.Origin; source != nil; source = source.Origin {
+		add(shared(source.Body))
+	}
+	for _, candy := range slices.Backward(l.stacks[n]) {
+		add(field(candy.Body, "default"))
+	}
+	for _, step := range l.documentDefaults(n.Project) {
+		add(step)
+	}
+	return steps
+}
+
+// documentDefaults are the `default:` of the local document and that of a project, most specific first.
+func (l *projectLink) documentDefaults(p *project) []*yaml.Node {
+	steps := []*yaml.Node{l.local}
+	for _, doc := range p.Docs {
+		if at := doc.Directives["default"]; at != nil {
+			steps = append(steps, resolved(at))
+		}
+	}
+	return steps
+}
+
+// registryOf is where a project publishes its boxes: the effective `image_registry` of its document, empty
+// when there is none (D-CANDY-10).
+func (l *projectLink) registryOf(p *project) spec.ImageRegistry {
+	for _, step := range l.documentDefaults(p) {
+		if at := field(step, "image_registry"); at != nil {
+			return spec.ImageRegistry(at.Value)
+		}
+	}
+	return ""
+}
+
+// shared is what an instance takes from the body of its source: all but the values bound to the source's
+// own identity, a pinned published port and the place of an implicit volume (D-DEP-9).
+func shared(body *yaml.Node) *yaml.Node {
+	out := &yaml.Node{Kind: yaml.MappingNode, Line: body.Line}
+	for key, value := range entries(body) {
+		value = resolved(value)
+		if (key.Value == "publish" || key.Value == "mount") && value.Kind == yaml.MappingNode {
+			kept := &yaml.Node{Kind: yaml.MappingNode, Line: value.Line}
+			for name, entry := range entries(value) {
+				entry = resolved(entry)
+				port, volume := field(entry, "port"), field(entry, "name")
+				entry = without(entry, func(at string) bool {
+					return at == "port" && port.Tag == "!!int" || at == "host" && volume == nil
+				})
+				kept.Content = append(kept.Content, name, entry)
+			}
+			value = kept
+		}
+		out.Content = append(out.Content, key, value)
+	}
+	return out
+}
+
+// without is a mapping less the keys drop names.
+func without(n *yaml.Node, drop func(key string) bool) *yaml.Node {
+	if n.Kind != yaml.MappingNode {
+		return n
+	}
+	out := &yaml.Node{Kind: yaml.MappingNode, Line: n.Line}
+	for key, value := range entries(n) {
+		if !drop(key.Value) {
+			out.Content = append(out.Content, key, value)
+		}
+	}
+	return out
+}
+
+// mergeValue gives more, which is the more specific, what less has and more does not: a map per key, a list of
+// named entries per name, any other value not at all. A null in more stays, because it clears (D-DEF-5).
+func mergeValue(more, less *yaml.Node, forms []cue.Value) *yaml.Node {
+	more, less = resolved(more), resolved(less)
+	switch {
+	case more.Kind == yaml.MappingNode && less.Kind == yaml.MappingNode:
+		out := &yaml.Node{Kind: yaml.MappingNode, Line: more.Line, Content: slices.Clone(more.Content)}
+		for key, value := range entries(less) {
+			at := 0
+			for at < len(more.Content) && more.Content[at].Value != key.Value {
+				at += 2
+			}
+			if at == len(more.Content) {
+				out.Content = append(out.Content, key, value)
+				continue
+			}
+			out.Content[at+1] = mergeValue(more.Content[at+1], value, shapesOf(fieldsOf(forms, key.Value)))
+		}
+		if !oneForm(forms, out) {
+			return more
+		}
+		return out
+	case more.Kind == yaml.SequenceNode && less.Kind == yaml.SequenceNode:
+		var elements []cue.Value
+		for _, form := range forms {
+			if element := form.LookupPath(cue.MakePath(cue.AnyIndex)); element.Exists() {
+				elements = append(elements, shapesOf([]cue.Value{element})...)
+			}
+		}
+		if !slices.ContainsFunc(elements, func(e cue.Value) bool { return e.LookupPath(cue.MakePath(cue.Str("name").Required())).Exists() }) {
+			return more
+		}
+		out := &yaml.Node{Kind: yaml.SequenceNode, Line: more.Line, Content: slices.Clone(more.Content)}
+		for _, theirs := range less.Content {
+			name := field(theirs, "name")
+			at := slices.IndexFunc(more.Content, func(ours *yaml.Node) bool {
+				n := field(ours, "name")
+				return n != nil && name != nil && n.Value == name.Value
+			})
+			if at < 0 {
+				out.Content = append(out.Content, theirs)
+			} else {
+				out.Content[at] = mergeValue(more.Content[at], theirs, elements)
+			}
+		}
+		return out
+	}
+	return more
+}
+
+// oneForm says whether one of the shapes of a value has every field of n: two alternatives of a value are
+// never merged into one another, and a value the schema gives no shape is replaced whole.
+func oneForm(forms []cue.Value, n *yaml.Node) bool {
+	return slices.ContainsFunc(forms, func(form cue.Value) bool {
+		for key := range entries(n) {
+			if len(fieldsOf([]cue.Value{form}, key.Value)) == 0 {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// expand applies the entry default of every map of named entries, and takes out what a null clears. An
+// entry default reaches each entry of its map, and, where the schema marks the map as covering a
+// declaration, each declared name the map does not write (D-DEF-4, D-DEF-5, D-DEF-6).
+func (l *projectLink) expand(n *linkedNode, body *yaml.Node, forms []cue.Value) *yaml.Node {
+	out := &yaml.Node{Kind: yaml.MappingNode, Line: body.Line}
+	for key, value := range entries(body) {
+		value = resolved(value)
+		fields := fieldsOf(forms, key.Value)
+		shapes := shapesOf(fields)
+		if value.Tag == "!!null" {
+			if namesEntries(shapes) {
+				// An absent map would take the schema's default again.
+				out.Content = append(out.Content, key, &yaml.Node{Kind: yaml.MappingNode, Line: value.Line})
+			}
+			continue
+		}
+		if value.Kind == yaml.MappingNode {
+			if entry := field(value, "default"); entry != nil && namesEntries(shapes) {
+				value = l.eachEntry(n, value, entry, shapes, covers(fields))
+			}
+			value = l.expand(n, value, shapes)
+		}
+		out.Content = append(out.Content, key, value)
+	}
+	return out
+}
+
+func (l *projectLink) eachEntry(n *linkedNode, value, entry *yaml.Node, shapes []cue.Value, covered []string) *yaml.Node {
+	out := &yaml.Node{Kind: yaml.MappingNode, Line: value.Line}
+	written := map[string]bool{}
+	for name, own := range entries(value) {
+		if written[name.Value] = true; name.Value != "default" {
+			out.Content = append(out.Content, name, mergeValue(own, entry, shapesOf(fieldsOf(shapes, name.Value))))
+		}
+	}
+	for _, name := range l.declared(n, covered) {
+		if !written[name.Value] && entry.Tag != "!!null" {
+			written[name.Value] = true
+			out.Content = append(out.Content, name, entry)
+		}
+	}
+	return out
+}
+
+// declared are the names the stack of a deployment declares for what a map covers, in stack order.
+func (l *projectLink) declared(n *linkedNode, path []string) []*yaml.Node {
+	if len(path) == 0 {
+		return nil
+	}
+	var names []*yaml.Node
+	for _, candy := range l.stacks[n] {
+		at := candy.Body
+		for _, step := range path {
+			if at = field(at, step); at == nil {
+				break
+			}
+		}
+		if at != nil {
+			for name := range entries(at) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names
+}
+
+// covers is where the declarations stand that the @covers marking of a field names (S9): `provide=<type>`
+// the provides of that capability type, `declare=<field>` the entries of that field.
+func covers(fields []cue.Value) []string {
+	for _, field := range fields {
+		if a := field.Attribute("covers"); a.Err() == nil {
+			kind, name, _ := strings.Cut(a.Contents(), "=")
+			if kind == "declare" {
+				return []string{name}
+			}
+			return []string{kind, name}
+		}
+	}
+	return nil
+}
+
+// namesEntries says whether a value is a map of named entries: one of its shapes takes any name and has no
+// field `default` of its own.
+func namesEntries(shapes []cue.Value) bool {
+	return slices.ContainsFunc(shapes, func(shape cue.Value) bool {
+		declared, err := declaredFields(shape)
+		_, own := declared["default"]
+		return err == nil && !own && len(fieldsOf([]cue.Value{shape}, "default")) > 0
+	})
+}
+
+// schemaDefault is the last step of the chain, the schema's own defaults: those of the maps that cover a
+// declaration, which hold an entry default. Every other one is a value the schema fills in itself.
+func schemaDefault(forms []cue.Value) *yaml.Node {
+	out := &yaml.Node{Kind: yaml.MappingNode}
+	for _, form := range forms {
+		fields, err := declaredFields(form)
+		if err != nil {
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(fields)) {
+			value := fields[name]
+			if field(out, name) != nil || covers([]cue.Value{value}) == nil {
+				continue
+			}
+			var entry map[string]map[string]any
+			if d, ok := value.Default(); ok && d.Decode(&entry) == nil && len(entry) > 0 {
+				var n yaml.Node
+				if n.Encode(entry) == nil {
+					out.Content = append(out.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: name}, &n)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func mapping(key, value *yaml.Node) *yaml.Node {
+	return &yaml.Node{Kind: yaml.MappingNode, Line: key.Line, Content: []*yaml.Node{key, value}}
+}

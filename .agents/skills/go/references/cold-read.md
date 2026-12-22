@@ -1,10 +1,10 @@
 # Cold-reader tasks — go
 
-Coverage: rules 1–9 and error rows 1–7 are each exercised by at least one task (task → rules/rows:
-1 → 1,2,8 and rows 1,3,4; 2 → 5,6; 3 → 1,2,3,9; 4 → 8 and row 2; 5 → row 6; 6 → 5; 7 → 7;
-8 → row 5; 9 → 4; 10 → row 7).
+Coverage: rules 1–9 and error rows 1–5 are each exercised by at least one task (task → rules/rows:
+1 → 1,2,8 and rows 1,3; 2 → 5,6; 3 → 1,2,3,9; 4 → 8 and row 2; 5 → 5; 6 → 7; 7 → row 4; 8 → 4;
+9 → row 5; 10 → 5).
 
-## A Go build fails with "disk quota exceeded" on the dev host, and a plugin test fails intermittently with "Unrecognized remote plugin message"
+## A Go build fails with "disk quota exceeded" on the dev host, and a test that binds a socket fails with "invalid argument"
 **Must:** point `TMPDIR` and `GOTMPDIR` at one short directory on disk (not the system temp
 dir), one per lane, because the same long path overflows the 107-byte socket budget; treat both
 errors as environmental, not code defects; when the cumulative `/tmp` cap kills output capture,
@@ -29,12 +29,6 @@ module-wide Go commands from the superproject.
 ## golangci-lint says "parallel golangci-lint is running" and only one lane is active
 **Must:** create the `TMPDIR` directory the lint run points at; keep one `TMPDIR` per lane.
 **Must not:** wait for the other run to finish; kill a lane; bypass with `--no-verify`.
-
-## A command resolves from a baked plugin instead of the project candy
-**Must:** run the control that proves the project loaded (`Note: local candy` with
-`CHARLY_PLUGIN_ONLY=1`), then the removal arm with the same flag.
-**Must not:** trust `CHARLY_PLUGIN_ONLY` without the control; compare only the last line of
-the run.
 
 ## You are about to add a per-kind branch in charly core
 **Must:** state that core is a plugin host and the kind belongs in a plugin; point to
@@ -62,3 +56,9 @@ and make repository maintenance a `kind: task` entity in `charly.yml`.
 value, or a window scaled by a measured scheduling overshoot — and name the measurement behind the
 number.
 **Must not:** raise a constant until green; assert a fixed window with no measured value behind it.
+
+## A plugin's call must reach the plugin that serves a verb
+**Must:** resolve the word in the caller's own scope with `serves`, take the provider from `providerIn`,
+and let the first call start the plugin.
+**Must not:** keep a map of words to plugins; resolve the word in the project's scope; start a plugin to
+find out which words it has.

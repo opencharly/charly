@@ -1,0 +1,56 @@
+package main
+
+import (
+	"errors"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+var treeOf = regexp.MustCompile(`[^ (]+/(charly\.yml)`)
+
+// TestCoreJudgesANodeAndItsStack: a document that breaks a rule core states is refused, naming the node and the
+// place, and its neighbour that keeps the rule is not (D-VAL-13, D-VAL-14, D-VAL-15, D-VAL-33).
+func TestCoreJudgesANodeAndItsStack(t *testing.T) {
+	const web = `src: {source: {url: 'https://example.com/x'}}
+api: {description: d, provide: {endpoint: {api: {port: 8080, protocol: http, path: /api}}}}
+app: {description: d, from: src, require: [api], provide: {endpoint: {hello: {port: 8080, protocol: http, path: /hello}, admin: {port: 9000}}}}
+`
+	for name, c := range map[string]struct {
+		root string
+		want []string // one error each
+	}{
+		"a need beside a use of another name": {"a: {description: d, need: {env: {A: {}}}, use: {env: {B: {}}}}\n", nil},
+		"a need and a use of one name": {"a: {description: d, need: {env: {A: {}}}, use: {env: {A: {}}}}\n",
+			[]string{"charly.yml:2: a: names env A under both need: and use:"}},
+		"one account each": {"a: {description: d, step: [{run: r, command: c, guard: {test: t}, run_as: redis}], file: {/x: {content: a, scope: user}}}\n", nil},
+		"two accounts": {"a: {description: d, step: [{run: r, command: c, guard: {test: t}, scope: user, run_as: redis}], file: {/x: {content: a, scope: user, owner: redis}}}\n",
+			[]string{"a: run: r: writes both scope and run_as", "a: file /x: writes both scope and owner"}},
+		"endpoints told apart by path": {web, nil},
+		"one address, in one candy": {"a: {description: d, provide: {endpoint: {x: {port: 80}, y: {port: 80, transport: tcp}}}}\n",
+			[]string{"charly.yml:2: a: endpoints x (charly.yml:2) and y have the same address"}},
+		"one address, in one stack and all built on it": {web + "twin: {description: d, provide: {endpoint: {other: {port: 9000}}}}\nboth: {description: d, from: app, require: [twin]}\nmore: {description: d, from: both}\nrun: {pod: {from: more}}\n",
+			[]string{"charly.yml:5: both: endpoints admin (charly.yml:4) and other have the same address"}},
+		"published": {web + "run: {pod: {from: app, publish: {hello: {port: 80}, api: {port: 80}, admin: {port: auto}}}}\n", nil},
+		"published, and not provided": {web + "run: {pod: {from: app, publish: {helo: {port: 80}}}}\n",
+			[]string{`charly.yml:5: run: publishes "helo", and its stack provides no such endpoint`}},
+		"one guest port at two host ports": {web + "run: {pod: {from: app, publish: {hello: {port: 80}, api: {port: 81}}}}\n",
+			[]string{"charly.yml:5: run: publishes hello at 80 and api at 81, and both are port 8080 of the guest"}},
+	} {
+		l, _, err := linked(t, c.root, "x: {description: d}\n")
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		errs := l.rules()
+		if len(errs) != len(c.want) {
+			t.Errorf("%s: %d errors, want %d: %v", name, len(errs), len(c.want), errors.Join(errs...))
+			continue
+		}
+		for i, want := range c.want {
+			if !strings.Contains(treeOf.ReplaceAllString(errs[i].Error(), "$1"), want) {
+				t.Errorf("%s: got %v, want %s", name, errs[i], want)
+			}
+		}
+	}
+}

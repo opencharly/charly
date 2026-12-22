@@ -14,27 +14,11 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// refs_sweep_test.go — the candy-cutover ref sweep, THE gate for the ref-advance
-// PRs (bare candy names → @github.com/opencharly/<kind>-<name>:v<tag> pins).
+// refs_sweep_test.go — the repository references of this tree.
 //
-// Why this test exists (RCA 2026-08-25): the batch-2.3-2.6 PR body claimed "the
-// resolver test exercised the changed refs at the pinned tags" — FALSE. The only
-// resolution test in the suite, TestCandySourceDirs_OverrideAnchorsRemoteApk,
-// scans box/cachyos ONLY; its remote-ref closure reaches a couple of batch-2.2
-// candies and NONE of the batch-2.3-2.6 refs, and a fresh-cache full-suite run
-// downloads ZERO remote repos. There was NO automated gate asserting that every
-// @github.com/opencharly/... pin in the tree resolves at its pinned tag, nor
-// that no bare candy-list name survives for a moved candy. The missed
-// `- container-nesting` bare ref (validator finding 1) is exactly the class
-// this sweep exists to catch.
-//
-// The rule (ONE canonical sweep, no external table): a candy is "moved" iff a
-// KIND-PREFIXED standalone pin @github.com/opencharly/<kind>-<name> exists
-// anywhere in the tree. Once moved, every require:/candy: list ref to that
-// candy MUST be the @github pin — a bare `- <name>` is a cutover defect (R5
-// same-commit sweep). In-repo refs of the form
-// @github.com/opencharly/charly/candy/<name> (the check-* test-harness
-// fixtures) are NOT moved-candy pins and stay bare by design.
+// A candy has its own repository when a pin `@github.com/opencharly/<kind>-<name>` stands anywhere in the
+// tree. Every `require:` and `candy:` entry then names it by that pin, and every pin resolves at its tag. A
+// `check-*` candy is a fixture of this repository and is named bare.
 
 var (
 	// remoteRefRe matches @github.com/opencharly/<path>:v<calver> pins.
@@ -54,8 +38,7 @@ var (
 // indented lines under a `key: |` / `key: >`) with empty lines, so the raw-text
 // sweep never flags a bare candy-list name that lives inside embedded
 // documentation — a candy's `content:` skill block, whose fenced markdown
-// example legitimately lists candy names. The rule (R4a): when a scanner
-// false-positives on documentation, fix the SCANNER, not the docs. A live
+// example legitimately lists candy names. A live
 // `require:`/`candy:` list is never a block-scalar body, so nothing that the
 // sweep is meant to catch is hidden.
 func stripBlockScalarBodies(text string) string {
@@ -90,7 +73,7 @@ func indentOf(s string) int {
 // collectRefs walks every charly.yml under the repo root (candy/**, box/**,
 // box/*/box/** and the root manifest) and returns:
 //   - movedBare: bare `- <name>` candy-list items whose candy has a standalone
-//     kind-prefixed pin elsewhere in the tree (cutover sweep defects), and
+//     kind-prefixed pin elsewhere in the tree, and
 //   - pins: every remote @github.com/opencharly/... ref with its repo+version.
 func collectRefs(repoRoot string) (movedBare []string, pins []string) {
 	var ymls []string
@@ -119,7 +102,7 @@ func collectRefs(repoRoot string) (movedBare []string, pins []string) {
 	// Pass 2: walk require:/candy: lists; flag bare items for moved candies,
 	// collect every remote pin. Block-scalar bodies are dropped first so a bare
 	// name inside embedded documentation (a skill's fenced markdown example) is
-	// never a false positive — the R4a rule: fix the scanner, not the docs.
+	// never a false positive.
 	for _, f := range ymls {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -153,12 +136,8 @@ func collectRefs(repoRoot string) (movedBare []string, pins []string) {
 	return movedBare, pins
 }
 
-// TestCandyCutoverSweep_NoBareMovedRefs asserts the R5 same-commit sweep: no bare
-// candy-list name survives for any candy that has moved to a standalone repo.
-// FAILS on the missed-sweep class (the `- container-nesting` defect) — the
-// exact gap the batch-2.3-2.6 validator blocked on. Requires only the tree;
-// no network.
-func TestCandyCutoverSweep_NoBareMovedRefs(t *testing.T) {
+// TestNoBareNameOfACandyWithARepository needs only the tree, no network.
+func TestNoBareNameOfACandyWithARepository(t *testing.T) {
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -166,19 +145,15 @@ func TestCandyCutoverSweep_NoBareMovedRefs(t *testing.T) {
 	repoRoot := filepath.Dir(wd)
 	movedBare, _ := collectRefs(repoRoot)
 	if len(movedBare) > 0 {
-		t.Fatalf("bare refs to moved candies survive the cutover sweep (R5):\n  %s",
+		t.Fatalf("a candy with its own repository is named bare:\n  %s",
 			strings.Join(movedBare, "\n  "))
 	}
 	t.Logf("sweep: zero bare refs to moved candies across %s", repoRoot)
 }
 
-// TestCandyCutoverSweep_AllRemotePinsResolve asserts every @github.com/opencharly/...
-// pin in the tree resolves at its pinned tag via the Core Read stage's canonical
-// fetch (coreEnsureRepoDownloaded → loaderkit.EnsureRepoDownloaded), the same path
-// runtime resolution uses. FAILS on any dangling pin — the double-v-tag bug class.
-// The repo cache makes repeat runs fast; a cold cache downloads each unique
-// repo+tag once.
-func TestCandyCutoverSweep_AllRemotePinsResolve(t *testing.T) {
+// TestEveryPinOfTheTreeResolves fetches each pin the way a load does. A cold cache downloads each repository
+// at each tag once.
+func TestEveryPinOfTheTreeResolves(t *testing.T) {
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -186,18 +161,14 @@ func TestCandyCutoverSweep_AllRemotePinsResolve(t *testing.T) {
 	repoRoot := filepath.Dir(wd)
 	_, pins := collectRefs(repoRoot)
 	if len(pins) == 0 {
-		t.Skip("no remote pins in tree — cutover not started")
+		t.Skip("no remote pins in this tree")
 	}
 
 	unique := map[string]bool{}
 	var failures []string
 
-	// Deduplicate FIRST, then resolve concurrently. Each miss is one network round trip,
-	// and the cutover left 226 unique pins: resolving them one after another cost ~7
-	// minutes of the package's 10-minute default timeout on a cold CI cache, so the
-	// package ran with no headroom and ANY test added to it tipped the whole package over.
-	// A warm cache hides this completely (0.04s locally), which is why it surfaced as an
-	// unrelated PR's CI failure rather than as this test's.
+	// Each miss is a network round trip, and the tree has hundreds of pins: each is resolved once, and
+	// several at a time, so a cold cache stays well inside the time go test allows the package.
 	type job struct{ pin, repo, version string }
 	var jobs []job
 	for _, pin := range pins {
@@ -214,7 +185,7 @@ func TestCandyCutoverSweep_AllRemotePinsResolve(t *testing.T) {
 		jobs = append(jobs, job{pin: pin, repo: parsed.RepoPath, version: parsed.Version})
 	}
 
-	// Bounded: the point is to overlap network latency, not to open 226 sockets at a
+	// Bounded: the point is to overlap network latency, not to open hundreds of sockets at a
 	// remote we do not own.
 	const workers = 12
 	var (
@@ -251,15 +222,9 @@ func TestCandyCutoverSweep_AllRemotePinsResolve(t *testing.T) {
 	t.Logf("all %d unique remote pins resolved at their pinned tags (cold-cache downloads shown above)", len(unique))
 }
 
-// TestCandyCutoverSweep_NoCharlyCandyRefs asserts the cutover end-state: no
-// require:/candy: list in CHARLY'S OWN tree (root charly.yml + candy/**) may
-// reference a candy via the OLD in-repo @github.com/opencharly/charly/candy/<name>
-// form EXCEPT the check-* test fixtures, which are charly's own R10 bed candies
-// composed as LOCAL members (deploy add rejects remote primary candy refs — the
-// named gap). A non-check-* charly/candy ref is a stale pre-cutover pin. The
-// box/* trees are SUBMODULE repos with their own cutover timelines and are
-// deliberately excluded.
-func TestCandyCutoverSweep_NoCharlyCandyRefs(t *testing.T) {
+// TestNoPinNamesACandyOfThisRepository — only a `check-*` fixture stands in this repository. The `box/*` trees
+// are repositories of their own and are not read.
+func TestNoPinNamesACandyOfThisRepository(t *testing.T) {
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -279,7 +244,7 @@ func TestCandyCutoverSweep_NoCharlyCandyRefs(t *testing.T) {
 		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
 			name := m[1]
 			if strings.HasPrefix(name, "check-") {
-				continue // check-* R10 bed fixtures stay in-repo (deploy-add gap)
+				continue
 			}
 			stale = append(stale, fmt.Sprintf("%s: %s", f, m[0]))
 		}
@@ -291,12 +256,8 @@ func TestCandyCutoverSweep_NoCharlyCandyRefs(t *testing.T) {
 	t.Logf("no stale in-repo charly/candy pins outside the check-* fixtures")
 }
 
-// TestCandyCutoverSweep_BoxLessSkips mirrors the box/cachyos test's graceful
-// box-less checkout handling: the resolve sweep may run against a tree whose
-// box/* submodules are gitlink placeholders (empty dirs). The walker already
-// tolerates unreadable files; this test just proves the walker terminates on a
-// minimal tree (a smoke of collectRefs's error tolerance).
-func TestCandyCutoverSweep_WalkerToleratesBoxLess(t *testing.T) {
+// TestTheSweepReadsATreeWithoutItsBoxes — a `box/*` submodule may be an empty directory.
+func TestTheSweepReadsATreeWithoutItsBoxes(t *testing.T) {
 	repoRoot := t.TempDir()
 	// The fixture IS the precondition: a write that silently failed would make the
 	// walker terminate on an empty tree and pass for the wrong reason.

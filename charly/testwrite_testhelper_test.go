@@ -1,17 +1,7 @@
 package main
 
-// testwrite_testhelper_test.go — shared test-file-writing helpers for package main.
-//
-// `mustWrite` lives here rather than beside any stamp code — there is no content-stamp sidecar to
-// sit next to (the store cutover, charly#896), and it is not a stamp concern anyway — it is
-// the one write-with-assertion helper several unrelated test files reach for (refs_sweep_test.go
-// among them), so deleting the file that happened to carry it left a package that did not compile.
-// It lives here now, on its own, so no future file's deletion can take it down with it.
-//
-// Its contract is unchanged: a test fixture write that FAILS SILENTLY is worse than a failing test
-// (refs_sweep_test.go's own comment names the failure mode: a write that silently failed would make
-// the walker terminate on an empty tree and pass for the wrong reason), so every fixture write goes
-// through this and a write error is fatal.
+// mustWrite writes a fixture. A write that failed silently would let a test pass on an empty tree, so an error is
+// fatal.
 
 import (
 	"os"

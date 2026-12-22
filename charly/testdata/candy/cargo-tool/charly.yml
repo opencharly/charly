@@ -1,4 +1,0 @@
-cargo-tool:
-    description: |-
-        Test fixture layer — Cargo.toml + src/ trigger cargo builder detection
-        Test fixture layer — Cargo.toml + src/ trigger cargo builder detection

@@ -12,11 +12,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 	"sync"
 
+	"github.com/opencharly/spec/callerror"
 	specexec "github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/shellquote"
@@ -60,10 +60,10 @@ func (v *Venues) Resolve(identity string, allowed func(owner string) bool) (spec
 	b, ok := v.byName[identity]
 	v.mu.RUnlock()
 	if !ok || b.ex == nil {
-		return nil, fmt.Errorf("hostsvc: no venue registered for identity %q", identity)
+		return nil, callerror.Errorf("not_found", "no venue is registered for identity %q", identity)
 	}
 	if allowed == nil || !allowed(b.owner) {
-		return nil, fmt.Errorf("hostsvc: the caller may not exec the venue %q (D-PROTO-12)", identity)
+		return nil, callerror.Errorf("denied", "the caller may not exec the venue %q (D-PROTO-12)", identity)
 	}
 	return b.ex, nil
 }
@@ -84,6 +84,8 @@ type Server struct {
 	// ScopeFor derives the state scope of the calling socket/plugin from the request's wire
 	// call header (D-PROTO-12); a nil callback denies.
 	ScopeFor func(ctx context.Context, headerJSON []byte) *statestore.Scope
+	// OnSecret answers the `secret` store of `get` (D-SEC-1); a nil callback answers it `unavailable`.
+	OnSecret func(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error)
 	// Relay forwards a row the host does not serve itself to the key's owner (relay.go); core
 	// implements it over its registry and the D-ROLE-7 permission checks.
 	Relay Relay
@@ -148,20 +150,22 @@ func execScript(command []string) string {
 // the host resolves the venue by identity, runs the command and streams chunk frames and one exit
 // frame. Stdin chunks the plugin sends are drained (the venue executors run non-interactive
 // scripts; stdin is consumed by the caller before the script starts when it is small).
-func (s *Server) Exec(stream pb.Charly_ExecServer) error {
+func (s *Server) Exec(stream pb.Charly_ExecServer) error { return callerror.Answer(s.exec(stream)) }
+
+func (s *Server) exec(stream pb.Charly_ExecServer) error {
 	first, err := stream.Recv()
 	if errors.Is(err, io.EOF) {
-		return errors.New("hostsvc: exec stream ended before its input frame")
+		return callerror.Errorf("invalid", "the exec stream ended before its input frame")
 	}
 	if err != nil {
 		return err
 	}
 	var in execInput
 	if err := json.Unmarshal(first.GetInputJson(), &in); err != nil {
-		return fmt.Errorf("hostsvc: decode exec input: %w", err)
+		return callerror.Errorf("invalid", "exec: %s", err)
 	}
 	if s.Venues == nil {
-		return errors.New("hostsvc: no venue registry")
+		return callerror.Errorf("unavailable", "the host serves no venue")
 	}
 	ctx := stream.Context()
 	ex, err := s.Venues.Resolve(in.Identity, func(owner string) bool {
@@ -236,16 +240,32 @@ func (s *Server) scope(ctx context.Context, headerJSON []byte) *statestore.Scope
 
 // Get answers the `get` row (D-PROTO-13): one store entry by its key, in the caller's scope.
 func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error) {
+	var key spec.StoreKeyWire
+	if json.Unmarshal(in.GetGet(), &key) == nil && key.Secret != "" {
+		return s.getSecret(ctx, key.Secret, in.GetHeaderJson())
+	}
 	if s.Store == nil {
-		return &pb.GetOutput{ErrorJson: []byte(`{"code":"unavailable","message":"host has no state store"}`)}, nil
+		return nil, callerror.Errorf("unavailable", "host has no state store")
 	}
 	return s.Store.ServeGet(s.scope(ctx, in.GetHeaderJson()), in)
+}
+
+func (s *Server) getSecret(ctx context.Context, name spec.Name, headerJSON []byte) (*pb.GetOutput, error) {
+	if s.OnSecret == nil {
+		return nil, callerror.Errorf("unavailable", "host serves no secret")
+	}
+	value, err := s.OnSecret(ctx, name, headerJSON)
+	if err != nil {
+		return nil, callerror.Answer(err)
+	}
+	out, err := json.Marshal(spec.StoreValueWire{Secret: value})
+	return &pb.GetOutput{Get: out}, err
 }
 
 // Put answers the `put` row: one store write, in the caller's scope.
 func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error) {
 	if s.Store == nil {
-		return &pb.PutOutput{ErrorJson: []byte(`{"code":"unavailable","message":"host has no state store"}`)}, nil
+		return nil, callerror.Errorf("unavailable", "host has no state store")
 	}
 	return s.Store.ServePut(s.scope(ctx, in.GetHeaderJson()), in)
 }
@@ -253,17 +273,7 @@ func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error
 // Commit answers the `commit` row: the transaction `put` cannot express, in the caller's scope.
 func (s *Server) Commit(ctx context.Context, in *pb.CommitInput) (*pb.CommitOutput, error) {
 	if s.Store == nil {
-		return &pb.CommitOutput{ErrorJson: []byte(`{"code":"unavailable","message":"host has no state store"}`)}, nil
+		return nil, callerror.Errorf("unavailable", "host has no state store")
 	}
 	return s.Store.ServeCommit(s.scope(ctx, in.GetHeaderJson()), in)
-}
-
-// Describe answers with the rows this host serves (the capability vocabulary is core's; the
-// plugin-facing Describe of a host is its row set).
-func (s *Server) Describe(context.Context, *pb.Empty) (*pb.Capabilities, error) {
-	caps := make([]*pb.ProvidedCapability, 0, 7)
-	for _, w := range []string{"exec", "get", "put", "project", "report", "commit", "audit"} {
-		caps = append(caps, &pb.ProvidedCapability{Class: "host", Word: w})
-	}
-	return &pb.Capabilities{Provided: caps}, nil
 }
