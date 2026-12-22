@@ -5,8 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"regexp"
-	"strings"
 	"testing"
 
 	pb "github.com/opencharly/spec/proto"
@@ -19,24 +17,15 @@ type fakeVenue struct {
 	stdout, stderr string
 	exit           int
 	files          map[string]string
-	lastRootScript string
 }
 
 func (f *fakeVenue) Venue() string { return "test" }
 func (f *fakeVenue) Kind() string  { return "host" }
-func (f *fakeVenue) RunSystem(_ context.Context, script string, _ spec.EmitOpts) error {
-	f.lastRootScript = script
-	// The capture wrapper names its three temp files; fill them as the venue would.
-	m := regexp.MustCompile(`> (\S+) 2> (\S+); echo \$\? > (\S+)`).FindStringSubmatch(script)
-	if m != nil {
-		f.files[m[1]] = "root-stdout"
-		f.files[m[2]] = "root-stderr"
-		f.files[m[3]] = "7"
-	}
-	return errors.New("command exited 7")
+func (f *fakeVenue) RunSystem(context.Context, string, spec.EmitOpts) error {
+	return errors.New("not used")
 }
-func (f *fakeVenue) RunUser(_ context.Context, script string, _ spec.EmitOpts) error {
-	return f.RunSystem(context.Background(), script, spec.EmitOpts{})
+func (f *fakeVenue) RunUser(context.Context, string, spec.EmitOpts) error {
+	return errors.New("not used")
 }
 func (f *fakeVenue) RunBuilder(context.Context, spec.BuilderRunOpts) ([]byte, error) {
 	return nil, errors.New("not used")
@@ -121,24 +110,6 @@ func TestExecRunsAsDeploymentUser(t *testing.T) {
 	out, errs, exit := arms(t, st.sent)
 	if out != "hello\n" || errs != "warn\n" || exit != 0 {
 		t.Errorf("frames = stdout %q stderr %q exit %d", out, errs, exit)
-	}
-}
-
-func TestExecRunsAsRootAndCaptures(t *testing.T) {
-	v := NewVenues()
-	venue := &fakeVenue{files: map[string]string{}}
-	v.Register("deploy:web", "kind:pod", venue)
-	s := &Server{Venues: v, ExecAllowed: func(context.Context, string, string, []byte) bool { return true }}
-	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "deploy:web", []string{"sh", "-c", "id"}, "root")}}
-	if err := s.Exec(st); err != nil {
-		t.Fatalf("Exec: %v", err)
-	}
-	out, errs, exit := arms(t, st.sent)
-	if out != "root-stdout" || errs != "root-stderr" || exit != 7 {
-		t.Errorf("root frames = stdout %q stderr %q exit %d", out, errs, exit)
-	}
-	if !strings.Contains(venue.lastRootScript, "{ id ; }") {
-		t.Errorf("the script was not wrapped for root capture: %q", venue.lastRootScript)
 	}
 }
 

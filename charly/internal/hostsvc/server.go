@@ -17,7 +17,9 @@ import (
 	"strings"
 	"sync"
 
+	specexec "github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/shellquote"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
 )
@@ -131,13 +133,15 @@ func exitFrame(code int) (*pb.TerminalFrame, error) {
 	return &pb.TerminalFrame{StreamJson: arm}, nil
 }
 
-// execScript is the script a `command` argv names. The released plugin-side executor always sends
-// ["sh","-c",SCRIPT]; any other argv is joined into one shell command.
+// execScript is the shell line that runs command with each argument as it is. A venue may send the line
+// to a far shell on its standard input, so a script in it stays one argument: a command of that script
+// then reads an empty standard input, not the lines after it.
 func execScript(command []string) string {
-	if len(command) == 3 && (command[0] == "sh" || command[0] == "/bin/sh") && command[1] == "-c" {
-		return command[2]
+	quoted := make([]string, len(command))
+	for i, arg := range command {
+		quoted[i] = shellquote.ShellQuote(arg)
 	}
-	return strings.Join(command, " ")
+	return strings.Join(quoted, " ")
 }
 
 // Exec answers the `exec` row: the plugin's first frame carries {"identity","command","run_as"};
@@ -193,13 +197,7 @@ func (s *Server) Exec(stream pb.Charly_ExecServer) error {
 		}
 	}()
 
-	var stdout, stderr string
-	var exit int
-	if in.RunAs == "" {
-		stdout, stderr, exit, err = ex.RunCapture(ctx, script)
-	} else {
-		stdout, stderr, exit, err = runAsUserCapture(ctx, ex, script, in.RunAs)
-	}
+	stdout, stderr, exit, err := specexec.RunCaptureAs(ctx, ex, script, spec.Name(in.RunAs))
 	if err != nil && exit == 0 {
 		exit = 1
 	}
@@ -226,68 +224,6 @@ func (s *Server) Exec(stream pb.Charly_ExecServer) error {
 		return eerr
 	}
 	return stream.Send(ef)
-}
-
-// runAsUserCapture captures stdout/stderr/exit of a script run as a named user (root included).
-// spec.DeployExecutor exposes a root run only as RunSystem (no capture), so the script's three
-// channels are written to temp files on the venue and read back with GetFile(asRoot).
-func runAsUserCapture(ctx context.Context, ex spec.DeployExecutor, script, runAs string) (stdout, stderr string, exit int, err error) {
-	n := nextID()
-	out := fmt.Sprintf("/tmp/charly-exec-%d.out", n)
-	errp := fmt.Sprintf("/tmp/charly-exec-%d.err", n)
-	rcp := fmt.Sprintf("/tmp/charly-exec-%d.rc", n)
-	wrap := fmt.Sprintf("{ %s ; } > %s 2> %s; echo $? > %s", script, out, errp, rcp)
-	asRoot := runAs == "root"
-	if asRoot {
-		err = ex.RunSystem(ctx, wrap, spec.EmitOpts{})
-	} else {
-		err = ex.RunUser(ctx, wrap, spec.EmitOpts{})
-	}
-	ob, oerr := ex.GetFile(ctx, out, asRoot, spec.EmitOpts{})
-	if oerr != nil {
-		// The venue kept no readable temp file: the run's own error is the whole answer.
-		if err != nil {
-			return "", "", 1, err
-		}
-		return "", "", 0, nil
-	}
-	eb, _ := ex.GetFile(ctx, errp, asRoot, spec.EmitOpts{})
-	rcb, _ := ex.GetFile(ctx, rcp, asRoot, spec.EmitOpts{})
-	return string(ob), string(eb), parseExit(rcb, err), nil
-}
-
-func parseExit(rc []byte, runErr error) int {
-	if n, ok := atoi(strings.TrimSpace(string(rc))); ok {
-		return n
-	}
-	if runErr != nil {
-		return 1
-	}
-	return 0
-}
-
-func atoi(s string) (int, bool) {
-	if s == "" {
-		return 0, false
-	}
-	n := 0
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return 0, false
-		}
-		n = n*10 + int(r-'0')
-	}
-	return n, true
-}
-
-var idMu sync.Mutex
-var idCounter int64
-
-func nextID() int64 {
-	idMu.Lock()
-	defer idMu.Unlock()
-	idCounter++
-	return idCounter
 }
 
 // scope returns the state scope for this call, or nil when the caller has none.
