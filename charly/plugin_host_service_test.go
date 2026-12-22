@@ -93,7 +93,7 @@ func TestRelayHostRowAuthorizesAndForwards(t *testing.T) {
 
 // TestHostCallScopeOwnsDeploymentKind drives the real ScopeFor wiring over statestore: the plugin
 // whose candy provides the deployment's kind can get/put/commit its state, while another plugin
-// is answered PermissionDenied (D-PROTO-12, DESIGN §4.6).
+// is answered PermissionDenied (D-PROTO-12).
 func TestHostCallScopeOwnsDeploymentKind(t *testing.T) {
 	t.Cleanup(func() {
 		hostAuthMu.Lock()
@@ -173,7 +173,7 @@ func scopeHost(t *testing.T, st *statestore.Store, caller string) *sdk.Executor 
 
 // TestHostStoreRowsOverHostSocketCarryCallHeader drives get, put and commit through the real
 // gRPC host socket: the owner's HeaderJson authorizes its deployment state and another plugin
-// carrying the same header is denied (D-PROTO-12, DESIGN §4.6).
+// carrying the same header is denied (D-PROTO-12).
 func TestHostStoreRowsOverHostSocketCarryCallHeader(t *testing.T) {
 	t.Cleanup(func() {
 		hostAuthMu.Lock()

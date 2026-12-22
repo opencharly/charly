@@ -57,8 +57,8 @@ var allowedOpencharlyPrefixes = []string{
 // name an exit.
 const allowedSDKStorePrefix = "github.com/opencharly/sdk/storekit"
 
-// allowedSDKHostPackages are the exact sdk packages DESIGN assigns to the host (DESIGN §3,
-// §4.6): the root package's in-proc executor for a built-in plugin (D-PROTO-3, D-CORE-4), and
+// allowedSDKHostPackages are the exact sdk packages the host may use: the root package's in-proc executor
+// for a built-in plugin (D-PROTO-3, D-CORE-4), and
 // auditkit, the one audit writer the `audit` host row appends through (D-AUDIT-1). Exact paths,
 // never a prefix: a new sdk import in core is a reviewed decision.
 var allowedSDKHostPackages = []string{

@@ -5,8 +5,11 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/opencharly/spec/spec"
 )
 
 // TestNoProviderRefMapInKernel: which plugin serves a word is said by the plugin's own candy and resolved
@@ -91,6 +94,5 @@ func capabilityKeyRE(s string) bool {
 	if i <= 0 || i == len(s)-1 {
 		return false
 	}
-	class := ProviderClass(s[:i])
-	return providerClasses[class]
+	return slices.Contains(spec.ProviderClasses, s[:i]) || s[:i] == string(ClassHost)
 }

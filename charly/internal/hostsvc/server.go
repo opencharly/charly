@@ -1,5 +1,5 @@
 // Package hostsvc is the host side of the one method-table service: the rows core serves to a
-// plugin on CHARLY_HOST_SOCKET (D-PROTO-1, D-PROTO-13, DESIGN §4.6).
+// plugin on CHARLY_HOST_SOCKET (D-PROTO-1, D-PROTO-13).
 //
 // It is deliberately free of charly's package main so it compiles and is tested on its own while
 // the core's registration layer is ported: a Server answers the host rows from the pieces the
@@ -79,7 +79,7 @@ type Server struct {
 	// request's call header. A nil scope denies (D-PROTO-12).
 	Store *statestore.Store
 	// ExecAllowed authorizes a caller to run an `exec` on identity through the venue owner
-	// (D-PROTO-12, DESIGN §4.6); a nil callback denies.
+	// (D-PROTO-12); a nil callback denies.
 	ExecAllowed func(ctx context.Context, identity, owner string, headerJSON []byte) bool
 	// ScopeFor derives the state scope of the calling socket/plugin from the request's wire
 	// call header (D-PROTO-12); a nil callback denies.

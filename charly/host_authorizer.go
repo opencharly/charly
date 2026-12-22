@@ -13,7 +13,7 @@ import (
 )
 
 // host_authorizer.go — D-ROLE-7's closed permission list for a request a plugin sends to its host
-// service: core permits a request by its key's role — a `host` row as §4.6 states (answered by the
+// service: core permits a request by its key's role — a `host` row of the caller-request table (answered by the
 // host service itself, never relayed), an `api` key the caller's plugin candy lists under `need:`
 // or `use:` (D-CAP-5), or a `kind` method of a node in the call's project; every other request is
 // answered `denied`.
@@ -116,7 +116,7 @@ func recordProjectNodes(project string, nodes map[string]bool) {
 }
 
 // recordProjectDeployKinds registers each deployment identity's kind word (its target) for a
-// loaded project, keyed by the project digest (D-PROTO-12, DESIGN §4.6).
+// loaded project, keyed by the project digest (D-PROTO-12).
 func recordProjectDeployKinds(project string, kinds map[string]string) {
 	if project == "" {
 		return
@@ -226,7 +226,7 @@ func authorizeHostRow(caller, row, key string, headerJSON, payload []byte) (host
 
 // hostExecAllowed authorizes a host `exec` request: the caller serves the venue's owning
 // capability key, and when the call header names a core-issued call, the venue identity is the
-// call's node or a node in its project (D-PROTO-12, DESIGN §4.6).
+// call's node or a node in its project (D-PROTO-12).
 func hostExecAllowed(caller string) func(ctx context.Context, identity, owner string, headerJSON []byte) bool {
 	return func(ctx context.Context, identity, owner string, headerJSON []byte) bool {
 		c := caller

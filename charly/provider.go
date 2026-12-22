@@ -24,7 +24,7 @@ func (p provider) serves(method string) bool {
 type ProviderClass string
 
 const (
-	// The six role words of DESIGN §4.2 (_role): every registry key is one of these roles.
+	// The roles core itself writes in a registry key (D-ROLE-6).
 	ClassKind    ProviderClass = "kind"
 	ClassVerb    ProviderClass = "verb"
 	ClassCommand ProviderClass = "subcommand"
@@ -32,14 +32,3 @@ const (
 	ClassAPI     ProviderClass = "api"
 	ClassHost    ProviderClass = "host"
 )
-
-// providerClasses is the closed set of DESIGN §4.2 role words (D-ROLE-6): a plugin's
-// `provides:` entry and every registry key carry one of these roles.
-var providerClasses = map[ProviderClass]bool{
-	ClassKind:    true,
-	ClassVerb:    true,
-	ClassCommand: true,
-	ClassType:    true,
-	ClassAPI:     true,
-	ClassHost:    true,
-}

@@ -100,11 +100,11 @@ func TestGatherCapabilitiesVocabulary(t *testing.T) {
 	})
 
 	t.Run("visibility: an invisible provide does not bind", func(t *testing.T) {
-		// `prov` exists in the resolved stack but is NOT a member this node can see (§8.2), so the
+		// `prov` exists in the resolved stack but is NOT a member this node can see (D-CAP-3), so the
 		// same tree that bound it above must now fail: the gatherer respects the tree.
 		_, err := GatherStackCapabilities("app", models, map[string]bool{"app": true})
 		if err == nil {
-			t.Fatal("a provide outside the needing node's visible set must NOT bind — §8.2 is load-bearing")
+			t.Fatal("a provide outside the needing node's visible set must NOT bind (D-CAP-3)")
 		}
 		if !strings.Contains(err.Error(), "FOO") {
 			t.Fatalf("the unbound error must name the capability: %v", err)

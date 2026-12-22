@@ -1,6 +1,6 @@
 package main
 
-// capability_gather.go gathers what a node can see (DESIGN §8.2) and calls `needsolver.Resolve`, which decides
+// capability_gather.go gathers what a node can see (D-CAP-3) and calls `needsolver.Resolve`, which decides
 // which provide a need is bound to in the set it is given.
 //
 // A capability type no authored key provides raises ErrNoProvideSurface. An unbound need is an error that names
@@ -71,8 +71,8 @@ func GatherStackCapabilities(owner string, models map[string]spec.Candy, visible
 		return nil, fmt.Errorf("capability gather: %q is not in the resolved stack", owner)
 	}
 
-	// Wants: the owner's own `need:` and `use:` entries (§8.2 row 1 is where a candy's own entries
-	// are bound; D-CAP-6's union across the deployment is the CALLER's to assemble, and arrives
+	// Wants: the owner's own `need:` and `use:` entries (a candy's own entries are bound
+	// first; D-CAP-6's union across the deployment is the CALLER's to assemble, and arrives
 	// here as one owner at a time).
 	wants, err := wantsOf(owner, self.Need, needsolver.Need)
 	if err != nil {
@@ -105,9 +105,9 @@ func GatherStackCapabilities(owner string, models map[string]spec.Candy, visible
 		}
 	}
 
-	// Provides: §8.2 rows 1-3 only. Rows 4 (the registry, for role words and apis) and 5 (the
-	// deployment kind's grant, for host capabilities) are NOT supplied yet, and `visible` must
-	// therefore be a SUBSET of `models` -- a caller who adds a registry or grant name gets the
+	// Provides: those of the stack only. What the registry provides, for role words and apis, and what the
+	// grant of the deployment's driver provides, for host capabilities (D-CAP-2), are NOT supplied yet, and
+	// `visible` must therefore be a SUBSET of `models` -- a caller who adds a registry or grant name gets the
 	// "not in the resolved stack" error below, not a gathered provide.
 	//
 	// When rows 4-5 arrive they carry entries that are not candy members, so this loop will need
