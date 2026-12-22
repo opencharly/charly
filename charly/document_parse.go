@@ -28,31 +28,22 @@ type kindRow struct {
 	inner         []cue.Value // those of a node written inside another, which may differ (D-NEST-6)
 }
 
-// fieldsWith returns the fields a body declares beside the ones written: a schema may declare a field
-// only beside another, as a candy does the fields of a box beside `from` (D-CANDY-1). A form that refuses
-// a written word adds none; when every form refuses one, the word is returned as the one at fault.
-func (r kindRow) fieldsWith(body *yaml.Node) (fields map[string]bool, at *yaml.Node, err error) {
-	fields = maps.Clone(r.Fields)
-	fits := false
+// formsWith returns the forms of a body with what it writes in them: a schema may declare a field only beside
+// another, as a candy does the fields of a box beside `from` (D-CANDY-1). A form that refuses a written word is
+// left out; when every form refuses one, the word is returned as the one at fault.
+func (r kindRow) formsWith(body *yaml.Node) (forms []cue.Value, at *yaml.Node, err error) {
 	for _, form := range r.forms {
 		key, refusal := fillWritten(&form, body)
 		if refusal != nil {
 			at, err = key, refusal
 			continue
 		}
-		declared, refusal := declaredFields(form)
-		if refusal != nil {
-			return nil, body, refusal
-		}
-		fits = true
-		for word := range declared {
-			fields[word] = true
-		}
+		forms = append(forms, form)
 	}
-	if fits {
-		return fields, nil, nil
+	if len(forms) > 0 {
+		return forms, nil, nil
 	}
-	return nil, at, err
+	return r.forms, at, err
 }
 
 // fillWritten puts the written scalars of a form's fields in the form, and stops at the one it refuses.
@@ -86,7 +77,9 @@ type kindTable struct {
 	typeRefs    map[string][]string  // the kinds the keys of a capability type name (S9)
 	steps       map[string]cue.Value // each step but a check, by its intent
 	document    cue.Value            // #Document
-	innerName   cue.Value            // of a node written inside or beside another
+	innerName   cue.Value            // of a candy inside a candy
+	name        cue.Value            // of anything
+	deployField map[string]bool      // the fields of every deployment kind, which name no node inside or beside one
 	digest      [sha256.Size]byte    // of the schema
 }
 
@@ -98,6 +91,7 @@ type documentNode struct {
 	Line          int
 	Body          *yaml.Node
 	Inner, Beside []*documentNode
+	forms         []cue.Value // the alternatives of its body, with the fields that what it writes adds
 }
 
 // parsedDocument is one document as its author wrote it, sorted into directives and nodes.
@@ -168,15 +162,19 @@ func (p *documentParser) node(name, value *yaml.Node) *documentNode {
 		return n
 	}
 	row, body := p.table.Kinds[n.Kind], *n.Body
-	fields := row.Fields
-	if slices.ContainsFunc(p.keys(n.Body), func(word string) bool { return !fields[word] }) {
-		beside, at, err := row.fieldsWith(n.Body)
-		if err != nil {
-			p.fail(at, "node %q: %s: %v", name.Value, at.Value, err)
-			return n
+	forms, at, err := row.formsWith(n.Body)
+	fields := maps.Clone(row.Fields)
+	for _, form := range forms {
+		declared, _ := declaredFields(form)
+		for word := range declared {
+			fields[word] = true
 		}
-		fields = beside
 	}
+	if err != nil && slices.ContainsFunc(p.keys(n.Body), func(word string) bool { return !row.Fields[word] }) {
+		p.fail(at, "node %q: %s: %v", name.Value, at.Value, err)
+		return n
+	}
+	n.forms = forms
 	body.Content = nil
 	for key, v := range p.pairs(n.Body) {
 		if fields[key.Value] {
@@ -330,6 +328,7 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 	}
 	t.document = document.LookupPath(cue.ParsePath("#Document"))
 	t.innerName = document.LookupPath(cue.ParsePath("#InnerCandyName"))
+	t.name, t.deployField = document.LookupPath(cue.ParsePath("#Name")), map[string]bool{}
 	if t.checkField, err = read(cue.MakePath(cue.Hid("_checkField", pkg))); err != nil {
 		return t, err
 	}
@@ -399,6 +398,7 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 				return t, fmt.Errorf("document schema: kind %s: %w", word, err)
 			}
 			row.Admit, row.Beside, row.Deployment = nesting.Admit, nesting.Beside, true
+			maps.Copy(t.deployField, row.Fields)
 		}
 		t.Kinds[word] = row
 	}

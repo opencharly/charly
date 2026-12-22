@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -78,10 +79,17 @@ func TestANodeIsNamedAndPlacedAsTheSchemaLetsIt(t *testing.T) {
 		"a_b: {description: d}\n":     `charly.yml:2: a_b: "a_b" cannot name a node here`,
 		"pod: {description: d}\n":     `charly.yml:2: pod: "pod" cannot name a node here`,
 		"check-x: {description: d}\n": `charly.yml:2: check-x: "check-x" cannot name a node here`,
-		"a: {pod: {description: d, from: x, part: {local: {description: d}}}}\n": "",
-		"a: {pod: {description: d, from: x, Part: {local: {}}}}\n":               `charly.yml:2: a.Part: "Part" cannot name a node here`,
-		"a: {pod: {description: d, from: x, inlet: {inlet: {}}}}\n":              `charly.yml:2: a.inlet: "inlet" cannot name a node here`,
-		"a: {pod: {description: d, from: x, part: {inlet: {description: d}}}}\n": "",
+		"a: {pod: {description: d, from: x, part: {local: {description: d}}}}\n":     "",
+		"a: {pod: {description: d, from: x, Part: {local: {}}}}\n":                   `charly.yml:2: a.Part: "Part" cannot name a node here`,
+		"a: {pod: {description: d, from: x, inlet: {inlet: {}}}}\n":                  `charly.yml:2: a.inlet: "inlet" cannot name a node here`,
+		"a: {pod: {description: d, from: x, part: {inlet: {description: d}}}}\n":     "",
+		"a: {description: d, helper: {description: e, deeper: {description: f}}}\n":  "",
+		"a: {description: d, a_b: {description: e}}\n":                               `charly.yml:2: a.a_b: "a_b" cannot name a node here`,
+		"a: {description: d, helper: {description: e, from: x}}\n":                   `charly.yml:2: a.helper: "from" is no field here`,
+		"a: {description: d, from: x, platform: [amd64]}\n":                          "",
+		"a:\n  description: d\n  from: x\n  platform: [mips]\n":                      "charly.yml:5: a: platform[0]: is none of: amd64, arm64",
+		"a: {pod: {description: d, from: x, platform: {local: {description: d}}}}\n": "",
+		"a: {pod: {description: d, from: x, connect: {local: {description: d}}}}\n":  `charly.yml:2: a.connect: "connect" cannot name a node here`,
 		"part: {inlet: {}}\n": "charly.yml:2: part: a node of the kind inlet stands inside another node only",
 	} {
 		l, _, err := linked(t, root+"x: {description: d, from: lib.y}\n", "y: {source: {url: 'https://example.com/y'}}\n")
@@ -91,7 +99,7 @@ func TestANodeIsNamedAndPlacedAsTheSchemaLetsIt(t *testing.T) {
 		}
 		var said []string
 		for _, n := range l.all {
-			if err := n.judge(); err != nil {
+			if err := errors.Join(n.judgeName(), n.judge()); err != nil {
 				said = append(said, err.Error())
 			}
 		}

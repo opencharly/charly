@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"testing/fstest"
 
 	"github.com/opencharly/sdk/storekit"
+	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -146,6 +148,46 @@ tool: {description: d}
 	}
 	if strings.Contains(err.Error(), "is old") || slices.Contains(asked.order, "validate web") || slices.Contains(asked.order, "validate app") {
 		t.Errorf("asked %v and said:\n%v", asked.order, err)
+	}
+}
+
+// TestNoKindIsAskedAboutAnImpossibleName: the author reads which name it is, and no kind refuses a request that
+// has it as the name of another node.
+func TestNoKindIsAskedAboutAnImpossibleName(t *testing.T) {
+	p, asked := loadOf(t, "web: {description: d, a_b: {description: d}}\n", "x: {description: d}\n")
+	err := p.validate(t.Context(), nil)
+	if err == nil || !strings.Contains(err.Error(), `charly.yml:2: web.a_b: "a_b" cannot name a node here`) || len(asked.order) != 0 {
+		t.Errorf("asked %v and said: %v", asked.order, err)
+	}
+}
+
+// TestAnInvalidProjectIsReportedWhole: the answer to a plugin has every fault of the load, also when a kind found one
+// of them, whose error would otherwise stand for all (D-PROTO-7).
+func TestAnInvalidProjectIsReportedWhole(t *testing.T) {
+	t.Cleanup(func() { outcome.Store(nil) })
+	outcome.Store(&loadOutcome{err: errors.Join(errors.New("charly.yml:3: a fault"), fmt.Errorf("web: %w", callerror.Errorf("invalid", "refused")))})
+	_, err := projectOfCall("project")
+	got := callerror.Received(callerror.Answer(err), nil)
+	if got == nil || !strings.HasPrefix(got.Error(), "unmet: ") || !strings.Contains(got.Error(), "charly.yml:3: a fault") || !strings.Contains(got.Error(), "web: invalid: refused") {
+		t.Errorf("the plugin reads: %v", got)
+	}
+}
+
+// TestABoxNamesItsBuildersByReference: a field a candy has only beside another holds references like any other.
+func TestABoxNamesItsBuildersByReference(t *testing.T) {
+	p, _ := loadOf(t, "web: {description: d, from: lib.base, build_with: {npm: tool}}\ntool: {description: d}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	if refs := p.named["web"].Refs; !slices.ContainsFunc(refs, func(r nodeReference) bool { return r.Name == "tool" }) {
+		t.Errorf("web references %v", refs)
+	}
+}
+
+// TestAKindReadsTheWordOfItsKey: a kind outside the first-party set is written with its namespace, and is told to
+// other kinds by the word of its registry key (D-PLUG-7, D-ROLE-8).
+func TestAKindReadsTheWordOfItsKey(t *testing.T) {
+	for written, want := range map[string]spec.Word{"skill": "skill", "strata.skill": "skill"} {
+		if got := (&linkedNode{documentNode: &documentNode{Kind: written}}).word(); got != want {
+			t.Errorf("%s is %s, want %s", written, got, want)
+		}
 	}
 }
 

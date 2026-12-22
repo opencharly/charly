@@ -38,8 +38,8 @@ func hostClosureRow(ctx context.Context, _ []byte, headerJSON []byte) ([]byte, e
 		return nil, callerror.Errorf("invalid", "closure: %s", err)
 	}
 	rec, ok := hostCoreCallByID(h.CallID)
-	if !ok || rec.Project == "" {
-		return nil, callerror.Errorf("denied", "closure: call %q is not a core-issued call with a project (D-PROTO-12)", h.CallID)
+	if !ok {
+		return nil, callerror.Errorf("denied", "closure: call %q is not a core-issued call (D-PROTO-12)", h.CallID)
 	}
 	if rec.Key != closureCallKey {
 		return nil, callerror.Errorf("denied", "closure: call %q serves %s, not %s (D-PROTO-12)", h.CallID, rec.Key, closureCallKey)

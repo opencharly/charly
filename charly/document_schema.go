@@ -12,7 +12,9 @@ import (
 	"strconv"
 	"strings"
 
+	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
+	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/mod/modfile"
 	"github.com/opencharly/spec/schemacompose"
@@ -157,6 +159,7 @@ type documentRows struct {
 	kind, deploymentKind, verb, capability []string
 	driver                                 []string
 	candy                                  string // the import that defines the candy
+	candyField                             []string
 }
 
 // documentSource writes the CUE file core gives the document schema: the tag tables and the shapes of
@@ -190,6 +193,9 @@ func documentSource(plugins []wordPlugin) (string, map[string]fs.FS, error) {
 		for _, key := range p.Keys {
 			uses, err := rows.add(p, key, from, defined)
 			used = used || uses
+			if key == candyKey && err == nil {
+				rows.candyField, err = candyFields(tree)
+			}
 			errs = append(errs, err)
 		}
 		if used {
@@ -203,6 +209,25 @@ func documentSource(plugins []wordPlugin) (string, map[string]fs.FS, error) {
 		return "", nil, errors.New("no plugin of the scope serves kind:candy")
 	}
 	return rows.source(imports), modules, nil
+}
+
+// candyKey is the registry key of the candy, whose document has no kind word.
+const candyKey spec.Key = "kind:candy"
+
+// candyFields are the fields a candy or a box has, from the definition in its plugin's tree. The name of an
+// inner candy is none of them: one that was would demand a candy as the value of that field, without end.
+func candyFields(tree fs.FS) ([]string, error) {
+	ctx := cuecontext.New()
+	schema, err := schemacompose.ServedSchema(ctx, tree, moduleSchemaDir)
+	if err != nil {
+		return nil, err
+	}
+	box := schema.LookupPath(cue.ParsePath("#Candy")).Unify(ctx.CompileString(`{from: "a"}`))
+	declared, err := declaredFields(box)
+	if err != nil {
+		return nil, fmt.Errorf("#Candy: %w", err)
+	}
+	return slices.Sorted(maps.Keys(declared)), nil
 }
 
 // whole and spread are how a row takes a plugin's definition: a body as it is, and the row of a table
@@ -230,7 +255,7 @@ func (r *documentRows) add(p wordPlugin, key spec.Key, from string, defined map[
 		return true, need(name)
 	}
 	switch {
-	case key == "kind:candy":
+	case key == candyKey:
 		r.candy = from
 		return true, need("#Candy", "#InnerCandy", "#ContentFields")
 	case role == "kind" && defined[definitionOf(word, "Kind")]:
@@ -254,6 +279,15 @@ func (r *documentRows) add(p wordPlugin, key spec.Key, from string, defined map[
 	return false, nil
 }
 
+// quoted writes words as the elements of a CUE list.
+func quoted(words []string) string {
+	out := make([]string, len(words))
+	for i, word := range words {
+		out[i] = strconv.Quote(word)
+	}
+	return strings.Join(out, ", ")
+}
+
 // source is the CUE file with its rows in their tables.
 func (r *documentRows) source(imports []string) string {
 	for _, table := range [][]string{r.kind, r.deploymentKind, r.verb, r.capability, r.driver} {
@@ -271,6 +305,7 @@ func (r *documentRows) source(imports []string) string {
 		"TYPES", strings.Join(r.capability, ""),
 		"DRIVERS", strings.Join(r.driver, ", "),
 		"CHECK", check,
+		"FIELDS", quoted(r.candyField),
 		"CANDY", r.candy,
 	).Replace(documentTemplate)
 }
@@ -281,6 +316,7 @@ func (r *documentRows) source(imports []string) string {
 const documentTemplate = `package document
 
 import (
+	"list"
 	"strings"
 
 	"github.com/opencharly/spec/schema"
@@ -358,6 +394,9 @@ _scopeDriver:   [DRIVERS]
 #PackageManager: or(schema._packageManagerWord)
 _buildManagerWord: [for w, r in schema._manager if r.time == "build" {w}]
 #BuildManager:   or(_buildManagerWord)
-#InnerCandyName: schema.#Name & !~"^(\(strings.Join(_kindWord, "|")))$"
-_kindWord: [for w, _ in #NodeAlt {w}, for w, _ in _#InnerNode {w}]
+_candyField:     [FIELDS]
+_kindWord: [for w, _ in _kind {w}]
+_deploymentKindWord: [for w, _ in _deploymentKind {w}]
+_reserved: strings.Join(list.Concat([_kindWord, _deploymentKindWord]), "|")
+#InnerCandyName: schema.#Name & !~"^(\(strings.Join(_candyField, "|"))|\(_reserved))$"
 `

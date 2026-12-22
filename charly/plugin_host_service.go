@@ -143,10 +143,10 @@ func relayTarget(ctx context.Context, caller, key string, payload []byte) (provi
 		return provider{}, err
 	}
 	n := project.named[request.Identity]
-	if n == nil || n.Kind != word {
+	if n == nil || string(n.word()) != word {
 		return provider{}, callerror.Errorf("denied", "%s: %q is no such node of the call's project", key, request.Identity)
 	}
-	return providerIn(ctx, n.Plugin, ClassKind, word)
+	return providerIn(ctx, n.Plugin, ClassKind, n.Kind)
 }
 
 // callProviderRow sends one row to the plugin that serves its key, with the header as it is.
@@ -251,8 +251,8 @@ func hostProjectRow(ctx context.Context, payload, headerJSON []byte) ([]byte, er
 		return nil, callerror.Errorf("invalid", "project: %s", err)
 	}
 	rec, ok := hostCoreCallByID(string(h.CallID))
-	if !ok || rec.Project == "" {
-		return nil, callerror.Errorf("denied", "project: call %q is not a core-issued call with a project (D-PROTO-12)", h.CallID)
+	if !ok {
+		return nil, callerror.Errorf("denied", "project: call %q is not a core-issued call (D-PROTO-12)", h.CallID)
 	}
 	caller := hostCallerFrom(ctx)
 	if caller == "" || !hostCallerProvides(caller, rec.Key) {

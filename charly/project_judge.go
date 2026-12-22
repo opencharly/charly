@@ -21,19 +21,24 @@ type schemaJudge struct {
 	errs       []error
 }
 
-// judge unifies the body of a node, its defaults applied, with the definition its kind selects, and its
-// name with what a name may be where it stands (D-SCH-6).
+// judgeName says whether a node may have its name where it stands (D-SCH-6).
+func (n *linkedNode) judgeName() error {
+	table := n.Project.kinds
+	if _, ok := table.Kinds[n.Name]; !ok && table.names(n) {
+		return nil
+	}
+	return fmt.Errorf("%s: %s: %q cannot name a node here: a name is in lower case, its words joined by single hyphens, and is no kind word, no directive and no field of what it stands in; `check-` is the prefix of a check instance", n.at(), n.Identity, n.Name)
+}
+
+// judge unifies the body of a node, its defaults applied, with the definition its kind selects.
 func (n *linkedNode) judge() error {
 	j := schemaJudge{ctx: n.Project.kinds.ctx, file: n.File, name: n.Identity}
 	table := n.Project.kinds
-	forms := n.forms()
+	forms := n.forms
 	if n.Parent != nil && !n.IsBeside {
 		forms = table.Kinds[n.Kind].inner
 	} else if table.Kinds[n.Kind].OnlyInner {
 		j.fail(&yaml.Node{Line: n.Line}, "", "a node of the kind %s stands inside another node only", n.Kind)
-	}
-	if _, ok := table.Kinds[n.Name]; ok || !table.names(n) {
-		j.fail(&yaml.Node{Line: n.Line}, "", "%q cannot name a node here: a name is in lower case, its words joined by single hyphens, and is no kind word and no directive; `check-` is the prefix of a check instance", n.Name)
 	}
 	j.value(n.Resolved, forms, "")
 	return errors.Join(j.errs...)
@@ -44,7 +49,11 @@ func (t kindTable) names(n *linkedNode) bool {
 	if n.Parent == nil {
 		return t.document.LookupPath(cue.MakePath(cue.Str(n.Name).Optional())).Exists()
 	}
-	return t.innerName.Unify(t.ctx.Encode(n.Name)).Err() == nil
+	name := t.ctx.Encode(n.Name)
+	if n.Parent.Kind == defaultKind {
+		return t.innerName.Unify(name).Err() == nil
+	}
+	return !t.deployField[n.Name] && t.name.Unify(name).Err() == nil
 }
 
 // judge unifies every directive of a document with its definition.

@@ -22,8 +22,14 @@ func schemaPlugin(name, body string, keys ...spec.Key) wordPlugin {
 func schemaScope() []wordPlugin {
 	return []wordPlugin{
 		schemaPlugin("candy", `#CandyFields: {description!: schema.#Text, module?: schema.#Module, require?: schema.#RefSet @ref(candy), step?: [...schema.#Step], need?: schema.#Need, use?: schema.#Use, provide?: schema.#Provide, mount?: {[schema.#Name]: {path!: schema.#GuestPath}}, file?: {[schema.#AbsPath]: schema.#File}, default?: schema.#NodeDefault}
-#Candy: {#CandyFields..., from?: schema.#Ref @ref(source, box, pod, vm)}
-#InnerCandy: {#CandyFields...}
+#Candy: {
+	#CandyFields...
+	from?: schema.#Ref @ref(source, box, pod, vm)
+	if from != _|_ {#BoxFields...}
+	[schema.#InnerCandyName]: #InnerCandy
+}
+#InnerCandy: {#CandyFields..., [schema.#InnerCandyName]: #InnerCandy}
+#BoxFields: {platform?: [...("amd64" | "arm64")], build_with?: {[schema.#Name]: schema.#Ref} @ref(candy)}
 #ContentFields: {require?: schema.#RefSet @ref(candy)}
 `, "kind:candy"),
 		schemaPlugin("command", "#CommandCheck: schema.#Text\n#CommandSubcommand: {}\n", "verb:command", "subcommand:command"),
@@ -114,6 +120,20 @@ func TestANamespacedWordIsWrittenWithItsNamespace(t *testing.T) {
 		err := schema.Instance.Value.LookupPath(cue.ParsePath("#Step")).Unify(schema.Instance.Ctx.CompileString(node)).Validate(cue.Concrete(true))
 		if (err == nil) != ok {
 			t.Errorf("%s: %v", node, err)
+		}
+	}
+}
+
+// TestTheFieldsOfACandyNameNoInnerCandy: those a box alone has are among them (D-CANDY-1, D-CANDY-2).
+func TestTheFieldsOfACandyNameNoInnerCandy(t *testing.T) {
+	schema, err := composeDocumentSchema(schemaScope())
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := schema.Instance.Value.LookupPath(cue.ParsePath("#InnerCandyName"))
+	for word, ok := range map[string]bool{"helper": true, "description": false, "platform": false, "from": false, "pod": false, "source": false} {
+		if err := name.Unify(schema.Instance.Ctx.Encode(word)).Err(); (err == nil) != ok {
+			t.Errorf("%s: %v", word, err)
 		}
 	}
 }

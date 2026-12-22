@@ -16,7 +16,7 @@ import (
 // scope of a reference in it stay known.
 func (l *projectLink) withDefaults(n *linkedNode) *yaml.Node {
 	out := &yaml.Node{Kind: yaml.MappingNode, Line: n.Body.Line}
-	forms := n.forms()
+	forms := n.forms
 	for _, step := range append(l.defaultSteps(n), schemaDefault(forms)) {
 		for key, value := range entries(step) {
 			if len(fieldsOf(forms, key.Value)) > 0 {

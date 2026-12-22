@@ -150,7 +150,7 @@ func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) err
 			errs = append(errs, doc.judge(s.Project.kinds))
 		}
 	}
-	judged := map[*linkedNode]bool{}
+	judged, named := map[*linkedNode]bool{}, true
 	nodes := map[string]spec.KindNode{}
 	for _, n := range p.Order {
 		body, err := n.body()
@@ -159,6 +159,9 @@ func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) err
 			continue
 		}
 		nodes[string(p.refs[n])] = p.kindNode(n, body.Value)
+		if err := n.judgeName(); err != nil {
+			errs, named = append(errs, err), false
+		}
 		if err := n.judge(); err != nil {
 			errs = append(errs, err)
 			continue
@@ -166,6 +169,9 @@ func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) err
 		judged[n] = true
 	}
 	errs = append(errs, p.rules()...)
+	if !named {
+		return errors.Join(errs...) // no kind can be told of a node by a name that is none
+	}
 	if !p.revs {
 		store = nil
 	}
@@ -246,7 +252,7 @@ func (p *loadedProject) kindNode(n *linkedNode, body spec.Opaque) spec.KindNode 
 		references[p.refersTo(ref)] = p.refs[ref.To]
 	}
 	return spec.KindNode{
-		Identity: spec.Ref(n.Identity), Kind: spec.Word(n.Kind), Body: body, Reference: references,
+		Identity: spec.Ref(n.Identity), Kind: n.word(), Body: body, Reference: references,
 		Image_registry: p.registryOf(n.Project),
 	}
 }
@@ -283,7 +289,7 @@ func (n *linkedNode) body() (spec.Resolved, error) {
 	if err != nil {
 		return spec.Resolved{}, fmt.Errorf("%s: %s: %w", n.at(), n.Identity, err)
 	}
-	return spec.Resolved{Kind: spec.Word(n.Kind), Digest: spec.Digest(fmt.Sprintf("sha256:%x", sha256.Sum256(data))), Value: value}, nil
+	return spec.Resolved{Kind: n.word(), Digest: spec.Digest(fmt.Sprintf("sha256:%x", sha256.Sum256(data))), Value: value}, nil
 }
 
 // plain is a written value as JSON has it. A date is the text its author wrote.
@@ -359,5 +365,5 @@ func (p *loadedProject) askValue(ctx context.Context, n *linkedNode) (spec.Resol
 	if err := p.ask(ctx, n.Plugin, opResolve, n.Kind, p.refs[n], in, &out); err != nil {
 		return spec.Resolved{}, fmt.Errorf("%s: %s: %w", n.at(), p.refs[n], err)
 	}
-	return spec.Resolved{Kind: spec.Word(n.Kind), Digest: out.Digest, Value: out.Value}, nil
+	return spec.Resolved{Kind: n.word(), Digest: out.Digest, Value: out.Value}, nil
 }

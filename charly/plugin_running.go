@@ -13,6 +13,7 @@ import (
 
 	"github.com/opencharly/sdk/buildcache"
 	"github.com/opencharly/sdk/storekit"
+	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/storeroot"
 )
@@ -79,7 +80,7 @@ func loadThis(ctx context.Context) (*loadedProject, error) {
 	for ref, n := range loaded.named {
 		nodes[string(ref)] = true
 		if n.deployment() {
-			deployments[string(ref)] = n.Kind
+			deployments[string(ref)] = string(n.word())
 		}
 	}
 	recordProjectNodes(string(loaded.Digest), nodes)
@@ -99,7 +100,8 @@ func projectOfCall(request string) (*loadedProject, error) {
 		return nil, fmt.Errorf("%s: the project is not validated yet", request)
 	}
 	if done.err != nil {
-		return nil, fmt.Errorf("%s: %w", request, done.err)
+		// All of it as one text: an error of a kind inside would answer for the rest.
+		return nil, callerror.Errorf("unmet", "%s: the project is not valid:\n%s", request, done.err)
 	}
 	return done.project, nil
 }

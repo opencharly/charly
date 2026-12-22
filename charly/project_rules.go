@@ -63,7 +63,7 @@ func (n *linkedNode) oneAccount() []error {
 	}, file: func(path, file *yaml.Node) {
 		twice(file, "file "+path.Value, "owner")
 	}}
-	w.mapping(n.Body, n.forms())
+	w.mapping(n.Body, n.forms)
 	return errs
 }
 

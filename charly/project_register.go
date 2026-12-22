@@ -71,7 +71,7 @@ func (r *projectRegistry) readRequired(reader *projectReader) (bool, error) {
 						}
 						p.Required[ref.Value], found = required, true
 					}}
-					w.mapping(n.Body, p.kinds.Kinds[n.Kind].forms)
+					w.mapping(n.Body, n.forms)
 				}
 			}
 		}

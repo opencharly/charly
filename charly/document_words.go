@@ -26,7 +26,7 @@ func (t kindTable) writtenWords(doc *parsedDocument) documentWords {
 	for _, n := range doc.Nodes {
 		for n := range n.all() {
 			add("kind", &yaml.Node{Value: n.Kind, Line: n.Line})
-			w.mapping(n.Body, t.Kinds[n.Kind].forms)
+			w.mapping(n.Body, n.forms)
 		}
 	}
 	slices.SortStableFunc(words.Words, func(a, b spec.WordUse) int { return int(a.Line - b.Line) })

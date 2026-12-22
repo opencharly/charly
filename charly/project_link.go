@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"cuelang.org/go/cue"
+	"github.com/opencharly/spec/spec"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -40,6 +40,12 @@ func (n *linkedNode) kind() string {
 		return "box"
 	}
 	return n.Kind
+}
+
+// word is the word of the kind's registry key: what a document writes, less the namespace of a plugin outside
+// the first-party set (D-PLUG-7).
+func (n *linkedNode) word() spec.Word {
+	return spec.Word(n.Kind[strings.LastIndexByte(n.Kind, '.')+1:])
 }
 
 func (n *linkedNode) at() string { return fmt.Sprintf("%s:%d", n.File, n.Line) }
@@ -116,11 +122,9 @@ func (l *projectLink) references(n *linkedNode, body *yaml.Node, find func(ref *
 			refs = append(refs, nodeReference{Name: ref.Value, Line: ref.Line, To: to})
 		}
 	}}
-	w.mapping(body, n.forms())
+	w.mapping(body, n.forms)
 	return refs
 }
-
-func (n *linkedNode) forms() []cue.Value { return n.Project.kinds.Kinds[n.Kind].forms }
 
 func (n *linkedNode) deployment() bool { return n.Project.kinds.Kinds[n.Kind].Deployment }
 
@@ -167,7 +171,7 @@ func (l *projectLink) adopt(n *linkedNode) error {
 		theirs := source.Placed[name]
 		ours := n.Placed[name]
 		if ours == nil {
-			ours = l.place(&documentNode{Name: name, Kind: theirs.Kind, File: theirs.File, Line: theirs.Line, Body: &yaml.Node{Kind: yaml.MappingNode, Line: theirs.Line}}, theirs.Project, n)
+			ours = l.place(&documentNode{Name: name, Kind: theirs.Kind, File: theirs.File, Line: theirs.Line, Body: &yaml.Node{Kind: yaml.MappingNode, Line: theirs.Line}, forms: theirs.Project.kinds.Kinds[theirs.Kind].forms}, theirs.Project, n)
 			ours.IsBeside = theirs.IsBeside
 			n.Placed[name] = ours
 		}
