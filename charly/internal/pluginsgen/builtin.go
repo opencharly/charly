@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	"os"
@@ -18,11 +19,18 @@ const builtinDir = "charly/builtin"
 // goTag is the Go tag of a CalVer release: v0.<year><day of year>.<hour and minute, no leading zero>.
 var goTag = regexp.MustCompile(`^v0\.(\d{4})(\d{3})\.(\d{1,4})$`)
 
-// calVerOf returns the CalVer tag a module version was released as.
+// goCommit is the version Go gives a commit that has no tag.
+var goCommit = regexp.MustCompile(`[-.]\d{14}-[0-9a-f]{12}$`)
+
+// calVerOf returns the CalVer tag a module version was released as, and none for a commit without one, which a
+// release candidate is built from.
 func calVerOf(version string) (string, error) {
 	m := goTag.FindStringSubmatch(version)
+	if m == nil && goCommit.MatchString(version) {
+		return "", nil
+	}
 	if m == nil {
-		return "", fmt.Errorf("%s is no released version: a built-in plugin is built from a CalVer release", version)
+		return "", fmt.Errorf("%s is neither a CalVer release nor a commit: a built-in plugin is built from one of them", version)
 	}
 	return fmt.Sprintf("v%s.%s.%04s", m[1], m[2], m[3]), nil
 }
@@ -61,12 +69,13 @@ func writeBuiltin(root, dir, name string) (string, error) {
 	if m.Origin.Hash == "" {
 		return "", fmt.Errorf("the module proxy names no commit for %s@%s", repo, version)
 	}
-	tree, err := refs.DownloadRepoFiles(repo, tag)
+	at := cmp.Or(tag, m.Origin.Hash)
+	tree, err := refs.DownloadRepoFiles(repo, at)
 	if err != nil {
 		return "", err
 	}
 	if p, ok := refs.ReadRepoCacheProvenance(tree); !ok || p.Commit != m.Origin.Hash {
-		return "", fmt.Errorf("%s is commit %q in the repository and %q in the module", tag, p.Commit, m.Origin.Hash)
+		return "", fmt.Errorf("%s is commit %q in the repository and %q in the module", at, p.Commit, m.Origin.Hash)
 	}
 	if err := copyCarried(tree, filepath.Join(dir, name)); err != nil {
 		return "", err

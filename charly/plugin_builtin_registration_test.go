@@ -53,6 +53,16 @@ func TestGeneratedBuiltinRegistration(t *testing.T) {
 	if _, err := registerBuiltin(t.Context(), builtinPlugins, entry, server); err == nil || server.calls != 1 {
 		t.Fatal("duplicate was not refused before Describe")
 	}
+	// Those of a release candidate are built from commits, which have no tag to tell apart.
+	first, second := entry, entry
+	first.Tag, second.Rev, second.Tag = "", "other-rev", ""
+	both, err := registerBuiltin(t.Context(), nil, first, server)
+	if err == nil {
+		both, err = registerBuiltin(t.Context(), both, second, server)
+	}
+	if err != nil || len(both) != 2 {
+		t.Fatalf("two commits of a plugin: %d, %v", len(both), err)
+	}
 	server.desc.Module = spec.Module(entry.Repo + "-similar")
 	if got, err := registerBuiltin(t.Context(), nil, entry, server); err == nil || len(got) != 0 {
 		t.Fatal("an adjacent repository was admitted")

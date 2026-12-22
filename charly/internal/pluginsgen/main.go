@@ -442,7 +442,7 @@ func downloadModule(root, module, version string) (goModule, error) {
 }
 
 // moduleVersion returns the pinned version for a module path from a go.mod's require list —
-// the Go-tag version (v0.2026j.hhmm form) the built-in plugin modules are pinned at.
+// a release's Go tag, or the version Go gives a commit.
 func moduleVersion(gomodPath, module string) (string, error) {
 	f, err := os.Open(gomodPath)
 	if err != nil {
@@ -451,13 +451,9 @@ func moduleVersion(gomodPath, module string) (string, error) {
 	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if rest, ok := strings.CutPrefix(line, module+" "); ok {
-			ver := strings.TrimSpace(rest)
-			if ver == "" {
-				return "", fmt.Errorf("empty version for %s in %s", module, gomodPath)
-			}
-			return ver, nil
+		// A comment may follow: go calls a pin indirect until the generated file imports it.
+		if words := strings.Fields(strings.TrimPrefix(sc.Text(), "require ")); len(words) > 1 && words[0] == module {
+			return words[1], nil
 		}
 	}
 	if err := sc.Err(); err != nil {

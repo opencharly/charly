@@ -37,11 +37,11 @@ func registerCompiledPlugin(entry builtinPlugin, server pb.CharlyServer, _ func(
 }
 
 func registerBuiltin(ctx context.Context, existing []builtinPlugin, entry builtinPlugin, server pb.CharlyServer) ([]builtinPlugin, error) {
-	if entry.Repo == "" || entry.Rev == "" || entry.Tag == "" || entry.Tree == nil || server == nil {
+	if entry.Repo == "" || entry.Rev == "" || entry.Tree == nil || server == nil {
 		return existing, fmt.Errorf("incomplete generated built-in %s@%s", entry.Repo, entry.Rev)
 	}
 	for _, p := range existing {
-		if p.Repo == entry.Repo && (p.Rev == entry.Rev || p.Tag == entry.Tag) {
+		if p.Repo == entry.Repo && (p.Rev == entry.Rev || p.Tag != "" && p.Tag == entry.Tag) {
 			return existing, fmt.Errorf("duplicate built-in %s@%s", entry.Repo, entry.Rev)
 		}
 	}

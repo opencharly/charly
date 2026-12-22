@@ -41,7 +41,11 @@ func serveBuiltins(builtin []builtinPlugin, src repoSource) ([]builtinServing, e
 			return nil, err
 		}
 		p := servingPlugin{Key: pluginKey(b.Repo, string(b.Rev)), Repo: b.Repo, Tree: b.Tree}
-		out = append(out, builtinServing{servingPlugin: p.stating(b.Repo, doc), Rev: b.Rev, Tags: []spec.RepositoryTag{b.Tag}})
+		serving := builtinServing{servingPlugin: p.stating(b.Repo, doc), Rev: b.Rev}
+		if b.Tag != "" {
+			serving.Tags = []spec.RepositoryTag{b.Tag}
+		}
+		out = append(out, serving)
 	}
 	return out, nil
 }
@@ -58,7 +62,7 @@ func withBuiltins(src repoSource, builtin []builtinPlugin) repoSource {
 	read := src.Read
 	src.Read = func(repo, at string) (repoRead, error) {
 		for _, b := range builtin {
-			if b.Repo == repo && (at == string(b.Rev) || at == string(b.Tag)) {
+			if b.Repo == repo && (at == string(b.Rev) || b.Tag != "" && at == string(b.Tag)) {
 				doc, err := b.document()
 				return repoRead{Rev: b.Rev, Doc: doc, Tree: b.Tree}, err
 			}
