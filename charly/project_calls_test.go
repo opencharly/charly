@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -173,6 +175,29 @@ func TestACommandRunsOnThePluginThatServesIt(t *testing.T) {
 	}
 	if got, _ := json.Marshal(in.Config["args"]); string(got) != `["nodes","--wide","-h"]` {
 		t.Errorf("arguments %s", got)
+	}
+}
+
+// TestEverythingAfterAWordIsItsPlugins: help and options after the word are the plugin's to answer, and those of
+// charly itself stand before it.
+func TestEverythingAfterAWordIsItsPlugins(t *testing.T) {
+	for _, args := range [][]string{{"--help"}, {"-h"}, {"new", "--help"}, {"--host", "x"}, {"--", "--help"}, {"-C", "x", "new"}, nil} {
+		c := pluginCommand{word: "box", holder: commandHolder("box")}
+		var cli struct {
+			coreOptions `embed:""`
+			kong.Plugins
+		}
+		cli.Plugins = kong.Plugins{c.holder}
+		parser, err := kong.New(&cli, kong.Name("charly"), kong.Writers(io.Discard, io.Discard), kong.Exit(func(int) { t.Errorf("%q: charly answered it", args) }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := parser.Parse(append([]string{"--host", "far", "box"}, args...)); err != nil {
+			t.Fatalf("%q: %v", args, err)
+		}
+		if got := c.args(); !slices.Equal(got, args) || cli.Host != "far" {
+			t.Errorf("typed %q: the plugin gets %q, on host %q", args, got, cli.Host)
+		}
 	}
 }
 

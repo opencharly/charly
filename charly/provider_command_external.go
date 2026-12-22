@@ -23,8 +23,8 @@ type pluginCommand struct {
 }
 
 // pluginCommands is the grammar of every command a user can type in the project, and each command by its
-// word. The plugin parses its own arguments, so the grammar takes them as they are typed. No plugin is
-// started for it.
+// word. The plugin parses its own arguments, so everything after the word is its own, `--help` too, and an
+// option of charly itself stands before the word. No plugin is started for the grammar.
 func pluginCommands(project *projectRegistry) (kong.Plugins, map[string]pluginCommand) {
 	served := project.commands()
 	grammar, commands := make(kong.Plugins, 0, len(served)), map[string]pluginCommand{}
@@ -39,11 +39,11 @@ func pluginCommands(project *projectRegistry) (kong.Plugins, map[string]pluginCo
 func commandHolder(word string) any {
 	arguments := reflect.StructOf([]reflect.StructField{{
 		Name: "Args", Type: reflect.TypeFor[[]string](),
-		Tag: `arg:"" optional:"" passthrough:"" help:"the arguments of the command"`,
+		Tag: `arg:"" optional:"" help:"the arguments of the command"`,
 	}})
 	return reflect.New(reflect.StructOf([]reflect.StructField{{
 		Name: exportedCommandField(word), Type: reflect.PointerTo(arguments),
-		Tag: reflect.StructTag(fmt.Sprintf(`cmd:"" name:%q help:%q`, word, word+", a command of a plugin")),
+		Tag: reflect.StructTag(fmt.Sprintf(`cmd:"" passthrough:"" name:%q help:%q`, word, word+", a command of a plugin")),
 	}})).Interface()
 }
 
