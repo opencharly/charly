@@ -90,7 +90,11 @@ func TestANodeIsNamedAndPlacedAsTheSchemaLetsIt(t *testing.T) {
 		"a:\n  description: d\n  from: x\n  platform: [mips]\n":                      "charly.yml:5: a: platform[0]: is none of: amd64, arm64",
 		"a: {pod: {description: d, from: x, platform: {local: {description: d}}}}\n": "",
 		"a: {pod: {description: d, from: x, connect: {local: {description: d}}}}\n":  `charly.yml:2: a.connect: "connect" cannot name a node here`,
-		"part: {inlet: {}}\n": "charly.yml:2: part: a node of the kind inlet stands inside another node only",
+		"a: {source: {oci: x, description: d}}\n":                                    "",
+		"a: {source: {url: 'https://example.com/a', oci: x}}\n":                      "charly.yml:2: a: exactly one of: oci, url",
+		"a: {source: {description: d, oci: x, url: 'https://example.com/a'}}\n":      "charly.yml:2: a: exactly one of: oci, url",
+		"a: {source: {description: d}}\n":                                            "charly.yml:2: a: exactly one of: oci, url",
+		"part: {inlet: {}}\n":                                                        "charly.yml:2: part: a node of the kind inlet stands inside another node only",
 	} {
 		l, _, err := linked(t, root+"x: {description: d, from: lib.y}\n", "y: {source: {url: 'https://example.com/y'}}\n")
 		if err != nil {

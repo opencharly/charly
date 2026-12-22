@@ -34,7 +34,7 @@ func schemaScope() []wordPlugin {
 `, "kind:candy"),
 		schemaPlugin("command", "#CommandCheck: schema.#Text\n#CommandSubcommand: {}\n", "verb:command", "subcommand:command"),
 		schemaPlugin("kernel", "#KernelParamCheck: {name!: schema.#Text}\n#StatusCheck: {}\n", "verb:kernel_param"),
-		schemaPlugin("source", "#Source: {url!: schema.#Url}\n", "kind:source"),
+		schemaPlugin("source", "#Source: or([for _, a in #SourceAlt {a}])\n#SourceAlt: {url: {url!: schema.#Url, description?: string}, oci: {oci!: string, description?: string}}\n", "kind:source"),
 		schemaPlugin("harness", "#Harness: {}\n", "kind:harness"),
 		schemaPlugin("doc", "#Doc: {landing?: schema.#Text}\n", "kind:doc"),
 		schemaPlugin("pod", `#PodKind: {create: {schema.#MachineFields...}, top: ["create"], admit: ["pod", "local", "inlet"], beside: ["pod"]}

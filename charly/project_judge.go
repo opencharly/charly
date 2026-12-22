@@ -34,13 +34,20 @@ func (n *linkedNode) judgeName() error {
 func (n *linkedNode) judge() error {
 	j := schemaJudge{ctx: n.Project.kinds.ctx, file: n.File, name: n.Identity}
 	table := n.Project.kinds
-	forms := n.forms
+	forms, declared := n.forms, table.Kinds[n.Kind].forms
 	if n.Parent != nil && !n.IsBeside {
 		forms = table.Kinds[n.Kind].inner
+		declared = forms
 	} else if table.Kinds[n.Kind].OnlyInner {
 		j.fail(&yaml.Node{Line: n.Line}, "", "a node of the kind %s stands inside another node only", n.Kind)
 	}
-	j.value(n.Resolved, forms, "")
+	if j.refused(n.Resolved, forms) != nil {
+		// n.forms hold what the node writes, so they no longer show which field tells one alternative from another.
+		j.chosen(n.Resolved, declared, "")
+	}
+	if len(j.errs) == 0 {
+		j.value(n.Resolved, forms, "")
+	}
 	return errors.Join(j.errs...)
 }
 

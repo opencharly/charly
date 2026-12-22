@@ -15,8 +15,9 @@ import (
 // verb or capability word. Each value keeps the document node it was written as, so its line and the
 // scope of a reference in it stay known.
 func (l *projectLink) withDefaults(n *linkedNode) *yaml.Node {
-	out := &yaml.Node{Kind: yaml.MappingNode, Line: n.Body.Line}
 	forms := n.forms
+	// What the author wrote stays whole. A default that would make a second form of it is left out.
+	out := without(n.Body, func(key string) bool { return len(fieldsOf(forms, key)) == 0 })
 	for _, step := range append(l.defaultSteps(n), schemaDefault(forms)) {
 		for key, value := range entries(step) {
 			if len(fieldsOf(forms, key.Value)) > 0 {
@@ -27,10 +28,10 @@ func (l *projectLink) withDefaults(n *linkedNode) *yaml.Node {
 	return l.expand(n, out, forms)
 }
 
-// defaultSteps are the steps of the chain, most specific first. A command's flags come before them, and
-// the schema's own default after.
+// defaultSteps are the steps of the chain below the node's own body, most specific first. A command's flags
+// come before them, and the schema's own default after.
 func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
-	steps := []*yaml.Node{n.Body}
+	var steps []*yaml.Node
 	if !n.deployment() {
 		return steps
 	}
