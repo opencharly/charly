@@ -61,7 +61,18 @@ func seedDevRepoOverrides() {
 	}
 }
 
-func main() {
+func main() { os.Exit(run()) }
+
+// run is the program, and gives its exit code. Every plugin process is stopped however it ends: by the hook for
+// a signal, by the defer for a return or a panic, and by exit where the command line itself ends the program,
+// which skips the defer. When the process is killed its sockets close, and a plugin ends with them.
+func run() int {
+	exit := func(code int) {
+		reapPlugins()
+		os.Exit(code)
+	}
+	defer reapPlugins()
+
 	// Signal hygiene, armed FIRST because plugins connect long before dispatch (the
 	// preflight phase runs one): on SIGTERM/SIGINT/SIGHUP the registered temp paths are
 	// removed and every connected out-of-process plugin server is reaped, with its socket
@@ -102,7 +113,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "charly: only the built-in commands are here, because the project cannot be read: %v\n", unread)
 		if registered, unread = registerProjects(&project{}, builtinPlugins, repoSource{}); unread != nil {
 			fmt.Fprintf(os.Stderr, "charly: %v\n", unread)
-			os.Exit(1)
+			return 1
 		}
 	}
 	var commands map[string]pluginCommand
@@ -112,6 +123,7 @@ func main() {
 		kong.Name("charly"),
 		kong.Description("OpenCharly — The hive coding tool for you and your agents."),
 		kong.UsageOnError(),
+		kong.Exit(exit),
 	)
 
 	// After the parse, so that help and a bad flag are answered here, and before the command touches this host.
@@ -119,24 +131,19 @@ func main() {
 		controllerBin, err := activeCharlyBinary()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "charly: --host %q: resolve active controller: %v\n", cli.Host, err)
-			os.Exit(2)
+			return 2
 		}
 		wantTTY := term.IsTerminal(int(os.Stdin.Fd()))
-		os.Exit(hostenv.ReexecOverSSH(cli.Host, cli.HostIdentityFile, cli.HostOption, controllerBin, CharlyVersion(), wantTTY))
+		return hostenv.ReexecOverSSH(cli.Host, cli.HostIdentityFile, cli.HostOption, controllerBin, CharlyVersion(), wantTTY)
 	}
 
 	if unreachable != nil {
 		fmt.Fprintf(os.Stderr, "charly: %v\n", unreachable)
-		os.Exit(1)
+		return 1
 	}
 
 	// Remove the temporary files that a killed charly left behind (spec proc SweepStaleTemps).
-	//
-	// Every plugin process is stopped however this one ends: by the hook armed at the top of main for a signal,
-	// by the defer for a return or a panic, and by the call before each os.Exit, which skips the defer. If this
-	// process is killed, its sockets close, and a plugin ends with them.
 	proc.SweepStaleTemps()
-	defer reapPlugins()
 
 	var err error
 	if command, ok := typedCommand(ctx.Command(), commands); ok {
@@ -144,12 +151,6 @@ func main() {
 	} else {
 		err = ctx.Run()
 	}
-	// Reap connected plugin servers NOW: every post-dispatch exit below uses
-	// os.Exit (CheckFailExitCode / FatalIfErrorf), which skips the deferred
-	// reapPlugins above. All plugin connections happen during dispatch, so this
-	// single point covers the error AND check-fail exits. Idempotent with the
-	// defer (Registry.Close nils its closers under the lock).
-	reapPlugins()
 	// `charly check` distinguishes "the thing under test is broken" from "the
 	// command/usage/infra errored" via a distinct exit code: 0 = pass,
 	// 1 = command error (Kong's FatalIfErrorf default), 2 = check checks
@@ -158,8 +159,9 @@ func main() {
 	if err != nil {
 		if ece, ok := errors.AsType[*exitcode.ExitCodeError](err); ok && ece.Code != 0 {
 			fmt.Fprintln(os.Stderr, FormatCLIError(err))
-			os.Exit(ece.Code) //nolint:gocritic // reapPlugins() called explicitly above before this os.Exit; the deferred reap is a redundant safety net
+			return ece.Code
 		}
 	}
 	ctx.FatalIfErrorf(FormatCLIError(err))
+	return 0
 }
