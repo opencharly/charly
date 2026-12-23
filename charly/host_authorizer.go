@@ -172,8 +172,7 @@ func hostCallScope(caller string, ctx context.Context, headerJSON []byte) *state
 	}
 }
 
-// hostNodeInCallProject reports whether node is in the call's project (D-ROLE-7: "a kind method of
-// a node in the call's project"). The lookup is populated by recordProjectNodes when a project is
+// hostNodeInCallProject reports whether node is in the call's project (D-ROLE-7). The lookup is populated by recordProjectNodes when a project is
 // loaded.
 func hostNodeInCallProject(project, node string) bool {
 	hostAuthMu.RLock()

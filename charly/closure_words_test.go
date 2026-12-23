@@ -383,3 +383,15 @@ func TestWrittenKeys(t *testing.T) {
 		}
 	}
 }
+
+// A word written without the namespace of the plugin that serves it is refused by the word to write (D-PLUG-7).
+func TestABareWordNamesThePluginThatServesIt(t *testing.T) {
+	strata := servingPlugin{Repo: "github.com/opencharly/plugin-strata", Key: "strata@1", Words: []spec.Key{"verb:strata.status", "kind:strata.status"}}
+	_, err := resolveWord(wordScope{Reached: []servingPlugin{strata}}, nil, "verb:status")
+	if err == nil || !strings.Contains(err.Error(), `strata@1 serves "strata.status"`) {
+		t.Errorf("a word of a reached plugin: %v", err)
+	}
+	if _, err := resolveWord(wordScope{Reached: []servingPlugin{strata}}, nil, "verb:tatus"); err == nil || strings.Contains(err.Error(), "strata") {
+		t.Errorf("a word nothing serves: %v", err)
+	}
+}

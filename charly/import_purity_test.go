@@ -129,7 +129,7 @@ func scanImportPurity(root string) (sdkViolations, otherViolations []string, err
 			if isStdlibImport(importPath) {
 				continue
 			}
-			// The ONE sdk mechanism core builds on is the store (D-CORE-1, D-SDK-1); every other
+			// The ONE sdk mechanism core builds on is the store (D-LAW-3, D-STORE-3); every other
 			// sdk import is reported by this walk. A relocated mechanism's residual call sites are
 			// not allowlisted HERE: they are TRACKED in residualSDKImportSites above and classified
 			// by the dedicated test below, which is what keeps loosening from being mistaken for a
@@ -238,7 +238,7 @@ func TestImportPurity_StoreIsTheOnlySDKMechanismTheWalkPermits(t *testing.T) {
 		return false
 	}
 	if flagged(store) || flagged(sub) {
-		t.Fatalf("the walk rejected sdk/storekit — D-CORE-1's store instance cannot be built in core:\n%s", strings.Join(sdkViolations, "\n"))
+		t.Fatalf("the walk rejected sdk/storekit — the store (D-STORE-3) cannot be built in core:\n%s", strings.Join(sdkViolations, "\n"))
 	}
 	for _, want := range []string{near, kit} {
 		if !flagged(want) {

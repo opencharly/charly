@@ -165,5 +165,13 @@ func resolveWord(s wordScope, builtin []servingPlugin, word spec.Key) (servingPl
 		}
 		return found[keys[0]], nil
 	}
+	role, bare, _ := strings.Cut(string(word), ":")
+	for _, p := range slices.Concat(s.Own, s.Reached, builtin) {
+		for _, key := range p.Words {
+			if served, ok := strings.CutPrefix(string(key), role+":"); ok && strings.HasSuffix(served, "."+bare) {
+				return servingPlugin{}, fmt.Errorf("is no first-party word: %s serves %q", p.Key, served)
+			}
+		}
+	}
 	return servingPlugin{}, fmt.Errorf("is served by no plugin of this project's plugin closure, no built-in plugin and no plugin candy of its own: declare the plugin that owns it, or remove the word")
 }
