@@ -1,0 +1,8 @@
+repo: opencharly/plugin-doc
+
+plugin-doc:
+    description: |-
+        The kind `doc`: what the documentation site takes from a repository.
+    module: github.com/opencharly/plugin-doc
+    provide:
+        kind: {doc: {}}

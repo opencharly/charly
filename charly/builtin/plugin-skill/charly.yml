@@ -1,0 +1,9 @@
+repo: opencharly/plugin-skill
+
+plugin-skill:
+    description: |-
+        The kind `skill`: a skill or an agent definition that a repository gives the harnesses.
+        Validation also compares it with its file and with the other skills.
+    module: github.com/opencharly/plugin-skill
+    provide:
+        kind: {skill: {}}

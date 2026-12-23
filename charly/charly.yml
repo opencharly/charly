@@ -1,3 +1,14 @@
 # compiled_plugins names the plugins the binary carries (D-CORE-4), each at the version charly/go.mod requires.
 # scripts/bootstrap-charly.sh generates their registration from it before the build.
-compiled_plugins: []
+compiled_plugins:
+  - plugin-box
+  - plugin-builder
+  - plugin-candy
+  - plugin-command
+  - plugin-doc
+  - plugin-hook
+  - plugin-init
+  - plugin-os
+  - plugin-secret
+  - plugin-skill
+  - plugin-source

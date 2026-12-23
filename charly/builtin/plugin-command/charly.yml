@@ -1,0 +1,13 @@
+repo: opencharly/plugin-command
+
+plugin-command:
+    description: |-
+        The check verb `command`: runs a shell command where the check runs, as the
+        check's `run_as`, and reports its exit status, stdout and stderr, which core
+        compares with what the check expects.
+    module: github.com/opencharly/plugin-command
+    provide:
+        verb: {command: {}}
+    step:
+        - check: a command runs and its exit status is reported
+          command: "true"

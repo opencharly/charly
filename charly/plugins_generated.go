@@ -9,6 +9,51 @@
 // compiled_plugins and re-run the generator, never this file.
 package main
 
+import (
+	"embed"
+	"io/fs"
+
+	cp_plugin_box "github.com/opencharly/plugin-box"
+	cp_plugin_builder "github.com/opencharly/plugin-builder"
+	cp_plugin_candy "github.com/opencharly/plugin-candy"
+	cp_plugin_command "github.com/opencharly/plugin-command"
+	cp_plugin_doc "github.com/opencharly/plugin-doc"
+	cp_plugin_hook "github.com/opencharly/plugin-hook"
+	cp_plugin_init "github.com/opencharly/plugin-init"
+	cp_plugin_os "github.com/opencharly/plugin-os"
+	cp_plugin_secret "github.com/opencharly/plugin-secret"
+	cp_plugin_skill "github.com/opencharly/plugin-skill"
+	cp_plugin_source "github.com/opencharly/plugin-source"
+)
+
+func init() {
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-box", Rev: "3d6a3fcf45bbf845697057e4b83d5eb287c17e6f", Tag: "", Tree: builtinTree("plugin-box")}, cp_plugin_box.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-builder", Rev: "800da900f53fc831ec32db517fb411e80d766fa7", Tag: "", Tree: builtinTree("plugin-builder")}, cp_plugin_builder.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-candy", Rev: "c96b53103bc51b2382aca74af0498e2f08050ea1", Tag: "", Tree: builtinTree("plugin-candy")}, cp_plugin_candy.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-command", Rev: "cf3af6445d1495dc2283befe271c92f4a9b44460", Tag: "", Tree: builtinTree("plugin-command")}, cp_plugin_command.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-doc", Rev: "3219e403eb217c2bc9c70a53b0918797c4ebe908", Tag: "", Tree: builtinTree("plugin-doc")}, cp_plugin_doc.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-hook", Rev: "b0129f2b8729987c5e16911b8da5b58bb42a8d01", Tag: "", Tree: builtinTree("plugin-hook")}, cp_plugin_hook.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-init", Rev: "50cde01a6caa30881636decf53b685f84b870274", Tag: "", Tree: builtinTree("plugin-init")}, cp_plugin_init.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-os", Rev: "f87c016b2b14e0d8b83df8301169331d634df79a", Tag: "", Tree: builtinTree("plugin-os")}, cp_plugin_os.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-secret", Rev: "99372c0b2628c512467dd4615f6efafced3f677d", Tag: "", Tree: builtinTree("plugin-secret")}, cp_plugin_secret.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-skill", Rev: "aea16d14ef72835c6da31c47cd1111eb787c30cc", Tag: "", Tree: builtinTree("plugin-skill")}, cp_plugin_skill.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-source", Rev: "b62a83c91261060ea8ce7a06f285652752667485", Tag: "", Tree: builtinTree("plugin-source")}, cp_plugin_source.NewServer())
+}
+
+// builtinFiles holds the files of every built-in plugin.
+//
+//go:embed all:builtin
+var builtinFiles embed.FS
+
+// builtinTree returns the files the binary carries of the built-in plugin name.
+func builtinTree(name string) fs.FS {
+	tree, err := fs.Sub(builtinFiles, "builtin/"+name)
+	if err != nil {
+		panic("built-in plugin " + name + ": " + err.Error())
+	}
+	return tree
+}
+
 // devRepoOverrideEntries are this build's OUT-OF-PROCESS -dev-plugin overrides, as
 // CHARLY_REPO_OVERRIDE entries. Assigned by charly/plugins_dev_generated.go, which exists
 // only in a dev build and is gitignored. See main's seed.

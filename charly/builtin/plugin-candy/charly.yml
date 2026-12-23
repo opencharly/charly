@@ -1,0 +1,21 @@
+repo: opencharly/plugin-candy
+
+plugin-candy:
+    description: |-
+        The kind `candy`, which is also a box when it says what it starts from, and the command
+        `candy`, which changes a candy's document and generates a plugin's Go types.
+    module: github.com/opencharly/plugin-candy
+    provide:
+        kind: {candy: {}}
+        subcommand: {candy: {}}
+    step:
+        - check: the candy command names the subcommands it serves
+          command: charly candy --help
+          stdout: {contains: params}
+
+candy-skill:
+    skill:
+        description: Changing a candy's document with `charly candy`, and generating a plugin's Go types.
+        location: .agents/skills/candy/SKILL.md
+        family: candy-cli
+        owner: plugin-candy
