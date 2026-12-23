@@ -124,7 +124,7 @@ func (r *Registry) register(p Provider, origin string) error {
 }
 
 // registeredOrigin reports the origin a provider IDENTITY is registered from, if any. It
-// lets loadProjectPlugins make a same-origin re-load IDEMPOTENT (skip the whole
+// lets a caller make a same-origin re-load IDEMPOTENT (skip the whole
 // build+connect+schema-append+register) while still surfacing a different-origin
 // collision — WITHOUT touching register, which stays the fail-fast bijection backstop.
 // Returns ("", false) for an unregistered identity.
@@ -137,10 +137,7 @@ func (r *Registry) registeredOrigin(class ProviderClass, word, parent string) (s
 }
 
 // originBuiltin is the registry origin tag for an in-process provider compiled into
-// charly — a core builtin (RegisterBuiltinProvider) OR a plugin candy compiled in via
-// the charly.yml compiled_plugins selection (registerCompiledPlugin). The coexist
-// switch in pluginAlreadyConnected keys on it to skip the redundant out-of-process
-// build+connect for an already-compiled-in word.
+// charly (RegisterBuiltinProvider).
 const originBuiltin = "builtin"
 
 // RegisterBuiltinProvider is called from init() for an in-process built-in. It

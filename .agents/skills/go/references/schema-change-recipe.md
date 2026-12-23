@@ -48,21 +48,18 @@ source of truth"). The recipe:
    (b) `TestGenReproducible` proves the generated files match a fresh `charly task cue-gen`. (c) The reserved-word bijection gate proves the kind/verb/method
    wiring matches CUE. A new kind's `#<Kind>Value` def lives in the plugin's own CUE
    unit (reusing the shared defs in `_common.cue` where the base package owns them);
-   the corpus test (`cue_kinds_corpus_test.go`) then proves the composed schema
-   accepts the authored entity.
+   `charly box validate` on a document that authors the entity then proves the composed schema accepts it.
 6. **A schema change ships its migration-table entry.** Only if the change alters an authored
    WIRE key (the YAML users write) is it a FORMAT change: then it is CROSS-REPO — land + tag
    the spec repo, then in the superproject bump the `github.com/opencharly/spec` require
-   version (charly/go.mod + every lockstep go.mod — the canonical-go.mod gate asserts one
-   shared pin; `charly task mods-tidy` re-syncs the go.sum files) and append the matching
+   version (`charly/go.mod`, then `go mod tidy`) and append the matching
    entry to the declarative migration table (`candy/plugin-migrate/migrations.cue` — the
    TABLE lives in the compiled-in `command:migrate` plugin) per `/charly-build:migrate`.
    There is no `#SchemaVersion` / `version:` to bump: the table is an ordered, version-free
    list, and each entry is idempotent. A pure Go-identifier change via `@go()` is NOT a
    format change (wire key preserved) — no entry is needed.
 7. **Guards (all must pass):** `cd charly && go test ./...` (reproducibility +
-   bijection + corpus + closedness + embedded-defaults via
-   `TestEmbeddedDefaults_SchemaConformance`) +
+   bijection + closedness) +
    `charly box validate` on the repo and every `box/<distro>` submodule + the C11
    bed gate.
 

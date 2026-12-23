@@ -41,18 +41,14 @@ import (
 )
 
 // kongGrammarTrees are the directories, relative to the repo root, that hold
-// this repo's Kong grammar structs. The compiled-in plugin grammars live in the standalone
-// plugin modules (proxy-pinned in charly/go.mod); this gate walks the charly tree AND the
-// module dir `go list -m` resolves for each compiled-in plugin.
+// this repo's Kong grammar structs. The gate walks the charly tree and the module dir
+// `go list -m` resolves for each plugin module charly/go.mod requires.
 var kongGrammarTrees = []string{"charly"}
 
 // scanFloor guards against a VACUOUS pass. If the walk finds fewer than this
 // many `name:`-tagged fields, it did not read the tree it reports on — a moved
 // directory or a broken path would otherwise show up as a green test. It is calibrated to
-// the surface the walk reads on every runner: the charly tree holds 11 such fields and
-// the compiled-in plugin modules at their pinned versions hold none (`go list -m` resolves
-// 11 plugin module dirs, all without a `name:` tag). Older plugin versions that a module
-// cache may also hold are not read, so the result never depends on cache contents.
+// the surface the walk reads on every runner: the charly tree holds 7 such fields.
 const scanFloor = 7
 
 func TestKongFlagTags_NoIgnoredLongTagSurvives(t *testing.T) {

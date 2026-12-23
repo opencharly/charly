@@ -50,21 +50,11 @@ var allowedThirdPartyPrefixes = []string{
 //     host and plugin shares (the proto/plugin-api wire contract lives at
 //     spec/proto, itself under this prefix) — the ONE opencharly dependency the
 //     host mechanism code may reach for.
-//   - github.com/opencharly/charly is THIS repo's own module tree: charly/ core
-//     imports specific candy/plugin-* SIBLING MODULES ONLY for the B-bootstrap
-//     compiled-in-plugin registry (plugins_generated.go, pluginsgen-generated,
-//     reproducibility-gated) and the build-engine plugin-connect seam
-//     (host_build_buildengine.go) — a same-repo registry-seed import, NOT an
-//     sdk-mechanism-kit import, so it is its own reviewed exception, distinct
-//     from (and never a loophole for) the sdk ban below.
-//   - github.com/opencharly/plugin-* is the STANDALONE plugin-module tree (the
-//     candy de-submodule cutover, Phase 2): the compiled-in-plugin registry
-//     (plugins_generated.go) imports the compiled-in plugin candies at their
-//     standalone module paths (github.com/opencharly/plugin-<name>/candy/<name>)
-//     — the same B-bootstrap registry-seed exception as the in-repo
-//     candy/plugin-* imports it replaces, now cross-repo. The prefix is
-//     deliberately narrow (plugin- only): it cannot be a loophole for the sdk
-//     ban below, and it matches the kind-prefixed standalone plugin repos.
+//   - github.com/opencharly/charly is THIS repo's own module tree.
+//   - github.com/opencharly/plugin-* is a STANDALONE plugin module
+//     (github.com/opencharly/plugin-<name>/candy/<name>): only a registration of a
+//     built-in plugin imports one. The prefix is deliberately narrow (plugin- only):
+//     it cannot be a loophole for the sdk ban below.
 //
 // github.com/opencharly/sdk is the layer core is built on (DESIGN §3: spec ← sdk ←
 // charly), so the host reaches sdk through the narrow, reviewed set below:
@@ -142,7 +132,7 @@ var residualSDKImportSites = map[string]struct {
 const forbiddenSDKPrefix = "github.com/opencharly/sdk"
 
 // TestImportPurity_HostImportsOnlySpecAndVettedThirdParty walks every .go file
-// in charly/ (prod AND test, package main plus internal/pluginsgen) and
+// in charly/ (prod AND test, package main and internal/) and
 // asserts its imports are all stdlib, the reviewed third-party allowlist,
 // github.com/opencharly/{spec,charly}, or the reviewed sdk packages — never any
 // other github.com/opencharly/sdk package.
@@ -352,10 +342,7 @@ func isStdlibImport(importPath string) bool {
 }
 
 // isStandalonePluginModule reports whether importPath is a STANDALONE plugin
-// module (the candy de-submodule cutover, Phase 2): github.com/opencharly/
-// plugin-<name>/candy/<name> — the compiled-in-plugin registry's cross-repo
-// registry-seed import (plugins_generated.go), the same B-bootstrap exception
-// as the in-repo candy/plugin-* imports it replaces. The shape is precise
+// module, github.com/opencharly/plugin-<name>/candy/<name>. The shape is precise
 // (kind-prefixed repo + /candy/ subpath) so it cannot be a loophole for the
 // sdk ban or an unvetted third-party module.
 func isStandalonePluginModule(importPath string) bool {

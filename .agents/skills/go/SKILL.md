@@ -64,13 +64,11 @@ so there is no second path to keep in sync.
 
 #### Before every push
 
-Run what the repository's own `go` workflow runs — every module it covers (`charly/` and
-`tools/*` alike), not only the module you edited. The one command is `charly task mods-tidy`:
-its `run` step adopts the shared pins and tidies each lockstep module, and its `check` step
-proves every lockstep module carries them. The org-required check set is only the validator,
-so a red repository `go` job is caught no earlier than the push, and a lockstep module left on
-a stale pin reddens `main`'s CI after the merge; the sweep is therefore a pre-push control,
-run beside `go test ./...` from `charly/`.
+Run what the repository's own `go` workflow runs, for every module it covers, `charly/` and `tools/*`
+alike: `go vet ./...`, `go test ./...` and `golangci-lint run ./...` from the module's directory, and
+`go mod tidy -diff`. The org-required check is only the validator, so nothing after the push stops a red
+`go` job. Then run the umbrella's `scripts/check-pins.mjs` in the worktree: every pin is at its producer's newest
+release (D-REF-10).
 
 ### Add a CLI command
 
@@ -129,7 +127,7 @@ inside a container is `/charly-tools:charly`, and rebuildable targets are
 | An intermediate image reuses a stale binary | podman cache on an existing intermediate tag | `charly clean --invalidate '<name>*'`, then rebuild |
 | A test that host-builds a plugin takes ~15 s on every run, or a `go build` a test starts compiles the sdk from nothing | the test moved `XDG_CACHE_HOME` to a temp dir and Go's default build cache (`$XDG_CACHE_HOME/go-build`) followed it, so every child `go` starts cold | `TestMain` pins the real cache as `GOCACHE` (`pinGoBuildCache`) before any test runs; a test never unsets `GOCACHE`, and one that moves a cache root checks what else lives under it (`charly/gocache_pin_test.go`) |
 | A baked plugin answers instead of the project candy | a baked word short-circuits the project scan | Prove the project loaded (`references/environment.md`) |
-| A timing test reds only on a loaded self-hosted runner | its window measures more than the mechanism bounds — a composite spawn+handshake, or a fixed window asserted against scheduler delay | Size the window to the mechanism and the host: a NAMED margin above the longest measured value, or a window scaled by a measured scheduling overshoot, never a constant raised until green (`charly/plugin_connect_deadline_test.go`, `charly/plugin_activity_test.go`) |
+| A timing test reds only on a loaded self-hosted runner | its window measures more than the mechanism bounds — a composite spawn+handshake, or a fixed window asserted against scheduler delay | Size the window to the mechanism and the host: a NAMED margin above the longest measured value, or a window scaled by a measured scheduling overshoot, never a constant raised until green (`charly/plugin_activity_test.go`) |
 
 ## References
 

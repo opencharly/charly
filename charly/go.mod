@@ -6,7 +6,7 @@ require (
 	cuelang.org/go v0.18.0
 	github.com/alecthomas/kong v1.17.0
 	github.com/opencharly/sdk v0.2026357.242
-	github.com/opencharly/spec v0.2026357.359
+	github.com/opencharly/spec v0.2026357.2003
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0
