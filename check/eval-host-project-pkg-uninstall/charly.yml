@@ -2,9 +2,8 @@
 #
 # The superproject `check-pkg-uninstall` bed (a top-level `vm: {from: eval-host-vm}`
 # deploy) delivers THIS file into the guest at /home/arch/eval-project and then runs
-# `charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`.
-# The GUEST's charly resolves THIS project via CHARLY_PROJECT_DIR (set in the
-# guest's /etc/environment by eval-host-vm) and runs the inner bed below against
+# `charly --host charly-check-pkg-uninstall -C /home/arch/eval-project check run check-pkg-uninstall-inner`.
+# The GUEST's charly runs the inner bed below against
 # its OWN `host: local` venue — so EVERY install/teardown side effect lands in the
 # disposable guest, never on the user's workstation.
 #
@@ -114,7 +113,7 @@ check-pkg-uninstall-inner:
             # The external deploy:local substrate provider (out-of-tree plugin) must be in the
             # project closure for the guest's charly to apply a kind:local deploy; the guest
             # builds it in-guest from the proxy-resolved sdk (mirrors check-local's add_candy).
-            - '@github.com/opencharly/plugin-deploy-local/candy/plugin-deploy-local:v2026.275.1254'
+            - '@github.com/opencharly/plugin-deploy-local/candy/plugin-deploy-local:v2026.347.1106'
         plan:
             - check: the recorded uninstall_cmd is the bare package name — the production render path
               id: pkg-uninstall-render

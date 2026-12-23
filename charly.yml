@@ -44,7 +44,7 @@ import:
     # closure this tree resolves no longer defines them (opencharly/opencharly#1364).
     - cachyos: '@github.com/opencharly/distro-cachyos:v2026.343.1134'
     - debian: '@github.com/opencharly/distro-debian:v2026.342.1614'
-    - fedora: '@github.com/opencharly/distro-fedora:v2026.346.0819'
+    - fedora: '@github.com/opencharly/distro-fedora:v2026.350.2347'
     - ubuntu: '@github.com/opencharly/distro-ubuntu:v2026.347.0801'
     # The `vm:` substrate. check-sidecar-pod declares a deploy-level VM member
     # (`from: eval-vm`) and BringUpMembers dispatches `deploy add` for it, so the
@@ -308,7 +308,7 @@ charly-dev:
             - '@github.com/opencharly/plugin-example-bootstrap/candy/plugin-example-bootstrap:v2026.341.1244'
             - '@github.com/opencharly/plugin-example-command/candy/plugin-example-command:v2026.341.1238'
             - '@github.com/opencharly/plugin-example-deploy/candy/plugin-example-deploy:v2026.342.1354'
-            - '@github.com/opencharly/plugin-example-external/candy/plugin-example-external:v2026.341.1711'
+            - '@github.com/opencharly/plugin-example-external/candy/plugin-example-external:v2026.351.0418'
             - '@github.com/opencharly/plugin-example-kind/candy/plugin-example-kind:v2026.347.0452'
             - '@github.com/opencharly/plugin-example-step/candy/plugin-example-step:v2026.342.1708'
             - '@github.com/opencharly/plugin-example-stepkind/candy/plugin-example-stepkind:v2026.338.0950'
@@ -864,7 +864,7 @@ check-kubevirt-vm:
             - '@github.com/opencharly/layer-kubevirt:v2026.338.1016' # virtctl (client candy)
             - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.347.1125' # merged: loud kube: resolve + k3s-post fail-loud
             - '@github.com/opencharly/plugin-vm/candy/plugin-vm:v2026.348.0137' # merged: stable :latest box handle the containerDisk ref resolves
-            - '@github.com/opencharly/plugin-kubevirt/candy/plugin-kubevirt:v2026.346.1154' # merged: containerDisk delivery + loud resolve + fixed sdk
+            - '@github.com/opencharly/plugin-kubevirt/candy/plugin-kubevirt:v2026.350.0520' # merged: containerDisk delivery + loud resolve + fixed sdk
         env:
             K3S_SERVER_HOSTNAME: 127.0.0.1
         install_opts:
@@ -975,7 +975,7 @@ check-kubevirt-operator:
             # serves `kubevirt:`. Neither is compiled into charly, so the bed must
             # reference them or the verb resolves "no provider registered".
             - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.347.1125'
-            - '@github.com/opencharly/plugin-kubevirt/candy/plugin-kubevirt:v2026.346.1154' # containerDisk delivery + loud resolve + fixed sdk (the pin the whole-project reconcile asserts)
+            - '@github.com/opencharly/plugin-kubevirt/candy/plugin-kubevirt:v2026.350.0520' # containerDisk delivery + loud resolve + fixed sdk (the pin the whole-project reconcile asserts)
         env:
             K3S_SERVER_HOSTNAME: 127.0.0.1
         install_opts:
@@ -1498,7 +1498,7 @@ check-local-vm:
             Guest-as-host proof of the kind:local layer-application path via ShellExecutor + HostDeployTarget, run INSIDE the disposable eval-host-vm guest (off the user's workstation). Boots eval-host-vm, welds charly-dev (add_candy:[charly-dev] → copy: bin/charly), scps the pruned check-local project (check/eval-host-project/charly.yml alone — its candy closure is pinned by @github ref and resolved by the guest, as the sdk + spec contract modules already were) into the guest, then runs `charly --host charly-check-local-vm check run check-local`: the guest charly resolves the delivered project via CHARLY_PROJECT_DIR and applies check-local-layer to its OWN host: local (guest ShellExecutor + HostDeployTarget), dropping /etc/check-local-marker + the examplestep /tmp markers in the GUEST. ALSO the witness for the STEP DEPLOY-EXECUTE leg of external plugin execution (ExternalPluginStep → InvokeWithExecutor(OpExecute) over the E3b reverse channel): the guest builds the out-of-tree examplestep + deploy:local plugins in-guest (their go.mods resolve the sdk contract module from the module proxy at the pinned require version). exit 0 from the nested run proves the kind:local path end-to-end; every side-effect is confined to the disposable guest.
         add_candy:
             # Welded charly-dev (copy: bin/charly — the local-source install, charly check
-            # beds only) so the guest has `charly` on PATH + the 48 compiled_plugins — the
+            # beds only) so the guest has `charly` on PATH — the
             # same path check-charly-vm proves.
             - charly-dev
         install_opts:
@@ -2340,11 +2340,9 @@ check-commands-app:
         candy:
             - '@github.com/opencharly/plugin-clean/candy/plugin-clean:v2026.348.1117'
             - '@github.com/opencharly/plugin-settings/candy/plugin-settings:v2026.341.1609'
-            - '@github.com/opencharly/plugin-candy/candy/plugin-candy:v2026.343.2159'
-            - '@github.com/opencharly/plugin-box/candy/plugin-box:v2026.348.0427'
             - '@github.com/opencharly/plugin-authoring/candy/plugin-authoring:v2026.341.1558'
             - '@github.com/opencharly/plugin-status/candy/plugin-status:v2026.347.1125'
-            - '@github.com/opencharly/plugin-substrate/candy/plugin-substrate:v2026.348.1058'
+            - '@github.com/opencharly/plugin-substrate/candy/plugin-substrate:v2026.350.0625'
 check-commands-local:
     local:
         from: check-commands-app
@@ -2837,9 +2835,7 @@ check-migrate-local:
 #
 # THE SUBJECT AND ITS TRIGGER ARE MEASURED, NOT ASSUMED:
 #   * The subject is `examplekind` from candy/plugin-example-kind, vendored as the
-#     fixture charly/testdata/plugin-buildcache-project. It is OUT-OF-TREE (absent
-#     from the 48 compiled_plugins) and NOT one of the 17 welded words (measured:
-#     `cat /usr/lib/charly/plugins/*.providers | wc -l` → 17), so a host build is
+#     fixture charly/testdata/plugin-buildcache-project. It is OUT-OF-TREE, so a host build is
 #     genuinely what serves it.
 #   * The trigger is a REFERENCED WORD belonging to that out-of-tree plugin, in a
 #     project whose candy scan finds its candy: loadProjectPlugins perf-scopes on
@@ -3555,59 +3551,11 @@ docs:
 
 # =============================================================================
 # kind:task entities — the repository's own maintenance surface, run via
-# `./bin/charly task <name>` (plugin-task, compiled in). These replace the former
-# Taskfile.yml + taskfiles/ (build:binary / setup:all / build:install-portable /
-# mods:tidy / push). A task is a declared plan using the SAME #Step/#Op grammar a
+# `charly task <name>`. A task is a declared plan using the SAME #Step/#Op grammar a
 # candy's plan: uses. The ONE non-charly entrypoint remains
 # `scripts/bootstrap-charly.sh` — the build that PRODUCES the binary cannot itself
 # be a charly task.
 # =============================================================================
-
-mods-tidy:
-  task:
-    description: Adopt the shared sdk/spec pins in every in-repo module that carries them, then tidy (keeps go.mod AND go.sum in step)
-    dir: .
-    plan:
-      - run: adopt the shared pins and tidy every lockstep module
-        command: |
-          set -e
-          core=charly/go.mod
-          want_sdk=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/sdk[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
-          want_spec=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/spec[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
-          [ -n "$want_sdk" ] || { echo "mods-tidy: no sdk pin found in $core" >&2; exit 1; }
-          [ -n "$want_spec" ] || { echo "mods-tidy: no spec pin found in $core" >&2; exit 1; }
-          echo "shared pins: sdk=$want_sdk spec=$want_spec"
-          n=0; fail=0
-          for d in tools/*/; do
-            [ -f "$d/go.mod" ] || continue
-            grep -qE 'github\.com/opencharly/(sdk|spec)' "$d/go.mod" || continue
-            if ( cd "$d" \
-                 && GOWORK=off GOFLAGS=-mod=mod go mod edit \
-                      -require="github.com/opencharly/sdk@$want_sdk" \
-                      -require="github.com/opencharly/spec@$want_spec" \
-                 && GOWORK=off GOFLAGS=-mod=mod go mod tidy ); then
-              n=$((n+1))
-            else
-              echo "TIDY FAILED: $d" >&2; fail=1
-            fi
-          done
-          echo "aligned and tidied $n modules"
-          exit $fail
-        context: [deploy]
-      - check: every lockstep module now carries the shared pins
-        command: |
-          set -e
-          core=charly/go.mod
-          want_sdk=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/sdk[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
-          want_spec=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/spec[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
-          for d in tools/*/; do
-            [ -f "$d/go.mod" ] || continue
-            grep -qE 'github\.com/opencharly/(sdk|spec)' "$d/go.mod" || continue
-            grep -q "github.com/opencharly/sdk $want_sdk" "$d/go.mod" || { echo "$d on stale sdk pin" >&2; exit 1; }
-            grep -q "github.com/opencharly/spec $want_spec" "$d/go.mod" || { echo "$d on stale spec pin" >&2; exit 1; }
-          done
-          echo "all lockstep modules on sdk=$want_sdk spec=$want_spec"
-        context: [runtime]
 
 push:
   task:
@@ -3692,51 +3640,7 @@ ff:
           param: [MODE=ff]
         context: [runtime]
 
-# pin-current — the named entry point for the CONTROL half: the thin wrapper that
-# SELECTS the currency mode of the ONE definition above.
-#
-# WHAT IT ASKS: whether every `box/*` pin is at the tip of the branch its own
-# `.gitmodules` entry declares. A pin THIS CHANGE MOVED that is BEHIND FAILS; a
-# behind pin the change did not move is REPORTED and does not fail it (AGENTS.md
-# Part II #3: a pin the org advanced after the change started is the pin wave's
-# job, not this PR's). With CHANGED_SINCE unset, every behind pin fails. There is
-# no neglect bound and no age, and no tag is consulted: currency is a branch
-# question, and a tag marks a merge, not the served tip a gitlink records.
-pin-current:
-  task:
-    description: Ask whether every box/* pin is at the tip of the branch its intent names — a pin this change MOVED and is behind FAILS, a behind pin it did not move is reported; `charly task ff` is the remedy
-    dir: .
-    params:
-      CHANGED_SINCE:
-        description: the commit the change started from (its PR base); a pin unchanged since it is reported when behind, and only a pin the change moved fails — unset, every behind pin fails
-        default: ""
-    plan:
-      - run: ask whether every box/* pin is at the tip of the branch its intent names
-        task:
-          task: pins
-          param: [MODE=currency, "CHANGED_SINCE=${CHANGED_SINCE}"]
-        context: [runtime]
 
-# pin-current-proof — the control's own proof that it CAN fail, on scratch git
-# repos, using the wiring EXTRACTED from the two entities above (so the proof
-# cannot drift from the control it proves).
-#
-# TWO ARMS, and no bound: the 168 h bound is deleted, so a pin recorded at an
-# ANCESTOR of its branch's served tip must go RED (the strict verdict this change
-# ships), and the SAME fixture with the gitlink recorded at the tip must pass.
-# `scripts/check-pin-current.sh` also asserts the extracted wrapper still carries
-# `MODE=currency` and no `STALE_AFTER`, so a regression to the bound fails the
-# proof before either arm runs.
-pin-current-proof:
-  task:
-    description: The control's own proof — pin-current FAILS on a behind pin and PASSES at the tip, on the wiring EXTRACTED from this manifest
-    dir: .
-    plan:
-      - check: the control fails on a behind pin and passes at the tip
-        command: "bash scripts/check-pin-current.sh"
-        stdout:
-          - contains: PIN-CURRENT-PROOF-OK
-        context: [runtime]
 
 # =============================================================================
 # check-task-app + check-task — the R10 witness for the compiled-in `charly task`
@@ -3826,7 +3730,6 @@ check-task:
         id: task-list-declared
         stdout:
           - contains: check-task-smoke
-          - contains: mods-tidy
           # The pin surface this change adds must be DECLARED and loadable: each
           # string below can only be printed by the task entity that carries it, so
           # the bed goes RED if the surface is missing (opencharly/charly#936).
@@ -3837,9 +3740,6 @@ check-task:
           # (opencharly/charly#1079).
           - contains: Fast-forward EVERY pin this repo declares
           - contains: to the tip the remote serves for the ref each path's own .gitmodules entry names
-          # The pin-currency control's own proof must be DECLARED, and its two arms
-          # must RUN here: a behind pin must go red and the tip must pass.
-          - contains: pin-current FAILS on a behind pin and PASSES at the tip
         context:
           - runtime
         command:
@@ -3856,12 +3756,6 @@ check-task:
         task:
           task: pins
           param: [MODE=status]
-        context:
-          - runtime
-      - check: the pin-currency CONTROL's own proof runs end to end through verb:task — a pin recorded behind its branch's served tip must FAIL and the same pin at the tip must pass
-        id: task-pin-current-proof-runs
-        task:
-          task: pin-current-proof
         context:
           - runtime
       # --- the workflow-wave additions to candy/plugin-task (B5) ---------------------
