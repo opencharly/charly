@@ -31,7 +31,6 @@ on:
       - '**/go.mod'
       - '.gitmodules'
       - 'box/**'
-      - 'scripts/host-command-plugins.txt'
       - '.github/workflows/**'
 
 permissions:

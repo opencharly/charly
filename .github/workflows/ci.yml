@@ -68,10 +68,6 @@ jobs:
             exit 1
           fi
 
-      # The system plugin list generator (DESIGN D-PLUG-4, D-PLUG-5): its mapping and its refusals.
-      - name: System plugin list generator
-        run: python3 scripts/gen-system-config.py --self-test
-
       # golangci-lint in CI. The committed local git gate (carried ONLY by the
       # umbrella `opencharly/opencharly` and installed per clone by `charly task
       # hooks`) runs it too, so `main` does not accumulate lint debt between

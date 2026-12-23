@@ -5,17 +5,13 @@ package main
 // metadata: `charly release-package` (sdk/packagekit) reads ONLY it, and the
 // per-distro package repos pass it to the plugin as --candy. There are no pkg/*
 // PKGBUILD/spec/control files; this file asserts (a) the section parses into the
-// spec.Packaging type with every entry a plain package name, (b) the variant
-// plugin sets are exactly the welded plugins the release workflow publishes, and (c) the systemd: unit
+// spec.Packaging type with every entry a plain package name, (b) the systemd: unit
 // section the package ships (the systemd-started charly MCP server's units)
-// and that it ships no /etc/charly/charly.yml).
+// and that it ships no /etc/charly/charly.yml, and (c) what the release workflow publishes.
 
 import (
-	"errors"
 	"maps"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -32,7 +28,6 @@ const (
 	// `copy: bin/charly` must resolve against the repo root, and a candy takes its
 	// declaring file's directory as SourceDir.
 	rootCharlyYML = "../charly.yml"
-	hostPlugins   = "../scripts/host-command-plugins.txt"
 )
 
 var plainName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9+._-]*$`)
@@ -215,56 +210,6 @@ func checkPlainNames(t *testing.T, what string, names ...string) {
 	}
 }
 
-// TestPackagingVariantsCoverWeldedPlugins — every variant plugin must be one of
-// the welded plugins the release workflow publishes, and the union of all
-// variant plugin sets must cover every one of them. A variant naming a plugin
-// absent from the release tarball fails loudly at package-build time (the plugin
-// validates the variant's list against the --plugins dir); this test catches the
-// drift at the source.
-func TestPackagingVariantsCoverWeldedPlugins(t *testing.T) {
-	pkg := loadPackaging(t)
-
-	welded := readWeldedPlugins(t)
-	union := map[string]bool{}
-	for _, v := range pkg.Variant {
-		for _, p := range v.Plugin {
-			union[p] = true
-			if !welded[p] {
-				t.Errorf("variant plugin %q is not in scripts/host-command-plugins.txt", p)
-			}
-		}
-	}
-	for w := range welded {
-		if !union[w] {
-			t.Errorf("welded plugin %q appears in no packaging variant", w)
-		}
-	}
-}
-
-// TestPackagingFullVariantIsComplete — the `full` variant is described as the
-// complete welded set ("All twelve welded command plugins"), so it must carry
-// every plugin the release publishes. The union check above is satisfied as long
-// as SOME variant names each plugin, so it did not catch plugin-pipeline being
-// added to `default` but omitted from `full`; this asserts the completeness of
-// the variant that claims it.
-func TestPackagingFullVariantIsComplete(t *testing.T) {
-	pkg := loadPackaging(t)
-
-	full, ok := pkg.Variant["full"]
-	if !ok {
-		t.Fatal("no `full` variant")
-	}
-	have := map[string]bool{}
-	for _, p := range full.Plugin {
-		have[p] = true
-	}
-	for w := range readWeldedPlugins(t) {
-		if !have[w] {
-			t.Errorf("full variant is missing welded plugin %q", w)
-		}
-	}
-}
-
 // TestPackagingSystemdDeclarations — the packaging.systemd section ships two
 // non-autostarting charly-mcp units (system + user scope), both binding the MCP
 // server to loopback only on the HOST (--listen 127.0.0.1:18765; a
@@ -354,35 +299,6 @@ func optdepNames(f *spec.PackagingFormat) []string {
 		out = append(out, k)
 	}
 	sort.Strings(out)
-	return out
-}
-
-// readWeldedPlugins returns the set of plugin names in
-// scripts/host-command-plugins.txt (the welded command plugins the release workflow
-// publishes).
-func readWeldedPlugins(t *testing.T) map[string]bool {
-	t.Helper()
-	data, err := os.ReadFile(hostPlugins)
-	if err != nil {
-		t.Fatalf("read %s: %v", hostPlugins, err)
-	}
-	out := map[string]bool{}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		// Entries are `<name>@<tag>`: the release workflow clones each welded plugin's
-		// own repo at that pin. A bare name is a malformed entry, not a legacy form —
-		// the workflow rejects it too, so accepting it here would let the test pass on
-		// a list the release cannot build.
-		name, ref, ok := strings.Cut(line, "@")
-		if !ok || name == "" || ref == "" {
-			t.Errorf("%s: %q is not `<name>@<tag>`", hostPlugins, line)
-			continue
-		}
-		out[name] = true
-	}
 	return out
 }
 
@@ -497,178 +413,61 @@ func TestCharlyDevCandyDeclared(t *testing.T) {
 	}
 }
 
-// releaseWorkflow = the release-binary workflow, the ONLY producer of the
-// `charly-linux-<arch>` assets the distro package repos consume and of the
-// `charly-plugins-linux-<arch>.tar.gz` assets the org pr-validator installs.
+// releaseWorkflow is the workflow that publishes a release.
 const releaseWorkflow = "../.github/workflows/release-binary.yml"
 
-// TestReleaseWorkflowPublishesEveryArchitecture pins the arch set the release
-// publishes, in each of the places an arch must appear to be fully shipped: a
-// charly binary, a welded-plugin tarball, a CalVer stamp check, and an entry in
-// the release upload list. An arch added to one of those but not the others
-// ships a half-built release (a binary with no plugins, or an artifact that is
-// built but never uploaded). The set is the amd64+arm64 pair.
-//
-// The check is deliberately shape-agnostic about WHERE the plugins land: amd64
-// alone builds into unsuffixed `bin/plugins/` and regenerates each `.providers`
-// (the native build can run `charly __plugin-providers`), while the cross arches
-// use `bin/plugins-<arch>/` and COPY the manifests from amd64 — so the tarball
-// name and the upload entry are the arch-invariant facts asserted here.
-func TestReleaseWorkflowPublishesEveryArchitecture(t *testing.T) {
+// TestTheReleaseIsTheBinaryAlone: a release publishes the binary of each architecture and the metadata its
+// packages are built from, and no plugin file, because the binary carries every built-in plugin (D-PLUG-11).
+// scripts/check-release.sh has run the binary alone before the upload, and the release stays a pre-release
+// while a command of the latest one is missing from it.
+func TestTheReleaseIsTheBinaryAlone(t *testing.T) {
 	data, err := os.ReadFile(releaseWorkflow)
 	if err != nil {
-		t.Fatalf("read %s: %v", releaseWorkflow, err)
+		t.Fatal(err)
 	}
-	src := string(data)
-	builder := releasePackageBuilder(t)
 	var workflow struct {
 		Jobs map[string]struct {
 			Steps []struct {
-				Run string `yaml:"run"`
+				If   string `yaml:"if"`
+				Run  string `yaml:"run"`
+				Uses string `yaml:"uses"`
+				With struct {
+					Files      string `yaml:"files"`
+					Prerelease bool   `yaml:"prerelease"`
+					MakeLatest string `yaml:"make_latest"`
+				} `yaml:"with"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
 	}
 	if err := yaml.Unmarshal(data, &workflow); err != nil {
-		t.Fatalf("parse %s: %v", releaseWorkflow, err)
+		t.Fatal(err)
 	}
-
-	arches := []string{"amd64", "arm64"}
-	for _, a := range arches {
-		// 1. The build job invokes the shared helper exactly once per architecture,
-		// and that helper targets the requested architecture.
-		mode := a + " bin/plugins charly-system.yml"
-		if a == "amd64" {
-			mode = "amd64-build"
+	checked, published := false, false
+	for _, step := range workflow.Jobs["build"].Steps {
+		if strings.TrimSpace(step.Run) == "bash scripts/check-release.sh bin/charly-linux-amd64" && step.If == "env.SKIP != 'true'" {
+			checked = true
 		}
-		call := "bash scripts/build-release-package.sh " + mode
-		count := 0
-		for _, step := range workflow.Jobs["build"].Steps {
-			if strings.TrimSpace(step.Run) == call {
-				count++
-			}
+		if !strings.HasPrefix(step.Uses, "softprops/action-gh-release@") {
+			continue
 		}
-		if count != 1 {
-			t.Errorf("release build invokes %q %d times, want one", call, count)
+		published = true
+		if !checked {
+			t.Error("the release is published before its binary is checked")
 		}
-		if build := "GOOS=linux GOARCH=" + goArchFor(a); !strings.Contains(builder, build) {
-			t.Errorf("shared package builder has no %q build — the %s charly binary is never built", build, a)
+		if !step.With.Prerelease || step.With.MakeLatest != "false" {
+			t.Error("the release becomes the latest one")
 		}
-		// 2. The built binary path, written by that build.
-		if bin := "charly-linux-" + a; !strings.Contains(builder, "bin/"+bin) {
-			t.Errorf("shared package builder never names %q — the %s charly binary is not produced", bin, a)
-		}
-		// 3. The plugins tarball (the upload asset the package repos fetch).
-		if tar := "charly-plugins-linux-" + a + ".tar.gz"; !strings.Contains(builder, tar) {
-			t.Errorf("shared package builder never produces %q — %s would ship without its welded plugins", tar, a)
-		}
-		// 4. The per-arch CalVer stamp check. Cross binaries cannot execute on the
-		// amd64 runner, so every non-native arch must appear in a `go version -m`
-		// assertion; amd64 is verified by RUNNING `version`, so it is exempt.
-		if a != "amd64" {
-			if stamp := "go version -m bin/charly-linux-" + a; !strings.Contains(src, stamp) {
-				t.Errorf("release-binary.yml does not verify %q — the %s artifact would ship unverified", stamp, a)
-			}
-		}
-		// 5. The stripped-binary check must cover this arch's binary and plugins.
-		for _, b := range []string{"bin/charly-linux-" + a, pluginDir(pluginDirSuffix(a))} {
-			if !strings.Contains(src, b) {
-				t.Errorf("release-binary.yml's stripped check does not cover %q for %s", b, a)
-			}
-		}
-		// 6. Both artifacts must be in the release upload list, not merely built.
-		for _, asset := range []string{"bin/charly-linux-" + a, "charly-plugins-linux-" + a + ".tar.gz"} {
-			if !strings.Contains(src, "            "+asset+"\n") {
-				t.Errorf("release-binary.yml does not upload %q — the %s artifact would be built but never published", asset, a)
-			}
+		want := []string{"bin/charly-linux-amd64", "bin/charly-linux-arm64", "charly-candy-charly.yml"}
+		if got := strings.Fields(step.With.Files); !slices.Equal(got, want) {
+			t.Errorf("the release publishes %v, want %v", got, want)
 		}
 	}
-
-}
-
-func TestReleasePackageRefusesMissingAndEmptyInputs(t *testing.T) {
-	script := releasePackageBuilder(t)
-	for _, mode := range []string{"amd64-archive", "arm64"} {
-		for _, tc := range []struct{ file, diagnostic string }{
-			{"input/plugin-test.providers", "missing or empty provider manifest for plugin-test@v2026.1.1"},
-			{"input/system.yml", "missing or empty system plugin list: input/system.yml"},
-		} {
-			for _, absent := range []bool{false, true} {
-				condition := "empty"
-				if absent {
-					condition = "absent"
-				}
-				t.Run(mode+"/"+filepath.Base(tc.file)+"/"+condition, func(t *testing.T) {
-					root := t.TempDir()
-					files := map[string]string{
-						"scripts/build-release-package.sh": script,
-						"bin/plugins/plugin-test":          "binary fixture",
-						"runner/plugins.txt":               "plugin-test@v2026.1.1\n",
-						"input/plugin-test.providers":      "subcommand:test\n",
-						"input/system.yml":                 "plugin: {}\n",
-					}
-					if absent {
-						delete(files, tc.file)
-					} else {
-						files[tc.file] = ""
-					}
-					for name, contents := range files {
-						path := filepath.Join(root, name)
-						if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-							t.Fatal(err)
-						}
-						if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
-							t.Fatal(err)
-						}
-					}
-					t.Setenv("CALVER", "2026.1.1")
-					t.Setenv("RUNNER_TEMP", filepath.Join(root, "runner"))
-					output, err := exec.Command("bash", filepath.Join(root, "scripts/build-release-package.sh"), mode, "input", "input/system.yml").CombinedOutput()
-					var failed *exec.ExitError
-					if !errors.As(err, &failed) || failed.ExitCode() != 1 || strings.TrimSpace(string(output)) != tc.diagnostic {
-						t.Fatalf("want specific refusal %q; got %v, %q", tc.diagnostic, err, output)
-					}
-					filesOut, err := filepath.Glob(filepath.Join(root, "charly-plugins-*.tar.gz"))
-					if err != nil || len(filesOut) != 0 {
-						t.Fatalf("unexpected archive: %v (%v)", filesOut, err)
-					}
-				})
-			}
-		}
+	if !published {
+		t.Error("no step publishes the release")
 	}
-}
-
-func releasePackageBuilder(t *testing.T) string {
-	t.Helper()
-	const path = "../scripts/build-release-package.sh"
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
+	if stamp := "go version -m bin/charly-linux-arm64"; !strings.Contains(string(data), stamp) {
+		t.Errorf("the arm64 binary, which cannot run on the runner, is published without %q", stamp)
 	}
-	return string(data)
-}
-
-// goArchFor maps the artifact arch suffix to the GOARCH value the workflow passes.
-func goArchFor(arch string) string {
-	return arch
-}
-
-// pluginDirSuffix maps the artifact arch suffix to the workflow's plugin dir
-// suffix: amd64 builds into the unsuffixed `bin/plugins/` (its native binary can
-// regenerate the .providers manifests), the cross arches into `bin/plugins-<a>/`.
-func pluginDirSuffix(arch string) string {
-	if arch == "amd64" {
-		return ""
-	}
-	return arch
-}
-
-// pluginDir renders the glob the workflow's stripped-binary loop uses for an
-// arch, e.g. `bin/plugins/*` (amd64) or `bin/plugins-arm64/*`.
-func pluginDir(suffix string) string {
-	if suffix == "" {
-		return "bin/plugins/*"
-	}
-	return "bin/plugins-" + suffix + "/*"
 }
 
 // refsInCandyList walks a manifest down `keys` to a `candy:` list — the authored
@@ -750,9 +549,6 @@ func TestPackagingPluginPinsMatchTheProjectManifest(t *testing.T) {
 	}
 }
 
-// TestReleaseWorkflowBuildsATagOnce pins the one-build-per-tag shape: two runs for one
-// tag must not overlap, or the second replaces a published release's assets under the
-// consumers that verify them by digest.
 // TestReleaseWorkflowHasOneReleaseTrigger: the release workflow starts on the tag-on-merge
 // completion and on a manual dispatch only. tag-on-merge creates every tag with the org App,
 // whose tag push would fire `push: tags` as well, so a `push` trigger would start a second
@@ -774,50 +570,9 @@ func TestReleaseWorkflowHasOneReleaseTrigger(t *testing.T) {
 	}
 }
 
-// TestReleaseWorkflowLoadCheckUsesTheCurrentContract: the load check of a release runs only commands the release
-// binary serves. It proves that every plugin of the bundle is there and answers, runs the two packaged self-tests
-// and requires their success markers, and refuses both forms of the warning about a plugin that did not start.
-func TestReleaseWorkflowLoadCheckUsesTheCurrentContract(t *testing.T) {
-	data, err := os.ReadFile(releaseWorkflow)
-	if err != nil {
-		t.Fatalf("read %s: %v", releaseWorkflow, err)
-	}
-	src := string(data)
-	if strings.Contains(src, "box validate") {
-		t.Error("release-binary.yml still invokes the retired `box validate` command — S3 does not embed plugin-box")
-	}
-	for _, want := range []string{
-		"review --self-test",
-		"pipeline --self-test",
-		"plugin-review self-test: ok (command:review resolves)",
-		"pipeline self-test: ok",
-		"binary is missing from the bundle",
-		".providers manifest is missing from the bundle",
-		"grep -q '^warning: baked plugin'",
-	} {
-		if !strings.Contains(src, want) {
-			t.Errorf("release-binary.yml lacks %q in the load/provider check", want)
-		}
-	}
-	if strings.Count(src, "bash scripts/build-release-package.sh amd64-archive bin/plugins charly-system.yml") != 1 {
-		t.Error("amd64 archive must consume the generated system list exactly once")
-	}
-	for _, want := range []string{"grep '^command:'", "sed 's/^command:/subcommand:/'"} {
-		if !strings.Contains(src, want) {
-			t.Errorf("release-binary.yml lacks %q in the load/provider check", want)
-		}
-	}
-	builder := releasePackageBuilder(t)
-	for _, want := range []string{"grep '^command:'", "subcommand:"} {
-		if strings.Contains(builder, want) {
-			t.Errorf("shared package builder contains provider normalization %q", want)
-		}
-	}
-	if strings.Contains(src, "'^warning: baked plugin '") {
-		t.Error("release-binary.yml's warning grep requires a space after `plugin`, missing the `warning: baked plugin: ...` start-phase form")
-	}
-}
-
+// TestReleaseWorkflowBuildsATagOnce pins the one-build-per-tag shape: two runs for one
+// tag must not overlap, or the second replaces a published release's assets under the
+// consumers that verify them by digest.
 func TestReleaseWorkflowBuildsATagOnce(t *testing.T) {
 	data, err := os.ReadFile(releaseWorkflow)
 	if err != nil {
