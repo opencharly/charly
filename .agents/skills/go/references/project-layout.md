@@ -29,13 +29,3 @@ Clone with `--recurse-submodules`, or run `git submodule update --init` after a 
   are required at their newest release, with no `replace`.
 - Core imports only the permitted contract surfaces (the boundary law in `AGENTS.md`), which
   `charly/import_purity_test.go` holds.
-
-## Intermediate images and the build cache
-
-`charly box build` auto-generates intermediate images (e.g.
-`ghcr.io/opencharly/charly-fedora-2-dbus-nodejs`) that aggregate the `charly` layer plus
-common layers for cache reuse across many downstream images. They are aggressively
-podman-cached: updating `bin/charly` invalidates the COPY step inside the intermediate, but an
-existing local tag can be reused without re-running the build chain. The ONE action that forces
-a fresh binary into them is in the table *When it goes wrong* of `SKILL.md`. `podman images` lists them, and the
-`FROM` line of `.build/<box>/Containerfile` names the one a box starts from.

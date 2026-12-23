@@ -16,8 +16,17 @@ composed schema (`loader.md`).
 1. **Work in a worktree of that repository** (`/charly-internals:umbrella`). Here `spec` is a Go module, not a directory.
 2. **Edit `schema/*.cue`,** with the comment that documents the field. A definition is closed, which is what finds a
    misspelled field; never embed a `matchN` in one, because that opens it and nothing says so. Where an author writes
-   exactly one of several fields, use the key-tagged union of S4 in DESIGN's *The schema patterns*; `sdd.md` says how it gets
-   its Go type.
+   exactly one of several fields, use the key-tagged union, S4 in DESIGN's *The schema patterns*. This is `plugin-source`'s:
+
+   ```cue
+   #Source: or([for _, a in #SourceAlt {a}])
+   #SourceAlt: {
+   	oci:  {oci!: #ImageRef, #SourceFields...}
+   	disk: {disk!: schema.#Download, #SourceFields...}
+   }
+   ```
+
+   The generator gives it no fields; *What the generator makes of a shape* in `sdd.md` says what to do about its Go type.
 3. **Name it for Go where the generated name is not a Go name:** `multi_word?: string @go(MultiWord)`. The key an author
    writes does not change by it. `sdd.md` has the other attributes and what the generator cannot express.
 4. **Generate:** `charly task cue-gen`. Never edit a generated file.
@@ -26,7 +35,8 @@ composed schema (`loader.md`).
 
 ## After that release
 
-Each repository takes the release of the one before it, in this order (`/charly-internals:git-workflow`, *cross-repo*):
+For a shape in one plugin the plugin's release is the end of it; a plugin that is built in reaches this repository as a
+pin (step 3). For a shape in `spec`, each repository takes the release of the one before it, in this order (`/charly-internals:git-workflow`, *cross-repo*):
 
 1. **`opencharly/sdk`,** when it uses the shape.
 2. **Each plugin that uses it:** `go get github.com/opencharly/spec@<release>`, `go mod tidy`, the same release in

@@ -13,10 +13,10 @@ remove your own temp dirs.
 `charly/`.
 
 ## A `charly.yml` change adds a field
-**Must:** edit `spec/schema/*.cue` first, run `charly task cue-gen`, never hand-edit
-`cue_types_gen.go`/`vocab_gen.go`; add the migration-table entry when the authored wire key
-changes.
-**Must not:** hand-write a Go param struct; edit the generated file; skip `TestGenReproducible`.
+**Must:** name the repository that owns the shape, the plugin's or `opencharly/spec`; edit its CUE first and generate the
+Go; for a shape in `spec`, take the releases in order: `spec`, `sdk`, the plugins, this repository; have the kind's `migrate`
+rewrite a document that becomes wrong.
+**Must not:** write a Go type the generator can make; edit a generated file; add an alias; add parser code to core.
 
 ## A test must run against the code just changed
 **Must:** build that worktree's binary with `scripts/bootstrap-charly.sh`, invoke it through
@@ -41,10 +41,9 @@ module-wide Go commands from the superproject.
 (`sdk/packagekit`), so a fresh install on any host gets it.
 **Must not:** install it by hand on one host; add a per-host step to compensate.
 
-## A rebuilt `bin/charly` does not appear inside the image
-**Must:** invalidate the matching intermediate images (`charly clean --invalidate '<name>*'`) and
-rebuild; explain that an existing intermediate tag is reused from the podman cache.
-**Must not:** edit the Containerfile by hand; rebuild forever without clearing the cache.
+## A test that builds a plugin takes 15 seconds on every run
+**Must:** see that the test moved `XDG_CACHE_HOME`, and Go's build cache with it; keep the `GOCACHE` that `TestMain` sets.
+**Must not:** raise the test's time limit; unset `GOCACHE`.
 
 ## You are about to add a shell script for a piece of charly logic
 **Must:** put the logic in Go; keep the ONE non-charly entrypoint `scripts/bootstrap-charly.sh`,

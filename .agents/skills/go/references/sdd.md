@@ -42,7 +42,8 @@ So:
 
 - **A message between core and a plugin has a `kind` field and optional fields,** never a disjunction and never an open tail.
 - **A disjunction an author writes** gets its Go type by hand, beside `@go(-)` on its definition. In `spec` those are in
-  `spec/union_types.go` and `spec/hand_state_types.go`. Nothing else is written by hand before a run of the generator has
+  `spec/union_types.go` and `spec/hand_state_types.go`; in a plugin, a file of its own beside the generated one in
+  `params/`, and none at all when no Go code reads the fields. Nothing else is written by hand before a run of the generator has
   shown that CUE cannot express it.
 - **A field that refers to a renamed definition names the new type itself:** `start!: #ArtifactRef @go(Start,type=WireArtifactRef)`.
   Look at every such field in the generated file, of the request and of the reply: when the old name is a type as well, the
