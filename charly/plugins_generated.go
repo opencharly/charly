@@ -27,17 +27,17 @@ import (
 )
 
 func init() {
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-box", Rev: "3d6a3fcf45bbf845697057e4b83d5eb287c17e6f", Tag: "", Tree: builtinTree("plugin-box")}, cp_plugin_box.NewServer())
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-builder", Rev: "800da900f53fc831ec32db517fb411e80d766fa7", Tag: "", Tree: builtinTree("plugin-builder")}, cp_plugin_builder.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-box", Rev: "28f4c4784fa5c77cacd22d3ab95d411675a7405b", Tag: "v2026.357.0408", Tree: builtinTree("plugin-box")}, cp_plugin_box.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-builder", Rev: "b66811ee9390f518a5de1416927a19a048df9dca", Tag: "v2026.357.0348", Tree: builtinTree("plugin-builder")}, cp_plugin_builder.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-candy", Rev: "c96b53103bc51b2382aca74af0498e2f08050ea1", Tag: "", Tree: builtinTree("plugin-candy")}, cp_plugin_candy.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-command", Rev: "cf3af6445d1495dc2283befe271c92f4a9b44460", Tag: "", Tree: builtinTree("plugin-command")}, cp_plugin_command.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-doc", Rev: "3219e403eb217c2bc9c70a53b0918797c4ebe908", Tag: "", Tree: builtinTree("plugin-doc")}, cp_plugin_doc.NewServer())
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-hook", Rev: "b0129f2b8729987c5e16911b8da5b58bb42a8d01", Tag: "", Tree: builtinTree("plugin-hook")}, cp_plugin_hook.NewServer())
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-init", Rev: "50cde01a6caa30881636decf53b685f84b870274", Tag: "", Tree: builtinTree("plugin-init")}, cp_plugin_init.NewServer())
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-os", Rev: "f87c016b2b14e0d8b83df8301169331d634df79a", Tag: "", Tree: builtinTree("plugin-os")}, cp_plugin_os.NewServer())
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-secret", Rev: "99372c0b2628c512467dd4615f6efafced3f677d", Tag: "", Tree: builtinTree("plugin-secret")}, cp_plugin_secret.NewServer())
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-skill", Rev: "aea16d14ef72835c6da31c47cd1111eb787c30cc", Tag: "", Tree: builtinTree("plugin-skill")}, cp_plugin_skill.NewServer())
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-source", Rev: "b62a83c91261060ea8ce7a06f285652752667485", Tag: "", Tree: builtinTree("plugin-source")}, cp_plugin_source.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-hook", Rev: "b284d930e0d5d76ddf4380a532697b323768956c", Tag: "v2026.357.0408", Tree: builtinTree("plugin-hook")}, cp_plugin_hook.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-init", Rev: "99f8e27ec08685dd926b3db50bab57d32bedcba3", Tag: "v2026.357.0356", Tree: builtinTree("plugin-init")}, cp_plugin_init.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-os", Rev: "ded87f4033af768f5656c63ef4fd55ab4cfbae3f", Tag: "v2026.357.0411", Tree: builtinTree("plugin-os")}, cp_plugin_os.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-secret", Rev: "fa0f2574ac16573368724c47bc530a6d57dd1f84", Tag: "v2026.357.0404", Tree: builtinTree("plugin-secret")}, cp_plugin_secret.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-skill", Rev: "44e4a150374990da1fb477c4a7ee3bacd865dfb0", Tag: "v2026.357.0406", Tree: builtinTree("plugin-skill")}, cp_plugin_skill.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-source", Rev: "c83d61f3716472a4faa0a2bb3155a5af8f7b24a4", Tag: "v2026.357.0315", Tree: builtinTree("plugin-source")}, cp_plugin_source.NewServer())
 }
 
 // builtinFiles holds the files of every built-in plugin.

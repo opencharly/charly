@@ -6,8 +6,8 @@ import "github.com/opencharly/spec/schema"
 // a build (D-SRC-2, D-CANDY-3).
 #Os: {
 	description!:     schema.#Text
-	family!:          schema.#Name
-	version?:         schema.#Text
+	family!:          schema.#Name // what a candy writes under `os_override:` for this name applies to every os of the family
+	version?:         schema.#Text // the release of the system
 	package_manager!: schema.#PackageManager
 	init!:            #OsInit
 	boot?:            #Boot
@@ -24,12 +24,13 @@ import "github.com/opencharly/spec/schema"
 }
 
 // #OsInit — the init that runs a service in a container, and the one that runs it on a booted system.
-#OsInit: {for role, _ in _initRole {(role)!: schema.#Ref @ref(init)}}
+#OsInit: {for r, _ in _initRole {(r)!: schema.#Ref @ref(init)}}
 _initRole: {container: {}, system: {}} @vocab(os)
 
 // #Boot — the firmware a disk of this os boots under.
-#Boot: {firmware: *"uefi" | or([for word, _ in _firmware {word}])}
+#Boot: {firmware: *"uefi" | or(_firmwareWord)}
 _firmware: {uefi: {}, bios: {}, uefi_secure: {}} @vocab(os)
+_firmwareWord: [for w, _ in _firmware {w}]
 
 // #OsBootstrap — the command that fills a root filesystem, what it installs, and what it keeps between runs.
 #OsBootstrap: {install?: schema.#Text, package?: [...schema.#Package], cache_mount?: [...schema.#AbsPath]}
