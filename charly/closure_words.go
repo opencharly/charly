@@ -105,16 +105,26 @@ func resolveWords(s wordScope, builtin []servingPlugin) ([]wordRow, error) {
 	var rows []wordRow
 	for _, doc := range s.Docs {
 		for _, w := range doc.Words {
-			key := spec.Key(w.Class + ":" + string(w.Word))
-			plugin, err := resolveWord(s, builtin, key)
+			plugin, err := resolveUse(s, builtin, doc.Document, w)
 			if err != nil {
-				return rows, fmt.Errorf("%s:%d: %s word %q %w", doc.Document, w.Line, w.Class, w.Word, err)
+				return rows, err
 			}
-			rows = append(rows, wordRow{Document: doc.Document, Line: int(w.Line), Word: key, Plugin: plugin})
+			rows = append(rows, wordRow{Document: doc.Document, Line: int(w.Line), Word: wordKey(w), Plugin: plugin})
 		}
 	}
 	return rows, nil
 }
+
+// resolveUse is the plugin that serves a word where a document writes it (D-VAL-16).
+func resolveUse(s wordScope, builtin []servingPlugin, file string, w spec.WordUse) (servingPlugin, error) {
+	plugin, err := resolveWord(s, builtin, wordKey(w))
+	if err != nil {
+		err = fmt.Errorf("%s:%d: %s word %q %w", file, w.Line, w.Class, w.Word, err)
+	}
+	return plugin, err
+}
+
+func wordKey(w spec.WordUse) spec.Key { return spec.Key(w.Class + ":" + string(w.Word)) }
 
 // resolveWord returns the plugin that serves word in the scope, by the order of D-PLUG-8.
 // The word's repository is the one of any plugin known to serve it. The rev the order selects for

@@ -15,22 +15,37 @@ const checkIntent = "check"
 // writtenWords returns every word of a plugin a document writes: the kinds of its nodes, and in their
 // bodies the verbs, capability types and drivers where the composed schema has them stand.
 func (t kindTable) writtenWords(doc *parsedDocument) documentWords {
-	words := documentWords{Document: doc.File}
-	add := func(class string, word *yaml.Node) {
-		words.Words = append(words.Words, spec.WordUse{Class: class, Word: spec.Word(word.Value), Line: spec.Line(word.Line)})
-	}
-	w := schemaWalk{table: t, word: add}
-	for name, value := range doc.Directives {
-		w.value(value, shapesOf(fieldsOf([]cue.Value{t.document}, name)))
-	}
+	words := documentWords{Document: doc.File, Words: t.directiveWords(doc)}
 	for _, n := range doc.Nodes {
 		for n := range n.all() {
-			add("kind", &yaml.Node{Value: n.Kind, Line: n.Line})
-			w.mapping(n.Body, n.forms)
+			words.Words = append(words.Words, t.nodeWords(n)...)
 		}
 	}
 	slices.SortStableFunc(words.Words, func(a, b spec.WordUse) int { return int(a.Line - b.Line) })
 	return words
+}
+
+// directiveWords are the words the directives of a document write.
+func (t kindTable) directiveWords(doc *parsedDocument) []spec.WordUse {
+	var words wordUses
+	for name, value := range doc.Directives {
+		schemaWalk{table: t, word: words.add}.value(value, shapesOf(fieldsOf([]cue.Value{t.document}, name)))
+	}
+	return words
+}
+
+// nodeWords are the words a node itself writes, its kind first, and none of a node inside or beside it.
+func (t kindTable) nodeWords(n *documentNode) []spec.WordUse {
+	words := wordUses{{Class: "kind", Word: spec.Word(n.Kind), Line: spec.Line(n.Line)}}
+	schemaWalk{table: t, word: words.add}.mapping(n.Body, n.forms)
+	return words
+}
+
+// wordUses collects words where a walk finds them.
+type wordUses []spec.WordUse
+
+func (u *wordUses) add(class string, word *yaml.Node) {
+	*u = append(*u, spec.WordUse{Class: class, Word: spec.Word(word.Value), Line: spec.Line(word.Line)})
 }
 
 // all is the node and every node written inside and beside it.

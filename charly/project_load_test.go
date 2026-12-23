@@ -128,7 +128,7 @@ func TestAKindLearnsNoDirectoryOfAnotherProject(t *testing.T) {
 // is asked about no node that is broken or that references a broken one, but is told of it.
 func TestALoadReportsAllItsFaults(t *testing.T) {
 	p, asked := loadOf(t, `
-driver: {vm: none-such}
+default: {update_gate: [skip]}
 app: {pod: {description: d, from: web}}
 web: {description: d, from: lib.base, require: tool}
 tool: {description: d}
@@ -138,7 +138,7 @@ tool: {description: d}
 	if err == nil {
 		t.Fatal("a broken project is valid")
 	}
-	for _, want := range []string{"charly.yml:3: driver.vm", "charly.yml:5: web: require", "charly.yml:6: tool: is of no use"} {
+	for _, want := range []string{"charly.yml:3: default.update_gate", "charly.yml:5: web: require", "charly.yml:6: tool: is of no use"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("no %q in:\n%v", want, err)
 		}
@@ -229,6 +229,39 @@ func TestTheLocalDocumentSaysWhereAProjectPublishes(t *testing.T) {
 	}
 	if got := p.registryOf(p.Scopes[0].Project); got != "mirror.example.com:5000/x" {
 		t.Errorf("registry = %q", got)
+	}
+}
+
+// TestEveryWordWithoutAPluginIsNamed: a word nothing serves is named where it stands, each one, and so is what is
+// wrong elsewhere. Of the node or document that writes it the incomplete schema says nothing (D-VAL-16).
+func TestEveryWordWithoutAPluginIsNamed(t *testing.T) {
+	p, asked := loadOf(t, `
+driver: {pod: ghost_driver}
+web:
+  description: d
+  step:
+    - {check: c, ghost: {name: x}}
+    - {check: c, phantom: {}}
+other: {description: [d]}
+good: {description: d}
+`, "x: {description: d, step: [{check: c, spook: 1}]}\n")
+	err := p.validate(t.Context(), nil)
+	if err == nil {
+		t.Fatal("the load is valid")
+	}
+	for _, want := range []string{
+		`charly.yml:3: driver word "ghost_driver" is served by no plugin`, `charly.yml:7: verb word "ghost" is served by no plugin`,
+		`charly.yml:8: verb word "phantom" is served by no plugin`, `charly.yml:9: other: description`, `charly.yml:1: verb word "spook"`,
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("want %q in\n%v", want, err)
+		}
+	}
+	if n := strings.Count(err.Error(), "\n"); n != 4 {
+		t.Errorf("%d lines, want 5:\n%v", n+1, err)
+	}
+	if !slices.Equal(asked.order, []string{"validate good"}) {
+		t.Errorf("asked = %v", asked.order)
 	}
 }
 

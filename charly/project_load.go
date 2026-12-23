@@ -29,7 +29,7 @@ type loadedProject struct {
 	ask     kindCall
 	refs    map[*linkedNode]spec.Ref
 	named   map[spec.Ref]*linkedNode
-	unknown []error // why no plugin serves the kind of a node
+	unknown map[any][]error // by node and by document, the words it writes that no plugin serves
 
 	mu     sync.Mutex
 	values map[*linkedNode]func() (spec.Resolved, error)
@@ -59,7 +59,7 @@ func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, erro
 	p := &loadedProject{
 		projectRegistry: r, projectLink: l, ask: ask,
 		refs: map[*linkedNode]spec.Ref{}, named: map[spec.Ref]*linkedNode{},
-		values: map[*linkedNode]func() (spec.Resolved, error){},
+		values: map[*linkedNode]func() (spec.Resolved, error){}, unknown: map[any][]error{},
 	}
 	scopes := map[*project]*projectScope{}
 	for _, s := range r.Scopes {
@@ -70,8 +70,23 @@ func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, erro
 		s := scopes[n.Project]
 		name := spec.Ref(strings.Join(append(namesOf(s.Namespace), n.Identity), "."))
 		p.refs[n], p.named[name] = name, n
-		if n.Plugin, err = resolveWord(s.Words, builtins, spec.Key("kind:"+n.Kind)); err != nil {
-			p.unknown = append(p.unknown, fmt.Errorf("%s: %s: kind %q %w", n.at(), p.refs[n], n.Kind, err))
+		for _, w := range n.Project.kinds.nodeWords(n.documentNode) {
+			plugin, err := resolveUse(s.Words, builtins, n.File, w)
+			if err != nil {
+				p.unknown[n] = append(p.unknown[n], err)
+			}
+			if w.Class == "kind" {
+				n.Plugin = plugin
+			}
+		}
+	}
+	for _, s := range r.Scopes {
+		for _, doc := range s.Project.Docs {
+			for _, w := range s.Project.kinds.directiveWords(doc) {
+				if _, err := resolveUse(s.Words, builtins, doc.File, w); err != nil {
+					p.unknown[doc] = append(p.unknown[doc], err)
+				}
+			}
 		}
 	}
 	p.Digest, p.revs = r.digest(step)
@@ -121,7 +136,7 @@ func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs boo
 		}
 		for _, doc := range s.Project.Words {
 			for _, w := range doc.Words {
-				if p, err := resolveWord(s.Words, r.builtins(), spec.Key(w.Class+":"+string(w.Word))); err == nil {
+				if p, err := resolveWord(s.Words, r.builtins(), wordKey(w)); err == nil {
 					plugins[p.Key] = true
 				}
 			}
@@ -141,9 +156,14 @@ func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs boo
 // store: they are asked again only when a document, a schema or the rev of a plugin is another (D-LOAD-4). A
 // load with a plugin of a working tree is not kept, for no rev says what that plugin is.
 func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) error {
-	errs := slices.Clone(p.unknown)
+	var errs []error
 	for _, s := range p.Scopes {
 		for _, doc := range s.Project.Docs {
+			// Without the plugin of a word, the composed schema does not say what may stand there.
+			if unknown := p.unknown[doc]; unknown != nil {
+				errs = append(errs, unknown...)
+				continue
+			}
 			errs = append(errs, doc.judge(s.Project.kinds))
 		}
 	}
@@ -158,6 +178,10 @@ func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) err
 		nodes[string(p.refs[n])] = p.kindNode(n, body.Value)
 		if err := n.judgeName(); err != nil {
 			errs, named = append(errs, err), false
+		}
+		if unknown := p.unknown[n]; unknown != nil {
+			errs = append(errs, unknown...)
+			continue
 		}
 		if err := n.judge(); err != nil {
 			errs = append(errs, err)
