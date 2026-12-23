@@ -115,8 +115,8 @@ func localDefault(file string, kinds kindTable) (*yaml.Node, error) {
 	return nil, nil
 }
 
-// digest names what a load is read from (D-LOAD-4): its documents and schemas, the revs of its plugin closure
-// and those of the built-in plugins its words use. It says whether each plugin has one: that of a working tree
+// digest names what a load is read from (D-LOAD-4): its documents and schemas, the repository files its nodes
+// name, the revs of its plugin closure and those of the built-in plugins its words use. It says whether each plugin has one: that of a working tree
 // has not.
 func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs bool) {
 	h := sha256.New()
@@ -133,6 +133,9 @@ func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs boo
 		add(s.Project.Key, string(s.Project.kinds.digest[:]))
 		for _, f := range s.Project.Files {
 			add(f.Name, string(f.Data))
+		}
+		for _, name := range s.Project.namedFiles() {
+			addFile(add, s.Project.Dir, name)
 		}
 		for _, doc := range s.Project.Words {
 			for _, w := range doc.Words {

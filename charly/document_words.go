@@ -78,6 +78,7 @@ type schemaWalk struct {
 	reference func(ref *yaml.Node, kinds []string)
 	step      func(step *yaml.Node)
 	file      func(path, file *yaml.Node)
+	relPath   func(path *yaml.Node)
 	field     string // the field the value stands in
 }
 
@@ -160,6 +161,11 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 		if w.file != nil && slices.ContainsFunc(fields, isFile) {
 			w.file(key, resolved(value))
 		}
+		if w.relPath != nil && slices.ContainsFunc(fields, isRelPath) {
+			for path := range scalars(value) {
+				w.relPath(path)
+			}
+		}
 		if kinds := referenceKinds(fields); len(kinds) > 0 {
 			for ref := range scalars(value) {
 				w.refers(ref, kinds)
@@ -218,11 +224,12 @@ func keysAreTypes(shape cue.Value) bool {
 	})
 }
 
-// isStep says whether a value is a step, isFile whether it is a file, and isDriver whether its fields are drivers
-// by subsystem.
-func isStep(v cue.Value) bool   { return refersTo(v, "#Step", "#DeploymentStep", "#LabelStep") }
-func isFile(v cue.Value) bool   { return refersTo(v, "#File") }
-func isDriver(v cue.Value) bool { return refersTo(v, "#Driver") }
+// isStep says whether a value is a step, isFile whether it is a file, isRelPath whether it is a path below a root
+// (D-SCH-7), and isDriver whether its fields are drivers by subsystem.
+func isStep(v cue.Value) bool    { return refersTo(v, "#Step", "#DeploymentStep", "#LabelStep") }
+func isFile(v cue.Value) bool    { return refersTo(v, "#File") }
+func isRelPath(v cue.Value) bool { return refersTo(v, "#RelPath") }
+func isDriver(v cue.Value) bool  { return refersTo(v, "#Driver") }
 
 // refersTo says whether a value is one of the definitions, or that and something more.
 func refersTo(v cue.Value, definitions ...string) bool {

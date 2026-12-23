@@ -314,6 +314,60 @@ func TestALoadIsNamedByTheRevsOfItsPlugins(t *testing.T) {
 	}
 }
 
+// TestALoadIsNamedByTheFilesItsNodesName: a kind judges a node by the file it names, so another content, a file
+// beside it under references/ and a file that is gone are each another load (D-LOAD-4).
+func TestALoadIsNamedByTheFilesItsNodesName(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"charly.yml":     "web: {description: d, file: {/etc/web.conf: {copy: etc/web.conf}}}\n",
+		"etc/web.conf":   "a",
+		"etc/other.conf": "a",
+	})
+	digest := func() spec.Digest {
+		t.Helper()
+		r, err := openProject(dir, filepath.Join(dir, "none.yml"), schemaBuiltins(), repoSource{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := r.load(filepath.Join(dir, "none.yml"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Digest
+	}
+	write := func(name, data string) {
+		t.Helper()
+		if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755), os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := digest()
+	if write("etc/other.conf", "b"); digest() != first {
+		t.Error("a file no node names changes the digest")
+	}
+	seen := map[spec.Digest]string{first: "the first load"}
+	for _, step := range []struct {
+		what string
+		do   func()
+	}{
+		{"another content", func() { write("etc/web.conf", "b") }},
+		{"a file under references/", func() { write("etc/references/x.md", "x") }},
+		{"another content there", func() { write("etc/references/x.md", "y") }},
+		{"no file", func() {
+			if err := os.Remove(filepath.Join(dir, "etc/web.conf")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a directory in its place", func() { write("etc/web.conf/part", "p") }},
+	} {
+		step.do()
+		got := digest()
+		if other, ok := seen[got]; ok {
+			t.Errorf("%s has the digest of %s", step.what, other)
+		}
+		seen[got] = step.what
+	}
+}
+
 // saidOnStderr is what do writes to the standard error.
 func saidOnStderr(t *testing.T, do func()) string {
 	t.Helper()

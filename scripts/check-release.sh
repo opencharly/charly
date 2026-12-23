@@ -99,3 +99,11 @@ refused 'an os with an unknown field' 's/family: arch$/famly: arch/' "$(line 'fa
 refused 'a hook on an event that does not exist' 's/pre_tool_use/PreToolUse/' "$(line 'pre_tool_use')"
 refused 'a page that does not exist' 's/\[landing\]/[nothing]/' "$(line '[landing]')"
 refused 'a skill whose file is not there' 's#shop/SKILL.md#other/SKILL.md#' 'there is no file at its location .agents/skills/other/SKILL.md'
+
+# The result of a load is kept (D-LOAD-4). A file that is gone since then makes it another load.
+rm "$work/right/.agents/skills/shop/SKILL.md"
+if out=$(charly "$work/right" box validate) || ! grep -qF 'there is no file at its location' <<<"$out"; then
+  printf '%s\n' "$out" "::error::box validate accepts a project whose skill file was deleted after it passed" >&2
+  exit 1
+fi
+echo "refused: a skill whose file was deleted after the project passed"
