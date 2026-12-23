@@ -18,7 +18,12 @@ package main
 // a go.sum update into every consumer for one ssh -tt flag) and threads them
 // into hostenv.ReexecOverSSH.
 
-import "strings"
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
 
 // shouldReexecForHost returns true if charly should forward the current
 // invocation to a remote machine via SSH. False when:
@@ -42,4 +47,24 @@ func shouldReexecForHost(cli *CLI, cmdPath string) bool {
 		return false
 	}
 	return true
+}
+
+// activeCharlyBinary returns the path of the running charly executable (regular file, absolute).
+func activeCharlyBinary() (string, error) {
+	path, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("resolve active Charly executable: %w", err)
+	}
+	path, err = filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve active Charly executable path: %w", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("stat active Charly executable %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("active Charly executable %s is not a regular file", path)
+	}
+	return path, nil
 }

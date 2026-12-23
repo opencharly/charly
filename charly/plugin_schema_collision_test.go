@@ -41,7 +41,7 @@ func TestPluginSchemaDefNameCollisionErrors(t *testing.T) {
 	if err := registerPluginUnitSchema("collide-gate-plugin-a", a); err != nil {
 		t.Fatalf("plugin A alone must register: %v", err)
 	}
-	if err := validateAuthoredPluginInput(ClassVerb, "collidegatealpha", []byte(`{"alpha":"x"}`)); err != nil {
+	if err := validateAuthoredPluginInput("collidegatealpha", []byte(`{"alpha":"x"}`)); err != nil {
 		t.Fatalf("plugin A must validate its own input before the collision: %v", err)
 	}
 
@@ -57,7 +57,7 @@ func TestPluginSchemaDefNameCollisionErrors(t *testing.T) {
 
 	// The rejected registration must have changed NOTHING: plugin A still validates its own input,
 	// and B's input def was never committed.
-	if err := validateAuthoredPluginInput(ClassVerb, "collidegatealpha", []byte(`{"alpha":"x"}`)); err != nil {
+	if err := validateAuthoredPluginInput("collidegatealpha", []byte(`{"alpha":"x"}`)); err != nil {
 		t.Errorf("plugin A's own input must still validate after B was rejected: %v", err)
 	}
 	if _, ok := pluginSchemas.inputDefs[provKey(ClassVerb, "collidegatebeta")]; ok {
@@ -130,7 +130,7 @@ func TestPluginSchemaReplayIsIdempotent(t *testing.T) {
 	if afterReplay != afterFirst {
 		t.Errorf("a replay must not re-append the unit (units %d → %d)", afterFirst, afterReplay)
 	}
-	if err := validateAuthoredPluginInput(ClassVerb, "collidereplay", []byte(`{"marker":"m"}`)); err != nil {
+	if err := validateAuthoredPluginInput("collidereplay", []byte(`{"marker":"m"}`)); err != nil {
 		t.Errorf("the replayed plugin must still validate its own input: %v", err)
 	}
 }

@@ -22,11 +22,6 @@ func hostVerbResolverFor(exec spec.DeployExecutor, mode spec.CheckRunMode) *host
 	}}
 }
 
-// testdataDir is the project directory used by test fixtures. Tests read
-// build config via LoadBuildConfigForBox(testdataDir) which goes through
-// the unified loader (charly.yml + includes).
-const testdataDir = "testdata"
-
 // cmdOp builds the signed native run arm for command fixtures.
 func cmdOp(command string) spec.Step {
 	return spec.Step{Run: "run command", Command: command}
@@ -35,22 +30,4 @@ func cmdOp(command string) spec.Step {
 func cmdOpP(command string) *spec.Step {
 	step := cmdOp(command)
 	return &step
-}
-
-// testDistroConfig returns the default DistroConfig from testdata fixtures for tests.
-func testDistroConfig() *spec.DistroConfig {
-	distroCfg, _, _, err := LoadBuildConfigForBox(testdataDir)
-	if err != nil {
-		panic("failed to load distro config from testdata: " + err.Error())
-	}
-	return distroCfg
-}
-
-// testBuilderCfg returns the default BuilderConfig from testdata fixtures for tests.
-func testBuilderCfg() *spec.BuilderConfig {
-	_, builderCfg, _, err := LoadBuildConfigForBox(testdataDir)
-	if err != nil {
-		panic("failed to load builder config from testdata: " + err.Error())
-	}
-	return builderCfg
 }

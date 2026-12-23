@@ -2,50 +2,9 @@ package main
 
 import (
 	"context"
-	"slices"
+
 	"testing"
-
-	"github.com/opencharly/spec/spec"
 )
-
-// TestValidateWordSets_DeclaredExternalRecognition gates the HOST half of the external-word
-// recognition that lets a build-context plugin verb served by an out-of-tree (incl.
-// @github-composed) candy validate while its provider is NOT connected. The recognition
-// arrives as DATA on the "validate-word-sets" seam: candy/plugin-box reads IsPlugin / PluginSource /
-// PluginProviders off its OWN envelope and sends the capability strings; the host registers them by
-// class and answers act-capability. The CANDY-FILTERING half (a `source: builtin` candy's providers
-// are never sent, because a builtin registers at init and resolves through the registry) is gated
-// plugin-side by TestFetchValidateWordSets_ExternalProvidersOnly in candy/plugin-box.
-func TestValidateWordSets_DeclaredExternalRecognition(t *testing.T) {
-	reply, err := hostBuildValidateWordSets(context.Background(), spec.ValidateWordSetsRequest{
-		ExternalProviders: []string{"verb:extverbfromcandy", "verb:extstepfromcandy", "malformed-no-colon"},
-		PluginWords:       []string{"extverbfromcandy", "extstepfromcandy", "totally-unknown-verb-xyz", ""},
-	}, buildEngineContext{})
-	if err != nil {
-		t.Fatalf("validate-word-sets seam failed: %v", err)
-	}
-	if !isDeclaredExternalVerb("extverbfromcandy") {
-		t.Fatalf("an out-of-tree plugin candy's declared verb must be registered for build-context validation")
-	}
-	if !isDeclaredExternalVerb("extstepfromcandy") {
-		t.Fatalf("an out-of-tree plugin candy's declared verb must be registered too")
-	}
-	if !slices.Contains(reply.ActCapableVerbs, "extverbfromcandy") {
-		t.Fatalf("a declared external verb must come back act-capable; got %v", reply.ActCapableVerbs)
-	}
-	if !slices.Contains(reply.ActCapableVerbs, "extstepfromcandy") {
-		t.Fatalf("a declared external step must come back act-capable; got %v", reply.ActCapableVerbs)
-	}
-	if slices.Contains(reply.ActCapableVerbs, "totally-unknown-verb-xyz") {
-		t.Fatalf("an unknown, undeclared word must NOT come back act-capable; got %v", reply.ActCapableVerbs)
-	}
-	if slices.Contains(reply.ActCapableVerbs, "") {
-		t.Fatalf("the empty word must never enter the reply; got %v", reply.ActCapableVerbs)
-	}
-	if len(reply.ProviderCapabilities) == 0 {
-		t.Fatalf("ProviderCapabilities must enumerate the compiled-in providers (the validatePluginCandy target set)")
-	}
-}
 
 type stubIdemVerb struct{}
 

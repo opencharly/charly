@@ -464,18 +464,6 @@ func pluginLeafCap() time.Duration {
 	return pluginLeafCapDefault
 }
 
-// newProviderActivity builds the progress clock for one peer provider dispatch. An
-// out-of-process provider watches its own pid (and descendants). A COMPILED-IN provider
-// has no pid: it runs in this process, and its real work is the host children it spawns
-// (`buildctl`, the engine's load, …), so it watches the HOST's descendants with the root
-// excluded (newCompiledInPluginActivity).
-func newProviderActivity(prov Provider) *pluginActivity {
-	if gp, ok := prov.(*grpcProvider); ok {
-		return newPluginActivity(gp.pid)
-	}
-	return newCompiledInPluginActivity()
-}
-
 // pluginInvokeNoProgress resolves the no-progress window: the test override, else the
 // project readiness `no_progress`. That field is ALWAYS populated — poll.ResolveReadiness
 // fills it from readinessNoProgressFallback and ValidateOrdering rejects a non-positive

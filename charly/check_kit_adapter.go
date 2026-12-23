@@ -1,61 +1,10 @@
 package main
 
 import (
-	"context"
-	"fmt"
-	"time"
-
 	"github.com/opencharly/spec/checkstep"
-	"github.com/opencharly/spec/http"
+
 	"github.com/opencharly/spec/spec"
 )
-
-// hostCheckContext adapts the live check pass to spec.CheckContext — the surface a HOST-COUPLED
-// verb candy consumes. It wraps the *hostVerbResolver (which holds the kit.Runner engine state +
-// the per-Invoke endpoint cleanups) rather than the runner directly, so the six host-reverse legs
-// (HTTPDo + the four Resolve* podman/go-libvirt/ssh ops) share ONE cleanup lifecycle with the
-// out-of-process dispatch. The engine-state legs read the kit.Runner accessors; the host-reverse
-// legs (check_endpoint_resolve.go) call the SAME resolveVerb* machinery the out-of-proc
-// checkContextReverseServer uses — one source, two consumers, endpoint-identical (R3).
-// DeployExecutor satisfies spec.CheckExecutor structurally, so Exec() returns the runner's straight
-// through.
-type hostCheckContext struct{ h *hostVerbResolver }
-
-var _ spec.CheckContext = hostCheckContext{}
-
-func (c hostCheckContext) Exec() spec.CheckExecutor   { return c.h.cc.Exec() }
-func (c hostCheckContext) DialTimeout() time.Duration { return c.h.cc.DialTimeout() }
-
-// HTTPDo issues the request from the host (in-process) via the SHARED host HTTP-do path
-// (spec.DoHTTPRequest — the SAME builder the out-of-process CheckContextService.HTTPDo uses, R3),
-// derived from the carrier's base client.
-func (c hostCheckContext) HTTPDo(ctx context.Context, req spec.CheckHTTPRequest) (spec.CheckHTTPResponse, error) {
-	return http.DoHTTPRequest(ctx, c.h.cc.HTTPClient(), req)
-}
-func (c hostCheckContext) Box() string           { return c.h.cc.Box() }
-func (c hostCheckContext) Instance() string      { return c.h.cc.Instance() }
-func (c hostCheckContext) Distros() []string     { return c.h.cc.Distros() }
-func (c hostCheckContext) AddBackground(pid int) { c.h.cc.AddBg(pid) }
-
-// InvokeProvider dispatches a provider invocation in-proc through the SAME registry
-// the out-of-process reverse server uses (providerRegistry.resolve + Provider.Invoke) -
-// the in-proc half of the one-dial contract (spec#97): session/service verbs reach the
-// runner registry without a second broker dial.
-func (c hostCheckContext) InvokeProvider(ctx context.Context, class, word, op string, paramsJSON, env []byte) ([]byte, error) {
-	prov, ok := providerRegistry.resolve(ProviderClass(class), word)
-	if !ok {
-		return nil, fmt.Errorf("check context: no provider for %s:%s", class, word)
-	}
-	res, err := prov.Invoke(ctx, &Operation{Reserved: word, Op: op, Params: paramsJSON, Env: env})
-	if err != nil {
-		return nil, fmt.Errorf("check context: invoke %s:%s: %w", class, word, err)
-	}
-	if res == nil {
-		return nil, fmt.Errorf("check context: invoke %s:%s returned no result", class, word)
-	}
-	return res.JSON, nil
-}
-func (c hostCheckContext) Mode() spec.CheckRunMode { return c.h.cc.Mode() }
 
 // kitVerbAdapter wraps a COMPILED-IN host-coupled verb candy's checkstep.CheckVerbProvider
 // as a package-main CheckVerbProvider, so runOne dispatches it through the SAME
@@ -71,11 +20,6 @@ type kitVerbAdapter struct {
 }
 
 func (a kitVerbAdapter) Reserved() string { return a.kv.Reserved() }
-
-func (a kitVerbAdapter) RunVerb(ctx context.Context, h *hostVerbResolver, step *spec.Step) spec.CheckResult {
-	res := a.kv.RunVerb(ctx, hostCheckContext{h: h}, step)
-	return checkResultFromVerb(step, a.kv.Reserved(), res)
-}
 
 // kitVerbActAdapter is the kitVerbAdapter variant for a host-coupled verb candy whose
 // checkstep.CheckVerbProvider ALSO implements checkstep.ProvisionActor — a MULTI-ROLE state-provision

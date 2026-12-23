@@ -8,14 +8,6 @@ import (
 	"github.com/opencharly/sdk/buildcache"
 )
 
-func canonicalProviderRef(class ProviderClass, word, parent string) string {
-	ref, ok := pluginProviderRef(providerKey(class, word, parent))
-	if !ok || ref == "" {
-		return ""
-	}
-	return "@" + ref
-}
-
 type hostBuilder func(ctx context.Context, specJSON []byte, build buildEngineContext) ([]byte, error)
 
 // hostBuilders maps a HostBuild kind → its host-side builder. Populated at package-var init time

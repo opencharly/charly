@@ -1,13 +1,9 @@
 package main
 
 import (
-	"reflect"
 	"strings"
-	"testing"
 
-	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
-	"google.golang.org/grpc"
 )
 
 // uniform_api_gate_test.go — the F11 uniform-API gate over the released contract: the one
@@ -65,63 +61,4 @@ func buildProviderWordUniverse() map[string]bool {
 		add(p.Reserved())
 	}
 	return u
-}
-
-// structFieldNames returns the exported field names of a struct type.
-func structFieldNames(t reflect.Type) []string {
-	var out []string
-	for i := 0; i < t.NumField(); i++ {
-		out = append(out, t.Field(i).Name)
-	}
-	return out
-}
-
-// serviceMethodNames returns every RPC method name of a gRPC service (unary Methods + streaming Streams).
-func serviceMethodNames(desc grpc.ServiceDesc) []string {
-	out := make([]string, 0, len(desc.Methods)+len(desc.Streams))
-	for _, m := range desc.Methods {
-		out = append(out, m.MethodName)
-	}
-	for _, s := range desc.Streams {
-		out = append(out, s.StreamName)
-	}
-	return out
-}
-
-// hostBuilderKinds returns the registered HostBuild kinds.
-func hostBuilderKinds() []string {
-	out := make([]string, 0, len(hostBuilders))
-	for k := range hostBuilders {
-		out = append(out, k)
-	}
-	return out
-}
-
-func TestNoSinglePluginAPISurface(t *testing.T) {
-	universe := buildProviderWordUniverse()
-	if len(universe) == 0 {
-		t.Fatal("provider-word universe is empty — the scan would be vacuous")
-	}
-	scan := func(names []string) []string {
-		var bad []string
-		for _, n := range names {
-			if universe[strings.ToLower(n)] {
-				bad = append(bad, n)
-			}
-		}
-		return bad
-	}
-	surfaces := []struct {
-		name  string
-		names []string
-	}{
-		{"Charly service method names", serviceMethodNames(pb.Charly_ServiceDesc)},
-		{"ProvidedCapability field names", structFieldNames(reflect.TypeOf(pb.ProvidedCapability{}))},
-		{"hostBuilders kinds", hostBuilderKinds()},
-	}
-	for _, s := range surfaces {
-		if bad := scan(s.names); len(bad) > 0 {
-			t.Errorf("uniform-API violation: %s contains provider word(s) %v — the surface must be class-generic", s.name, bad)
-		}
-	}
 }

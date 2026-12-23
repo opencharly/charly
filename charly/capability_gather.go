@@ -1,25 +1,16 @@
 package main
 
-// capability_gather.go — A-0: the §8.2 visibility gatherer that `spec/needsolver` documents but
-// nothing provided, and the CALLER of `needsolver.Resolve`.
+// capability_gather.go gathers what a node can see (D-CAP-3) and calls `needsolver.Resolve`, which decides
+// which provide a need is bound to in the set it is given.
 //
-// Why this file exists: the solver decides WHICH provide a need is bound to; §8.2 decides what a
-// node can SEE, and the solver's own doc puts that job here — "Visibility (§8.2) is the caller's to
-// gather — the stack, the containing nodes, the alongside nodes, the registry, the grant — because
-// only the caller knows the tree. This package resolves the set it is HANDED."
-//
-// THE REFUSAL IS THE DESIGN. The capability table (schema/capability.cue `_capability`) declares a
-// `provide:` row per type, but no authored key writes one yet: a candy's only provides are the
-// legacy env_provide / mcp_provide / agent_provide maps. So this gatherer carries an explicit
-// TABLE of which capability types it can gather provides for TODAY, and a type whose row is absent
-// raises ErrNoProvideSurface rather than returning an empty list. The distinction is D-CAP-3's own
-// wording: an unbound need is "an error naming what was searched" — a search that CANNOT HAPPEN
-// must not be reported as one that found nothing.
-//
-// When the authored `provide:` key lands (spec#368), exactly one row of `provideSurfaces` changes.
+// A capability type no authored key provides raises ErrNoProvideSurface. An unbound need is an error that names
+// what was searched (D-CAP-3), so a search that cannot happen is never reported as one that found nothing.
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 
 	"github.com/opencharly/spec/needsolver"
@@ -38,7 +29,7 @@ type ErrNoProvideSurface struct {
 func (e *ErrNoProvideSurface) Error() string {
 	return fmt.Sprintf(
 		"capability type %q has no authored provide surface: nothing can author a provide for it yet "+
-			"(schema/capability.cue declares the row; no authored key writes one — spec#368), so the "+
+			"(schema/capability.cue declares the row; no authored key writes one), so the "+
 			"need authored by %s cannot be searched for at all",
 		e.Type, e.WantedBy)
 }
@@ -80,10 +71,18 @@ func GatherStackCapabilities(owner string, models map[string]spec.Candy, visible
 		return nil, fmt.Errorf("capability gather: %q is not in the resolved stack", owner)
 	}
 
-	// Wants: the owner's own `need:` and `use:` entries (§8.2 row 1 is where a candy's own entries
-	// are bound; D-CAP-6's union across the deployment is the CALLER's to assemble, and arrives
+	// Wants: the owner's own `need:` and `use:` entries (a candy's own entries are bound
+	// first; D-CAP-6's union across the deployment is the CALLER's to assemble, and arrives
 	// here as one owner at a time).
-	wants := append(wantsOfNeed(owner, self.Need), wantsOfUse(owner, self.Use)...)
+	wants, err := wantsOf(owner, self.Need, needsolver.Need)
+	if err != nil {
+		return nil, err
+	}
+	uses, err := wantsOf(owner, self.Use, needsolver.Use)
+	if err != nil {
+		return nil, err
+	}
+	wants = append(wants, uses...)
 	if len(wants) == 0 {
 		return nil, nil
 	}
@@ -106,9 +105,9 @@ func GatherStackCapabilities(owner string, models map[string]spec.Candy, visible
 		}
 	}
 
-	// Provides: §8.2 rows 1-3 only. Rows 4 (the registry, for role words and apis) and 5 (the
-	// deployment kind's grant, for host capabilities) are NOT supplied yet, and `visible` must
-	// therefore be a SUBSET of `models` -- a caller who adds a registry or grant name gets the
+	// Provides: those of the stack only. What the registry provides, for role words and apis, and what the
+	// grant of the deployment's driver provides, for host capabilities (D-CAP-2), are NOT supplied yet, and
+	// `visible` must therefore be a SUBSET of `models` -- a caller who adds a registry or grant name gets the
 	// "not in the resolved stack" error below, not a gathered provide.
 	//
 	// When rows 4-5 arrive they carry entries that are not candy members, so this loop will need
@@ -161,26 +160,20 @@ func GatherStackCapabilities(owner string, models map[string]spec.Candy, visible
 	return needsolver.Resolve(wants, provides)
 }
 
-// authoredCapabilityTypes is the CLOSED set of capability types a node may author, in the order
-// the schema declares them. It lives here ONCE and drives both halves: a new capability type is
-// added to this slice and nowhere else, and wantsOf checks that each caller supplies exactly this
-// many key lists -- so a type added to the schema without a projection is a runtime refusal at
-// the first gather, not a silent omission.
-var authoredCapabilityTypes = []string{"env", "parameter", "secret", "endpoint", "network", "harness"}
+// gatheredCapabilityTypes is every capability type a stack member can provide to another, in the order
+// they are gathered. A host capability is the grant's to provide, and a role word the registry's.
+var gatheredCapabilityTypes = []string{"env", "parameter", "secret", "endpoint", "network", "harness"}
 
-// wantsOf projects one node's authored capability entries into solver wants. The `need:` and
-// `use:` halves differ in exactly two things -- the values and the Strength -- so the type NAMES
-// live in authoredCapabilityTypes and the values arrive positionally, one list per type in that
-// order. R2: the table was copy-pasted once and the body claimed otherwise; it is one table now.
-func wantsOf(owner string, keys [][]string, strength needsolver.Strength) []needsolver.Want {
-	if len(keys) != len(authoredCapabilityTypes) {
-		panic(fmt.Sprintf("capability gather: %d key lists for %d authored types -- a capability type "+
-			"was added to the schema without a projection; add it to authoredCapabilityTypes and to "+
-			"every caller", len(keys), len(authoredCapabilityTypes)))
+// wantsOf returns what one candy's `need:` or `use:` asks the solver for. A need must be bound, a use
+// goes without when nothing provides it (D-CAP-1).
+func wantsOf(owner string, written map[string]any, strength needsolver.Strength) ([]needsolver.Want, error) {
+	entries, err := capabilityEntries(written)
+	if err != nil {
+		return nil, fmt.Errorf("candy %q: %w", owner, err)
 	}
 	var out []needsolver.Want
-	for i, t := range authoredCapabilityTypes {
-		for _, name := range keys[i] {
+	for _, t := range gatheredCapabilityTypes {
+		for _, name := range slices.Sorted(maps.Keys(entries[t])) {
 			out = append(out, needsolver.Want{
 				Capability: needsolver.Capability{Type: t, Name: name},
 				Strength:   strength,
@@ -188,48 +181,16 @@ func wantsOf(owner string, keys [][]string, strength needsolver.Strength) []need
 			})
 		}
 	}
-	return out
+	return out, nil
 }
 
-// wantsOfNeed is the `need:` half: D-CAP-1 says a need must be BOUND and fails the load when it
-// is not. The key lists are positional, one per authoredCapabilityTypes entry.
-func wantsOfNeed(owner string, need *spec.CandyNeed) []needsolver.Want {
-	if need == nil {
-		return nil
+// capabilityEntries reads an open need, use or provide: its entries by name, by capability type. Their
+// shapes belong to the plugins that define the types (D-SCH-12), so an entry stays undecoded.
+func capabilityEntries(written map[string]any) (map[string]map[string]json.RawMessage, error) {
+	body, err := json.Marshal(written)
+	if err != nil {
+		return nil, err
 	}
-	return wantsOf(owner, [][]string{
-		capabilityKeysOf(need.Env),
-		capabilityKeysOf(need.Parameter),
-		capabilityKeysOf(need.Secret),
-		capabilityKeysOf(need.Endpoint),
-		capabilityKeysOf(need.Network),
-		capabilityKeysOf(need.Harness),
-	}, needsolver.Need)
-}
-
-// wantsOfUse is the `use:` half: the ones D-CAP-1 lets fall back when no provide is visible.
-func wantsOfUse(owner string, use *spec.CandyUse) []needsolver.Want {
-	if use == nil {
-		return nil
-	}
-	return wantsOf(owner, [][]string{
-		capabilityKeysOf(use.Env),
-		capabilityKeysOf(use.Parameter),
-		capabilityKeysOf(use.Secret),
-		capabilityKeysOf(use.Endpoint),
-		capabilityKeysOf(use.Network),
-		capabilityKeysOf(use.Harness),
-	}, needsolver.Use)
-}
-
-func capabilityKeysOf[V any](m map[string]V) []string {
-	if len(m) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	var entries map[string]map[string]json.RawMessage
+	return entries, json.Unmarshal(body, &entries)
 }

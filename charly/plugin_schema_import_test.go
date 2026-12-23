@@ -53,7 +53,7 @@ func TestPluginUnitSchemaImportsSpecDefinition(t *testing.T) {
 		t.Fatalf("a unit that imports the spec schema must pass the load gate: %v", err)
 	}
 
-	err := validateAuthoredPluginInput(ClassVerb, "importunittunnel", []byte(`{"provider": 5}`))
+	err := validateAuthoredPluginInput("importunittunnel", []byte(`{"provider": 5}`))
 	if err == nil {
 		t.Fatal("an input violating the IMPORTED spec def must be rejected")
 	}
@@ -62,7 +62,7 @@ func TestPluginUnitSchemaImportsSpecDefinition(t *testing.T) {
 	}
 	t.Logf("violating spec.#TunnelConfig -> %v", err)
 
-	if err := validateAuthoredPluginInput(ClassVerb, "importunittunnel", []byte(`{"provider":"tailscale"}`)); err != nil {
+	if err := validateAuthoredPluginInput("importunittunnel", []byte(`{"provider":"tailscale"}`)); err != nil {
 		t.Fatalf("a conforming input must pass: %v", err)
 	}
 }
@@ -97,13 +97,13 @@ func TestTwoImportingUnitsComposePerUnit(t *testing.T) {
 		t.Fatalf("unit B (importing) must register after unit A: %v", err)
 	}
 
-	if err := validateAuthoredPluginInput(ClassVerb, "importunita", []byte(`{"provider":"tailscale"}`)); err != nil {
+	if err := validateAuthoredPluginInput("importunita", []byte(`{"provider":"tailscale"}`)); err != nil {
 		t.Fatalf("unit A must validate its own input: %v", err)
 	}
-	if err := validateAuthoredPluginInput(ClassVerb, "importunitb", []byte(`{"port":8080}`)); err != nil {
+	if err := validateAuthoredPluginInput("importunitb", []byte(`{"port":8080}`)); err != nil {
 		t.Fatalf("unit B must validate its own input: %v", err)
 	}
-	if err := validateAuthoredPluginInput(ClassVerb, "importunitb", []byte(`{"port":0}`)); err == nil {
+	if err := validateAuthoredPluginInput("importunitb", []byte(`{"port":0}`)); err == nil {
 		t.Fatal("unit B's own constraint (port > 0) must still be enforced")
 	}
 }

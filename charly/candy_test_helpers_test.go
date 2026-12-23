@@ -31,10 +31,9 @@ type testCandyReader struct {
 // BOTH views (GetName()/GetSourceDir() read CandyModel; identity/graph fields like Remote/RepoPath
 // read CandyView, so both need the same Name for a fixture that behaves consistently regardless of
 // which accessor a test path happens to call).
-func testCandy(name string, m spec.CandyModel, v spec.CandyView) spec.CandyReader {
+func testCandy(name string, m spec.CandyModel) spec.CandyReader {
 	m.Name = name
-	v.Name = name
-	return &testCandyReader{m: m, v: v, sd: m.SourceDir}
+	return &testCandyReader{m: m, v: spec.CandyView{Name: name}, sd: m.SourceDir}
 }
 
 func (a *testCandyReader) GetName() string      { return a.m.Name }
@@ -85,19 +84,6 @@ func decodeRawPtr[T any](raw spec.RawBody) *T {
 		return nil
 	}
 	return &out
-}
-
-// rawTemplateMap marshals a typed substrate-template map into the opaque
-// map[string]json.RawMessage the loader stores after the Cutover I de-type.
-// (Relocated here from a retired loader test after the device-substrate removal;
-// refs_test.go still seeds a local template.)
-func rawTemplateMap[T any](m map[string]*T) map[string]json.RawMessage {
-	out := make(map[string]json.RawMessage, len(m))
-	for k, v := range m {
-		b, _ := json.Marshal(v)
-		out[k] = b
-	}
-	return out
 }
 
 func (a *testCandyReader) RunOps() []spec.Step { return a.m.RunOps }

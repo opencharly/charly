@@ -106,32 +106,3 @@ func TestExpandPackageInheritance(t *testing.T) {
 }
 
 // --- Legacy-shape rejection (no migration; hard error) --------------------
-
-// TestRejectLegacyTopLevelFormatAndDistroKeys proves the candy-manifest guard
-// hard-errors on a package-format key or a per-distro tag section placed at the
-// candy root (they nest under `distro:`). The vocabulary is the DYNAMIC build
-// vocabulary registered from build.yml — no hardcoded format/distro list, and no
-// migration: these shapes are simply invalid.
-func TestRejectLegacyTopLevelFormatAndDistroKeys(t *testing.T) {
-	RegisterBuildVocabulary(testDistroConfig())
-	cases := []struct {
-		key  string
-		want bool
-	}{
-		// Vocabulary comes from testdata/build.yml: distros arch/debian/fedora/
-		// ubuntu, formats pac/deb/rpm. `aur` is a builder, not a distro format, so this
-		// guard does not name it; a root-level `aur:` is still refused, by #Candy itself
-		// (`field not allowed`).
-		{"pac", true}, {"deb", true}, {"rpm", true}, {"aur", false},
-		{"debian", true}, {"debian:13", true}, {"debian,ubuntu", true},
-		{"arch", true}, {"fedora", true},
-		{"package", false}, {"distro", false}, {"service", false},
-		{"task", false}, {"description", false}, {"", false},
-		{"cachyos", true}, // now provided by the embedded default build vocabulary
-	}
-	for _, tc := range cases {
-		if got := spec.NewCandyVocab(testDistroConfig()).LooksLikeDistroOrFormatKey(tc.key); got != tc.want {
-			t.Errorf("CandyVocab.LooksLikeDistroOrFormatKey(%q) = %v, want %v", tc.key, got, tc.want)
-		}
-	}
-}

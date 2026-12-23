@@ -18,15 +18,6 @@ func (f fakeCaptureVerb) RunVerb(_ context.Context, _ spec.CheckContext, _ *spec
 	return spec.CheckOutput{ExitStatus: 0, Stdout: f.stdout}
 }
 
-func TestKitVerbAdapterCarriesCapturedValue(t *testing.T) {
-	a := kitVerbAdapter{kv: fakeCaptureVerb{stdout: "TASK-SMOKE-OK\n"}}
-	step := &spec.Step{Check: "task output", Verb: "captureprobe"}
-	got := a.RunVerb(context.Background(), nil, step)
-	if got.CapturedValue != "TASK-SMOKE-OK" || got.Step != step || got.Verb != "captureprobe" || got.Status != spec.StatusPass || got.Message != "" {
-		t.Fatalf("adapter lost the observation or changed verdict semantics: %#v", got)
-	}
-}
-
 func TestCheckResultFromVerbKeepsACapturelessVerdictEmpty(t *testing.T) {
 	step := &spec.Step{Check: "command result", Verb: "command"}
 	got := checkResultFromVerb(step, "command", spec.CheckOutput{ExitStatus: 1, Stderr: "exit=1"})

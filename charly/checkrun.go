@@ -49,32 +49,3 @@ func failf(c *spec.Step, format string, args ...any) spec.CheckResult {
 func skipf(c *spec.Step, msg string) spec.CheckResult {
 	return spec.CheckResult{Step: c, Status: spec.StatusSkip, Message: msg}
 }
-
-// candyDirsFromScan extracts the candy-name → SourceDir map from a scanned candy
-// set. Keyed by the candy MAP KEY — the check's Origin form: a bare name for a
-// local candy ("sshd"), the bare @github ref for a fetched one
-// ("github.com/owner/repo/candy/<name>"). CollectDescriptions stamps
-// Origin = "candy:" + this same key, so the CandyDirs[origin]
-// lookup matches in BOTH cases. The SAME scanned map drives the plugin loader
-// (R3 — one scan, both consumers).
-func candyDirsFromScan(candyMap map[string]spec.CandyReader) map[string]string {
-	if len(candyMap) == 0 {
-		return nil
-	}
-	out := make(map[string]string, len(candyMap))
-	for key, lyr := range candyMap {
-		if lyr != nil && lyr.GetSourceDir() != "" {
-			out[key] = lyr.GetSourceDir()
-		}
-	}
-	return out
-}
-
-// checkRunnerContext carries the candy source-dir anchoring (CandyDirs / CandyScanErr) a live
-// baked-plan runner folds into its RunnerConfig. resolveCheckRunnerContext (check_cmd.go)
-// computes it (and performs the plugin-load side effect); the caller wires the fields into
-// kit.RunnerConfig.
-type checkRunnerContext struct {
-	CandyDirs    map[string]string
-	CandyScanErr error
-}

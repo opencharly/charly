@@ -3,10 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strings"
-	"testing"
 
-	"github.com/opencharly/spec/proc"
+	"testing"
 )
 
 // TestDiscoverBakedPluginWordsRecordsEveryClass is the regression guard for
@@ -73,62 +71,5 @@ func TestDiscoverBakedPluginWordsRecordsEveryClass(t *testing.T) {
 	if verbRegistered {
 		t.Error("the deploy word was registered as an external VERB: classes must not gain an eager " +
 			"surface they did not have — a `kind:pod` is resolved on demand, never from the CLI grammar")
-	}
-}
-
-// TestBakedLookupPrecedesTheProjectScan exercises the REAL entry point
-// (connectPluginByWordRef) and proves the ORDER it documents: the baked lookup runs BEFORE the
-// project scan.
-//
-// The proof is a side effect and the order of two reports: the recorded binary is a script that
-// touches a marker and exits, in a directory with NO charly.yml. A script is not a plugin, so the
-// baked leg reports its failure; the scan then serves the provider from the canonical ref. The
-// failure report must come first.
-func TestBakedLookupPrecedesTheProjectScan(t *testing.T) {
-	if testing.Short() {
-		t.Skip("the scan leg fetches and builds the external example-deploy plugin (slow); runs in the full gate")
-	}
-	t.Cleanup(snapshotProviderState())
-	before := registeredCloserCount()
-	t.Cleanup(func() { _ = closeClosersFrom(before) })
-
-	dir := t.TempDir()
-	marker := filepath.Join(dir, "baked-leg-ran")
-	bin := filepath.Join(dir, "plugin-example-deploy")
-	script := "#!/bin/sh\ntouch " + marker + "\nexit 0\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	isolatePluginSearch(t, dir)
-	repo := writeExternalProbeRepo(t)
-	t.Setenv(proc.RepoOverrideEnv, "opencharly/plugin-example-deploy="+repo)
-
-	key := providerKey(ClassKind, "exampledeploy", "")
-	bakedPluginBinaries[key] = bin
-	defer delete(bakedPluginBinaries, key)
-
-	dir2 := t.TempDir()
-	old, _ := os.Getwd()
-	if err := os.Chdir(dir2); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = os.Chdir(old) }()
-
-	var ok bool
-	stderr := captureStderr(t, func() {
-		_, ok = connectPluginByWordRef(ClassKind, "exampledeploy", "", "@github.com/opencharly/plugin-example-deploy/candy/plugin-example-deploy")
-	})
-	if _, err := os.Stat(marker); err != nil {
-		t.Errorf("the baked leg never ran (marker %s absent: %v).\n"+
-			"  The baked lookup must precede the scan — that order is what makes a local plugin "+
-			"reachable on a bed (opencharly/charly#831).", marker, err)
-	}
-	if !ok {
-		t.Fatalf("the scan leg served no provider after the baked leg failed; stderr:\n%s", stderr)
-	}
-	baked, served := strings.Index(stderr, "warning: baked plugin:"), strings.Index(stderr, "using LOCAL OVERRIDE "+repo)
-	if baked < 0 || served < 0 || baked > served {
-		t.Fatalf("the baked failure (at %d) must be reported before the scan serves (at %d); stderr:\n%s", baked, served, stderr)
 	}
 }

@@ -101,27 +101,6 @@ type hostVerbResolver struct {
 	endpointCleanups []func()
 }
 
-// RunVerb resolves the step's verb word in the provider registry and runs it: an in-proc
-// CheckVerbProvider through its typed RunVerb (threaded the live host check context), an
-// out-of-process provider through its `check` row (#CheckInput -> #CheckOutput). (_, false, nil)
-// means no such verb is registered — the walk reports the step as an unknown-verb skip.
-func (h *hostVerbResolver) RunVerb(ctx context.Context, step *spec.Step) (spec.CheckOutput, bool, error) {
-	prov, ok := providerRegistry.ResolveVerb(step.Verb)
-	if !ok {
-		return spec.CheckOutput{}, false, nil
-	}
-	if cv, ok := prov.(CheckVerbProvider); ok {
-		res := cv.RunVerb(ctx, h, step)
-		out := spec.CheckOutput{Stdout: res.CapturedValue, Stderr: res.Message}
-		if res.Status != spec.StatusPass {
-			out.ExitStatus = 1
-		}
-		return out, true, nil
-	}
-	out, err := h.invokeVerbProvider(ctx, prov, step.Verb, step)
-	return out, true, err
-}
-
 // RunProvisionAct runs a do:act state-provision verb's create/configure act; (_, false) means
 // the verb has no act path (the walk falls through to the assert dispatch).
 func (h *hostVerbResolver) RunProvisionAct(ctx context.Context, op *spec.Step, verb string) (spec.CheckResult, bool) {

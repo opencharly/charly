@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -203,63 +202,10 @@ func nestedSubcommandType(subcommands []climodel.CLISubcommand) reflect.Type {
 	return reflect.StructOf(fields)
 }
 
-// dispatchCommand routes a parsed dynamic command to its provider, honouring the DECLARED
-// interactive flag (F8, opencharly/charly#1006).
-//
-// THE RULE, and it is data-driven rather than placement-driven:
-//
-//   - a command that DECLARED it needs a real terminal (capMeta.interactive — `shell`,
-//     `logs -f`, `mcp serve --stdio`) keeps the process-replacing EXEC lane:
-//     dispatchExternalCommand syscall.Exec's the plugin, the child BECOMES the process and
-//     inherits charly's stdin/stdout/stderr/TTY, and the plugin's own CLI face is the program;
-//   - EVERY other command dispatches over its provider's Invoke(opRun) lane, with the host
-//     reverse channel attached — in-proc through hostInProcCtx(), out-of-process through
-//     *grpcProvider.InvokeWithHostReverse — so the same handler in either placement reaches the
-//     host REGISTRY (InvokeProvider / HostBuild / DescribeProvider) identically.
-//
-// Before this, the placement alone decided: a compiled-in command ran in-proc and an
-// out-of-process one ALWAYS syscall.Exec'd. That made the placement VISIBLE in exactly the case
-// it must not be — an out-of-process command whose handler needs the host ran in CLI mode with no
-// host at all, so every InvokeProvider from it died `no host executor`, and
-// `charly pipeline run <entity>` could not reach ANY workflow engine (opencharly/charly#1006).
-// The `--dry-run` control localised it to this leg: resolution + lowering need no host and
-// passed; only the dispatch leg failed. The spec's ProvidedCapability.interactive comment
-// documents exactly this division, and charly had never read the flag.
-//
-// The RESOLVE-BEFORE-DECIDE leg exists because a command dispatch runs BEFORE any project load
-// (main dispatches straight from the parsed grammar), so a baked/welded plugin's providers are
-// registered only if something already connected them. Running the project's declared-plugin
-// connect pre-pass (connectDeclaredKindPlugins — the SAME depth-0 pass the loader's Boundary runs,
-// idempotent and guarded against re-entry) registers a plugin the project's own KINDS require,
-// which is how a front-end that BOTH serves `kind:<word>` and exposes `command:<word>` becomes
-// resolvable here. A command plugin serving no kind is never connected by it and stays on the
-// exec lane, so `charly mcp serve --stdio` and friends are untouched.
-//
-// sub is the declared-subcommand NAME resolveCommandDispatch recovered ("" for the flat case).
+// dispatchCommand runs a parsed command: the program of its plugin replaces this process, with its terminal.
+// sub is the declared subcommand resolveCommandDispatch recovered, or "" where the command declares none.
 func dispatchCommand(d externalCommandDispatch, sub string) error {
-	prov, ok := providerRegistry.resolveCommand(d.word, "")
-	if !ok {
-		// Nothing connected this word yet. Give the project's declared-plugin set its one
-		// chance to register it, then look again — never a guess, never a fallback that
-		// invents a provider that does not exist.
-		if len(declaredKindWords()) > 0 {
-			connectDeclaredKindPlugins(projectDirPreParse())
-			prov, ok = providerRegistry.resolveCommand(d.word, "")
-		}
-	}
-	if !ok {
-		// The word is served by nothing we can invoke in this placement: the plugin binary IS
-		// the program. This is the lane every command without a compiled-in or connectable
-		// provider has always taken.
-		return dispatchExternalCommand(d, sub)
-	}
-	if ic, isCmd := prov.(interface{ InteractiveCommand() bool }); isCmd && ic.InteractiveCommand() {
-		return dispatchExternalCommand(d, sub)
-	}
-	if gp, external := prov.(*grpcProvider); external {
-		return dispatchConnectedCommand(gp, d, sub)
-	}
-	return dispatchInProcCommand(prov, d, sub)
+	return dispatchExternalCommand(d, sub)
 }
 
 // commandRunParams builds the opRun envelope a command dispatch sends to its provider — the ONE
@@ -283,45 +229,6 @@ func commandRunParams(d externalCommandDispatch, sub string) ([]byte, error) {
 		return nil, fmt.Errorf("command %q: marshal args: %w", d.word, err)
 	}
 	return params, nil
-}
-
-// dispatchConnectedCommand runs a CONNECTED out-of-process command through its provider with the
-// host reverse channel attached — the out-of-process twin of dispatchInProcCommand. The channel is
-// VENUE-LESS by construction (InvokeWithHostReverse): a command dispatch runs no shell on any
-// venue; its handler reaches the host REGISTRY, which is what a front-end dispatching a lowered
-// pipeline to the workflow engine needs.
-func dispatchConnectedCommand(inv *grpcProvider, d externalCommandDispatch, sub string) error {
-	params, err := commandRunParams(d, sub)
-	if err != nil {
-		return err
-	}
-	if _, err := inv.InvokeWithHostReverse(context.Background(), &Operation{Reserved: d.word, Op: opRun, Params: params}); err != nil {
-		return fmt.Errorf("command %q: %w", d.word, err)
-	}
-	return nil
-}
-
-// dispatchInProcCommand forwards a compiled-in command's parsed pass-through args to its in-proc
-// provider via Invoke(opRun) — the candy's opRun handler runs in charly's process (it owns
-// os.Stdout/Stderr/TTY natively), mirroring the OUT-OF-PROCESS plugin's pass-through `{"args":[…]}`
-// envelope (the opRun contract), so a command candy behaves identically in either placement.
-func dispatchInProcCommand(prov Provider, d externalCommandDispatch, sub string) error {
-	params, err := commandRunParams(d, sub)
-	if err != nil {
-		return err
-	}
-	// Thread the in-proc reverse channel so a compiled-in command's Invoke(opRun) can call back
-	// HostBuild / InvokeProvider (the command-class analogue of how a compiled-in build/vm-build
-	// drive gets its own in-proc reverse channel — candy/plugin-box's dispatchBuild,
-	// candy/plugin-vm's resolveVmBuild). Generic: every compiled-in command benefits, so a
-	// command plugin can OWN its logic and reach the shared host machinery (e.g. clean's "retention"
-	// HostBuild) instead of forwarding the whole command to a hidden `__<cmd>` core handler. The
-	// executor carries no venue — a command's HostBuild legs reconstruct their engine host-side.
-	ctx := hostInProcCtx()
-	if _, err := prov.Invoke(ctx, &Operation{Reserved: d.word, Op: opRun, Params: params}); err != nil {
-		return fmt.Errorf("command %q: %w", d.word, err)
-	}
-	return nil
 }
 
 // dispatchExternalCommand resolves the command word's plugin binary (baked into the image, or
@@ -351,7 +258,7 @@ func dispatchExternalCommand(d externalCommandDispatch, sub string) error {
 // CHARLY_BIN).
 func externalCommandExecPlan(d externalCommandDispatch, sub string) (bin string, argv, env []string, err error) {
 	args := externalCommandArgs(d, sub)
-	bin, err = resolveCommandPluginBinary(context.Background(), d.word)
+	bin, err = resolveCommandPluginBinary(d.word)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -389,180 +296,14 @@ func externalCommandArgs(d externalCommandDispatch, sub string) []string {
 	return append([]string{sub}, childArgs...)
 }
 
-// resolveCommandPluginBinary returns the provider binary that serves command:<word>. The
-// precedence is the loader's — LOCAL CHARLY_REPO_OVERRIDE > baked binary > host build.
-//
-// A BAKED binary is the enabler for a deployed container (no candy source, no go toolchain):
-// discoverBakedPluginWords (run in main) mapped the word to its binary from the .providers
-// manifest. But that manifest records class:word ONLY — no repo — so a baked hit alone cannot
-// answer "is this plugin's repo served from a local override tree?". The plugin's REPO is
-// knowable only from the project's own candy declarations (candy.GetPluginSource() →
-// pluginRepoPath), so the project scan runs FIRST and the baked hit is taken only once the seam
-// reports no override for that repo. A source-less container has no project: LoadConfig fails
-// cheap, no repo is derived, the seam is not asked and the baked hit serves exactly as before —
-// the shortcut stays the whole answer for the case it exists for. When the project IS there, the
-// override wins — the same rule, LOUD bypass and provenance lines as the loader path.
-func resolveCommandPluginBinary(ctx context.Context, word string) (string, error) {
-	name, candy, scanErr := projectCommandPluginCandy(word)
-	repoPath, srcDir := "", ""
-	if candy != nil {
-		srcDir = candy.GetSourceDir()
-		repoPath = pluginRepoPath(candy.GetPluginSource())
-	}
-	baked := bakedPluginBinaries[providerKey(ClassCommand, word, "")]
+// resolveCommandPluginBinary returns the program of the plugin that serves command:<word>: the one beside this
+// binary, which discoverBakedPluginWords found.
+func resolveCommandPluginBinary(word string) (string, error) {
 	identity := providerKey(ClassCommand, word, "")
-	overrideRoot, overridden, err := repoOverrideRootFor(repoPath)
-	if err != nil {
-		return "", fmt.Errorf("command %q: %w", identity, err)
-	}
-	if overridden {
-		// bypassed = the binary this path would have served absent the override: the .providers
-		// manifest hit (the shortcut), or with none the leaf-name hit resolvePluginBinary's baked
-		// probe takes. reportPluginServed mirrors the loader path so the exec'd plugin's provenance
-		// is logged BEFORE syscall.Exec replaces this process image.
-		bypassed := baked
-		if bypassed == "" {
-			bypassed = bakedPluginBinary(name)
-		}
-		built, berr := overridePluginBinary(ctx, name, srcDir, repoPath, overrideRoot, bypassed)
-		if berr != nil {
-			return "", fmt.Errorf("command %q: %w", identity, berr)
-		}
-		reportPluginServed(name, srcDir, built, overrideRoot)
-		return built, nil
-	}
-	if baked != "" {
-		return baked, nil
-	}
-	// WELDED fallback — the word's plugin is one every native package bakes beside the binary
-	// (scripts/host-command-plugins.txt → weldedCommandRefs), but THIS build has no baked
-	// .providers manifest: a dev/worktree binary skips the FHS path, and a host may have no
-	// package plugin set installed. The project does not have to declare such a word either —
-	// on a package install it is served with no project at all — so the pinned ref in the
-	// generated welded index is the resolver.
-	//
-	// It is taken BEFORE the project-scan error arm so a project whose CANDY SCAN fails cannot
-	// preempt a welded word. It is NOT project-independent end to end: buildWeldedCommandPlugin
-	// still needs a loadable project for its config (the scan that vendors the ref runs over
-	// it), so a project-less or unloadable directory reports that load error instead. That is
-	// the case a package install covers differently — the baked binary answers there and this
-	// leg is never reached.
-	// keyed by the WORD: the welded set is top-level-only by construction.
-	if ref, ok := weldedCommandRefs[word]; ok {
-		bin, werr := buildWeldedCommandPlugin(ctx, identity, word, ref)
-		if werr != nil {
-			return "", fmt.Errorf("command %q: %w", identity, werr)
-		}
+	if bin := bakedPluginBinaries[identity]; bin != "" {
 		return bin, nil
 	}
-	if scanErr != nil {
-		return "", fmt.Errorf("command %q: %w", identity, scanErr)
-	}
-	if candy == nil {
-		return "", fmt.Errorf("command %q: no plugin candy provides %s in the project", identity, identity)
-	}
-	bin, _, err := resolvePluginBinary(ctx, srcDir, name, repoPath)
-	if err != nil {
-		return "", fmt.Errorf("command %q: %w", identity, err)
-	}
-	return bin, nil
-}
-
-// buildWeldedCommandPlugin host-builds the plugin serving a WELDED command word when this
-// build has no baked binary for it. `ref` is the PINNED candy ref from the generated welded
-// index (scripts/host-command-plugins.txt → weldedCommandRefs).
-//
-// The mechanism is deliberately the SAME one a project-declared plugin word uses: the ref is
-// handed to the project scan as an ExtraCandyRef (so the scan vendors the repo at its pin and
-// builds the candy model), the candy that declares the word is found by the SAME
-// findCommandPluginCandy predicate, and the binary comes from the SAME resolvePluginBinary
-// (build cache / CHARLY_REPO_OVERRIDE / baked probe included). Nothing here is a second
-// resolution path — only the source of the ref differs (the welded set rather than the
-// project's own candy declarations).
-//
-// A project is still needed to run the scan (it carries the project's config + local candies),
-// so a project-less directory reports the load error and nothing else: on a package install the
-// same word is served by the baked binary and never reaches this leg.
-func buildWeldedCommandPlugin(ctx context.Context, identity, word, ref string) (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", fmt.Errorf("resolve cwd: %w", err)
-	}
-	proj, err := loadProject(dir)
-	if err != nil {
-		return "", fmt.Errorf("welded plugin %s: %w", ref, err)
-	}
-	cfg, err := proj.config()
-	if err != nil {
-		return "", fmt.Errorf("welded plugin %s: %w", ref, err)
-	}
-	opts := spec.ResolveOpts{ExtraCandyRefs: []spec.ExtraCandyRef{{Ref: ref}}}
-	candyMap, err := proj.scanCandies(cfg, opts)
-	if err != nil {
-		return "", fmt.Errorf("welded plugin %s: scan candies: %w", ref, err)
-	}
-	if candyMap == nil {
-		return "", fmt.Errorf("welded plugin %s: no candy map for %s", ref, dir)
-	}
-	name, candy := findCommandPluginCandy(candyMap, word)
-	if candy == nil {
-		return "", fmt.Errorf("welded plugin %s declares no %s", ref, identity)
-	}
-	bin, _, err := resolvePluginBinary(ctx, candy.GetSourceDir(), name, pluginRepoPath(candy.GetPluginSource()))
-	if err != nil {
-		return "", fmt.Errorf("welded plugin %s: %w", ref, err)
-	}
-	return bin, nil
-}
-
-// projectCommandPluginCandy scans the CURRENT project for the plugin candy declaring
-// command:<word>: the scanned-set key + the candy, ("", nil) when no candy declares the word, and
-// an error only when the project itself could not be read or scanned.
-//
-// It is the OVERRIDE QUESTION's repo oracle for a command word: the .providers manifest a baked
-// hit comes from carries no repo, so the candy's source: declaration is the only thing that can
-// name the key the seam is asked about. Its error is surfaced only on the arm that has to BUILD
-// from source — a baked hit answers the deployed-container case the shortcut exists for even when
-// a project on disk cannot be loaded (a project pinning a schema this binary predates, a missing
-// ref), and taking the command away there would be a regression, not a diagnostic.
-func projectCommandPluginCandy(word string) (string, spec.CandyReader, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", nil, fmt.Errorf("resolve cwd: %w", err)
-	}
-	proj, err := loadProject(dir)
-	if err != nil {
-		return "", nil, fmt.Errorf("load project: %w", err)
-	}
-	cfg, err := proj.config()
-	if err != nil {
-		return "", nil, fmt.Errorf("load project: %w", err)
-	}
-	candyMap, err := proj.scanCandies(cfg, spec.ResolveOpts{})
-	if err != nil {
-		return "", nil, fmt.Errorf("scan candies: %w", err)
-	}
-	if candyMap == nil {
-		return "", nil, fmt.Errorf("scan candies: no candy map for %s", dir)
-	}
-	name, candy := findCommandPluginCandy(candyMap, word)
-	return name, candy, nil
-}
-
-// findCommandPluginCandy returns the scanned-set key + candy of the plugin candy whose
-// declaration provides the command identity (word), or ("", nil) if none does.
-func findCommandPluginCandy(candies map[string]spec.CandyReader, word string) (string, spec.CandyReader) {
-	for name, candy := range candies {
-		if candy == nil || !candy.IsPluginCandy() {
-			continue
-		}
-		for _, capability := range candy.GetPluginProviders() {
-			if class, w, p, ok := splitCapability(capability); ok && class == ClassCommand && w == word && p == "" {
-				return name, candy
-			}
-		}
-	}
-	return "", nil
+	return "", fmt.Errorf("command %q: no plugin beside this binary serves it", identity)
 }
 
 // commandExecEnv is charly's process environment with the D-PROTO-2 socket variables STRIPPED

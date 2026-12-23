@@ -1,10 +1,7 @@
 package main
 
 import (
-	"errors"
 	"fmt"
-
-	"github.com/opencharly/spec/transport"
 )
 
 // PluginInternalCmd is the hidden `__plugin` command group — the plugin
@@ -19,15 +16,6 @@ type PluginInternalCmd struct {
 // (D-PROTO-1, D-PROTO-2); transport.Serve blocks serving and its parent-death watch
 // self-terminates this process if the host dies without reaping.
 type PluginServeCmd struct{}
-
-func (c *PluginServeCmd) Run() error {
-	srv := coreHostServer()
-	if srv == nil {
-		return errors.New("__plugin serve: the host service is unavailable")
-	}
-	transport.Serve(srv)
-	return nil
-}
 
 // PluginListCmd prints the registered providers ("<class>:<word>"), one per line.
 type PluginListCmd struct{}

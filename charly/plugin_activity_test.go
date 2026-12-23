@@ -453,35 +453,6 @@ func TestIdleBoundedContext_LongHostLegIsProgress(t *testing.T) {
 	stop()
 }
 
-// TestProcessPid_NilSafeAndLive pins the pid PLUMB (review finding 2): the idle guard's
-// CPU source is only real if cmd.Process.Pid actually reaches grpcProvider.pid. A nil/not-
-// yet-started cmd must yield 0 (source absent, guard falls back to host legs), and a
-// STARTED cmd must yield its real pid.
-func TestProcessPid_NilSafeAndLive(t *testing.T) {
-	if got := processPid(nil); got != 0 {
-		t.Fatalf("processPid(nil) = %d, want 0", got)
-	}
-	cmd := exec.Command("sleep", "5")
-	if got := processPid(cmd); got != 0 {
-		t.Fatalf("processPid(before Start) = %d, want 0", got)
-	}
-	startInOwnGroup(t, cmd)
-	if got := processPid(cmd); got != cmd.Process.Pid {
-		t.Fatalf("processPid(started) = %d, want %d", got, cmd.Process.Pid)
-	}
-	// And a grpcProvider built with that pid surfaces it via newProviderActivity, while a
-	// COMPILED-IN provider watches the host's descendants instead of a nonexistent peer pid.
-	gp := &grpcProvider{pid: cmd.Process.Pid}
-	if a := newProviderActivity(gp); a.pid != cmd.Process.Pid || a.excludeRoot {
-		t.Fatalf("newProviderActivity(grpc pid %d) = pid %d excludeRoot %v, want pid %d excludeRoot false",
-			cmd.Process.Pid, a.pid, a.excludeRoot, cmd.Process.Pid)
-	}
-	if a := newProviderActivity(blockingProvider{}); a.pid != os.Getpid() || !a.excludeRoot {
-		t.Fatalf("newProviderActivity(compiled-in) = pid %d excludeRoot %v, want host pid %d excludeRoot true",
-			a.pid, a.excludeRoot, os.Getpid())
-	}
-}
-
 // TestIdleBoundedContext_NilWakeLiteralStillResets pins the nil-wake hazard: a clock
 // built as a bare &pluginActivity{} literal (nil wake) must STILL have its deadline
 // reset by a touch — idleBoundedContext arms the event channel before watching, so

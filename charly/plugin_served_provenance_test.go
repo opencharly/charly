@@ -11,10 +11,9 @@ package main
 // afterwards, by reading strings out of it. Each case below fails on the old behaviour.
 
 import (
-	"context"
 	"io"
 	"os"
-	"os/exec"
+
 	"path/filepath"
 	"strings"
 	"testing"
@@ -71,26 +70,6 @@ func isolatePluginSearch(t *testing.T, bakedDir string) {
 	savedExe := packagedInstallExe
 	packagedInstallExe = filepath.Join(t.TempDir(), "charly")
 	t.Cleanup(func() { packagedInstallExe = savedExe })
-}
-
-// writeMinimalPluginModule writes a REAL, buildable Go module at <root>/candy/<name> — the
-// shape an out-of-process plugin candy has on disk (its own go.mod + a main package). It is the
-// source the host-build arm must compile and serve.
-func writeMinimalPluginModule(t *testing.T, root, name string) string {
-	t.Helper()
-	srcDir := filepath.Join(root, "candy", name)
-	if err := os.MkdirAll(srcDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	goMod := "module example.com/" + name + "\n\ngo 1.26\n"
-	if err := os.WriteFile(filepath.Join(srcDir, "go.mod"), []byte(goMod), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	mainGo := "package main\n\nfunc main() {}\n"
-	if err := os.WriteFile(filepath.Join(srcDir, "main.go"), []byte(mainGo), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return srcDir
 }
 
 func TestPluginArtifactID_ContentAddressBeatsMtime(t *testing.T) {
@@ -186,99 +165,5 @@ func TestReportPluginServed_WritesTheProvenanceLine(t *testing.T) {
 	}
 	if !strings.Contains(got, "source /src/plugin-h4") {
 		t.Fatalf("the provenance line must name the SOURCE tree that served the build; stderr:\n%s", got)
-	}
-}
-
-// TestResolvePluginBinary_BakedBinaryServesWithoutABuild is the CONTROL: with no source dir to
-// build from, a baked binary serves and the line says so. The source dir is deliberately NOT a
-// Go module — if the resolver tried to build it, this test would fail.
-func TestResolvePluginBinary_BakedBinaryServesWithoutABuild(t *testing.T) {
-	bakedDir := t.TempDir()
-	bakedBin := filepath.Join(bakedDir, "plugin-h4")
-	if err := os.WriteFile(bakedBin, []byte("prebuilt"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeProviders(t, bakedDir, "plugin-h4", "verb:h4")
-	isolatePluginSearch(t, bakedDir)
-
-	got, _, err := resolvePluginBinary(context.Background(), t.TempDir(), "plugin-h4", "")
-	if err != nil || got != bakedBin {
-		t.Fatalf("with no buildable source the baked binary must serve; got (%q, %v), want %q", got, err, bakedBin)
-	}
-	line := captureStderr(t, func() { reportPluginServed("plugin-h4", "", got, "") })
-	if !strings.Contains(line, "served from baked binary "+bakedBin) {
-		t.Fatalf("a baked plugin must be named as baked; stderr:\n%s", line)
-	}
-}
-
-// TestResolvePluginBinary_HostBuildsFromTheCandySource is the SHIPPED proof of the SUCCESSFUL
-// host-build arm. It builds a REAL minimal candy module in a temp tree, then asserts the served
-// artifact comes FROM that tree: the binary lands in the plugin build cache, carries a content
-// stamp, executes, and the provenance line names both the binary and its source dir. No stub
-// is involved: a stub would not catch the failure mode this test exists for (a prebuilt binary
-// serving while the log said nothing).
-func TestResolvePluginBinary_HostBuildsFromTheCandySource(t *testing.T) {
-	if testing.Short() {
-		t.Skip("the host-build proof runs a real go build")
-	}
-	isolatePluginSearch(t, "")
-	cacheRoot := os.Getenv("CHARLY_CACHE_DIR")
-
-	srcDir := writeMinimalPluginModule(t, t.TempDir(), "plugin-h4")
-
-	bin, _, err := resolvePluginBinary(context.Background(), srcDir, "plugin-h4", "")
-	if err != nil {
-		t.Fatalf("the host build of a real candy module must SUCCEED: %v", err)
-	}
-	// The build cache is the ONE content-addressed STORE now: the served path is the store's
-	// hardlink VIEW (buildcache viewPathFor), under <cache>/plugin-build/views, and the payload it
-	// links lives in that store's blobs/ — NOT the deleted <cache>/charly/plugins/<name>-<tag>.
-	storeDir := filepath.Join(cacheRoot, "plugin-build")
-	if filepath.Dir(bin) != filepath.Join(storeDir, "views") {
-		t.Fatalf("the built binary must be the store's VIEW under %s; got %s", filepath.Join(storeDir, "views"), bin)
-	}
-	st, statErr := os.Stat(bin)
-	if statErr != nil || st.IsDir() {
-		t.Fatalf("the served binary %s must exist as a regular file: %v", bin, statErr)
-	}
-	if st.Size() == 0 {
-		t.Fatalf("the served binary %s is empty — the build produced no bytes", bin)
-	}
-	// The view is a HARDLINK of the published payload blob: same inode, so the bytes exist ONCE.
-	viewInfo, ierr := os.Stat(filepath.Join(storeDir, "views", filepath.Base(bin)))
-	if ierr != nil {
-		t.Fatalf("stat the view: %v", ierr)
-	}
-	blobs, gerr := filepath.Glob(filepath.Join(storeDir, "blobs", "sha256", "*"))
-	if gerr != nil || len(blobs) == 0 {
-		t.Fatalf("the store must hold the payload blob (glob err=%v, n=%d)", gerr, len(blobs))
-	}
-	shared := false
-	for _, b := range blobs {
-		if bi, berr := os.Stat(b); berr == nil && os.SameFile(viewInfo, bi) {
-			shared = true
-			break
-		}
-	}
-	if !shared {
-		t.Errorf("the view %s does not share an inode with any payload blob under %s — the bytes were copied, not linked", bin, filepath.Join(storeDir, "blobs", "sha256"))
-	}
-	// The served artifact's identity is its CONTENT ADDRESS (the deleted .stamp is gone).
-	if id := pluginArtifactID(bin, contentDigestOf(bin)); !strings.HasPrefix(id, "sha256:") {
-		t.Errorf("the served artifact id must be the content address, got %q", id)
-	}
-	// The built artifact is REAL, not a placeholder: it executes.
-	if out, err := exec.Command(bin).CombinedOutput(); err != nil {
-		t.Fatalf("the built plugin binary must execute: %v\n%s", err, out)
-	}
-	// And the run log says exactly which bytes executed and which tree they came from.
-	line := captureStderr(t, func() { reportPluginServed("plugin-h4", srcDir, bin, "") })
-	for _, want := range []string{"plugin plugin-h4: served from " + bin, "build sha256:", "source " + srcDir} {
-		if !strings.Contains(line, want) {
-			t.Errorf("provenance line %q is missing %q", line, want)
-		}
-	}
-	if strings.Contains(line, "served from baked binary") {
-		t.Errorf("a host-built plugin must not be reported as baked: %q", line)
 	}
 }

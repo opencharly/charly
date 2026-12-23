@@ -1,54 +1,21 @@
-# Build the CalVer-stamped `charly` binary + the 12 welded command plugins for
-# amd64 and arm64 and attach them to the GitHub release of the newest v<CalVer> tag.
+# Build the CalVer-stamped `charly` binary for amd64 and arm64 and attach it to the GitHub release
+# of the newest v<CalVer> tag.
 #
-# ONE RELEASE TRIGGER: the tag-on-merge completion (workflow_run). tag-on-merge creates
-# every tag with the org App, so the tag's push would fire `push: tags` too; this workflow
-# does not listen to it, so one merge starts one release build. It builds the newest v*
-# tag and uploads when that tag's release does not exist yet; a manual dispatch builds
-# and uploads nothing. TestReleaseWorkflowHasOneReleaseTrigger holds the trigger set.
-# The binary
-# is stamped with the TAG's CalVer so the distro repos' `charly version` ==
-# packaged-version assertion holds.
+# ONE RELEASE TRIGGER: the tag-on-merge completion (workflow_run). tag-on-merge creates every tag
+# with the org App, so the tag's push would fire `push: tags` too; this workflow does not listen to
+# it, so one merge starts one release build. A manual dispatch builds and checks a branch and
+# uploads nothing. TestReleaseWorkflowHasOneReleaseTrigger holds the trigger set.
 #
-# This is the BINARY source the per-distro package repos consume: each distro
-# workflow (opencharly/charly-{arch,fedora,ubuntu,debian})
-# downloads `charly-linux-<arch>` + `charly-candy-charly.yml` for the version it is
-# asked to package, takes the welded plugins from the opencharly/charly-lib release
-# (the shared host + each plugin's `.providers`), then runs the
-# `charly release-package` plugin (nFPM) to build the native packages. The
-# `charly-candy-charly.yml` asset is packaging/charly.yml — the
-# `packaging:` section is the SINGLE source of truth for package metadata + the
-# per-variant plugin sets. The `charly-plugins-linux-<arch>.tar.gz` assets built
-# here are consumed by the org pr-validator (opencharly/.github), which installs
-# charly and its welded plugins on a runner.
+# THE BINARY IS THE RELEASE: no plugin file is published beside it. `charly-candy-charly.yml` is
+# packaging/charly.yml, which the package repositories read for their metadata.
 #
-# Every binary is built with `-ldflags "-s -w"`. Go emits DWARF + a full symbol
-# table by default; for `charly` + its welded plugins that is ~47% of each
-# native package's compressed size, so an unstripped set pushes a distro repo
-# artifact over GitHub Pages' 1 GB limit (charly-arch measured 1.19 GB). `-s -w`
-# omits the symbol table + DWARF; Go's own pclntab (what panic tracebacks and
-# `go version -m` read) is unaffected, so `charly version`, stack traces, and
-# the arm64 `go version -m` build-info assertion below all still work.
+# A RELEASE IS A PRE-RELEASE while the binary lacks a command that the latest release has: whoever
+# follows the latest release then keeps every command, and only who names the version gets it.
 #
-# Pure Go cross-compilation (CGO_ENABLED=0), so no distro-native tooling is
-# needed. The runner is the org's self-hosted fleet (`vars.CI_RUNNER_LABEL`, and
-# `ubuntu-latest` when that variable is unset), and the Go toolchain is declared
-# by the `actions/setup-go` step below — never inherited from the runner image.
-# The amd64 binary is built FIRST and used to regenerate each plugin's `.providers`
-# manifest (`charly __plugin-providers <candy-dir>`); the arm64 `.providers`
-# files are COPIED from amd64 (the manifests are arch-independent word lists —
-# the arm64 binary cannot run on the amd64 runner to regenerate them).
-#
-# `workflow_dispatch` runs the build from a branch (the release-upload step is
-# tag-guarded), so the build can be exercised without minting a tag.
-#
-# The binary's CalVer stamp is the RELEASE TAG's CalVer on a release build (a binary
-# from release v<X> must report X — the distro repos' install-test asserts
-# `charly version` == the packaged version), falling back to the HEAD commit's
-# date (calver.sh) on a manual dispatch. Stamping from the commit date instead
-# is wrong: the pr-validator computes the tag name just before the squash merge,
-# so a merge that crosses a minute boundary leaves the commit dated tag+1min and
-# every binary built from it reports a version that matches no release.
+# Pure Go cross-compilation (CGO_ENABLED=0). `-s -w` leaves out the symbol table and DWARF, about
+# half of the compressed size; stack traces and `go version -m` read other tables. The stamp is the
+# RELEASE TAG's CalVer, because the package repositories assert that `charly version` is the version
+# they packaged; the commit's date can differ from its tag by a minute.
 name: release-binary
 
 on:
@@ -101,8 +68,7 @@ jobs:
     # GOPROXY list advances past an entry only on HTTP 404/410 — every other status
     # is terminal — so the default `https://proxy.golang.org,direct` aborts on the
     # refusal and `direct` is never tried. The PIPE form falls through on ANY error
-    # and hands the module to its own VCS, github.com, which this job already reaches
-    # for the plugin clones. This is the mechanism image-build.yml carries, applied
+    # and hands the module to its own VCS, github.com. This is the mechanism image-build.yml carries, applied
     # to the release path (C4); the measurement is in the PR body.
     env:
       GOPROXY: https://proxy.golang.org|direct
@@ -157,98 +123,14 @@ jobs:
             echo "RELEASE_TAG=" >> "$GITHUB_ENV"
             echo "CALVER=$(bash scripts/calver.sh)" >> "$GITHUB_ENV"
           fi
-      - name: Build amd64 binaries
-        if: env.SKIP != 'true'
-        run: bash scripts/build-release-package.sh amd64-build
-      - name: Generate the system plugin list
+      - name: Build the binary for each architecture
         if: env.SKIP != 'true'
         run: |
-          set -euo pipefail
-          python3 scripts/gen-system-config.py --self-test
-          python3 scripts/gen-system-config.py \
-            --charly-yml charly/charly.yml --go-mod charly/go.mod \
-            --pins scripts/system-plugins.txt --out charly-system.yml
-      - name: Build the 12 welded plugins for amd64 + .providers
-        if: env.SKIP != 'true'
-        run: |
-          set -euo pipefail
-          cat > "$RUNNER_TEMP/providers-plugin.sh" <<'SH'
-          set -eu
-          spec="$1"; p="${spec%@*}"
-          raw="$RUNNER_TEMP/$p.providers.raw"
-          ./bin/charly-linux-amd64 __plugin-providers ".plugin-src/$p/candy/$p" > "$raw"
-          if grep -q '^command:' "$raw"; then
-            # Pre-cutover welded release: its manifest still uses the retired
-            # `command:` class and its kind/verb binaries cannot serve the
-            # method-table transport. The new core reads role words only; map
-            # its command word to `subcommand:` (the binary runs through the
-            # CLI exec lane) and omit its non-command words until that plugin's
-            # port release replaces its pin.
-            grep '^command:' "$raw" | sed 's/^command:/subcommand:/' > "bin/plugins/$p.providers"
-          else
-            cp "$raw" "bin/plugins/$p.providers"
-          fi
-          SH
-          xargs -r -P 4 -n 1 bash "$RUNNER_TEMP/providers-plugin.sh" < "$RUNNER_TEMP/plugins.txt"
-          bash scripts/build-release-package.sh amd64-archive bin/plugins charly-system.yml
-      # A release must not ship a welded plugin the host refuses to load: every project
-      # command would carry its warning and lose its words. The pre-cutover welded
-      # commands that need the old host reverse channel (for example settings and vm)
-      # refuse out-of-process until their port releases replace their pins; this check
-      # proves bundle membership, the command grammar, and the two standalone packaged
-      # self-tests (review, which the gate runs, and pipeline).
-      - name: Load the welded plugins in a project; any load warning fails the release
-        if: env.SKIP != 'true'
-        run: |
-          set -euo pipefail
-          d="$RUNNER_TEMP/load-check"; rm -rf "$d"; mkdir -p "$d/home"
-          printf 'repo: opencharly/charly\n' >"$d/charly.yml"
-          bin="$GITHUB_WORKSPACE/bin/charly-linux-amd64"
-          export HOME="$d/home" CHARLY_PLUGIN_DIR="$GITHUB_WORKSPACE/bin/plugins"
-          # Every welded command word is on the grammar the release binary parses,
-          # and every expected bundle member is present before claiming coverage.
-          (cd "$d" && "$bin" --help >help.log 2>&1) || { cat "$d/help.log"; exit 1; }
-          cat "$d/help.log"
-          while IFS= read -r spec; do
-            spec="${spec%%#*}"
-            spec="$(printf '%s' "$spec" | tr -d '[:space:]')"
-            [ -n "$spec" ] || continue
-            name="${spec%@*}"
-            [ -x "$GITHUB_WORKSPACE/bin/plugins/$name" ] || {
-              echo "::error::welded plugin $name binary is missing from the bundle" >&2
-              exit 1
-            }
-            [ -s "$GITHUB_WORKSPACE/bin/plugins/$name.providers" ] || {
-              echo "::error::welded plugin $name .providers manifest is missing from the bundle" >&2
-              exit 1
-            }
-            word="${name#plugin-}"
-            grep -q "^  $word " "$d/help.log" || {
-              echo "::error::welded command $word is missing from charly --help" >&2
-              exit 1
-            }
-          done < "$GITHUB_WORKSPACE/scripts/host-command-plugins.txt"
-          # Packaged plugins load and run through the standalone self-test paths;
-          # the exact success markers prove dispatch, not just exit status.
-          (cd "$d" && "$bin" review --self-test >load.log 2>&1) || { cat "$d/load.log"; exit 1; }
-          cat "$d/load.log"
-          grep -qF 'plugin-review self-test: ok (command:review resolves)' "$d/load.log" || {
-            echo "::error::review --self-test exited 0 without its success marker" >&2
-            exit 1
-          }
-          (cd "$d" && "$bin" pipeline --self-test >pipeline.log 2>&1) || { cat "$d/pipeline.log"; exit 1; }
-          cat "$d/pipeline.log"
-          grep -qF 'pipeline self-test: ok' "$d/pipeline.log" || {
-            echo "::error::pipeline --self-test exited 0 without its success marker" >&2
-            exit 1
-          }
-          if grep -q '^warning: baked plugin' "$d/help.log" "$d/load.log" "$d/pipeline.log"; then
-            echo "::error::a welded plugin warns at load" >&2
-            exit 1
-          fi
-      - name: Build arm64 package (binary and matching plugins)
-        if: env.SKIP != 'true'
-        run: bash scripts/build-release-package.sh arm64 bin/plugins charly-system.yml
+          cd charly
+          for arch in amd64 arm64; do
+            GOWORK=off GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -buildvcs=false \
+              -ldflags "-s -w -X main.BuildCalVer=${CALVER}" -o "../bin/charly-linux-$arch" .
+          done
       - name: Stage the charly candy's charly.yml (the packaging source)
         if: env.SKIP != 'true'
         run: cp packaging/charly.yml charly-candy-charly.yml
@@ -271,9 +153,7 @@ jobs:
           # `readelf -S` lists .debug_* sections, so this step goes red — the
           # stripping is proven, not assumed.
           fail=0
-          for b in bin/charly-linux-amd64 bin/charly-linux-arm64 bin/plugins/* bin/plugins-arm64/*; do
-            case "$b" in *.providers) continue ;; esac
-            [ -f "$b" ] || continue
+          for b in bin/charly-linux-amd64 bin/charly-linux-arm64; do
             if file "$b" | grep -q 'not stripped'; then
               echo "::error file=$b::$b is not stripped (symbol table present)"; fail=1
             fi
@@ -287,10 +167,9 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
+          prerelease: true
+          make_latest: false
           files: |
             bin/charly-linux-amd64
             bin/charly-linux-arm64
-            charly-plugins-linux-amd64.tar.gz
-            charly-plugins-linux-arm64.tar.gz
-            charly-system.yml
             charly-candy-charly.yml

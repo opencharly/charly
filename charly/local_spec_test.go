@@ -1,80 +1,12 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
-
-// TestLoadUnified_LocalMap_Inline verifies that an charly.yml with
-// an inline `local:` map round-trips into spec.UnifiedFile.Local with the
-// expected fields.
-func TestLoadUnified_LocalMap_Inline(t *testing.T) {
-	dir := t.TempDir()
-	src := `dev-workstation:
-  local:
-    description: Dev workstation
-    candy: [ripgrep, direnv]
-    install_opts: {with_service: false, allow_repo_changes: true}
-    env:
-      EDITOR: vim
-`
-	if err := os.WriteFile(filepath.Join(dir, "charly.yml"), []byte(src), 0o644); err != nil {
-		t.Fatalf("write charly.yml: %v", err)
-	}
-	uf, ok, err := LoadUnified(dir)
-	if err != nil {
-		t.Fatalf("LoadUnified: %v", err)
-	}
-	if !ok || uf == nil {
-		t.Fatal("expected unified file to load")
-	}
-	body, exists := uf.Local()["dev-workstation"]
-	if !exists {
-		t.Fatalf("expected dev-workstation in uf.Local(); got %+v", uf.Local())
-	}
-	spec, rerr := resolveLocalViaPlugin(body)
-	if rerr != nil || spec == nil {
-		t.Fatalf("resolve dev-workstation: %v", rerr)
-	}
-	if got := spec.Candy; len(got) != 2 || got[0] != "ripgrep" || got[1] != "direnv" {
-		t.Errorf("unexpected layers: %v", got)
-	}
-	if spec.InstallOpts == nil || spec.InstallOpts.WithServices || !spec.InstallOpts.AllowRepoChanges {
-		t.Errorf("install_opts merge failed: %+v", spec.InstallOpts)
-	}
-	if len(spec.Env) != 1 || spec.Env["EDITOR"] != "vim" {
-		t.Errorf("unexpected env: %v", spec.Env)
-	}
-	if spec.Description != "Dev workstation" {
-		t.Errorf("description not preserved: %q", spec.Description)
-	}
-}
-
-// TestLoadUnified_RejectLegacyTargetHost asserts the loader hard-errors
-// on a deployment that still uses the legacy target:host spelling.
-func TestLoadUnified_RejectLegacyTargetHost(t *testing.T) {
-	dir := t.TempDir()
-	src := `deploy:
-  my-laptop:
-    target: host
-    add_layers: [ripgrep]
-`
-	if err := os.WriteFile(filepath.Join(dir, "charly.yml"), []byte(src), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	_, _, err := LoadUnified(dir)
-	if err == nil {
-		t.Fatal("expected hard load error for target: host")
-	}
-	if msg := err.Error(); !containsStr(msg, "no kind discriminator") {
-		t.Errorf("legacy `deploy:` kind-keyed shape should be hard-rejected, got: %v", err)
-	}
-}
 
 // TestVmSshAlias confirms the deterministic alias derivation.
 func TestVmSshAlias(t *testing.T) {

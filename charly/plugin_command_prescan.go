@@ -15,28 +15,11 @@ package main
 
 import (
 	"os"
-	"path/filepath"
+
 	"strings"
 
 	"github.com/opencharly/spec/spec"
 )
-
-// prescanProjectCommandWords learns the external COMMAND words the pre-parse project directory
-// declares, so collectExternalCommandPlugins can build a Kong grammar holder for each BEFORE
-// kong.Parse. Reuses the byte-gated, best-effort plugin prescan (prescanDeclaredPluginWords →
-// prescanPluginManifest, which registers ClassCommand words). Best-effort: a missing/unparsable
-// charly.yml or a project with no command plugins registers nothing — the grammar is unchanged.
-func prescanProjectCommandWords() {
-	dir := projectDirPreParse()
-	if dir == "" {
-		return
-	}
-	data, err := os.ReadFile(filepath.Join(dir, spec.UnifiedFileName))
-	if err != nil {
-		return
-	}
-	prescanDeclaredPluginWords(data, dir)
-}
 
 // projectDirPreParse resolves the project directory BEFORE kong.Parse, mirroring main's later
 // -C/--dir/CHARLY_PROJECT_DIR/--repo resolution. Kong populates CHARLY_PROJECT_DIR from the --dir
@@ -123,27 +106,4 @@ func scanDirFlag(args []string) string {
 		}
 	}
 	return ""
-}
-
-// registerWeldedCommandWords seeds the CLI grammar with every WELDED command word — the
-// plugins each native package bakes beside the binary at /usr/lib/charly/plugins, generated
-// into weldedCommandRefs from their ONE source, scripts/host-command-plugins.txt.
-//
-// It is the PROJECT-INDEPENDENT counterpart of prescanProjectCommandWords and the
-// no-baked-manifest counterpart of discoverBakedPluginWords. A package install serves these
-// words from baked binaries, so they are part of the CLI contract; a dev/worktree build has
-// no baked plugins at all, so without this list every such word is an unknown verb even though
-// the binary itself is what the user just built. Dispatch stays deferred and lazy:
-// resolveCommandPluginBinary's welded leg host-builds the plugin from the pinned ref on first
-// use, so this only puts the word in the grammar.
-//
-// A welded word that a COMPILED-IN provider also serves (clean, vm, doctor, …) still gets its
-// grammar entry — the word has to parse either way — but that provider WINS dispatch: the
-// registry resolves it before this binary ever reaches the welded source fallback in
-// resolveCommandPluginBinary. So the seed adds a SHADOWED entry, never a rival: the word is
-// never served twice, and what a compiled-in command does is unchanged.
-func registerWeldedCommandWords() {
-	for word := range weldedCommandRefs {
-		registerDeclaredExternalCommand(word, "")
-	}
 }

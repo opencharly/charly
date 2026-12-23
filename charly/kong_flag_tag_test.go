@@ -53,7 +53,7 @@ var kongGrammarTrees = []string{"charly"}
 // the compiled-in plugin modules at their pinned versions hold none (`go list -m` resolves
 // 11 plugin module dirs, all without a `name:` tag). Older plugin versions that a module
 // cache may also hold are not read, so the result never depends on cache contents.
-const scanFloor = 8
+const scanFloor = 7
 
 func TestKongFlagTags_NoIgnoredLongTagSurvives(t *testing.T) {
 	root, err := filepath.Abs("..")

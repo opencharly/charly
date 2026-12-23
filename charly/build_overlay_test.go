@@ -13,20 +13,6 @@ import (
 // moved out to candy/plugin-deploy-pod and is exercised end-to-end by the check-pod R10 bed; only
 // the overlay engine + its live-input carrier remain here.
 
-// TestOverlayHostBuilderRegistered proves the overlay build goes through the uniform F10
-// hostBuilders registry: the "overlay" kind (the pod-substrate sibling of "image"/"containerfiles"/
-// "cli") is registered at package-var init. The externalized pod plugin's HostBuild("overlay")
-// resolves it; a missing registration fails hard. The kind must be a generic action noun, not a
-// provider WORD (the F11 uniform-API gate).
-func TestOverlayHostBuilderRegistered(t *testing.T) {
-	if _, ok := hostBuilderFor(overlayBuilderKind); !ok {
-		t.Fatalf("the %q host-builder must be registered on the F10 hostBuilders registry", overlayBuilderKind)
-	}
-	if universe := buildProviderWordUniverse(); universe[overlayBuilderKind] {
-		t.Fatalf("hostBuilders kind %q is a provider word — the F11 uniform-API gate forbids one on this surface", overlayBuilderKind)
-	}
-}
-
 // TestCliHostBuilderRegistered proves the generic "cli" host-builder (M4) is registered and is a
 // generic action noun (not a provider word) — the lifecycle plugins' Start/Stop/… legs resolve it.
 func TestCliHostBuilderRegistered(t *testing.T) {

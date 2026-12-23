@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
+
 	"strings"
 
 	"github.com/opencharly/spec/container"
-	specexec "github.com/opencharly/spec/exec"
+
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/volumeplace"
 )
@@ -42,11 +42,6 @@ import (
 // deploykit.NewRenderGeneratorFromProject (unchanged, #67/P11c), resolves + injects the overlay
 // candies' secrets plugin-side, renders the overlay Containerfile in its own code, and runs
 // podman build + the alias tag via the served executor.
-
-// overlayBuilderKind is the F10 hostBuilders key for the pod-overlay build — a generic action noun,
-// the pod-substrate sibling of "image"/"containerfiles"/"plugin-binary"/"cli". Deliberately NOT a
-// provider WORD (the F11 uniform-API gate forbids one — TestNoSinglePluginAPISurface).
-const overlayBuilderKind = "overlay"
 
 // overlayBuildInputs carries the LIVE (non-serializable) inputs for the pod-overlay build across the
 // F10 hostBuilders registry seam: the compiled InstallPlans and, for a nested pod-in-pod overlay,
@@ -154,96 +149,6 @@ func overlayBaseRef(registry, imageName, tag string, resolveLocal func(string) (
 	return overlayBaseRefFromResolution(imageName, resolved, rerr)
 }
 
-func hostBuildOverlay(ctx context.Context, req spec.OverlayBuildRequest, _ buildEngineContext) (spec.OverlayBuildReply, error) {
-	dir := req.Dir
-	if dir == "" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return spec.OverlayBuildReply{}, err
-		}
-		dir = cwd
-	}
-
-	// The LIVE plans + parent venue (a non-serializable DeployExecutor for a nested pod-in-pod)
-	// ride the ctx, re-attached host-side by the reverse server. The candy never sees the live
-	// executor directly: the plans are serialized into the envelope (Plans), the parent venue
-	// drives the candy's served executor (the host already threads it onto the candy's Invoke ctx),
-	// and the parent node's bind-mount volumes are carried as ParentVolumes so the candy's
-	// translateHostPathToVenue maps host paths → venue paths for the nested podman build.
-	var plans []*spec.InstallPlan
-	var parentExec spec.DeployExecutor
-	var parentNode *spec.DeployNode
-	if in := overlayBuildInputsFrom(ctx); in != nil {
-		plans = in.plans
-		parentExec = in.parentExec
-		parentNode = in.parentNode
-	}
-	_ = parentExec
-	parentVolumes := resolveParentVolumes(parentNode)
-
-	base := req.Image
-	if base == "" {
-		base = req.DeployName
-	}
-	tag := req.Version
-
-	// BaseImage must name the IMAGE the build produced, not the box ADDRESS: a namespaced box
-	// is named by its LEAF under the box/namespace registry, so concatenating the box name with
-	// the tag hands the engine a short name it cannot resolve (charly#968).
-	registry, imageName := "", base
-	if !isQualifiedRef(base) {
-		cfg, lerr := LoadConfig(dir)
-		if lerr != nil {
-			return spec.OverlayBuildReply{}, lerr
-		}
-		var ierr error
-		registry, imageName, ierr = resolveBoxImageRegistryName(base, cfg)
-		if ierr != nil {
-			return spec.OverlayBuildReply{}, ierr
-		}
-	}
-
-	baseRef, berr := overlayBaseRef(registry, imageName, tag, func(short string) (string, error) {
-		return container.ResolveNewestLocalCalVer(hostEngineBinary(), short)
-	})
-	if berr != nil {
-		return spec.OverlayBuildReply{}, berr
-	}
-
-	deployName := req.DeployName
-	if strings.Contains(deployName, ".") {
-		deployName = specexec.NestedContainerName(deployName)
-	}
-
-	// Base-image metadata (User/Security/Registry) is NO LONGER read here (K3-W2): a sdk-only
-	// candy can call container.ExtractMetadata itself (re-exported as deploykit.ExtractMetadata /
-	// kit.ExtractMetadata) — this file's former "a sdk-only candy cannot exec podman inspect
-	// itself" claim was refuted (spec/container is already the shared fabric every plugin
-	// imports). candy/plugin-deploy-pod's podPrepareVenue now extracts it plugin-side from
-	// reply.BaseImage below. readImageRegistry (the standalone registry-label read) is deleted —
-	// ExtractMetadata's single inspect call already returns the Registry field.
-
-	// Serialize the live plans as InstallPlanViews — the candy decodes them via
-	// spec.PlanFromView + walks the overlay candies' steps. The live InstallPlan carries
-	// concrete steps; the InstallPlanView is the wire form (R3 — the same step-IR round-trip the
-	// external deploy walk uses).
-	plansView := make([]spec.InstallPlanView, 0, len(plans))
-	for _, p := range plans {
-		if p == nil {
-			continue
-		}
-		plansView = append(plansView, spec.WireView(p))
-	}
-
-	return spec.OverlayBuildReply{
-		BaseImage:     baseRef,
-		DeployName:    deployName,
-		Plans:         plansView,
-		CalVer:        ComputeCalVer(),
-		ParentVolumes: parentVolumes,
-	}, nil
-}
-
 // The two engine lookups the projection makes are seams so a test can drive the SUCCESSFUL
 // mapping (a fixed image ref + its label) without an engine; they default to the real container
 // helpers, so the production path is unchanged.
@@ -282,9 +187,3 @@ func resolveParentVolumes(node *spec.DeployNode) []spec.ParentVolume {
 	// is written with the authored (bare) name, which is the policy this caller passes.
 	return volumeplace.ParentVolumesFrom(meta.Volume, node.Volume, meta.Box)
 }
-
-// Register the overlay host-builder on the F10 HostBuild seam at package-var init.
-var _ = func() bool {
-	registerHostBuilder(overlayBuilderKind, typedHostBuilder(overlayBuilderKind, hostBuildOverlay))
-	return true
-}()

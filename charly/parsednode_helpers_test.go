@@ -1,39 +1,5 @@
 package main
 
-import (
-	"testing"
-
-	"github.com/opencharly/spec/spec"
-	"go.yaml.in/yaml/v4"
-)
-
-// parsedNodesFromDoc parses a node-form document into []spec.ParsedNode via the PRODUCTION
-// loader (the registered config front-end sdk/loaderkit) — the direct parsed-node fixture
-// builder for every node-form test; a test that needs the parsed
-// node builds it here, never through a bridge helper.
-func parsedNodesFromDoc(t *testing.T, doc *yaml.Node) []spec.ParsedNode {
-	t.Helper()
-	_, pp, err := activeLoaderParser.ParseDoc(doc, loaderThreaded())
-	if err != nil {
-		t.Fatalf("parsedNodesFromDoc: %v", err)
-	}
-	return pp.Nodes
-}
-
-// singleParsedNode parses a ONE-entity node-form doc and returns its single parsed node.
-func singleParsedNode(t *testing.T, doc string) spec.ParsedNode {
-	t.Helper()
-	var ydoc yaml.Node
-	if err := yaml.Unmarshal([]byte(doc), &ydoc); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	nodes := parsedNodesFromDoc(t, &ydoc)
-	if len(nodes) != 1 {
-		t.Fatalf("want 1 node, got %d", len(nodes))
-	}
-	return nodes[0]
-}
-
 // resetDeclaredPrescanRegistries clears the process-global prescan registries so a test that
 // READS them via the wrong-kind-child gate (externalKindMayNestMembers → isDeclaredExternalKind)
 // starts from a clean slate, isolated from a prior test's LoadUnified that left a kind declared.

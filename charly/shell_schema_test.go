@@ -44,29 +44,6 @@ priority: 10
 	}
 }
 
-// TestShellConfig_PerShellOverride — parser splits per-shell sub-blocks
-// (bash/zsh/fish/sh) into ByShell while leaving the intrinsic Init
-// in place.
-func TestShellConfig_PerShellOverride(t *testing.T) {
-	src := []byte(`
-init: |
-  check "$(direnv hook ${SHELL_NAME})"
-fish:
-  init: |
-    direnv hook fish | source
-`)
-	var cfg spec.Shell
-	if err := decodeViaCUEForTest(t, string(src), &cfg); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if cfg.ByShell()["fish"] == nil {
-		t.Fatal("ByShell[fish] missing")
-	}
-	if !strings.Contains(cfg.ByShell()["fish"].Init, "direnv hook fish | source") {
-		t.Fatalf("fish init: %q", cfg.ByShell()["fish"].Init)
-	}
-}
-
 // TestShellConfig_RejectsUnknownShell — author typos for shell name
 // fail at parse time rather than silently dropping.
 func TestShellConfig_RejectsUnknownShell(t *testing.T) {

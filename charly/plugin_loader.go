@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -15,8 +14,6 @@ import (
 	"github.com/opencharly/spec/spec"
 
 	"cuelang.org/go/cue"
-
-	"github.com/opencharly/sdk/buildcache"
 
 	"github.com/opencharly/spec/schemacompose"
 )
@@ -260,47 +257,31 @@ func (s *pluginSchemaSet) kindGates(words map[string]bool) map[string]spec.KindG
 	return out
 }
 
-// validateAuthoredPluginInput is THE only plugin_input validator — schema-source
+// validateAuthoredPluginInput validates the plugin_input of a verb. It is THE only plugin_input validator — schema-source
 // agnostic (the def comes from the process-wide set the load gate fills, so a
 // builtin and an external are validated identically). A missing def, an
 // uncompilable input, or a failed constraint (e.g. the externalprobe marker's
 // `& !=""`) is a hard error, never a silent runtime surprise.
-func validateAuthoredPluginInput(class ProviderClass, word string, inputJSON []byte) error {
+func validateAuthoredPluginInput(word string, inputJSON []byte) error {
 	pluginSchemas.mu.Lock()
-	def, ok := pluginSchemas.inputDefs[provKey(class, word)]
+	def, ok := pluginSchemas.inputDefs[provKey(ClassVerb, word)]
 	unified := pluginSchemas.unified
 	pluginSchemas.mu.Unlock()
 	if !ok {
-		return fmt.Errorf("plugin %s:%s: no input def registered (schema not loaded)", class, word)
+		return fmt.Errorf("plugin verb:%s: no input def registered (schema not loaded)", word)
 	}
 	d := unified.LookupPath(cue.ParsePath(def))
 	if d.Err() != nil {
-		return fmt.Errorf("plugin %s:%s: schema missing %s: %w", class, word, def, d.Err())
+		return fmt.Errorf("plugin verb:%s: schema missing %s: %w", word, def, d.Err())
 	}
 	in := cueSchemaCtx().CompileBytes(inputJSON)
 	if in.Err() != nil {
-		return fmt.Errorf("plugin %s:%s: input: %w", class, word, in.Err())
+		return fmt.Errorf("plugin verb:%s: input: %w", word, in.Err())
 	}
 	if err := d.Unify(in).Validate(cue.Concrete(true)); err != nil {
-		return fmt.Errorf("plugin %s:%s: plugin_input fails %s: %w", class, word, def, err)
+		return fmt.Errorf("plugin verb:%s: plugin_input fails %s: %w", word, def, err)
 	}
 	return nil
-}
-
-// composedSchema returns the process-wide COMPOSED schema — the base & Σ(every registered
-// unit) value registerPluginUnitSchema grows — and whether ANY unit has been registered
-// yet. Before the first registration the base has not been materialized for this purpose,
-// so the caller gets ok=false and may fall back to sharedCueSchema(); with at least one
-// unit composed the returned value IS the composed unit, and reading a def from it is how
-// a consumer sees a definition a PLUGIN declares rather than only one the base declares.
-// The value is immutable once returned (cue.Value), so the snapshot needs no held lock.
-func composedSchema() (cue.Value, bool) {
-	pluginSchemas.mu.Lock()
-	defer pluginSchemas.mu.Unlock()
-	if !pluginSchemas.unified.Exists() {
-		return cue.Value{}, false
-	}
-	return pluginSchemas.unified, true
 }
 
 // builtinGateOnce + loadBuiltinPluginUnits gate EVERY in-tree builtin plugin unit's
@@ -310,40 +291,6 @@ func composedSchema() (cue.Value, bool) {
 // SAME gate (registerPluginUnitSchema) an external's does. Builtin PROVIDERS are
 // already registered at init() (RegisterBuiltinPluginUnit); this gates only their
 // schemas. Idempotent (sync.Once); a broken builtin schema fails loudly here.
-var (
-	builtinGateOnce sync.Once
-	builtinGateErr  error
-)
-
-func loadBuiltinPluginUnits() error {
-	builtinGateOnce.Do(func() {
-		for i := range builtinPluginUnits {
-			unit, _, err := connectPluginReady(&InProcTransport{Unit: &builtinPluginUnits[i]}, builtinUnitName(&builtinPluginUnits[i]), "builtin")
-			if err != nil {
-				builtinGateErr = err
-				return
-			}
-			if err := registerPluginUnitSchema(builtinUnitName(unit), unit.Schema); err != nil {
-				builtinGateErr = err
-				return
-			}
-			if err := registerPluginUnitRequires(builtinUnitName(unit), unit); err != nil {
-				builtinGateErr = err
-				return
-			}
-		}
-	})
-	return builtinGateErr
-}
-
-// builtinUnitName derives a stable error-message name for a builtin unit from its
-// first provider capability (a unit has no separate name field — its candy does).
-func builtinUnitName(u *PluginUnit) string {
-	if len(u.Providers) > 0 {
-		return provKey(u.Providers[0].Class(), u.Providers[0].Reserved())
-	}
-	return "<builtin>"
-}
 
 // safePluginBinName flattens a candy key (which may be an @github ref with
 // slashes/colons) to a single filesystem-safe filename for the built binary.
@@ -599,149 +546,6 @@ func discoverBakedPluginWords() {
 	}
 }
 
-// loadBakedPluginBinary connects a baked plugin binary DIRECTLY (no source build) over
-// LocalTransport, gates its served schema, and registers its providers — the lazy connect
-// connectBakedPlugin pays when a baked command/verb is actually invoked. Returns true on success.
-//
-// The connect runs under the plugin readiness deadline (connectPluginReady, charly#588): a baked
-// binary that never answers leaves the host parked forever otherwise, and this path has NO user
-// timeout above it — the whole dispatch simply never returns.
-func loadBakedPluginBinary(bin string) bool {
-	unit, closer, err := connectPluginReady(&LocalTransport{BinPath: bin, Caller: filepath.Base(bin)}, filepath.Base(bin), bin)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: baked plugin: %v\n", err)
-		return false
-	}
-	if err := registerPluginUnitSchema(bin, unit.Schema); err != nil {
-		_ = closer.Close()
-		fmt.Fprintf(os.Stderr, "warning: baked plugin %s: schema gate: %v\n", bin, err)
-		return false
-	}
-	if err := registerPluginUnitRequires(filepath.Base(bin), unit); err != nil {
-		_ = closer.Close()
-		fmt.Fprintf(os.Stderr, "warning: baked plugin %s: requires gate: %v\n", bin, err)
-		return false
-	}
-	if err := providerRegistry.RegisterPluginProviders(unit.Providers, "local:"+bin, closer); err != nil {
-		_ = closer.Close()
-		fmt.Fprintf(os.Stderr, "warning: baked plugin %s: register: %v\n", bin, err)
-		return false
-	}
-	reportPluginServed(filepath.Base(bin), "", bin, "")
-	return true
-}
-
-// connectBakedPlugin resolves the Provider for (class, word), lazily connecting a BAKED binary
-// on a registry MISS — the verb/command-class form of the baked path. (1) already-registered
-// (the eager path) → returned directly;
-// (2) a baked binary (discoverBakedPluginWords mapped class:word → bin) → connect it DIRECTLY
-// (no source build) and re-resolve. Returns (nil,false) when neither holds — the caller decides
-// whether to fall through to a project-source build (connectPluginByWord) or fail. Shared by the
-// `plugin:` verb runtime (runPluginVerb) AND the credential store's verb:credential resolve, so a
-// baked plugin resolves with NO project scan (R3).
-func connectBakedPlugin(class ProviderClass, word, parent string) (Provider, bool) {
-	if p, ok := providerRegistry.resolveIdentity(class, word, parent); ok {
-		return p, true
-	}
-	if bin, ok := bakedPluginBinaries[providerKey(class, word, parent)]; ok {
-		if loadBakedPluginBinary(bin) {
-			if p, ok := providerRegistry.resolveIdentity(class, word, parent); ok {
-				return p, true
-			}
-		}
-	}
-	return nil, false
-}
-
-// connectPluginByWord resolves the Provider for (class, word), lazily connecting it by any
-// available means: (1) already-registered or a BAKED binary (connectBakedPlugin), then
-// (2) BUILT from the project's candy source on a dev host with the repo checked out (the
-// LoadConfig → projectLoad.scanCandies → loadProjectPlugins scan, scoped to this one word so
-// only the referenced plugin is built). The project dir is the post-chdir cwd (main resolved
-// -C/--dir/--repo before dispatch). Returns (nil,false) on any failure — surfaced loudly by the
-// caller (the credential store adapter). The ONE on-demand plugin-connect entry point for a word
-// that appears in NO plan step (the credential/kube/tunnel/oci VERB the core adapter drives directly).
-//
-// `class` is a DELIBERATE generic-seam parameter, not dead weight: the F11 uniform-API gate
-// (uniform_api_gate_test.go) documents this as the generic host-subsystem connect entry point a host
-// adapter MAY call with any DESIGN role. Its callers span roles — the credential/vm/kube/tunnel
-// verb out-calls (ClassVerb) and the on-demand kind connect (ClassKind).
-func connectPluginByWord(class ProviderClass, word string) (Provider, bool) {
-	return connectPluginByWordRef(class, word, "", "")
-}
-
-// connectPluginByWordRef is THE one on-demand plugin-connect entry point for a capability
-// IDENTITY (class:word[:parent]) — the SAME chain every host out-call and every peer invoke uses.
-//
-// The RESOLUTION RULE is one, with no fallback chain: resolve the identity in the registry; on a
-// miss, its canonical ref comes from the caller's explicit extraRef when set, else the GENERATED
-// provider-ref index (canonicalProviderRef — the ONE word→ref lookup, class-agnostic: a deploy:pod
-// substrate and a verb:libvirt verb resolve through the SAME table, no per-class branch); then the
-// project closure is connected. There is no default ref, no per-kind map, no special case.
-//
-// The SCAN runs local-first in up to TWO passes — pass 1 over the project's OWN closure
-// (network-free), and ONLY if the identity is still unresolved, pass 2 with the canonical ref
-// appended (spec.ResolveOpts.ExtraCandyRefs). This is NOT a second resolution path (both passes
-// run the identical scan+connect, differing only by one ref) and NOT a fallback chain: it is a
-// correctness requirement, established in review (charly#677). Appending the ref makes the scan
-// fetch it and resolve its latest tag, work that can ERROR on an unreachable repo; a project that
-// VENDORS the candy locally must still load it in that case, so the network-free pass 1 runs
-// first and answers without ever needing the ref. Collapsing this to a single ref-bearing scan
-// (the original plan §4 row) made a fetch error a HARD connect failure for a locally-vendored
-// candy — a regression, so the local-first order is kept and the plan row corrected.
-//
-// The identity's PARENT is threaded through every leg (`providerKey`), so a nested
-// `command:<word>:<parent>` connect reaches the provider serving THAT identity — never a
-// bare-word twin.
-func connectPluginByWordRef(class ProviderClass, word, parent, extraRef string) (Provider, bool) {
-	if p, ok := connectBakedPlugin(class, word, parent); ok {
-		return p, true
-	}
-	dir, err := os.Getwd()
-	if err != nil {
-		return nil, false
-	}
-	proj, perr := loadProject(dir)
-	if perr != nil {
-		return nil, false
-	}
-	// Outside a project there is no closure of its own: the scan runs over an empty config, and
-	// the canonical ref alone names the provider.
-	cfg := &spec.Config{}
-	if proj.present {
-		c, cerr := proj.config()
-		if cerr != nil {
-			return nil, false
-		}
-		cfg = c
-	}
-	ref := extraRef
-	if ref == "" {
-		ref = canonicalProviderRef(class, word, parent)
-	}
-	passes := []spec.ResolveOpts{{}}
-	if ref != "" {
-		// A capability-connect scan, not a composition: this ref is a PROVIDER ref resolved for a
-		// word, so it belongs to no box and takes the EMPTY scope — "no owning composition", which
-		// the arbiter treats as an independent, SILENT case by construction (scopeConflicts skips
-		// every non-box scope). It must never be a CONSTANT box label: that is the #739 collision.
-		passes = append(passes, spec.ResolveOpts{ExtraCandyRefs: []spec.ExtraCandyRef{{Ref: ref}}})
-	}
-	for _, opts := range passes {
-		candyMap, scanErr := proj.scanCandies(cfg, opts)
-		if scanErr != nil || candyMap == nil {
-			continue
-		}
-		if perr := loadProjectPlugins(context.Background(), candyMap, map[string]struct{}{word: {}}); perr != nil {
-			fmt.Fprintf(os.Stderr, "warning: plugin load (%s:%s): %v\n", class, word, perr)
-		}
-		if p, ok := providerRegistry.resolveIdentity(class, word, parent); ok {
-			return p, true
-		}
-	}
-	return providerRegistry.resolveIdentity(class, word, parent)
-}
-
 // pluginArtifactID renders the identity of the bytes at bin. The identity is the CONTENT ADDRESS —
 // `sha256:<hex>` over the bytes — which is the same string the store addresses a host-built
 // payload blob by, so the line names something a reader can look up rather than a file a later
@@ -865,129 +669,6 @@ func pluginRepoPath(source string) string {
 	return repoPath
 }
 
-// repoOverrideRootFor asks the REGISTERED loader seam whether repoPath is served from a local
-// CHARLY_REPO_OVERRIDE tree, and which one — the ONLY way charly core may answer that question,
-// because the env parse is loaderkit.RepoOverrideDir's single implementation and core is
-// import-purity-bound to the spec module (import_purity_test.go). repoPath == "" short-circuits:
-// a plugin with no remote repo has nothing an override could match, so the seam is never asked.
-// A malformed entry / missing or non-directory target is a HARD error from the seam — the
-// override was set deliberately, so a typo must fail loud rather than silently fall through to a
-// baked binary.
-func repoOverrideRootFor(repoPath string) (string, bool, error) {
-	if repoPath == "" {
-		return "", false, nil
-	}
-	return requireProjectLoader().RepoOverrideDir(repoPath)
-}
-
-// overridePluginBinary is the OVERRIDE arm of the plugin-binary precedence rule (LOCAL OVERRIDE >
-// baked binary > host build), shared by the two call shapes that reach it: the loader
-// (resolvePluginBinary, whose baked candidate is the leaf-name search) and the external COMMAND
-// dispatch (resolveCommandPluginBinary, whose baked candidate is the .providers manifest hit).
-// The user pointed repoPath at a working tree, so the served bytes MUST come from it — a
-// prebuilt binary silently serving an overridden repo is how a run executes code nobody is
-// editing (#587's discarded-bed-run class, RCA'd in resolvePluginBinary's doc). bypassed names the
-// baked binary this arm outranks ("" when the caller found none), so the bypass is logged LOUDLY
-// in BOTH call shapes rather than only where the loader's own baked probe happens to look.
-func overridePluginBinary(ctx context.Context, name, srcDir, repoPath, overrideRoot, bypassed string) (string, error) {
-	if bypassed != "" {
-		fmt.Fprintf(os.Stderr, "WARNING: plugin %s: ignoring baked binary %s — CHARLY_REPO_OVERRIDE root %s is authoritative (building from the overridden source)\n", name, bypassed, overrideRoot)
-	}
-	if srcDir == "" {
-		return "", fmt.Errorf("CHARLY_REPO_OVERRIDE root %s is authoritative for %s and no source dir is available to build from", overrideRoot, repoPath)
-	}
-	res, err := buildcache.Build(ctx, buildcache.Request{SrcDir: srcDir, Name: name})
-	if err != nil {
-		return "", err
-	}
-	return res.ViewPath, nil
-}
-
-// resolvePluginBinary returns a plugin's provider binary AND the CHARLY_REPO_OVERRIDE root that
-// served it ("" when none applied). Precedence: LOCAL OVERRIDE > baked binary > host build.
-//
-// A BAKED binary (pre-built, baked into the image for a source/toolchain-less deployed
-// container) is preferred whenever no override applies, else the candy source is built on the
-// host — the baked path is the enabler for running an external plugin INSIDE a deployed
-// container.
-//
-// A LOCAL OVERRIDE outranks the baked search: the user pointed this plugin's REPO at a
-// working tree, so the bytes served MUST come from that tree — a prebuilt binary silently
-// serving an overridden repo is how a run executes code nobody is editing (the discarded-bed-run
-// class #587 RCA'd, whose first arm was withdrawn for re-parsing the env in core). "Does an
-// override apply to THIS plugin's repo, and to which tree?" is loaderkit's RepoOverrideDir
-// decision; core asks it through the seam (repoOverrideRootFor →
-// spec.ProjectLoader.RepoOverrideDir) and never re-parses the env itself. The bypass is named
-// LOUDLY, and the served-artifact line then names both the override root and the tree the build
-// actually ran from (pluginServedLine's override arm).
-func resolvePluginBinary(ctx context.Context, srcDir, name, repoPath string) (string, string, error) {
-	overrideRoot, overridden, err := repoOverrideRootFor(repoPath)
-	if err != nil {
-		return "", "", err
-	}
-	if overridden {
-		built, berr := overridePluginBinary(ctx, name, srcDir, repoPath, overrideRoot, bakedPluginBinary(name))
-		if berr != nil {
-			return "", "", berr
-		}
-		return built, overrideRoot, nil
-	}
-	if baked := bakedPluginBinary(name); baked != "" {
-		return baked, "", nil
-	}
-	if srcDir == "" {
-		return "", "", fmt.Errorf("no baked binary (%s) and no source dir to build from", filepath.Join(bakedPluginDir, safePluginBinName(name)))
-	}
-	res, err := buildcache.Build(ctx, buildcache.Request{SrcDir: srcDir, Name: name})
-	if err != nil {
-		return "", "", err
-	}
-	return res.ViewPath, "", nil
-}
-
-// loadPluginUnit loads ONE out-of-tree plugin: resolve its provider binary (baked-in or
-// host-built), connect over LocalTransport, run the SAME schema gate a builtin runs, then
-// register its providers. The schema travels over the Describe channel (gRPC
-// schema_cue) — the host never reads the candy's schema/ dir.
-//
-// declaredRequires is the candy's AUTHORED `plugin.requires:` declaration
-// (candy.GetPluginRequires), read by loadProjectPlugins from the resolved view. It is THE
-// declaration for this placement and is gated BEFORE the providers are registered, so a
-// missing non-optional peer fails the load rather than surfacing at dispatch.
-func loadPluginUnit(ctx context.Context, name string, source string, srcDir string, declaredRequires []spec.PluginRequirement) error {
-	bin, overrideRoot, err := resolvePluginBinary(ctx, srcDir, name, pluginRepoPath(source))
-	if err != nil {
-		return fmt.Errorf("plugin %q (source %s): %w", name, source, err)
-	}
-	// The connect — not the build above — is the wait that can never finish (charly#588): bound it
-	// and let the error name the plugin, its source, the phase and the bound. The served-artifact
-	// line (#587) stays FIRST so the provenance of a connect is logged before the wait begins —
-	// including the override root whenever the seam reported one.
-	reportPluginServed(name, srcDir, bin, overrideRoot)
-	unit, closer, err := connectPluginReady(&LocalTransport{BinPath: bin, Caller: name}, name, source)
-	if err != nil {
-		return err
-	}
-	if err := registerPluginUnitSchema(name, unit.Schema); err != nil {
-		_ = closer.Close()
-		return err
-	}
-	if err := registerPluginRequires(name, unitProviderKeys(unit), declaredRequires); err != nil {
-		_ = closer.Close()
-		return err
-	}
-	if err := providerRegistry.RegisterPluginProviders(unit.Providers, source, closer); err != nil {
-		_ = closer.Close()
-		return fmt.Errorf("plugin %q: register: %w", name, err)
-	}
-	// The unit is SERVED: record the mapping this function resolved and would otherwise discard
-	// (opencharly/charly#1131). It is what lets a step act on the PATH it was told instead of
-	// re-deriving "which binary is this plugin" from a name — see plugin_connected_set.go.
-	// Recorded AFTER registration on purpose: a unit that failed to register is not served.
-	recordConnectedPluginFromLoad(name, bin, srcDir, unitProviderKeys(unit))
-	return nil
-}
-
 // collectReferencedPluginWords returns the COMPLETE set of plugin words the work at
 // hand can reference, so loadProjectPlugins host-builds + connects ONLY the plugins
 // it actually needs (perf-scoping). It unions every reference SITE:
@@ -1069,51 +750,6 @@ func pluginProvidesReferencedWord(providers []string, refs map[string]struct{}) 
 	return false
 }
 
-// loadProjectPlugins gates every builtin plugin unit's schema (process-start pass)
-// and connects the out-of-tree plugin candies the work at hand REFERENCES (the words
-// in refs) before checks/deploys/builds dispatch to their providers. It takes the
-// scanned set (projectLoad.scanCandies) — which, unlike LoadUnified's project-local
-// Candy map, includes @github-fetched candies and carries each candy's own .SourceDir
-// + .Plugin (so a box that vendors all its candies via @github, like box/<distro>,
-// still loads its plugins). refs (from collectReferencedPluginWords) SCOPES the load:
-// a plugin candy NONE of whose providers is referenced is SKIPPED — a host `go build`
-// + connect avoided for a word nothing dispatches (a box/<distro> set vendors many
-// plugin candies — kube/spice/example-* — most unused by any one build or
-// deploy). Errors are returned (not swallowed) so a bed asserting a plugin verb fails
-// loudly if its REFERENCED plugin won't load.
-// resolveMergedDeployTree returns the top-level Deploy (deploy-node) map — the merged project
-// charly.yml + per-host user overlay, ready for dotted-path traversal — the host-side
-// merged-tree read the two remaining check host seams need (deployNodePluginContext below +
-// check_venue_resolve.go's checkVenueExecFromReply). It is not a host-resident sdk/deploykit
-// projection+merge (the incomplete seam a floor-M read must not carry): it drives the
-// LOADER CAPABILITY — the
-// spec.ProjectLoader.ResolveMergedDeployTree seam (#55 coneA Q2(1)), which runs the
-// loaderkit.ResolveMergedTreeViaExecutor project+overlay merge INSIDE the loader plugin over the
-// in-proc host reverse channel (the SAME executorReverseServer path command:validate /
-// command:deploy drive, threaded on ctx via specexec.ContextWithExecutor) — so the deploykit
-// projection/overlay/merge lives INSIDE loaderkit, off charly core, and this read routes through
-// the loader host executor exactly like every other dispatch reader of it. The in-proc executor reaches
-// only the compiled-in loader-* host legs (it never runs the
-// deploy-plugins-connect seam), so a PRE-CONNECT caller (deployNodePluginContext feeding
-// loadDeployPlugins BEFORE any out-of-process plugin connects) never recurses.
-//
-// This file imports NO loaderkit (#55 coneA Q2(1) shed): the per-host user-overlay merge
-// (loaderkit.LoadHostDeployConfigViaExecutor + MergeDeployConfigs) that spec.ProjectLoader.LoadUnified
-// does NOT expose (LoadUnified returns the PROJECT-only tree, loadmodel.go Deploy has no overlay
-// field, so repointing to LoadUnified would DROP user overrides — verified not byte-equivalent)
-// is now reached through the ResolveMergedDeployTree seam method, not a direct loaderkit call.
-// NOT the boundary-law "host-boundary-object" trap: the merge IS a loader mechanism the plugin
-// drives; the shed landed once the seam exposed it.
-//
-// deployNodePluginContext's real significance is as loadDeployPlugins' (below) direct input —
-// plugin-LOADER infrastructure, not a check-only concern. check_cmd.go's
-// resolveCheckRunnerContext still calls
-// deployNodePluginContext directly (same package, different file).
-func resolveMergedDeployTree(dir string) (map[string]spec.DeployNode, error) {
-	ctx := hostInProcCtx()
-	return requireProjectLoader().ResolveMergedDeployTree(ctx, dir)
-}
-
 // deployNodePluginContext resolves the deploy/bed node named `name` in the project at
 // `dir` ONCE (the SAME project-deploy loader the deploy walker uses) and returns the
 // two plugin-loading inputs the check runner (resolveCheckRunnerContext) and the deploy
@@ -1166,86 +802,6 @@ func templateCandyRefs(cfg *spec.Config, from string) []string {
 	return out
 }
 
-func deployNodePluginContext(cfg *spec.Config, dir, name string) (addCandy []spec.ExtraCandyRef, refWords []string) {
-	tree, err := resolveMergedDeployTree(dir)
-	if err != nil || tree == nil {
-		return nil, nil
-	}
-	// Resolve the named node, walking a DOTTED path into nested children (the bed runner
-	// deploys a nested child via `charly deploy add <root>.<child>` — its name is dotted and
-	// is NOT a top-level tree key). Without dotted resolution a nested-child deploy surfaces
-	// NO plugin words and its substrate word never loads its provider (ResolveTarget →
-	// "unknown target"). The single source for "given a (possibly dotted) deploy name, which
-	// node?".
-	node, ok := resolveDeployNodeByPath(tree, name)
-	if !ok {
-		return nil, nil
-	}
-	// The node's plugin words are collected below (no inSubmodule gate — the Phase-4 cutover
-	// moved every substrate plugin candy out of the main repo, so BOTH main and submodule
-	// contexts resolve a substrate word). The SUBSTRATE PROVIDER connect is NOT collected here:
-	// ensureDeployProviderConnected (ResolveTarget) is the one connect step, so this helper only
-	// reports the WORD it must scope the scan on. Recurse into nested children so a bed's
-	// single-process walk still knows every substrate word its members reference.
-	// Collect the node's plugin words AND recurse into its nested children, so the scan is scoped
-	// to every SUBSTRATE WORD the node or any nested child references. Two cases this covers,
-	// GENERALLY (never substrate-special-cased):
-	//   - a dotted child deploy (check-arch-vm.arch-host) — node IS the nested child, so its OWN
-	//     target (e.g. `local`) is surfaced;
-	//   - a single-process tree deploy (a pod root walked in one process, its nested children of a
-	//     DIFFERENT substrate) — the recursion surfaces every child's substrate word.
-	// A word whose plugin candy IS in the project closure loads here; one that is not is connected
-	// lazily at resolution (ensureDeployProviderConnected), so this loop never needs the ref.
-	var visit func(n *spec.DeployNode)
-	visit = func(n *spec.DeployNode) {
-		if n == nil {
-			return
-		}
-		// The node's authored add_candy: refs ARE part of this deploy's box composition — the deploy
-		// IS the box (update_deploy_dispatch.go sets `deployName := c.Box`) — so they take its BOX
-		// scope, the ONE constructor that states where a caller's extra refs belong. A CONSTANT
-		// label here is the #739 collision (~724 false conflicts); a bare string cannot carry the
-		// scope at all, which is why the field is typed (spec#188).
-		addCandy = append(addCandy, spec.ScopedExtraCandyRefs(spec.BoxScope(name), n.AddCandy...)...)
-		// AND the `from:` template's `candy:` list, which the merge does NOT copy onto the node
-		// (MEASURED on `local: {from: <template>}`: the node carries an EMPTY AddCandy while the
-		// template's candies are what the deployment installs). Those refs are part of this
-		// deploy's DECLARED composition, so they belong in the same typed list the scan and the
-		// plugin-connect reference set are built from (opencharly/charly#1131).
-		addCandy = append(addCandy, spec.ScopedExtraCandyRefs(spec.BoxScope(name), templateCandyRefs(cfg, n.From)...)...)
-		if n.Target != "" {
-			// The substrate WORD is the reference the loader scopes on; its PROVIDER is connected
-			// by ensureDeployProviderConnected at ResolveTarget, the ONE connect step every deploy
-			// path shares. This block does NOT inject canonicalProviderRef: that second connect
-			// path works only when `name` already resolves to a node, so a NEW deploy name would
-			// never connect its substrate, and a provider already served from a baked binary would
-			// collide with the injected ref's project-source connect. A project that VENDORS the
-			// substrate candy
-			// still loads it from this word; one that does not is connected lazily at resolution.
-			refWords = append(refWords, n.Target)
-		}
-		for i := range n.Step {
-			// Surface each step's verb word: a check step carries exactly one verb (D-VERB-5),
-			// and the loader connects the plugin candy serving it (a plugin: word is that verb).
-			if w := n.Step[i].Verb; w != "" {
-				refWords = append(refWords, w)
-			}
-		}
-		for _, m := range n.InSubstrateMembers() {
-			visit(m.Node)
-		}
-	}
-	visit(node)
-	// NOTE: the externalized DETECTION-builder plugins (cargo/npm/pixi/aur) are NOT injected here.
-	// A builder is triggered by the DEPLOY's resolved image closure (a pixi.toml / aur: section), not
-	// by the deploy NODE this walk sees — and surfacing all four across a whole-box scan over-built
-	// unrelated builder plugins (aur on a fedora deploy). The deploy-time pre-pass
-	// (candy/plugin-fleet's preresolveBuilderContexts) instead detects EXACTLY the builders the
-	// deploy triggers (distro-gated) and connects only those on-demand, by their canonical ref
-	// (ops.InvokeProviderOpts.ExtraRef → connectPluginByWordRef), where it has the resolved closure.
-	return addCandy, refWords
-}
-
 // resolveDeployNodeByPath resolves a (possibly DOTTED) deploy name to its DeployNode,
 // descending MemberByName over the ONE ordered member tree for each dotted segment (the SAME
 // nested-tree shape ResolveDeployChain walks — spec/exec.ResolveDeployChain uses the identical
@@ -1289,59 +845,6 @@ func resolveDeployNodeByPath(tree map[string]spec.DeployNode, name string) (*spe
 		cur = m.Node
 	}
 	return cur, true
-}
-
-// loadDeployPlugins connects the project's OUT-OF-TREE plugin candies BEFORE a
-// deploy verb resolves the target, so a deploy whose SUBSTRATE / step / verb is
-// served by an external provider resolves out-of-process. It scans the WHOLE
-// project (projectLoad.scanCandies) but loads ONLY the plugin candies the
-// deployment REFERENCES (perf-scoped): collectReferencedPluginWords unions the
-// candy/box plans + candy external_builder selections, and deployNodePluginContext
-// adds the deploy's OWN references — its substrate kind + the inline Op.Plugin words
-// in its FLATTENED bed plan (members hoisted into the root node.Plan). A plugin candy
-// none of whose providers is referenced is skipped (no wasted host build/connect); a
-// REFERENCED one always loads (the reference set is collected COMPLETE — over-load
-// safe, never under). The deployment's add_candy: candies + any caller-supplied extra
-// refs are ADDED to the scan via ExtraCandyRefs (so a REMOTE composed plugin not in
-// the local scan is fetched too, and its words are then collected from its plan). The
-// SAME scan + loadProjectPlugins the check runner uses (resolveCheckRunnerContext) and
-// the deploy-add path uses — so deploy add / deploy del / charly update all connect a
-// deployment's plugins identically (R3). The SUBSTRATE provider itself is connected by
-// ensureDeployProviderConnected at ResolveTarget (one step shared by every deploy path); this
-// function loads the plugins the deploy's PLAN references plus its add_candy candies.
-//
-// This function directly drives loadProjectPlugins, which mutates providerRegistry — a clause-M
-// kernel mechanism (plugin loading) that cannot live in a plugin. It sits beside its callees collectReferencedPluginWords/loadProjectPlugins — the body
-// of the deploy-plugins-connect HostBuild seams — and is called directly by two more core files
-// (pod_lifecycle_verb.go, update_deploy_dispatch.go).
-func loadDeployPlugins(dir, deployName string, extraAddCandy []spec.ExtraCandyRef) error {
-	proj, cerr := loadProject(dir)
-	if cerr != nil {
-		return fmt.Errorf("load plugin configuration: %w", cerr)
-	}
-	// No project, so no project closure to connect: a deployment the local document alone holds
-	// gets its providers at dispatch, baked or fetched at their canonical ref.
-	if !proj.present {
-		return nil
-	}
-	cfg, cerr := proj.config()
-	if cerr != nil {
-		return fmt.Errorf("load plugin configuration: %w", cerr)
-	}
-	addCandy, refWords := deployNodePluginContext(cfg, dir, deployName)
-	extra := append(append([]spec.ExtraCandyRef(nil), extraAddCandy...), addCandy...)
-	candyMap, scanErr := proj.scanCandies(cfg, spec.ResolveOpts{ExtraCandyRefs: extra})
-	if scanErr != nil {
-		return fmt.Errorf("scan deploy plugins: %w", scanErr)
-	}
-	if candyMap == nil {
-		return nil
-	}
-	refs := deployConnectRefs(cfg, candyMap, refWords, extra)
-	if perr := loadProjectPlugins(context.Background(), candyMap, refs); perr != nil {
-		return fmt.Errorf("load deploy plugins: %w", perr)
-	}
-	return nil
 }
 
 // deployConnectRefs is the COMPLETE reference set a deploy's connect is scoped on: the words the
@@ -1399,67 +902,6 @@ func addDeclaredDeployPluginWords(candyMap map[string]spec.CandyReader, declared
 			}
 		}
 	}
-}
-
-func loadProjectPlugins(ctx context.Context, candies map[string]spec.CandyReader, refs map[string]struct{}) error {
-	if err := loadBuiltinPluginUnits(); err != nil {
-		return fmt.Errorf("builtin plugin schema gate: %w", err)
-	}
-	for name, candy := range candies {
-		if candy == nil || !candy.IsPluginCandy() {
-			continue
-		}
-		recordPluginCandyAPIs(name, candy)
-		// Builtins are gated above (their schemas) and registered at init() (their
-		// providers); only out-of-tree sources need build + connect + register.
-		src := candy.GetPluginSource()
-		if src == "" || src == "builtin" {
-			continue
-		}
-		providers := candy.GetPluginProviders()
-		// PERF-SCOPING: skip an out-of-tree plugin candy NONE of whose providers is
-		// referenced by the work at hand — no wasted host build/connect for a word
-		// nothing will dispatch. refs is collected COMPLETE (collectReferencedPluginWords
-		// + deployNodePluginContext), so a skip here can never drop a referenced plugin
-		// (over-load safe; under-load is a bug — see the HARD CONSTRAINT in those docs).
-		if !pluginProvidesReferencedWord(providers, refs) {
-			// Record WHAT was skipped and by which candy. A skip here is invisible at
-			// the dispatch site — no warning is printed, because a skip is the normal,
-			// correct case — so without this note an unresolved word later looks like a
-			// broken plugin rather than one charly deliberately did not load.
-			recordScopedOutPlugin(name, providers)
-			continue
-		}
-		// Idempotent re-load: loadProjectPlugins runs on EVERY connect path (build,
-		// deploy, check), and a single process that builds AND deploys connects twice
-		// (e.g. `charly deploy add` → loadDeployPlugins, then candy/plugin-build's
-		// resolveBuildEngine reaching hostBuildConnectPlugins for its own build-time
-		// connect step). Skip a plugin already connected FROM
-		// THE SAME SOURCE in this process — short-circuiting the whole build+connect+
-		// schema-append+register before any of it runs a second time. A SAME word
-		// already registered from a DIFFERENT origin is a genuine bijection collision
-		// and errors here (preserving register's intent) before the wasteful re-build.
-		connected, err := pluginAlreadyConnected(name, src, providers)
-		if err != nil {
-			return err
-		}
-		if connected {
-			// A candy whose providers are ALREADY registered — a compiled-in candy
-			// (origin builtin, registered at init) or a same-source re-load — still
-			// declares its peer dependencies in its AUTHORED manifest. Gate them here,
-			// where the scanned candy is in scope; the process-start builtin gate covers
-			// only the wire form (a source-less builtin), so the manifest is read for the
-			// compiled-in candy exactly as it is for the external one below.
-			if err := gateCandyRequires(name, candy); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := loadPluginUnit(ctx, name, src, candy.GetSourceDir(), candy.GetPluginRequires()); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // pluginAlreadyConnected reports whether an out-of-tree plugin candy is ALREADY served,

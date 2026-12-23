@@ -1,11 +1,5 @@
 package main
 
-import (
-	"context"
-
-	"github.com/opencharly/spec/spec"
-)
-
 // The remaining IN-CHARLY-MODULE built-in check verb as a CheckVerbProvider (the
 // generic plugin dispatcher below). An internal/dispatch verb, NOT a user-authored
 // plugin: blocks; each wraps its r.runX handler, and runOne resolves them via
@@ -53,6 +47,3 @@ import (
 type pluginVerb struct{ builtinVerbBase }
 
 func (pluginVerb) Reserved() string { return "plugin" }
-func (pluginVerb) RunVerb(ctx context.Context, h *hostVerbResolver, step *spec.Step) spec.CheckResult {
-	return h.runPluginVerb(ctx, step)
-}

@@ -2,7 +2,7 @@
 # scripts/check-repo-cache.sh — the ONE implementation behind every arm of the
 # check-repo-cache-local bed.
 #
-# The bed proves that the `--repo` resolver reads ONE cache root, and that each of
+# The bed proves that the fetch of an imported repository reads ONE cache root, and that each of
 # the three ways of naming that root points at the same store:
 #
 #   the XDG default            $XDG_CACHE_HOME/charly/repos/<repo>@<ref>
@@ -44,12 +44,17 @@ export GIT_CONFIG_COUNT=1
 export GIT_CONFIG_KEY_0=url.file:///nonexistent-remote.insteadof
 export GIT_CONFIG_VALUE_0=https://github.com/
 
+# The project whose import the arms resolve.
+project="$tmp/project"
+mkdir -p "$project"
+printf "repo: opencharly/importer\nimport: {fixture: '@github.com/opencharly/fixture:v1.0.0'}\n" > "$project/charly.yml"
+
 # seed <repos-dir> — one immutable entry, with the provenance that answers the
 # version question without a fetch.
 seed() {
     entry="$1/github.com/opencharly/fixture@v1.0.0"
     mkdir -p "$entry/box" "$entry/candy"
-    printf 'discover: [box, candy]\n' > "$entry/charly.yml"
+    printf 'repo: opencharly/fixture\ndiscover: [box, candy]\n' > "$entry/charly.yml"
     printf '{"version":2,"commit":"v1.0.0"}\n' > "$entry.ref"
 }
 
@@ -58,7 +63,7 @@ seed() {
 resolve() {
     label=$1
     shift
-    if ! out=$(env "$@" "$bin" --repo opencharly/fixture@v1.0.0 version 2>&1); then
+    if ! out=$(env "$@" "$bin" -C "$project" __plugin list 2>&1); then
         printf '%s\n' "$out"
         printf 'the resolver failed under %s\n' "$label" >&2
         exit 1
@@ -91,7 +96,7 @@ legacy)
 miss)
     mkdir -p "$tmp/empty"
     if out=$(env XDG_CACHE_HOME="$tmp/empty" CHARLY_CACHE_DIR= CHARLY_REPO_CACHE= \
-        "$bin" --repo opencharly/fixture@v1.0.0 version 2>&1); then
+        "$bin" -C "$project" __plugin list 2>&1); then
         printf '%s\n' "$out"
         printf 'the resolver answered from an EMPTY cache root: the entry is not what answered\n' >&2
         exit 1

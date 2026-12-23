@@ -15,16 +15,3 @@ func deploySubstrateWords() map[string]bool {
 	}
 	return out
 }
-
-// pluginProviderRef returns the canonical candy ref for a capability identity
-// "<class>:<word>[:<parent>]", read from the GENERATED provider-ref index. THE one place a
-// word resolves to a plugin ref (boundary-law clause D: kind-recognition Data consulted by
-// word, never a compiled-in per-kind Go map). Shared by every class — a substrate
-// (deploy:vm) and a verb (verb:libvirt) resolve through the same table, no special-casing.
-func pluginProviderRef(key string) (string, bool) {
-	ref, ok := pluginProviderRefs[key]
-	if !ok || ref == "" {
-		return "", false
-	}
-	return ref, true
-}

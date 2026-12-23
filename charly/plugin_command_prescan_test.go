@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"maps"
 	"testing"
 )
@@ -49,24 +48,6 @@ func TestCommandPrescan_RegisterAndCollect(t *testing.T) {
 		if _, ok := table[key]; ok {
 			t.Fatalf("dispatch table holds %q; a capability naming a parent must get no entry", key)
 		}
-	}
-}
-
-// TestResolveCommandPluginBinary_Baked proves dispatch resolves a command word to its BAKED
-// provider binary directly (the deployed-container path: discoverBakedPluginWords mapped the
-// word → binary from the `.providers` manifest, so no project scan is needed). This is the
-// path `charly mcp serve` takes inside the charly-mcp service container.
-func TestResolveCommandPluginBinary_Baked(t *testing.T) {
-	const word = "zzbakedcmd"
-	bakedPluginBinaries[providerKey(ClassCommand, word, "")] = "/usr/lib/charly/plugins/" + word
-	defer delete(bakedPluginBinaries, providerKey(ClassCommand, word, ""))
-
-	bin, err := resolveCommandPluginBinary(context.Background(), word)
-	if err != nil {
-		t.Fatalf("resolveCommandPluginBinary (baked): %v", err)
-	}
-	if want := "/usr/lib/charly/plugins/" + word; bin != want {
-		t.Fatalf("resolveCommandPluginBinary = %q, want the baked binary %q", bin, want)
 	}
 }
 
