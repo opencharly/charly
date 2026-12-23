@@ -141,12 +141,7 @@ func mergeValue(more, less *yaml.Node, forms []cue.Value) *yaml.Node {
 		}
 		return out
 	case more.Kind == yaml.SequenceNode && less.Kind == yaml.SequenceNode:
-		var elements []cue.Value
-		for _, form := range forms {
-			if element := form.LookupPath(cue.MakePath(cue.AnyIndex)); element.Exists() {
-				elements = append(elements, shapesOf([]cue.Value{element})...)
-			}
-		}
+		elements := shapesOf(elementsOf(forms))
 		if !slices.ContainsFunc(elements, func(e cue.Value) bool { return e.LookupPath(cue.MakePath(cue.Str("name").Required())).Exists() }) {
 			return more
 		}

@@ -93,12 +93,7 @@ func (w schemaWalk) value(n *yaml.Node, forms []cue.Value) {
 	case yaml.MappingNode:
 		w.mapping(n, forms)
 	case yaml.SequenceNode:
-		var elements []cue.Value
-		for _, form := range forms {
-			if element := form.LookupPath(cue.MakePath(cue.AnyIndex)); element.Exists() {
-				elements = append(elements, element)
-			}
-		}
+		elements := elementsOf(forms)
 		for _, element := range n.Content {
 			w.value(element, shapesOf(elements))
 		}
@@ -233,6 +228,28 @@ func fieldsOf(forms []cue.Value, name string) []cue.Value {
 			if field := form.LookupPath(cue.MakePath(selector)); field.Exists() {
 				out = append(out, field)
 				break
+			}
+		}
+	}
+	return out
+}
+
+// elementsOf are the shapes the elements of a list may have. A list with a default has those of what may be written
+// in its place.
+func elementsOf(lists []cue.Value) []cue.Value {
+	var out []cue.Value
+	element := func(list cue.Value) bool {
+		e := list.LookupPath(cue.MakePath(cue.AnyIndex))
+		if e.Exists() {
+			out = append(out, e)
+		}
+		return e.Exists()
+	}
+	for _, list := range lists {
+		if !element(list) {
+			_, written := list.Expr()
+			for _, form := range written {
+				element(form)
 			}
 		}
 	}

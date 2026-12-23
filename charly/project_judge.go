@@ -89,12 +89,7 @@ func (j *schemaJudge) value(n *yaml.Node, shapes []cue.Value, path string) {
 	case yaml.MappingNode:
 		j.mapping(n, shapes, path)
 	case yaml.SequenceNode:
-		var elements []cue.Value
-		for _, shape := range shapes {
-			if element := shape.LookupPath(cue.MakePath(cue.AnyIndex)); element.Exists() {
-				elements = append(elements, element)
-			}
-		}
+		elements := elementsOf(shapes)
 		for i, element := range n.Content {
 			if len(elements) > 0 {
 				j.value(element, alternatives(elements), fmt.Sprintf("%s[%d]", path, i))

@@ -19,6 +19,7 @@ const judgedSchema = `
 	entry?:       {[string]: {role!: "a" | "b"}}
 	word?:        "one" | "two"
 	size?:        {percent!: int} | {least?: int, most?: int}
+	show?:        *["one", "two"] | [...("one" | "two")]
 }
 `
 
@@ -46,22 +47,23 @@ func judgedErrors(t *testing.T, body string) string {
 // never an alternative the author did not choose (D-LOAD-5).
 func TestAValueIsJudgedByTheAlternativeItIsWrittenAs(t *testing.T) {
 	for name, c := range map[string]struct{ body, want string }{
-		"right":                {"port: 80\norigin: {disk: d, size: 1G}\nplace: [{path: /a}, {url: u}]\nentry: {x: {role: a}}\nword: two\n", ""},
-		"a wrong value":        {"description: d\nport: 70000\n", "charly.yml:2: web: port: invalid value 70000 (out of bound <65536)"},
-		"an unknown field":     {"prot: 80\n", `charly.yml:1: web: "prot" is no field here`},
-		"no tag":               {"origin: {size: 1G}\n", "charly.yml:1: web: origin: exactly one of: disk, oci"},
-		"two tags":             {"origin:\n  oci: a\n  disk: b\n", "charly.yml:2: web: origin: exactly one of: disk, oci"},
-		"another tag's field":  {"origin:\n  oci: a\n  size: 1G\n", `charly.yml:3: web: origin: "size" is no field here`},
-		"in a list":            {"place:\n  - path: /a\n  - url: 3\n", "charly.yml:3: web: place[1].url: conflicting values"},
-		"in a named entry":     {"entry:\n  x: {role: a}\n  y: {role: c}\n", "charly.yml:3: web: entry.y.role: "},
-		"a missing field":      {"entry:\n  x: {}\n", `charly.yml:2: web: entry.x: "role" is missing`},
-		"a wrong word":         {"word: three\n", "charly.yml:1: web: word: is none of: one, two"},
-		"the form with no tag": {"size: {most: 3}\n", ""},
-		"its wrong value":      {"size: {most: big}\n", "charly.yml:1: web: size.most: conflicting values"},
-		"of no form":           {"size: {medium: 3}\n", "charly.yml:1: web: size: write percent, or a field of the form without it: least, most"},
-		"a mapping":            {"port: {a: 1}\n", "charly.yml:1: web: port: is a mapping, where none can be"},
-		"a list":               {"port: [1]\n", "charly.yml:1: web: port: is a list, where none can be"},
-		"a single value":       {"place: /a\n", "charly.yml:1: web: place: is a single value, where only a list can be"},
+		"right":                                 {"port: 80\norigin: {disk: d, size: 1G}\nplace: [{path: /a}, {url: u}]\nentry: {x: {role: a}}\nword: two\n", ""},
+		"a wrong value":                         {"description: d\nport: 70000\n", "charly.yml:2: web: port: invalid value 70000 (out of bound <65536)"},
+		"an unknown field":                      {"prot: 80\n", `charly.yml:1: web: "prot" is no field here`},
+		"no tag":                                {"origin: {size: 1G}\n", "charly.yml:1: web: origin: exactly one of: disk, oci"},
+		"two tags":                              {"origin:\n  oci: a\n  disk: b\n", "charly.yml:2: web: origin: exactly one of: disk, oci"},
+		"another tag's field":                   {"origin:\n  oci: a\n  size: 1G\n", `charly.yml:3: web: origin: "size" is no field here`},
+		"in a list":                             {"place:\n  - path: /a\n  - url: 3\n", "charly.yml:3: web: place[1].url: conflicting values"},
+		"in a named entry":                      {"entry:\n  x: {role: a}\n  y: {role: c}\n", "charly.yml:3: web: entry.y.role: "},
+		"a missing field":                       {"entry:\n  x: {}\n", `charly.yml:2: web: entry.x: "role" is missing`},
+		"a wrong word in a list with a default": {"show:\n- one\n- three\n", "charly.yml:3: web: show[1]: is none of: one, two"},
+		"a wrong word":                          {"word: three\n", "charly.yml:1: web: word: is none of: one, two"},
+		"the form with no tag":                  {"size: {most: 3}\n", ""},
+		"its wrong value":                       {"size: {most: big}\n", "charly.yml:1: web: size.most: conflicting values"},
+		"of no form":                            {"size: {medium: 3}\n", "charly.yml:1: web: size: write percent, or a field of the form without it: least, most"},
+		"a mapping":                             {"port: {a: 1}\n", "charly.yml:1: web: port: is a mapping, where none can be"},
+		"a list":                                {"port: [1]\n", "charly.yml:1: web: port: is a list, where none can be"},
+		"a single value":                        {"place: /a\n", "charly.yml:1: web: place: is a single value, where only a list can be"},
 	} {
 		got := judgedErrors(t, c.body)
 		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) || strings.Contains(got, "\n") {
