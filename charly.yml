@@ -2321,19 +2321,10 @@ check-agent-local:
 # =================================================================
 check-commands-app:
     local:
-        description: |-
-            Minimal kind:local template for the check-commands-local bed — composes the
-            command-only candy/plugin-{clean,settings,candy,box,authoring,status} plugins (no install
-            content) so the bed exercises the externalized `charly clean`/`settings`/`candy`/`status` CLIs,
-            the P15 `charly box …` build verbs (generate/validate/new/pkg), AND the P14b `charly box …`
-            authoring verbs (set/add-candy/rm-candy/write/cat, nested under the box grammar group), AND
-            (K5) `charly reap-orphans` (candy/plugin-substrate's command:reap-orphans, alongside its
-            existing kind:pod/vm/kubernetes/local substrate capabilities) host-side.
+        description: Composes the plugins of the commands that check-commands-local runs and the binary does not carry.
         candy:
             - '@github.com/opencharly/plugin-clean/candy/plugin-clean:v2026.348.1117'
             - '@github.com/opencharly/plugin-settings/candy/plugin-settings:v2026.341.1609'
-            - '@github.com/opencharly/plugin-candy/candy/plugin-candy:v2026.343.2159'
-            - '@github.com/opencharly/plugin-box/candy/plugin-box:v2026.349.2116'
             - '@github.com/opencharly/plugin-authoring/candy/plugin-authoring:v2026.341.1558'
             - '@github.com/opencharly/plugin-status/candy/plugin-status:v2026.347.1125'
             - '@github.com/opencharly/plugin-substrate/candy/plugin-substrate:v2026.350.0625'
