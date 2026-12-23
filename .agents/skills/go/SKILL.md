@@ -64,11 +64,10 @@ so there is no second path to keep in sync.
 
 #### Before every push
 
-Run what the repository's own `go` workflow runs, for every module it covers, `charly/` and `tools/*`
-alike: `go vet ./...`, `go test ./...` and `golangci-lint run ./...` from the module's directory, and
-`go mod tidy -diff`. The org-required check is only the validator, so nothing after the push stops a red
-`go` job. Then run the umbrella's `scripts/check-pins.mjs` in the worktree: every pin is at its producer's newest
-release (D-REF-10).
+From `charly/`, the repository's one Go module, run `go vet ./...`, `go test ./...`,
+`golangci-lint run ./...` and `go mod tidy -diff`. Then commit, and run the umbrella's
+`scripts/check-pins.mjs` in the worktree: it judges the commit, and every pin is at its producer's newest
+release (D-REF-10). The org-required check is only the validator, so nothing after the push stops a red `ci` job.
 
 ### Add a CLI command
 
