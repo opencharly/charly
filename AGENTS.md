@@ -21,7 +21,7 @@ touching the matching code:
 | `spec/schema/*.cue` / `charly task cue-gen` / `cue_types_gen.go` / SDD | `/charly-internals:go` |
 | Writing a plugin, its schema or its manifest / the plugin SDK / `compiled_plugins:` / whether code belongs in core or a plugin | `/charly-internals:plugin` |
 | IR / InstallPlan / EmitTarget / OCITarget | `/charly-internals:install-plan` |
-| `charly box build` / `charly box generate` / Containerfile | `/charly-build:build`, `/charly-build:generate`, `/charly-internals:generate-source` |
+| `charly box build` / `charly box generate` / Containerfile (the package `deploykit` of `opencharly/sdk` writes it) | `/charly-build:build`, `/charly-build:generate`, `/charly-internals:generate-source` |
 | `charly box validate` / schema error | `/charly-build:validate` |
 | `charly migrate` / CalVer schema version | `/charly-build:migrate` |
 | Egress config validation | `/charly-internals:egress` |

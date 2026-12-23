@@ -7,7 +7,8 @@
 | one plugin only, such as a field of its kind, its verb or its command | `schema/` of that plugin | `/charly-internals:plugin`, *Change a field* in `references/schema.md` |
 | several plugins, or core and plugins | `schema/` of `opencharly/spec` | the steps below |
 
-That is D-SCH-11. DESIGN gives the shape itself: where `DESIGN.cue` defines it, write that form
+That is D-SCH-11. A box is a candy with `from:`, so a setting of a box or a candy is `opencharly/plugin-candy`'s, unless
+`spec` already defines its shape. DESIGN gives the shape itself: where `DESIGN.cue` defines it, write that form
 (`/charly-internals:design`). Core needs no change for a new kind, verb, type or driver: the parser and the judge read the
 composed schema (`loader.md`).
 
@@ -35,8 +36,11 @@ composed schema (`loader.md`).
 
 ## After that release
 
-For a shape in one plugin the plugin's release is the end of it; a plugin that is built in reaches this repository as a
-pin (step 3). For a shape in `spec`, each repository takes the release of the one before it, in this order (`/charly-internals:git-workflow`, *cross-repo*):
+For a shape in one plugin the plugin's release is the end of it, except for a built-in plugin: users have its new release only
+after this repository requires it (step 3) and makes a release of its own. Prove it by using the new field with that build.
+
+For a shape in `spec`, each repository takes the release of the one before it, in this order
+(`/charly-internals:git-workflow`, *cross-repo*):
 
 1. **`opencharly/sdk`,** when it uses the shape.
 2. **Each plugin that uses it:** `go get github.com/opencharly/spec@<release>`, `go mod tidy`, the same release in

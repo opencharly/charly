@@ -89,8 +89,9 @@ inside a container is `/charly-tools:charly`, and rebuildable targets are
 
 ### Where a topic lives elsewhere
 
-- Building an image and debugging one — `/charly-build:build`, `/charly-build:generate`; an image that keeps an old
-  binary — `/charly-core:clean`.
+- Building an image and debugging one — `/charly-build:build`, `/charly-build:generate`. `charly box generate` shows
+  a Containerfile without building the image, and the package `deploykit` of `opencharly/sdk` writes it. An image that
+  keeps an old binary — `/charly-core:clean`.
 - The author-facing task verb catalog — `/charly-image:layer`.
 - Validation rules and schema errors — `/charly-build:validate`.
 - The MCP server and the declarative `mcp:` verb — `/charly-build:charly-mcp-cmd`,
@@ -120,7 +121,7 @@ inside a container is `/charly-tools:charly`, and rebuildable targets are
   "Change the charly.yml schema".
 - `references/implementation-insights.md` — what the source does not show on a cold read: the flag
   namespace, the order of parsing, and how an authored document is edited. Load when touching those areas.
-- `references/project-layout.md` — the repository tree, its submodules, the Go module
+- `references/project-layout.md` — the repository tree, its submodules, the Go module.
   Load for orientation.
 - `references/environment.md` — the sandbox `/tmp` limits, the `TMPDIR`/`GOTMPDIR` discipline
   and a bed whose guest runs the build under test. Load at "When it goes wrong".

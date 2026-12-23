@@ -152,3 +152,20 @@ func (verb) RunVerb(ctx context.Context, cc spec.CheckContext, step *spec.Step) 
 and status; the check's own `stdout` and `retry` are core's to apply. `cc.Exec()` runs a command where the
 deployment runs, so quote what an author wrote. Its imports are those of the command without `errors`, and
 `encoding/json`, `strings`, `github.com/opencharly/spec/shellquote` and `example.org/me/plugin-greeting/params`.
+
+A project uses the verb in a step, by its name under the plugin's namespace:
+
+```yaml
+repo: example/shop
+plugin:
+    greeting: '@example.org/me/plugin-greeting:<tag>'
+web:
+    description: A page that greets.
+    package: [nginx]
+    step:
+        - check: the page greets Ada
+          greeting.greeting: {path: /srv/hello.txt, name: Ada}
+```
+
+`charly box validate` accepts it, and refuses a misspelled field such as `nam:` at its line. A check run then
+observes a deployment (`/charly-check:check`): once with the file as it should be, and once without it, which has to fail.

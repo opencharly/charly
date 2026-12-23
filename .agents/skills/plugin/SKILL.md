@@ -29,7 +29,8 @@ such as `verb:port`. A **row** is one method of DESIGN's method table, which cor
 4. **A plugin is written once for both places it runs.** A copy the charly binary carries and one started as
    a process get the same calls and the same rights (D-PROTO-3). So it uses the directory, the output and the
    context a call gives it, never those of its process.
-5. **It keeps nothing between calls**, and starts with an empty environment (D-PROTO-2, D-PROTO-4).
+5. **It keeps nothing between calls**, and starts with an empty environment (D-PROTO-2, D-PROTO-4). The
+   first call of one of its words starts it; charly learns its words from the candy, without starting it.
 6. **It imports `spec` and `sdk`, never core and never another plugin** (D-MOD-1). It reaches both by a
    request to core (`references/calls.md`).
 
@@ -89,8 +90,9 @@ charly's (D-PLUG-7).
 
 **Built in or on demand** is DESIGN's to say (D-PLUG-11), and changes nothing in the plugin. The rest of this
 paragraph is for work on `opencharly/charly` itself: a built-in plugin is listed in `compiled_plugins:` of `charly/charly.yml` and required in `charly/go.mod`;
-`scripts/bootstrap-charly.sh` generates the rest, and takes `--dev-plugin <plugin>=<checkout>` to build one
-from a working tree.
+`scripts/bootstrap-charly.sh` generates the rest. A new release of the plugin reaches users with the charly
+release that requires it. To try one before its release, build with `scripts/bootstrap-charly.sh --dev-plugin
+plugin-<word>=<checkout>`: `go version -m bin/charly` then shows `(devel)` beside its module, and no committed file changes.
 
 ## When it goes wrong
 
