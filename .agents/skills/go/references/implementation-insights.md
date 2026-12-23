@@ -4,7 +4,7 @@ Design notes for the Go-side architecture that aren't obvious from reading the s
 
 ### Kong flag-namespace collision
 
-Top-level flags and subcommand flags share one global namespace: declaring the same flag on both `CLI` (`charly/main.go`) and a subcommand struct panics with `duplicate flag --<name>` at Kong parse time. Drop the subcommand flag and let users pass the top-level form; keep a subcommand flag only when it has no top-level twin. A plugin's command parses its own arguments, so its flags never meet these.
+The flags of `charly` itself and of its own commands (`charly/main.go`) share one namespace: declaring the same flag on both `CLI` (`charly/main.go`) and a subcommand struct panics with `duplicate flag --<name>` at Kong parse time. Drop the subcommand flag and let users pass the top-level form; keep a subcommand flag only when it has no top-level twin. A plugin's command parses its own arguments, so its flags never meet these.
 
 ### `yaml.v3` Node API is the reason edits preserve comments
 

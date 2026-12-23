@@ -24,12 +24,15 @@ says where each stage is and what it hands on; what each must do is DESIGN's.
 
 ## Which plugin serves a word
 
-There is no process-wide table of words. A word resolves in a scope, by D-PLUG-8's order, in one function,
-`resolveWord`:
+There is no process-wide table of words. A word resolves in a scope: the project's own plugin first, then its
+`plugin:` entry, then the one version the scope reaches, then the built-in plugin (D-PLUG-8). `resolveWord` does it:
 
 - `serving(word)` for a word of the root project's documents, or a command typed in it;
 - `serves(caller, word)` for a call one plugin makes: it resolves in that plugin's own scope;
-- `providerIn(ctx, plugin, role, word)` for the running provider; the first call starts the plugin.
+- `providerIn(ctx, plugin, role, word)` for the running provider of a key such as `verb:port`; the first call starts the
+  plugin.
+
+A plugin's own request arrives in `plugin_host_service.go`, which finds the plugin with `serves` and passes the request on.
 
 Code that needs a word's plugin takes a `servingPlugin` from one of these. It never keeps a map of its own.
 

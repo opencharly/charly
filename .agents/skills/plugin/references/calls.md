@@ -23,7 +23,7 @@ change to DESIGN, never another way to the same thing.
 ## Answer with an error
 
 **When:** a method cannot do what it was asked. **Do:** return an `#Error` from it, and no reply (D-PROTO-7): one
-code of the contract, a message that is safe to show, and, with every code, the node the call is about, if it is about one.
+code of the contract, a message that is safe to show and, whatever the code, the node when the call is about one.
 
 | What happened | `code` |
 |---|---|
@@ -38,14 +38,17 @@ carries the whole `#Error`. It is the same for a stream.
 
 The request is in the bytes field that has the name of the method: for `resolve`, `ResolveInput.Resolve` holds a
 `#NodeInput`. `schema/method_table.cue` of `spec` names the type of every method. Decode it with
-`climodel.DecodeGeneratedJSON("#NodeInput", raw, &in)` of `spec`, which also refuses what the type does not allow. Its
-error names the definition and the field, as the message of the answer has to (D-PROTO-6); `json.Unmarshal` alone lets
-`{}` pass.
+`climodel.DecodeGeneratedJSON("#NodeInput", raw, &in)` of `spec`, which also refuses what the type does not allow
+(`json.Unmarshal` alone lets `{}` pass). Its error names the definition and the field, as the message has to (D-PROTO-6),
+and you may pass it on. It can quote the value it refused, which the caller sent; for a request that carries a secret, name the
+definition and the field in a sentence of your own. `climodel` is `github.com/opencharly/spec/climodel`.
 
 ```go
-return nil, callerror.Errorf("unavailable", "the storage service cannot be reached")
+// A malformed request: what it is about is not known yet.
+return nil, callerror.Errorf("invalid", "%v", err)
 
-return nil, &callerror.Error{Said: spec.Error{Code: "not_found", Message: "the project has no such volume", Identity: in.Identity}}
+// The call is about a node.
+return nil, &callerror.Error{Said: spec.Error{Code: "unavailable", Message: "the storage service cannot be reached", Identity: in.Identity}}
 ```
 
 - **Return an error core gave you through `callerror.Answer(err)`,** also when you wrapped it with `%w`: the caller
@@ -55,15 +58,16 @@ return nil, &callerror.Error{Said: spec.Error{Code: "not_found", Message: "the p
   text of the error, which may hold a path, an address or the text of another program.
 - **Decide the code where the failure happens:** make an error value of your own there, and match it with
   `errors.Is`. A status another program sent is only its claim. Its `Unavailable` is `internal`, unless your own
-  code knows the failure from something else, such as a refused connection, which
-  `errors.Is(err, syscall.ECONNREFUSED)` tells.
-- **The message holds no path, no address and no text of another program.** Write the sentence yourself.
+  code knows the failure from something else: its own connection was refused (`errors.Is(err, syscall.ECONNREFUSED)`),
+  or its own time limit ran out.
+- **The message holds no path, no address and no text of another program.** Write the sentence yourself, and write the
+  cause to the plugin's log, its standard error (D-PROTO-2).
 - **A verb and a command need none of this.** `sdk.CheckRow` answers a malformed input and an access core refused;
   what `RunVerb` returns is only what it observed. An error of a command is printed for the person who typed it, so
   the same care for its text applies.
 
 **Done when:** a test calls the generated client against the generated server, once per row of the table that the
 method can reach. It reads the `#Error` with `callerror.Received(err, nil)` and `errors.As` into a
-`*callerror.Error`, and compares the code. For each failure your own code finds after that, it also puts a text into
+`*callerror.Error`, and compares the code. For each `unavailable` and `internal`, it also puts a text into
 the inner error and finds no part of it in the `#Error`. A direct Go call does not show what crosses the wire. A second server
 of the test can stand in for core.

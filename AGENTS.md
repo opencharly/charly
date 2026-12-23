@@ -54,8 +54,8 @@ maps, and never adds or grows alias files. *Detail:* `/charly-internals:plugin`.
 ## SDD in the core
 
 The CUE schema (`spec/schema/*.cue`) is the single source for authored and wire types. Go
-types are generated with `charly task cue-gen` (`cue exp gengotypes` →
-`cue_types_gen.go`); never hand-transcribe a schema-shaped wire struct. Clean regeneration
+types are generated from it with `charly task cue-gen` in `spec`, and from a plugin's own schema in
+that plugin's repository; never hand-transcribe a schema-shaped wire struct. Clean regeneration
 is a no-op; any generation exception requires RCA and a live schema spike. *Detail:*
 `/charly-internals:go`.
 
@@ -69,7 +69,7 @@ is a no-op; any generation exception requires RCA and a live schema spike. *Deta
   it through that worktree's `bin/`, confirm `bin/charly version` and dependency/gitlink
   consistency, and never install it as a shared binary.
 - The core gate is `go test ./...` and `go vet ./...` from `charly/`, then the C10 build
-  above. Never run bare module-wide Go commands from the superproject.
+  above. `charly/` is the module, so run Go there.
 - Runtime OS dependencies belong in the charly candy's `packaging:` section
   (`packaging/charly.yml`). Repository maintenance is the `kind: task` surface in
   `charly.yml`, run via `charly task <name>`.
@@ -108,8 +108,8 @@ org's D-REF-10 control, `scripts/check-pins.mjs` of the umbrella, which
 - **The control is proved before it judges.** The job runs the control's `--self-test` first:
   a stale pin of each kind must be found and a current one must not.
 - **`charly task pins` takes a closed `MODE`** (`status|ff|verify|currency`): `ff`
-  fast-forwards EVERY pin this repo declares and does not commit, while `status`, `verify` and
-  `currency` only read.
+  fast-forwards every `box/*` gitlink and does not commit, while `status`, `verify` and
+  `currency` only read. A module requirement moves with `go get`, a reference in its document.
 
 *Detail:* the umbrella `AGENTS.md` U3 (pins follow their branch) and
 `/charly-internals:umbrella` (producer-first order and the pin states).

@@ -43,7 +43,8 @@ The comment of a definition is its documentation, on the site and in the command
 | a command's arguments | `Subcommand` | `box` → `#BoxSubcommand` |
 | an api's message table | `Api` | `image_load` → `#ImageLoadApi` |
 | a deployment kind | `Kind` | `pod` → `#PodKind` |
-| a driver outside charly's own set | `Driver` | `openshell` → `#OpenshellDriver` |
+| a driver that charly's organization does not own | `Driver` | `openshell` → `#OpenshellDriver` |
+| a driver it owns | none: its row stands in `spec` | `podman` |
 | any other kind | none | `pipeline` → `#Pipeline` |
 
 ## Change a field
@@ -52,6 +53,8 @@ The comment of a definition is its documentation, on the site and in the command
 2. Generate the Go type: `go test -run TestTheGoTypeIsGeneratedFromTheSchema . -update`, the test below.
 3. Use the field in the plugin. `provide:` and `describe` stay as they are, because the word is the same.
 4. Test the schema with a value it must take and one it must refuse, and test what the plugin does with it.
+5. When documents that were right become wrong, because a field is renamed, removed or newly required or its default means
+   something else, rewrite them in the plugin's `migrate` (D-SCH-5, `/charly-build:migrate`). A new optional field needs none.
 
 **Done when:** `go vet ./...`, `go test ./...` and the checks of the plugin's candy pass. Step 7 of `SKILL.md`
 releases it.

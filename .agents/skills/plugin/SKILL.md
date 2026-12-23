@@ -9,10 +9,13 @@ description: |-
 ## When to load
 
 Before you create a plugin, change what one serves, edit its CUE schema, or decide where a piece of code
-belongs. DESIGN's heading *Building a plugin* is the procedure and its rules; this skill says how each step
-is done with today's `spec` and `sdk`.
+belongs. The heading *Building a plugin* of [`DESIGN.md`](https://github.com/opencharly/opencharly/blob/main/DESIGN.md)
+is the procedure and its rules; this skill says how each step is done with today's `spec` and `sdk`. An id such as
+D-PLUG-1 is a row of that file.
 
-The **candy** is the node of `charly.yml` that says what the plugin serves. A **key** is a role and a word,
+A **word** is a name an author or a user writes and a plugin gives its meaning: a kind, a verb, a command, a capability
+type or a driver. The **candy** is the node of `charly.yml` that says what the plugin serves; it is a candy because it has
+`module:` and `provide:`, and no key says `candy`. A **key** is a role and a word,
 such as `verb:port`. A **row** is one method of DESIGN's method table, which core or a plugin answers for a key.
 
 ## Rules that never bend
@@ -32,8 +35,9 @@ such as `verb:port`. A **row** is one method of DESIGN's method table, which cor
 
 ## The procedure
 
-1. **Decide that it is a word.** An engine is a driver, a resource a capability, an operating system a data
-   node. `references/boundary-law.md` decides between a plugin, core, `sdk` and `spec`.
+1. **Decide that it is a new word.** What an existing kind can state as a node needs no plugin: an operating system is a
+   node of the kind `os`. A new engine is a word, a driver; a new resource is a word, a capability type.
+   `references/boundary-law.md` decides between a plugin, core, `sdk` and `spec`.
 2. **Choose the role** from DESIGN's table under *Building a plugin*: `kind`, `driver`, `verb`, `subcommand`,
    `type` or `api`. A command is a `subcommand`, and an observation a check makes is a `verb`. A behaviour that
    fits none is a gap in DESIGN and is settled there first.
@@ -48,7 +52,9 @@ such as `verb:port`. A **row** is one method of DESIGN's method table, which cor
            subcommand: {hello: {}}
    ```
 
-   `need:` and `use:` name the apis and words it relies on, and `package:` what the operating system must have.
+   The value after a word is `{}`; what the word means stands in the schema.
+   `need:` lists what the plugin cannot work without, `use:` what it takes when it is there, and `package:` what the operating
+   system must have (D-CAP-5, D-CANDY-6).
 4. **Write the schema and the server.** `references/worked-example.md` is a complete command that
    runs, and a verb. To change a word that exists, follow *Change a field* in `references/schema.md`.
 5. **Run it from your working tree.** In the plugin's own repository its words are there already:
@@ -58,13 +64,15 @@ such as `verb:port`. A **row** is one method of DESIGN's method table, which cor
    ```
 
    In another project, declare the plugin as step 7 shows, and put your tree in its place for that one command
-   (D-REF-9). The tag is not looked up then, so a plugin without a release takes any, such as `latest`:
+   (D-REF-9). The tag is not looked up then, so a plugin without a release takes any, such as `latest`. Without
+   the variable that entry fails until there is a release. The path is absolute, uncommitted changes count, and several
+   pairs are joined by a comma:
 
    ```sh
-   CHARLY_REPO_OVERRIDE=example.org/me/plugin-hello=<your tree> charly -C <project> hello.hello Ada
+   CHARLY_REPO_OVERRIDE=example.org/me/plugin-hello=/home/me/plugin-hello charly -C <project> hello.hello Ada
    ```
 
-   charly builds the tree, says which binary it runs, and starts it.
+   Either way charly builds the tree, says which binary it runs, and starts it.
 6. **Prove it**: `go vet ./...`, `go test ./...`, and the checks of the plugin's candy (`/charly-check:check`).
 7. **Release it.** In charly's organization a merge makes the release (`/charly-internals:git-workflow`);
    anywhere else a git tag does, best in the CalVer form (D-REF-11). A project uses it by an entry of
