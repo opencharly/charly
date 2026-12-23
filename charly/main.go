@@ -100,7 +100,7 @@ func main() {
 	registered, unread := thisProject()
 	if unread != nil {
 		fmt.Fprintf(os.Stderr, "charly: only the built-in commands are here, because the project cannot be read: %v\n", unread)
-		if registered, unread = registerProjects(&project{}, nil, builtinPlugins, repoSource{}); unread != nil {
+		if registered, unread = registerProjects(&project{}, builtinPlugins, repoSource{}); unread != nil {
 			fmt.Fprintf(os.Stderr, "charly: %v\n", unread)
 			os.Exit(1)
 		}

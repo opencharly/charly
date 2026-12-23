@@ -41,12 +41,12 @@ type kindCall func(ctx context.Context, p servingPlugin, method, kind string, id
 // load parses and links the project r registers, with the `default:` of the local document as the least
 // specific step an author writes (D-DEF-3).
 func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, error) {
-	r, err := r.parsed()
-	if err != nil {
+	if err := r.parse(); err != nil {
 		return nil, err
 	}
 	root := r.Scopes[0].Project
 	var step *yaml.Node
+	var err error
 	if root.Key != local {
 		if step, err = localDefault(local, root.kinds); err != nil {
 			return nil, err
@@ -69,9 +69,6 @@ func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, erro
 	for _, n := range l.all {
 		s := scopes[n.Project]
 		name := spec.Ref(strings.Join(append(namesOf(s.Namespace), n.Identity), "."))
-		if other := p.named[name]; other != nil {
-			return nil, fmt.Errorf("%s: %s has the name of the node at %s: bind one of the two repositories under `import:` by another name", n.at(), name, other.at())
-		}
 		p.refs[n], p.named[name] = name, n
 		if n.Plugin, err = resolveWord(s.Words, builtins, spec.Key("kind:"+n.Kind)); err != nil {
 			p.unknown = append(p.unknown, fmt.Errorf("%s: %s: kind %q %w", n.at(), p.refs[n], n.Kind, err))
@@ -249,7 +246,7 @@ func (p *loadedProject) askKinds(ctx context.Context, judged map[*linkedNode]boo
 func (p *loadedProject) kindNode(n *linkedNode, body spec.Opaque) spec.KindNode {
 	references := map[string]spec.Ref{}
 	for _, ref := range n.Refs {
-		references[p.refersTo(ref)] = p.refs[ref.To]
+		references[ref.Name] = p.refs[ref.To]
 	}
 	return spec.KindNode{
 		Identity: spec.Ref(n.Identity), Kind: n.word(), Body: body, Reference: references,
@@ -267,15 +264,6 @@ func (p *loadedProject) composes(box *linkedNode) []spec.Ref {
 		}
 	}
 	return refs
-}
-
-// refersTo is the key of a reference in the input of a kind: the reference as the node writes it, and the
-// identity of the node where it names a repository.
-func (p *loadedProject) refersTo(ref nodeReference) string {
-	if namesRepository(ref.Name) {
-		return string(p.refs[ref.To])
-	}
-	return ref.Name
 }
 
 // body is the body of a node as its kind receives it, its defaults applied, with its digest.
@@ -357,7 +345,7 @@ func (p *loadedProject) askValue(ctx context.Context, n *linkedNode) (spec.Resol
 	}
 	in := spec.NodeInput{Identity: p.refs[n], Body: body.Value, Reference: map[string]spec.Resolved{}}
 	for _, ref := range n.Refs {
-		if in.Reference[p.refersTo(ref)], err = p.resolveNode(ctx, ref.To); err != nil {
+		if in.Reference[ref.Name], err = p.resolveNode(ctx, ref.To); err != nil {
 			return spec.Resolved{}, err
 		}
 	}

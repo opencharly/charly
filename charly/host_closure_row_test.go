@@ -36,7 +36,7 @@ func walked(t *testing.T, root string, imports map[string]*project) *project {
 
 // closureOf registers the plugins of a project, whose words a test has set, and reports its closure.
 func closureOf(p *project, builtin []builtinPlugin, src repoSource) (spec.ClosureOutput, error) {
-	r, err := registerProjects(p, nil, builtin, src)
+	r, err := registerProjects(p, builtin, src)
 	if err != nil {
 		return spec.ClosureOutput{}, err
 	}
@@ -225,7 +225,7 @@ func projectClosure(root string, builtin []builtinPlugin) (spec.ClosureOutput, e
 	if err != nil {
 		return spec.ClosureOutput{}, err
 	}
-	if r, err = r.parsed(); err != nil {
+	if err := r.parse(); err != nil {
 		return spec.ClosureOutput{}, err
 	}
 	return r.closure()

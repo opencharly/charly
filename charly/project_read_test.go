@@ -44,16 +44,15 @@ func fetching(trees map[string][2]string) projectFetch {
 func TestReadProjectsReadsEveryDocumentAndImport(t *testing.T) {
 	lib := writeTree(t, map[string]string{"charly.yml": "repo: o/lib\nimport: {again: '@github.com/o/lib:v1'}\n"})
 	app := writeTree(t, map[string]string{
-		"charly.yml":                   "repo: o/app\ndiscover: [candy, box, absent]\nimport:\n  lib: '@github.com/o/lib:v1'\n  same: '@github.com/o/lib:main'\n  near: {path: near}\n  self: {path: .}\n",
+		"charly.yml":                   "repo: o/app\ndiscover: [candy, box]\nimport:\n  lib: '@github.com/o/lib:v1'\n  same: '@github.com/o/lib:main'\n  near: {path: near}\n  self: {path: .}\n",
 		"candy/web/charly.yml":         "web: {description: d}\n",
 		"candy/web/deep/er/charly.yml": "er: {description: d}\n",
 		"candy/web/other.yml":          "nothing: 1\n",
-		"candy/.git/charly.yml":        "nothing: 1\n",
 		"box/charly.yml":               "box: {description: d}\n",
 		"stray/charly.yml":             "nothing: 1\n",
 		"near/charly.yml":              "near: {description: d}\n",
 	})
-	p, _, err := readProjects(app, fetching(map[string][2]string{"github.com/o/lib:v1": {lib, "github.com/o/lib@r"}, "github.com/o/lib:main": {lib, "github.com/o/lib@r"}}))
+	p, err := readProjects(app, fetching(map[string][2]string{"github.com/o/lib:v1": {lib, "github.com/o/lib@r"}, "github.com/o/lib:main": {lib, "github.com/o/lib@r"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +71,53 @@ func TestReadProjectsReadsEveryDocumentAndImport(t *testing.T) {
 	}
 }
 
+// TestAnEntryOfDiscoverReachesTheDocumentsOfItsProject takes the sentences of D-LOAD-7 one at a time.
+func TestAnEntryOfDiscoverReachesTheDocumentsOfItsProject(t *testing.T) {
+	const doc, other = "x: {description: d}\n", "repo: o/other\n"
+	dir := writeTree(t, map[string]string{
+		"charly.yml":                      "repo: o/app\n",
+		"candy/charly.yml":                doc,
+		"candy/a/b/c/charly.yml":          doc,
+		"candy/node_modules/x/charly.yml": doc,
+		"candy/.hidden/charly.yml":        doc,
+		"candy/lib/charly.yml":            other,
+		"candy/lib/in/charly.yml":         doc,
+		"empty/other.yml":                 doc,
+		"broken/charly.yml":               "x: [\n",
+	})
+	for link, to := range map[string]string{"linked": "candy", "candy/linked": "../broken", "candy/a/charly.yml": "../charly.yml"} {
+		if err := os.Symlink(to, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	below := []string{"candy/.hidden/charly.yml", "candy/a/b/c/charly.yml", "candy/charly.yml", "candy/node_modules/x/charly.yml"}
+	for _, c := range []struct {
+		name  string
+		entry []string
+		want  []string // none is an error naming the last entry
+	}{
+		{"every document at any depth", []string{"candy"}, below},
+		{"once, however many entries reach it", []string{"candy", "candy/a", "./candy/"}, below},
+		{"the project root", []string{"."}, append([]string{"broken/charly.yml"}, append(slices.Clone(below), "charly.yml")...)},
+		{"a document the parse will refuse", []string{"broken"}, []string{"broken/charly.yml"}},
+		{"the root of another project", []string{"candy/lib"}, nil},
+		{"a directory of another project", []string{"candy", "candy/lib/in"}, nil},
+		{"a link", []string{"linked"}, nil},
+		{"a directory behind a link", []string{"linked/a"}, nil},
+		{"a directory without a document", []string{"candy", "empty"}, nil},
+		{"no directory", []string{"gone"}, nil},
+		{"a document", []string{"candy/charly.yml"}, nil},
+	} {
+		got, err := discoveredDocuments(os.DirFS(dir), c.entry)
+		if refused := fmt.Sprintf("discover %q: reaches no charly.yml of this project", c.entry[len(c.entry)-1]); c.want == nil && (err == nil || !strings.Contains(err.Error(), refused)) {
+			t.Errorf("%s: %v, want %s", c.name, err, refused)
+		}
+		if c.want != nil && (err != nil || !slices.Equal(got, c.want)) {
+			t.Errorf("%s: %v, %v\nwant %v", c.name, got, err, c.want)
+		}
+	}
+}
+
 // TestReadProjectsRefuses names the document and the entry at fault.
 func TestReadProjectsRefuses(t *testing.T) {
 	inner := writeTree(t, map[string]string{"charly.yml": "repo: o/lib\nimport: {near: {path: .}}\n"})
@@ -86,7 +132,7 @@ func TestReadProjectsRefuses(t *testing.T) {
 		"discover:\n- {path: candy, recursive: true}": "line 2: discover: ",
 		"discover: [../other]":                        `discover "../other": not a path below the repository`,
 	} {
-		_, _, err := readProjects(writeTree(t, map[string]string{"charly.yml": body + "\n"}), fetch)
+		_, err := readProjects(writeTree(t, map[string]string{"charly.yml": body + "\n"}), fetch)
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "charly.yml") && !strings.Contains(want, "discover \"") {
 			t.Errorf("%s: want %q, got %v", body, want, err)
 		}

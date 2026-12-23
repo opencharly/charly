@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,7 +17,6 @@ import (
 	"strings"
 
 	"github.com/opencharly/spec/callerror"
-	"github.com/opencharly/spec/loader"
 	"github.com/opencharly/spec/refs"
 	"github.com/opencharly/spec/spec"
 	"go.yaml.in/yaml/v4"
@@ -438,8 +438,7 @@ func (d *pluginRepoDoc) read(tree fs.FS, name, label string) ([]string, error) {
 	}
 }
 
-// discoveredDocuments lists every document below the directories a `discover:` names, sorted, each once. A
-// directory the repository does not have holds none.
+// discoveredDocuments lists every document the entries of a `discover:` reach, sorted, each once (D-LOAD-7).
 func discoveredDocuments(tree fs.FS, dirs []string) ([]string, error) {
 	var out []string
 	for _, dir := range dirs {
@@ -447,28 +446,68 @@ func discoveredDocuments(tree fs.FS, dirs []string) ([]string, error) {
 		if dir == "" || !fs.ValidPath(root) {
 			return nil, fmt.Errorf("discover %q: not a path below the repository", dir)
 		}
-		if _, err := fs.Stat(tree, root); errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		err := fs.WalkDir(tree, root, func(p string, e fs.DirEntry, err error) error {
-			switch {
-			case err != nil:
-				return err
-			case !e.IsDir():
-				if e.Name() == spec.UnifiedFileName {
-					out = append(out, p)
-				}
-			case p != root && loader.DiscoverSkipDir(e.Name()):
-				return fs.SkipDir
-			}
-			return nil
-		})
+		reached, err := documentsIn(tree, root)
 		if err != nil {
 			return nil, fmt.Errorf("discover %q: %w", dir, err)
 		}
+		if len(reached) == 0 {
+			return nil, fmt.Errorf("discover %q: reaches no %s of this project (D-LOAD-7)", dir, spec.UnifiedFileName)
+		}
+		out = append(out, reached...)
 	}
 	slices.Sort(out)
 	return slices.Compact(out), nil
+}
+
+// documentsIn lists the documents of a project in the directory root and below it.
+func documentsIn(tree fs.FS, root string) ([]string, error) {
+	for at := root; at != "."; at = path.Dir(at) {
+		if within, err := ofProject(tree, at); err != nil || !within {
+			return nil, err
+		}
+	}
+	var out []string
+	err := fs.WalkDir(tree, root, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !e.IsDir() {
+			if e.Name() == spec.UnifiedFileName && e.Type().IsRegular() {
+				out = append(out, p)
+			}
+			return nil
+		}
+		if within, err := ofProject(tree, p); err != nil || !within {
+			return cmp.Or(err, fs.SkipDir)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ofProject says whether dir is a directory of the project tree holds: no link, and not the root of another
+// project, which its own document says with `repo:`.
+func ofProject(tree fs.FS, dir string) (bool, error) {
+	if dir == "." {
+		return true, nil
+	}
+	if at, err := fs.Lstat(tree, dir); errors.Is(err, fs.ErrNotExist) || err == nil && !at.IsDir() {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	name := path.Join(dir, spec.UnifiedFileName)
+	if at, err := fs.Lstat(tree, name); errors.Is(err, fs.ErrNotExist) || err == nil && !at.Mode().IsRegular() {
+		return true, nil
+	} else if err != nil {
+		return false, err
+	}
+	data, err := fs.ReadFile(tree, name)
+	if err != nil {
+		return false, err
+	}
+	head, _ := readHead(data) // the parse of the document reports what is wrong with it
+	return head.Repo == "", nil
 }
 
 func namesOf(ns []spec.Name) []string {

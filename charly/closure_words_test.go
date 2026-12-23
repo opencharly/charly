@@ -244,7 +244,7 @@ func TestAServingPluginKeepsWhatItsDocumentStates(t *testing.T) {
 		"built in":     {walked(t, "", nil), carried, repoSource{}, (*projectRegistry).builtins},
 		"working tree": {walked(t, "", nil), carried, tree, (*projectRegistry).builtins},
 	} {
-		r, err := registerProjects(c.root, nil, c.builtin, c.src)
+		r, err := registerProjects(c.root, c.builtin, c.src)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -342,11 +342,11 @@ func TestRepositoryDocumentsAreTheDiscoveredOnesToo(t *testing.T) {
 		"in the directory itself": {map[string]string{"charly.yml": "discover: [candy]\n", "candy/charly.yml": manifest}, []spec.Key{"verb:x"}, ""},
 		"a scan with settings":    {map[string]string{"charly.yml": "discover: [{path: candy, recursive: true}]\n", "candy/x/charly.yml": manifest}, nil, "decoding its discover"},
 		"the second document":     {map[string]string{"charly.yml": "discover: [candy]\n", "candy/x/charly.yml": "s: {skill: {}}\n---\n" + manifest}, []spec.Key{"verb:x"}, ""},
-		"not named by a scan":     {map[string]string{"charly.yml": "discover: [candy]\n", "other/x/charly.yml": manifest}, nil, ""},
-		"a build directory":       {map[string]string{"charly.yml": "discover: [candy]\n", "candy/.build/x/charly.yml": manifest}, nil, ""},
+		"not named by a scan":     {map[string]string{"charly.yml": "discover: [candy]\n", "candy/charly.yml": "s: {skill: {}}\n", "other/x/charly.yml": manifest}, nil, ""},
+		"a build directory":       {map[string]string{"charly.yml": "discover: [candy]\n", "candy/.build/x/charly.yml": manifest}, []spec.Key{"verb:x"}, ""},
 		"two scans of one place":  {map[string]string{"charly.yml": "discover: [candy, candy/x]\n", "candy/x/charly.yml": manifest}, []spec.Key{"verb:x"}, ""},
 		"the whole repository":    {map[string]string{"charly.yml": "discover: ['.']\n" + manifest}, []spec.Key{"verb:x"}, ""},
-		"a missing directory":     {map[string]string{"charly.yml": "discover: [box, candy]\n", "candy/x/charly.yml": manifest}, []spec.Key{"verb:x"}, ""},
+		"a missing directory":     {map[string]string{"charly.yml": "discover: [box, candy]\n", "candy/x/charly.yml": manifest}, nil, `discover "box": reaches no charly.yml of this project`},
 		"outside the repository":  {map[string]string{"charly.yml": "discover: [../x]\n"}, nil, `discover "../x": not a path below the repository`},
 		"a name twice, no plugin": {map[string]string{"charly.yml": "discover: [candy]\nsite: {box: {}}\n" + manifest, "candy/x/testdata/charly.yml": "site: {box: {}}\n"}, []spec.Key{"verb:x"}, ""},
 		"two plugins":             {map[string]string{"charly.yml": "discover: [candy]\n" + manifest, "candy/y/charly.yml": "y: {module: example.com/y}\n"}, nil, "a repository holds one plugin"},

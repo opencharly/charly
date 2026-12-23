@@ -201,8 +201,8 @@ func field(n *yaml.Node, name string) *yaml.Node {
 // resolve finds the node a reference written in p names: its first segment is a namespace of p, or a node
 // of p, and each further one a node inside the one before (D-REF-1). It never looks elsewhere (D-REF-2).
 func (l *projectLink) resolve(p *project, name string) (*linkedNode, error) {
-	if namesRepository(name) {
-		return l.ownCandy(p.Required[name])
+	if strings.HasPrefix(name, "@") {
+		return nil, errors.New("is a repository, and a reference names a node: write the repository under `import:`, and the node by that namespace (D-REF-1)")
 	}
 	segments := strings.Split(name, ".")
 	in := p
@@ -226,21 +226,6 @@ func (l *projectLink) resolve(p *project, name string) (*linkedNode, error) {
 		}
 	}
 	return found, nil
-}
-
-// ownCandy is the candy a `require:` means by naming a repository (D-VAL-24): the one it holds.
-func (l *projectLink) ownCandy(p *project) (*linkedNode, error) {
-	candies := map[string]*linkedNode{}
-	for name, n := range l.Nodes[p] {
-		if n.kind() == defaultKind {
-			candies[name] = n
-		}
-	}
-	names := slices.Sorted(maps.Keys(candies))
-	if len(names) != 1 {
-		return nil, fmt.Errorf("names a repository of %d candies, not one (%s): bind it under `import:` and name the candy by its namespace", len(names), strings.Join(names, ", "))
-	}
-	return candies[names[0]], nil
 }
 
 func names[T any](m map[string]T) map[string]bool {

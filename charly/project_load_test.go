@@ -248,32 +248,6 @@ func TestAProjectIsNamedByTheShortestWay(t *testing.T) {
 	}
 }
 
-// TestARequiredRepositoryHasItsOwnName: a repository a `require:` names has its own name as its namespace. An
-// import of that name with a node of the same name is refused, and one with other nodes is not.
-func TestARequiredRepositoryHasItsOwnName(t *testing.T) {
-	kit := writeTree(t, map[string]string{"charly.yml": "kit: {description: d}\n"})
-	load := func(lib string) (*loadedProject, error) {
-		dir := writeTree(t, map[string]string{"charly.yml": "import: {kit: {path: lib}}\nweb: {description: d, require: ['@github.com/example/kit:v1']}\n", "lib/charly.yml": lib})
-		r, err := openProject(dir, filepath.Join(dir, "none.yml"), schemaBuiltins(), repoSource{}, func(repo, _ string) (string, string, error) {
-			return kit, pluginKey(repo, "v1"), nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return r.load(filepath.Join(dir, "none.yml"), nil)
-	}
-	p, err := load("other: {description: d}\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if web := p.kindNode(p.named["web"], nil); len(web.Reference) != 1 || web.Reference["kit.kit"] != "kit.kit" || p.named["kit.kit"].Project.Dir != kit || p.named["kit.other"] == nil {
-		t.Errorf("web = %+v", web)
-	}
-	if _, err := load("kit: {description: d}\n"); err == nil || !strings.Contains(err.Error(), "charly.yml:1: kit.kit has the name of the node at ") {
-		t.Errorf("err = %v", err)
-	}
-}
-
 // TestALoadIsNamedByTheRevsOfItsPlugins: the same documents and schemas with another rev of a plugin they use
 // are another load, and one of a plugin they do not use is none (D-LOAD-4).
 func TestALoadIsNamedByTheRevsOfItsPlugins(t *testing.T) {

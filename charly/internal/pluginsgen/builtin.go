@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 
 	"github.com/opencharly/spec/refs"
 )
@@ -93,13 +92,7 @@ func copyCarried(from, to string) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
-			if d.Name() == "testdata" || (path != from && strings.HasPrefix(d.Name(), ".")) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.Name() != "charly.yml" && filepath.Ext(path) != ".cue" {
+		if d.IsDir() || d.Name() != "charly.yml" && filepath.Ext(path) != ".cue" {
 			return nil
 		}
 		rel, err := filepath.Rel(from, path)

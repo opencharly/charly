@@ -112,8 +112,7 @@ func readSecret(ctx context.Context, name spec.Name) (spec.Base64, error) {
 // selectedDriver is the driver the local document r was opened on selects for a subsystem, its default when
 // the document selects none (D-DRV-1).
 func (r *projectRegistry) selectedDriver(subsystem string) (string, error) {
-	r, err := r.parsed()
-	if err != nil {
+	if err := r.parse(); err != nil {
 		return "", err
 	}
 	root := r.Scopes[0].Project

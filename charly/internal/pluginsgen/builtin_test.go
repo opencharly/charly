@@ -39,7 +39,7 @@ func TestCopyCarriedTakesDocumentsAndSchemasOnly(t *testing.T) {
 	if err := copyCarried(from, to); err != nil {
 		t.Fatal(err)
 	}
-	for name, carried := range map[string]bool{"charly.yml": true, "schema/a.cue": true, "cue.mod/module.cue": true, "candy/p/charly.yml": true, "main.go": false, "go.mod": false, "testdata/charly.yml": false, ".github/x.cue": false} {
+	for name, carried := range map[string]bool{"charly.yml": true, "schema/a.cue": true, "cue.mod/module.cue": true, "candy/p/charly.yml": true, "main.go": false, "go.mod": false, "testdata/charly.yml": true, ".github/x.cue": true} {
 		data, err := os.ReadFile(filepath.Join(to, name))
 		if carried != (err == nil) || (carried && string(data) != name) {
 			t.Errorf("%s: carried %v, want %v", name, err == nil, carried)

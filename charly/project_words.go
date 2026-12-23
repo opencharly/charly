@@ -21,19 +21,19 @@ func openProject(dir, local string, builtin []builtinPlugin, src repoSource, fet
 		if err != nil {
 			return nil, err
 		}
-		return registerProjects(root, nil, builtin, src)
+		return registerProjects(root, builtin, src)
 	}
-	root, reader, err := readProjects(dir, fetch)
+	root, err := readProjects(dir, fetch)
 	if err != nil {
 		return nil, err
 	}
-	return registerProjects(root, reader, builtin, src)
+	return registerProjects(root, builtin, src)
 }
 
 // localProject is the local document as the project of a host that has none: its own words and its
 // `plugin:`, without its imports. A host without the document is a project that declares nothing.
 func localProject(file string) (*project, error) {
-	p := &project{Key: file, Dir: filepath.Dir(file), Imports: map[string]*project{}, Required: map[string]*project{}}
+	p := &project{Key: file, Dir: filepath.Dir(file), Imports: map[string]*project{}}
 	data, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return p, nil

@@ -24,63 +24,7 @@ type projectRegistry struct {
 	Builtin []builtinServing
 
 	schemas map[string]*documentSchema // by the plugins and words they are composed of
-	reader  *projectReader
-	builtin []builtinPlugin
-	source  repoSource
 }
-
-// parsed parses a registered project and every project it reaches. What a `require:` names is known only
-// once a document is parsed, so a repository found there is one more project, and the load registers again
-// with it.
-func (r *projectRegistry) parsed() (*projectRegistry, error) {
-	schemas := map[string]*documentSchema{}
-	for {
-		r.schemas = schemas
-		parsed := r.parse()
-		found, err := r.readRequired(r.reader)
-		if err != nil {
-			return nil, errors.Join(parsed, err)
-		}
-		if !found {
-			return r, parsed
-		}
-		if r, err = registerProjects(r.Scopes[0].Project, r.reader, r.builtin, r.source); err != nil {
-			return nil, err
-		}
-	}
-}
-
-// readRequired reads every repository a reference list names that is no project of the load yet, and says
-// whether there was one.
-func (r *projectRegistry) readRequired(reader *projectReader) (bool, error) {
-	found := false
-	var errs []error
-	for _, s := range r.Scopes {
-		p := s.Project
-		for _, doc := range p.Docs {
-			for _, top := range doc.Nodes {
-				for n := range top.all() {
-					w := schemaWalk{table: p.kinds, reference: func(ref *yaml.Node, _ []string) {
-						if !namesRepository(ref.Value) || p.Required[ref.Value] != nil {
-							return
-						}
-						required, err := reader.repository(spec.RepositoryRef(ref.Value))
-						if err != nil {
-							errs = append(errs, fmt.Errorf("%s:%d: %s: %w", n.File, ref.Line, n.Name, err))
-							return
-						}
-						p.Required[ref.Value], found = required, true
-					}}
-					w.mapping(n.Body, n.forms)
-				}
-			}
-		}
-	}
-	return found, errors.Join(errs...)
-}
-
-// namesRepository says whether a reference is a repository's and no node's.
-func namesRepository(ref string) bool { return strings.HasPrefix(ref, "@") }
 
 // composedSchema is the document schema of a set of plugins, which every project that has the set shares.
 func (r *projectRegistry) composedSchema(plugins []wordPlugin) (*documentSchema, error) {
@@ -92,7 +36,7 @@ func (r *projectRegistry) composedSchema(plugins []wordPlugin) (*documentSchema,
 		return schema, nil
 	}
 	schema, err := composeDocumentSchema(plugins)
-	if err == nil && r.schemas != nil {
+	if err == nil {
 		r.schemas[set.String()] = schema
 	}
 	return schema, err
@@ -120,11 +64,6 @@ func projectScopes(root *project) []*projectScope {
 		for _, name := range slices.Sorted(maps.Keys(s.Project.Imports)) {
 			to(name, s.Project.Imports[name])
 		}
-		for _, ref := range slices.Sorted(maps.Keys(s.Project.Required)) {
-			// No namespace binds it, so its nodes are named by the repository.
-			repo, _, _ := parseReference(spec.RepositoryRef(ref))
-			to(path.Base(repo), s.Project.Required[ref])
-		}
 		slices.SortStableFunc(next, func(a, b *projectScope) int { return slices.Compare(a.Namespace, b.Namespace) })
 		for _, n := range next {
 			if !seen[n.Project] {
@@ -146,9 +85,6 @@ func reachedFrom(p *project) map[*project]bool {
 			for _, imported := range p.Imports {
 				reach(imported)
 			}
-			for _, required := range p.Required {
-				reach(required)
-			}
 		}
 	}
 	reach(p)
@@ -157,8 +93,8 @@ func reachedFrom(p *project) map[*project]bool {
 
 // registerProjects reads every plugin the projects of a load can use, as data: those their `plugin:`
 // declares, each one's own, and the built-in ones (D-PLUG-4, D-PLUG-8).
-func registerProjects(root *project, reader *projectReader, builtin []builtinPlugin, src repoSource) (*projectRegistry, error) {
-	r := &projectRegistry{Scopes: projectScopes(root), reader: reader, builtin: builtin, source: src}
+func registerProjects(root *project, builtin []builtinPlugin, src repoSource) (*projectRegistry, error) {
+	r := &projectRegistry{Scopes: projectScopes(root)}
 	var err error
 	if r.Decls, err = declarationWalk(r.Scopes, withBuiltins(src, builtin)); err != nil {
 		return nil, err
@@ -236,6 +172,7 @@ func (r *projectRegistry) builtins() []servingPlugin {
 // parse composes the document schema of each project from the plugins its words resolve to, and parses
 // the project's documents with it (D-SCH-8).
 func (r *projectRegistry) parse() error {
+	r.schemas = map[string]*documentSchema{}
 	var errs []error
 	for _, s := range r.Scopes {
 		schema, err := r.composedSchema(s.Words.schemaPlugins(r.builtins()))

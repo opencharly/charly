@@ -49,15 +49,14 @@ type projectFile struct {
 // project is one project of a load: the root, or an import at one rev. Files holds the root document
 // first, and Words what its documents write, once they are parsed.
 type project struct {
-	Key      string // `repo@rev`, or the directory it is read from
-	Dir      string
-	Head     projectHead
-	Files    []projectFile
-	Imports  map[string]*project // by namespace
-	Required map[string]*project // by the repository reference a `require:` writes (D-VAL-24)
-	Docs     []*parsedDocument
-	Words    []documentWords
-	kinds    kindTable // of its own document schema
+	Key     string // `repo@rev`, or the directory it is read from
+	Dir     string
+	Head    projectHead
+	Files   []projectFile
+	Imports map[string]*project // by namespace
+	Docs    []*parsedDocument
+	Words   []documentWords
+	kinds   kindTable // of its own document schema
 }
 
 // projectFetch answers the tree of a repository at a tag or a rev, and the key it is one project under.
@@ -80,21 +79,20 @@ type projectReader struct {
 }
 
 // readProjects reads the project in dir and every project its imports reach (the stage Read).
-func readProjects(dir string, fetch projectFetch) (*project, *projectReader, error) {
+func readProjects(dir string, fetch projectFetch) (*project, error) {
 	reader := &projectReader{fetch: fetch, known: map[string]*project{}}
 	root, err := realDir(dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	p, err := reader.read(root, root, false)
-	return p, reader, err
+	return reader.read(root, root, false)
 }
 
 func (r *projectReader) read(dir, key string, fetched bool) (*project, error) {
 	if p, ok := r.known[key]; ok {
 		return p, nil
 	}
-	p := &project{Key: key, Dir: dir, Imports: map[string]*project{}, Required: map[string]*project{}}
+	p := &project{Key: key, Dir: dir, Imports: map[string]*project{}}
 	r.known[key] = p
 	if err := p.readFiles(os.DirFS(dir)); err != nil {
 		return nil, fmt.Errorf("%s: %w", key, err)

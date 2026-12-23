@@ -20,17 +20,7 @@ func linked(t *testing.T, root, lib string) (*projectLink, *project, error) {
 func linkedWith(t *testing.T, root, lib string, local *yaml.Node) (*projectLink, *project, error) {
 	t.Helper()
 	dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + root, "lib/charly.yml": lib})
-	r, err := parsedFrom(dir, func(repo, at string) (string, string, error) {
-		trees := map[string]map[string]string{
-			"github.com/example/kit":  {"charly.yml": "discover: [candy]\n", "candy/kit/charly.yml": "kit: {description: d, require: ['@github.com/example/more:v1']}\n"},
-			"github.com/example/more": {"charly.yml": "more: {description: d}\nmore-box: {description: d, from: src}\nsrc: {source: {url: 'https://example.com/x'}}\n"},
-			"github.com/example/two":  {"charly.yml": "one: {description: d}\ntwo: {description: d}\n"},
-		}
-		if trees[repo] == nil {
-			return "", "", fmt.Errorf("%s has no tag %q", repo, at)
-		}
-		return writeTree(t, trees[repo]), pluginKey(repo, "v1"), nil
-	})
+	r, err := parsedFrom(dir, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -45,7 +35,7 @@ func parsedFrom(dir string, fetch projectFetch) (*projectRegistry, error) {
 	if err != nil {
 		return nil, err
 	}
-	return r.parsed()
+	return r, r.parse()
 }
 
 // TestLinkConnectsEveryReference: a reference is found in a field, a list, a step and the keys of a
@@ -111,46 +101,19 @@ tool:
 func TestLinkRefusesAReferenceThatFails(t *testing.T) {
 	const lib = "base: {source: {url: 'https://example.com/x'}}\n"
 	for want, root := range map[string]string{
-		`charly.yml:2: a: "b" names no node: `:                                         "a: {description: d, from: b}\n",
-		`charly.yml:2: a: "base" names no node: `:                                      "a: {description: d, from: base}\n",
-		`charly.yml:2: a: "lib.bas" names no node: `:                                   "a: {description: d, from: lib.bas}\n",
-		`charly.yml:2: a: "lib" is a namespace and names no node of it`:                "a: {description: d, from: lib}\n",
-		`charly.yml:2: a: "b" is a candy, and this field names a source, box, pod, vm`: "a: {description: d, from: b}\nb: {description: d}\n",
-		`charly.yml:2: a: "b" is a box, and this field names a candy`:                  "a: {description: d, require: [b]}\nb: {description: d, from: lib.base}\n",
-		`charly.yml:2: a: "b" is a candy, and this field names a harness`:              "a: {description: d, need: {harness: {b: {}}}}\nb: {description: d}\n",
-		`charly.yml:2: "lib" is a namespace of `:                                       "lib: {description: d}\n",
-		`the references form a circle: a (`:                                            "a: {description: d, require: [b]}\nb: {description: d, require: [a]}\n",
-		`charly.yml:3) -> a (`:                                                         "a: {description: d, require: [b]}\nb: {description: d, require: [a]}\n",
+		`charly.yml:2: a: "b" names no node: `:                                                    "a: {description: d, from: b}\n",
+		`charly.yml:2: a: "base" names no node: `:                                                 "a: {description: d, from: base}\n",
+		`charly.yml:2: a: "lib.bas" names no node: `:                                              "a: {description: d, from: lib.bas}\n",
+		`charly.yml:2: a: "lib" is a namespace and names no node of it`:                           "a: {description: d, from: lib}\n",
+		`charly.yml:2: a: "b" is a candy, and this field names a source, box, pod, vm`:            "a: {description: d, from: b}\nb: {description: d}\n",
+		`charly.yml:2: a: "b" is a box, and this field names a candy`:                             "a: {description: d, require: [b]}\nb: {description: d, from: lib.base}\n",
+		`charly.yml:2: a: "b" is a candy, and this field names a harness`:                         "a: {description: d, need: {harness: {b: {}}}}\nb: {description: d}\n",
+		`charly.yml:2: "lib" is a namespace of `:                                                  "lib: {description: d}\n",
+		`the references form a circle: a (`:                                                       "a: {description: d, require: [b]}\nb: {description: d, require: [a]}\n",
+		"charly.yml:2: a: \"@github.com/o/kit:v1\" is a repository, and a reference names a node": "a: {description: d, require: ['@github.com/o/kit:v1']}\n",
+		`charly.yml:3) -> a (`:                                                                    "a: {description: d, require: [b]}\nb: {description: d, require: [a]}\n",
 	} {
 		if _, _, err := linked(t, root, lib); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("want %q, got %v", want, err)
-		}
-	}
-}
-
-// TestARequiredRepositoryIsItsCandy: a `require:` names a repository by its reference and means the one
-// candy it holds (D-VAL-24). The repository is a project of the load, once, whatever tags name it.
-func TestARequiredRepositoryIsItsCandy(t *testing.T) {
-	l, p, err := linked(t, "a: {description: d, require: [b, '@github.com/example/kit:v1', '@github.com/example/kit:latest']}\nb: {description: d}\n", "x: {description: d}\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, n := range l.Order {
-		for _, ref := range n.Refs {
-			got = append(got, n.Identity+" -> "+ref.To.Project.Key+" "+ref.To.Identity)
-		}
-	}
-	slices.Sort(got)
-	want := []string{"a -> " + p.Key + " b", "a -> github.com/example/kit@v1 kit", "a -> github.com/example/kit@v1 kit", "kit -> github.com/example/more@v1 more", "more-box -> github.com/example/more@v1 src"}
-	if !slices.Equal(got, want) {
-		t.Errorf("got  %q\nwant %q", got, want)
-	}
-	for want, root := range map[string]string{
-		`charly.yml:2: a: "@github.com/example/two:v1" names a repository of 2 candies, not one (one, two)`: "a: {description: d, require: ['@github.com/example/two:v1']}\n",
-		`charly.yml:2: a: github.com/example/none has no tag "v1"`:                                          "a: {description: d, require: ['@github.com/example/none:v1']}\n",
-	} {
-		if _, _, err := linked(t, root, "x: {description: d}\n"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want %q, got %v", want, err)
 		}
 	}
