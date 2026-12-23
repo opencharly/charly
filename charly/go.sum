@@ -56,12 +56,8 @@ github.com/opencharly/plugin-skill v0.0.0-20261223011722-aea16d14ef72 h1:E9InA8H
 github.com/opencharly/plugin-skill v0.0.0-20261223011722-aea16d14ef72/go.mod h1:qXMaF3Aoj+sGn6DWB/JTpelyyr13n6Z15Ex8QNbM/pA=
 github.com/opencharly/plugin-source v0.0.0-20261223015325-b62a83c91261 h1:13Z6E6Q8iP1Vrm4zfP1mSuKkjJ1QpBKQrGepzfRV27w=
 github.com/opencharly/plugin-source v0.0.0-20261223015325-b62a83c91261/go.mod h1:S7pRNeSPnfzcGHah7Cjcm4DqI/42vHQZVq5KzPzcP+o=
-github.com/opencharly/sdk v0.2026357.156 h1:79AmFwruMB+htRtOO/fYcXS68t+Z9w10YbS7kJyK+1E=
-github.com/opencharly/sdk v0.2026357.156/go.mod h1:NDXKQR2ebz84TQVg1g2O1AO9p3wgjE+VBluSEIjp9tU=
 github.com/opencharly/sdk v0.2026357.242 h1:/JC1jQ5u1CJPBKakNQJpjJri8cc+qEYVSgkMdnQokn8=
 github.com/opencharly/sdk v0.2026357.242/go.mod h1:aswicPe1sK8RgyhMF3Q8wNJNUGH3Z5ve9pwL7ImuY/c=
-github.com/opencharly/spec v0.2026357.105 h1:KZ88oEMGi7jnCbOaqfx1rm9O0WPfXZhQk75aoXiSFt4=
-github.com/opencharly/spec v0.2026357.105/go.mod h1:ylg/mla9EKTJ9yCD+Acgoab7o84o7f8XJiQQFwOG0e0=
 github.com/opencharly/spec v0.2026357.157 h1:LZgOXXRrrNNL20qyLuMMiBinm5MU66h7U+sbjzCbOJ0=
 github.com/opencharly/spec v0.2026357.157/go.mod h1:ylg/mla9EKTJ9yCD+Acgoab7o84o7f8XJiQQFwOG0e0=
 github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 h1:c50vdnxjrjIROnn9BNSSyW0Ip/yb7QTOSB9DCCtfP4s=

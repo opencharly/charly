@@ -40,6 +40,14 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
+	// The tests ask Go about this module. In the workspace the same question, `go list -m all`, writes a
+	// go.work.sum, which the repository does not have.
+	if err := os.Setenv("GOWORK", "off"); err != nil {
+		_ = os.RemoveAll(configHomeDir)
+		fmt.Fprintf(os.Stderr, "TestMain: set GOWORK: %v\n", err)
+		os.Exit(1)
+	}
+
 	// os.Exit runs no deferred calls, so the temp-dir cleanup must happen BEFORE it,
 	// around the captured m.Run() code — not via defer.
 	code := m.Run()

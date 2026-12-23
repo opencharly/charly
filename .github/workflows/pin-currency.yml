@@ -45,7 +45,7 @@ concurrency:
 
 jobs:
   pin-currency:
-    runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event.pull_request.head.repo.fork == true) && 'ubuntu-latest' || (vars.CI_RUNNER_LABEL || 'ubuntu-latest') }}
     steps:
       - uses: actions/checkout@v5
         with:

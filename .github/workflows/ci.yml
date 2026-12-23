@@ -29,8 +29,9 @@ jobs:
     # `direct` as the fallback. go.sum and the checksum database verify every module's content.
     env:
       GOPROXY: https://goproxy.io,direct
-    # The org's self-hosted fleet runs this; a GitHub-hosted runner is what an unset variable gives.
-    runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
+    # The org's self-hosted fleet runs this; a GitHub-hosted runner is what an unset variable gives, and what the
+    # code of a fork gets, because the fleet's machines are kept and shared.
+    runs-on: ${{ (github.event.pull_request.head.repo.fork == true) && 'ubuntu-latest' || (vars.CI_RUNNER_LABEL || 'ubuntu-latest') }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -48,10 +49,10 @@ jobs:
 
       - name: Test
         env:
-          TMPDIR: /tmp/charly-ci
-          GOTMPDIR: /tmp/charly-ci
+          TMPDIR: ${{ runner.temp }}/t
+          GOTMPDIR: ${{ runner.temp }}/t
         run: |
-          mkdir -p /tmp/charly-ci
+          mkdir -p "$TMPDIR"
           # A CI runner takes about three times as long as a fast host, which exceeds go test's
           # default of ten minutes. A hang still fails the job, by name, inside the job limit.
           go test -timeout 20m ./charly/...
