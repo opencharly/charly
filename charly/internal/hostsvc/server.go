@@ -87,7 +87,7 @@ type Server struct {
 	// OnSecret answers the `secret` store of `get` (D-SEC-1); a nil callback answers it `unavailable`.
 	OnSecret func(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error)
 	// Relay forwards a row the host does not serve itself to the key's owner (relay.go); core
-	// implements it over its registry and the D-ROLE-7 permission checks.
+	// implements it over its registry and its permission checks.
 	Relay Relay
 	// OnProject, OnClosure, OnLease, OnStep, OnReport and OnAudit answer the six host rows core owns
 	// (D-PROTO-12) — never relayed. Each receives the row's payload JSON and the call header JSON;

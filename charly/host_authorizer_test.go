@@ -9,7 +9,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestAuthorizeHostRow pins D-ROLE-7's closed permission list: host rows are never relayed, an
+// TestAuthorizeHostRow: host rows are never relayed, an
 // api key needs the caller's need:/use: listing, a kind method needs a node in the call's project,
 // and everything else (a direct verb check) is denied.
 func TestAuthorizeHostRow(t *testing.T) {
@@ -39,7 +39,7 @@ func TestAuthorizeHostRow(t *testing.T) {
 
 	verbHdr := []byte(`{"call_id":"c-verb","key":"verb:kube","project":"proj"}`)
 	if _, err := authorizeHostRow("plugin-check", "check", "verb:kube", verbHdr, nodePayload); err == nil {
-		t.Fatal("a direct verb check from a plugin must be denied (D-ROLE-7)")
+		t.Fatal("a direct verb check from a plugin must be denied")
 	}
 	if _, err := authorizeHostRow("plugin-check", "get", "host:core", []byte(`{"call_id":"c-host","key":"host:core","project":"proj"}`), nil); err == nil {
 		t.Fatal("a host row must be answered by the host service, never relayed")

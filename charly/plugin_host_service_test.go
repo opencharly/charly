@@ -39,7 +39,7 @@ func (c *relayFakeClient) Resolve(ctx context.Context, in *pb.ResolveInput, _ ..
 	return &pb.ResolveOutput{Resolve: raw}, nil
 }
 
-// TestRelayHostRowAuthorizesAndForwards pins core's host relay end to end: the D-ROLE-7 authorizer
+// TestRelayHostRowAuthorizesAndForwards pins core's host relay end to end: the authorizer
 // runs on the caller's request, a permitted kind method of a node in the call's project is sent to
 // the key's owner as a call of its own, for which the owner may ask core in turn, and a denied request never reaches the owner.
 func TestRelayHostRowAuthorizesAndForwards(t *testing.T) {
@@ -62,7 +62,7 @@ func TestRelayHostRowAuthorizesAndForwards(t *testing.T) {
 	})
 
 	if _, err := relayHostRow(ctx, "resolve", "kind:candy", payload, header); err == nil || !strings.Contains(err.Error(), "denied") {
-		t.Fatalf("denied request: err = %v, want a D-ROLE-7 denial", err)
+		t.Fatalf("denied request: err = %v, want denied", err)
 	}
 	if fc.gotHeader != nil {
 		t.Fatal("a denied request reached the owner")

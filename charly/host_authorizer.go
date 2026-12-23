@@ -12,11 +12,10 @@ import (
 	"github.com/opencharly/spec/statestore"
 )
 
-// host_authorizer.go — D-ROLE-7's closed permission list for a request a plugin sends to its host
-// service: core permits a request by its key's role — a `host` row of the caller-request table (answered by the
-// host service itself, never relayed), an `api` key the caller's plugin candy lists under `need:`
-// or `use:` (D-CAP-5), or a `kind` method of a node in the call's project; every other request is
-// answered `denied`.
+// host_authorizer.go — whether core relays a request that a plugin sends to its host service. It goes by the
+// role of the key: a `host` row is answered by the host service and never relayed; an `api` key has to be
+// listed by the caller's plugin candy under `need:` or `use:` (D-CAP-5); a kind method has to name a node of
+// the call's project. Every other request is answered `denied`.
 //
 // The caller is derived by core (D-PROTO-12): the per-plugin host socket (out-of-process) or the
 // in-proc call sets the caller on ctx before the relay runs — never from anything the plugin
@@ -35,7 +34,7 @@ func hostCallerFrom(ctx context.Context) string {
 	return c
 }
 
-// hostAuthMu guards the process-wide records D-ROLE-7 reads: the api words each loaded plugin
+// hostAuthMu guards the process-wide records these checks read: the api words each loaded plugin
 // candy lists under need:/use:, and the node identities of each loaded project (keyed by the
 // project digest carried in call headers).
 var (
@@ -172,15 +171,15 @@ func hostCallScope(caller string, ctx context.Context, headerJSON []byte) *state
 	}
 }
 
-// hostNodeInCallProject reports whether node is in the call's project (D-ROLE-7). The lookup is populated by recordProjectNodes when a project is
-// loaded.
+// hostNodeInCallProject reports whether node is in the call's project. The lookup is populated by
+// recordProjectNodes when a project is loaded.
 func hostNodeInCallProject(project, node string) bool {
 	hostAuthMu.RLock()
 	defer hostAuthMu.RUnlock()
 	return hostProjectNodes[project][node]
 }
 
-// authorizeHostRow applies D-ROLE-7 to a request of a plugin for a row of key, and gives the call it is made for.
+// authorizeHostRow judges a request of a plugin for a row of key, and gives the call it is made for.
 func authorizeHostRow(caller, row, key string, headerJSON, payload []byte) (hostCoreCall, error) {
 	role, word, ok := strings.Cut(key, ":")
 	if !ok || word == "" || strings.Contains(word, ":") {
