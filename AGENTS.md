@@ -68,10 +68,10 @@ is a no-op; any generation exception requires RCA and a live schema spike. *Deta
 - Build the CalVer-stamped, worktree-local binary with `scripts/bootstrap-charly.sh`, invoke
   it through that worktree's `bin/`, confirm `bin/charly version` and dependency/gitlink
   consistency, and never install it as a shared binary.
-- The core gate is `go test ./...` and `go vet ./...` from `charly/`, then the C10 build
-  above. `charly/` is the module, so run Go there.
-- Runtime OS dependencies belong in the charly candy's `packaging:` section
-  (`packaging/charly.yml`). Repository maintenance is the `kind: task` surface in
+- The core gate is what *Before every push* of `/charly-internals:go` lists. `charly/` is the module, so
+  run Go there.
+- What `charly` itself needs from the operating system belongs in the `packaging:` section of
+  `packaging/charly.yml`. Repository maintenance is the `kind: task` surface in
   `charly.yml`, run via `charly task <name>`.
 - A workflow that runs `go` on the fleet declares the fleet's `GOPROXY`. The fleet's egress
   cannot reach `proxy.golang.org`, so a host with a cold module cache fails the build with

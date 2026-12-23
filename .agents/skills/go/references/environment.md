@@ -28,8 +28,8 @@ export TMPDIR=/var/tmp/gab GOTMPDIR=/var/tmp/gab
 - **A test that binds a unix socket holds a short base of its own**, because `t.TempDir()`
   includes the test's own name: a socket under it can exceed the 107-byte `sun_path` limit even
   with a short `TMPDIR` and `GOTMPDIR`. The test creates a short temporary base
-  (`os.MkdirTemp("/tmp", ...)`, removed by `t.Cleanup`) and sets `TMPDIR` to it. A socket
-  takes no space there. Skipping on the condition hides the behaviour the test proves.
+  (`os.MkdirTemp("/tmp", ...)`, removed by `t.Cleanup`) and binds its socket there. A socket
+  takes no space there, and a test whose subject is the protocol needs none: `bufconn` is a listener in memory. Skipping on the condition hides the behaviour the test proves.
 
 ## How each failure presents
 
@@ -58,9 +58,3 @@ A worktree build stamps a version no release tag names, and a nested `charly` in
 `github.com/opencharly/charly` at that version. The bed delivers the committed checkout into the guest
 and sets `CHARLY_REPO_OVERRIDE=github.com/opencharly/charly=<that checkout>` there (D-REF-9; `check-local-vm`, step
 `guest-project-delivered`).
-
-## A form the change itself teaches is authored after the release
-
-The `config` part of the required check runs `charly box validate` with the latest released `charly`,
-not the pull request's build. An authored form that a change's own loader adds is written into
-`charly.yml` by a second pull request, after the release the first one makes.

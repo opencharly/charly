@@ -22,15 +22,19 @@ change to DESIGN, never another way to the same thing.
 
 ## Answer with an error
 
+**A verb and a command need little of this.** `sdk.CheckRow` answers a malformed input and an access core refused;
+what `RunVerb` returns is only what it observed. An error of a command is printed for the person who typed it, so
+the same care for its text applies. The rest is for every other role.
+
 **When:** a method cannot do what it was asked. **Do:** return an `#Error` from it, and no reply (D-PROTO-7): one
-code of the contract, a message that is safe to show and, whatever the code, the node when the call is about one.
+code of the contract, a message that is safe to show and, when the call is about a node, that node in `Identity`.
 
 | What happened | `code` |
 |---|---|
 | the request is malformed | `invalid` |
 | the object it names does not exist | `not_found` |
 | something the plugin needs cannot be reached, and your own code found that out | `unavailable` |
-| core answered a request of yours with an error | the code core gave |
+| core answered a request of yours, a call of `sdk.Executor`, with an error | the code core gave |
 | anything else | `internal` |
 
 The package `github.com/opencharly/spec/callerror` ends the call with the gRPC status of the code, and the status
@@ -62,9 +66,6 @@ return nil, &callerror.Error{Said: spec.Error{Code: "unavailable", Message: "the
   or its own time limit ran out.
 - **The message holds no path, no address and no text of another program.** Write the sentence yourself, and write the
   cause to the plugin's log, its standard error (D-PROTO-2).
-- **A verb and a command need none of this.** `sdk.CheckRow` answers a malformed input and an access core refused;
-  what `RunVerb` returns is only what it observed. An error of a command is printed for the person who typed it, so
-  the same care for its text applies.
 
 **Done when:** a test calls the generated client against the generated server, once per row of the table that the
 method can reach. It reads the `#Error` with `callerror.Received(err, nil)` and `errors.As` into a

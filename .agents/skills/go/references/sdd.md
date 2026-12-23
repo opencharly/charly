@@ -9,7 +9,7 @@ page says what generates what, and what the generator can express. To change a s
 | Written by hand | Generator | Generated |
 |---|---|---|
 | `schema/*.cue` of `opencharly/spec` | `charly task cue-gen` there, which runs its `./schemagen` | `spec/cue_types_gen.go` and `spec/vocab_gen.go` there |
-| `schema/*.cue` of a plugin | its test, run with `-update` (`/charly-internals:plugin`, `references/schema.md`) | the plugin's `params/cue_types_gen.go` |
+| `schema/*.cue` of a plugin | `go test -run TestTheGoTypeIsGeneratedFromTheSchema . -update` there (`/charly-internals:plugin`, `references/schema.md`) | the plugin's `params/cue_types_gen.go` |
 | `protocol/schema/*.cue` of `opencharly/spec` | `charly task wire-gen` there | `proto/plugin.proto`, `proto/plugin.pb.go`, `proto/plugin_grpc.pb.go` there |
 | `compiled_plugins:` in `charly/charly.yml` | `scripts/bootstrap-charly.sh` here | `charly/plugins_generated.go`, `charly/builtin/` and `go.work` here |
 
@@ -34,6 +34,7 @@ that serve its words (`loader.md`), and a message by its definition in the metho
 | `bool @go(On,optional=nillable)` | `*bool`, so that unset differs from `false` |
 | a field with `@go(,type=time.Duration)` | that Go type |
 | `{a!: …} \| {b!: …}` | `map[string]any`: the fields are lost |
+| `{a?: …, b?: …} & ({a?: _\|_} \| {b?: _\|_})` | an empty struct: the fields are lost |
 | `{known?: …, ...}` or `{known?: …, [string]: _}` | `map[string]any`: the fields are lost |
 | a definition with `@go(NewName)` | the type `NewName`, but a field that refers to it keeps the old name |
 

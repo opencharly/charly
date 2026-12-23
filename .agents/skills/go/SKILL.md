@@ -16,8 +16,8 @@ before the first build or test run of the binary under change.
 1. **Build the worktree-local, CalVer-stamped binary** with `scripts/bootstrap-charly.sh` and
    invoke it through that worktree's `bin/`. An installed binary is not the source under test (C10, this
    repo's `AGENTS.md`).
-2. **Confirm the binary is the source**: `./bin/charly version` prints the version the build named in its last
-   line. Syncing source does not rebuild anything, and an old version means the fix under test is not under
+2. **Confirm the binary is the source**: `./bin/charly version` prints the version that the last
+   line of `bootstrap-charly.sh` names. Syncing source does not rebuild anything, and an old version means the fix under test is not under
    test (C10).
 3. **Run Go inside `charly/`**, which is the module. While you work, `go test ./...` and `go vet ./...`; before a push,
    the whole list of *Before every push*.
@@ -57,13 +57,14 @@ Each worktree builds its own `bin/charly`, and nothing is installed on the host 
 
 #### Before every push
 
-Run what the job `go` of `.github/workflows/ci.yml` runs. Its steps hold the exact commands: the tests, the tests
-that start and call plugins again with `-race`, `gofmt` and `golangci-lint`. Then, on the built binary:
+Run what the job `go` of `.github/workflows/ci.yml` runs. Its steps hold the exact commands: all tests, then
+`-race` for the tests that start and call plugins, `gofmt` and `golangci-lint`. Then, on the built binary:
 
 ```sh
 cd charly && go vet ./... && go mod tidy -diff && cd ..
 bash scripts/check-generated-clean.sh       # a build changes no committed generated file
 bash scripts/check-release.sh bin/charly    # the binary alone accepts a right project and refuses broken ones
+node <the umbrella>/scripts/check-pins.mjs  # every pin here is at its newest release (AGENTS.md)
 ```
 
 A pull request with a red `go` job is not merged, so a failure is found here or it costs a review round.

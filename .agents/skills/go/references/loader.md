@@ -38,7 +38,7 @@ Code that needs a word's plugin takes a `servingPlugin` from one of these. It ne
 
 ## Adding to the loader
 
-1. **A new shape or rule is not code here.** A shape is CUE in the module that owns it, and a rule about one
+1. **A new shape, or a rule about one kind, is not code here.** A shape is CUE in the module that owns it, and a rule about one
    kind is that kind's `validate` (D-ROLE-8). The parser and the judge read the composed schema, so they
    need no change for either.
 2. **Nothing here names a kind or a verb.** A row is found by the tag its author wrote (D-LOAD-5) in the

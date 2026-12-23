@@ -37,5 +37,5 @@ Clone with `--recurse-submodules`, or run `git submodule update --init` after a 
 common layers for cache reuse across many downstream images. They are aggressively
 podman-cached: updating `bin/charly` invalidates the COPY step inside the intermediate, but an
 existing local tag can be reused without re-running the build chain. The ONE action that forces
-fresh binary propagation after a rebuild is the entry file's error-table row; this file carries
-only the mechanism.
+a fresh binary into them is in the table *When it goes wrong* of `SKILL.md`. `podman images` lists them, and the
+`FROM` line of `.build/<box>/Containerfile` names the one a box starts from.

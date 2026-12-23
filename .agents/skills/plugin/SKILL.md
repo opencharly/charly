@@ -65,7 +65,7 @@ such as `verb:port`. A **row** is one method of DESIGN's method table, which cor
 
    In another project, declare the plugin as step 7 shows, and put your tree in its place for that one command
    (D-REF-9). The tag is not looked up then, so a plugin without a release takes any, such as `latest`. Without
-   the variable that entry fails until there is a release. The path is absolute, uncommitted changes count, and several
+   the variable every plugin's command in that project fails on the entry until there is a release. The path is absolute, uncommitted changes count, and several
    pairs are joined by a comma:
 
    ```sh
