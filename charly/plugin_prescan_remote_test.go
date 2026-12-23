@@ -51,9 +51,9 @@ func TestPrescanRemoteLegRunsWithoutDiscoverBlock(t *testing.T) {
 
 	orig := resolveRemotePluginRepo
 	t.Cleanup(func() { resolveRemotePluginRepo = orig })
-	resolved := false
+	resolved := ""
 	resolveRemotePluginRepo = func(repoPath, _ string) (string, error) {
-		resolved = true
+		resolved = repoPath
 		return repo, nil
 	}
 
@@ -68,8 +68,9 @@ func TestPrescanRemoteLegRunsWithoutDiscoverBlock(t *testing.T) {
 `)
 	prescanDeclaredPluginWords(root, t.TempDir())
 
-	if !resolved {
-		t.Fatal("the remote leg never ran: a root manifest with no discover: block skipped it")
+	// The plugin is read at the release the reference names, never at its default branch.
+	if want := "github.com/opencharly/plugin-prescanremote:v2026.242.1"; resolved != want {
+		t.Fatalf("the remote leg asked for %q, want %q", resolved, want)
 	}
 	if got := pluginPrimaries[word]; got != "method" {
 		t.Fatalf("primary for %q = %q, want %q — the remote candy's plugin.primary: never reached the parse", word, got, "method")

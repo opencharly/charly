@@ -671,7 +671,7 @@ var resolveImportedProject = func(name, ref, baseDir string) (string, error) {
 // (github.com/opencharly/layer-<name>), a plugin candy ref carries the /candy/<name> subpath
 // (github.com/opencharly/plugin-<name>/candy/plugin-<name>) because the plugin manifest lives
 // at candy/<name>/charly.yml inside the repo, not the repo root.
-var remotePrescanRefRe = regexp.MustCompile(`@github\.com/opencharly/([a-zA-Z0-9._/-]+):v[0-9]+\.[0-9]+\.[0-9]+`)
+var remotePrescanRefRe = regexp.MustCompile(`@github\.com/opencharly/([a-zA-Z0-9._/-]+):(v[0-9]+\.[0-9]+\.[0-9]+)`)
 
 // prescanRemotePluginManifests is the REMOTE-REF-AWARE leg of the parse-time prescan (the
 // candy de-submodule cutover, Phase 4): after the in-repo candy/ dirs are deleted, the plugin
@@ -751,7 +751,7 @@ func prescanRemotePluginManifests(rootData []byte, baseDir string) {
 			continue
 		}
 		seen[repoPath] = true
-		cachePath, err := resolveRemotePluginRepo(repoPath, baseDir)
+		cachePath, err := resolveRemotePluginRepo(repoPath+":"+m[2], baseDir)
 		if err != nil {
 			continue
 		}

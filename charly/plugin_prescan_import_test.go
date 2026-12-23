@@ -54,7 +54,7 @@ func TestPrescan_ImportedProjectManifestIsPrescanned(t *testing.T) {
 	// The imported manifest's plugin ref must reach the remote leg. Without the import leg it
 	// never does: the root file names no plugin at all.
 	for _, got := range seen {
-		if got == "github.com/opencharly/plugin-imported" {
+		if got == "github.com/opencharly/plugin-imported:v2026.100.1200" {
 			return
 		}
 	}
