@@ -8,6 +8,7 @@
 package hostsvc
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -100,12 +101,6 @@ type Server struct {
 	OnAudit   func(ctx context.Context, payload, headerJSON []byte) error
 }
 
-type execInput struct {
-	Identity string   `json:"identity"`
-	Command  []string `json:"command"`
-	RunAs    string   `json:"run_as"`
-}
-
 type streamArm struct {
 	Chunk *struct {
 		Stream string `json:"stream"`
@@ -138,10 +133,10 @@ func exitFrame(code int) (*pb.TerminalFrame, error) {
 // execScript is the shell line that runs command with each argument as it is. A venue may send the line
 // to a far shell on its standard input, so a script in it stays one argument: a command of that script
 // then reads an empty standard input, not the lines after it.
-func execScript(command []string) string {
+func execScript(command []spec.Text) string {
 	quoted := make([]string, len(command))
 	for i, arg := range command {
-		quoted[i] = shellquote.ShellQuote(arg)
+		quoted[i] = shellquote.ShellQuote(string(arg))
 	}
 	return strings.Join(quoted, " ")
 }
@@ -160,16 +155,20 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 	if err != nil {
 		return err
 	}
-	var in execInput
-	if err := json.Unmarshal(first.GetInputJson(), &in); err != nil {
+	// Only the fields are held to the definition. It refuses an empty text too, and an existing plugin sends one:
+	// as `run_as`, for the deployment's user, and as an argument, which a command may have (D-PLUG-9).
+	var in spec.ExecInput
+	request := json.NewDecoder(bytes.NewReader(first.GetInputJson()))
+	request.DisallowUnknownFields()
+	if err := request.Decode(&in); err != nil {
 		return callerror.Errorf("invalid", "exec: %s", err)
 	}
 	if s.Venues == nil {
 		return callerror.Errorf("unavailable", "the host serves no venue")
 	}
 	ctx := stream.Context()
-	ex, err := s.Venues.Resolve(in.Identity, func(owner string) bool {
-		return s.ExecAllowed != nil && s.ExecAllowed(ctx, in.Identity, owner, first.GetHeaderJson())
+	ex, err := s.Venues.Resolve(string(in.Identity), func(owner string) bool {
+		return s.ExecAllowed != nil && s.ExecAllowed(ctx, string(in.Identity), owner, first.GetHeaderJson())
 	})
 	if err != nil {
 		return err
@@ -201,7 +200,7 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 		}
 	}()
 
-	stdout, stderr, exit, err := specexec.RunCaptureAs(ctx, ex, script, spec.Name(in.RunAs))
+	stdout, stderr, exit, err := specexec.RunCaptureAs(ctx, ex, script, in.Run_as)
 	if err != nil && exit == 0 {
 		exit = 1
 	}
@@ -240,6 +239,9 @@ func (s *Server) scope(ctx context.Context, headerJSON []byte) *statestore.Scope
 
 // Get answers the `get` row (D-PROTO-13): one store entry by its key, in the caller's scope.
 func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error) {
+	if err := CheckInput("get", in.GetGet()); err != nil {
+		return nil, err
+	}
 	var key spec.StoreKeyWire
 	if json.Unmarshal(in.GetGet(), &key) == nil && key.Secret != "" {
 		return s.getSecret(ctx, key.Secret, in.GetHeaderJson())
@@ -264,6 +266,9 @@ func (s *Server) getSecret(ctx context.Context, name spec.Name, headerJSON []byt
 
 // Put answers the `put` row: one store write, in the caller's scope.
 func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error) {
+	if err := CheckInput("put", in.GetPut()); err != nil {
+		return nil, err
+	}
 	if s.Store == nil {
 		return nil, callerror.Errorf("unavailable", "host has no state store")
 	}
@@ -272,6 +277,9 @@ func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error
 
 // Commit answers the `commit` row: the transaction `put` cannot express, in the caller's scope.
 func (s *Server) Commit(ctx context.Context, in *pb.CommitInput) (*pb.CommitOutput, error) {
+	if err := CheckInput("commit", in.GetCommit()); err != nil {
+		return nil, err
+	}
 	if s.Store == nil {
 		return nil, callerror.Errorf("unavailable", "host has no state store")
 	}

@@ -175,76 +175,69 @@ func (s *Server) Call(ctx context.Context, in *pb.CallInput) (*pb.CallOutput, er
 	return &pb.CallOutput{Call: out}, nil
 }
 
-// Project answers the `project` host row (D-PROTO-12): the resolved value of a node.
-func (s *Server) Project(ctx context.Context, in *pb.ProjectInput) (*pb.ProjectOutput, error) {
-	if s.OnProject == nil {
-		return nil, callerror.Errorf("unavailable", "the host does not serve the project row")
+// hostRow answers a row core serves itself. serve gets the row's payload and the call header.
+type hostRow func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)
+
+// done is a row that answers nothing but that it is done.
+func done(serve func(ctx context.Context, payload, headerJSON []byte) error) hostRow {
+	if serve == nil {
+		return nil
 	}
-	out, err := s.OnProject(ctx, in.GetProject(), in.GetHeaderJson())
+	return func(ctx context.Context, payload, headerJSON []byte) ([]byte, error) {
+		return []byte(`{}`), serve(ctx, payload, headerJSON)
+	}
+}
+
+func (serve hostRow) answer(ctx context.Context, row string, payload, headerJSON []byte) ([]byte, error) {
+	if serve == nil {
+		return nil, callerror.Errorf("unavailable", "the host does not serve the %s row", row)
+	}
+	if err := CheckInput(row, payload); err != nil {
+		return nil, err
+	}
+	out, err := serve(ctx, payload, headerJSON)
 	if err != nil {
 		return nil, callerror.Answer(err)
 	}
-	return &pb.ProjectOutput{Project: out}, nil
+	return out, nil
+}
+
+// Project answers the `project` host row (D-PROTO-12): the resolved value of a node.
+func (s *Server) Project(ctx context.Context, in *pb.ProjectInput) (*pb.ProjectOutput, error) {
+	out, err := hostRow(s.OnProject).answer(ctx, "project", in.GetProject(), in.GetHeaderJson())
+	return &pb.ProjectOutput{Project: out}, err
 }
 
 // Closure answers the `closure` host row (D-PLUG-6): the plugin closure of the
 // call's project, as core resolved it.
 func (s *Server) Closure(ctx context.Context, in *pb.ClosureInput) (*pb.ClosureOutput, error) {
-	if s.OnClosure == nil {
-		return nil, callerror.Errorf("unavailable", "the host does not serve the closure row")
-	}
-	out, err := s.OnClosure(ctx, in.GetClosure(), in.GetHeaderJson())
-	if err != nil {
-		return nil, callerror.Answer(err)
-	}
-	return &pb.ClosureOutput{Closure: out}, nil
+	out, err := hostRow(s.OnClosure).answer(ctx, "closure", in.GetClosure(), in.GetHeaderJson())
+	return &pb.ClosureOutput{Closure: out}, err
 }
 
 // Lease answers the `lease` host row (D-HW-4): the lease records core holds,
 // recovered or ended by name.
 func (s *Server) Lease(ctx context.Context, in *pb.LeaseInput) (*pb.LeaseOutput, error) {
-	if s.OnLease == nil {
-		return nil, callerror.Errorf("unavailable", "the host does not serve the lease row")
-	}
-	out, err := s.OnLease(ctx, in.GetLease(), in.GetHeaderJson())
-	if err != nil {
-		return nil, callerror.Answer(err)
-	}
-	return &pb.LeaseOutput{Lease: out}, nil
+	out, err := hostRow(s.OnLease).answer(ctx, "lease", in.GetLease(), in.GetHeaderJson())
+	return &pb.LeaseOutput{Lease: out}, err
 }
 
 // Step answers the `step` host row (D-PROTO-15): runs authored steps against a node.
 func (s *Server) Step(ctx context.Context, in *pb.StepInput) (*pb.StepOutput, error) {
-	if s.OnStep == nil {
-		return nil, callerror.Errorf("unavailable", "the host does not serve the step row")
-	}
-	out, err := s.OnStep(ctx, in.GetStep(), in.GetHeaderJson())
-	if err != nil {
-		return nil, callerror.Answer(err)
-	}
-	return &pb.StepOutput{Step: out}, nil
+	out, err := hostRow(s.OnStep).answer(ctx, "step", in.GetStep(), in.GetHeaderJson())
+	return &pb.StepOutput{Step: out}, err
 }
 
 // Report answers the `report` host row (D-PROTO-12): events, progress and diagnostics.
 func (s *Server) Report(ctx context.Context, in *pb.ReportInput) (*pb.ReportOutput, error) {
-	if s.OnReport == nil {
-		return nil, callerror.Errorf("unavailable", "the host does not serve the report row")
-	}
-	if err := s.OnReport(ctx, in.GetReport(), in.GetHeaderJson()); err != nil {
-		return nil, callerror.Answer(err)
-	}
-	return &pb.ReportOutput{Report: []byte(`{}`)}, nil
+	out, err := done(s.OnReport).answer(ctx, "report", in.GetReport(), in.GetHeaderJson())
+	return &pb.ReportOutput{Report: out}, err
 }
 
 // Audit answers the `audit` host row (D-AUDIT): appends one audit record.
 func (s *Server) Audit(ctx context.Context, in *pb.AuditInput) (*pb.AuditOutput, error) {
-	if s.OnAudit == nil {
-		return nil, callerror.Errorf("unavailable", "the host does not serve the audit row")
-	}
-	if err := s.OnAudit(ctx, in.GetAudit(), in.GetHeaderJson()); err != nil {
-		return nil, callerror.Answer(err)
-	}
-	return &pb.AuditOutput{Audit: []byte(`{}`)}, nil
+	out, err := done(s.OnAudit).answer(ctx, "audit", in.GetAudit(), in.GetHeaderJson())
+	return &pb.AuditOutput{Audit: out}, err
 }
 
 var _ pb.CharlyServer = (*Server)(nil)

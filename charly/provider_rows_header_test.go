@@ -29,7 +29,7 @@ func (c *headerClient) Resolve(ctx context.Context, in *pb.ResolveInput, _ ...gr
 		return nil, err
 	}
 	_, c.answer = authorizeHostRow("plugin-web", "call", "api:build", in.GetHeaderJson(), nil)
-	return &pb.ResolveOutput{}, nil
+	return &pb.ResolveOutput{Resolve: []byte(`{"value":{},"digest":"` + aDigest + `"}`)}, nil
 }
 
 // resolving is a plugin that serves the resolve method of one key.
@@ -40,7 +40,7 @@ func resolving(client pb.CharlyClient, key spec.Key) provider {
 func sendResolve(t *testing.T, ctx context.Context) *headerClient {
 	t.Helper()
 	c := &headerClient{}
-	if _, err := callProvider(ctx, resolving(c, "kind:web"), opResolve, "web", []byte(`{}`)); err != nil {
+	if _, err := callProvider(ctx, resolving(c, "kind:web"), opResolve, "web", []byte(aNode)); err != nil {
 		t.Fatalf("callProvider: %v", err)
 	}
 	return c

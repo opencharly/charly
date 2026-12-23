@@ -23,6 +23,12 @@ import (
 
 const testModule = "github.com/acme/plugin-probe"
 
+// aNode is the request of a call about a node, and aDigest a digest.
+const (
+	aNode   = `{"identity":"web","body":{},"reference":{}}`
+	aDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+)
+
 // probePlugin is the plugin the test binary is when a test starts it as one, and the built-in one the tests
 // call in this process. Its first argument says how it behaves.
 type probePlugin struct {
@@ -83,7 +89,7 @@ func (p *probePlugin) Resolve(ctx context.Context, in *pb.ResolveInput) (*pb.Res
 	if err != nil {
 		host = status.Code(err).String()
 	}
-	value, err := json.Marshal(spec.ResolveOutput{Value: spec.Opaque{
+	value, err := json.Marshal(spec.ResolveOutput{Digest: aDigest, Value: spec.Opaque{
 		"env": os.Environ(), "directory": dir, "terminal": tty, "files": open, "host": host, "pid": os.Getpid(),
 	}})
 	return &pb.ResolveOutput{Resolve: value}, err
@@ -100,7 +106,7 @@ func startProbe(ctx context.Context, mode string, ready time.Duration) (*pluginI
 
 func probed(t *testing.T, instance *pluginInstance) map[string]any {
 	t.Helper()
-	reply, err := callProvider(t.Context(), provider{instance, "probe", "kind:probed"}, opResolve, "web", []byte(`{"identity":"web"}`))
+	reply, err := callProvider(t.Context(), provider{instance, "probe", "kind:probed"}, opResolve, "web", []byte(aNode))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +194,7 @@ func TestAPluginThatEndsDuringACallFailsThatCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer instance.stop()
-	_, err = callProvider(t.Context(), provider{instance, "acme/probe@v1", "kind:probed"}, opResolve, "web", []byte(`{}`))
+	_, err = callProvider(t.Context(), provider{instance, "acme/probe@v1", "kind:probed"}, opResolve, "web", []byte(aNode))
 	if status.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), "acme/probe@v1") {
 		t.Errorf("%v (%s)", err, status.Code(err))
 	}

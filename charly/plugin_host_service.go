@@ -149,11 +149,15 @@ func relayTarget(ctx context.Context, caller, key string, payload []byte) (provi
 	return providerIn(ctx, n.Plugin, ClassKind, n.Kind)
 }
 
-// callProviderRow sends one row to the plugin that serves its key, with the header as it is.
+// callProviderRow sends one row to the plugin that serves its key, with the header as it is. The request and the
+// answer are what the method table says, whoever wrote them (D-PROTO-6).
 func callProviderRow(ctx context.Context, prov provider, row string, payload, headerJSON []byte) ([]byte, error) {
 	what := row + " " + string(prov.key) + " of plugin " + prov.plugin
 	if !prov.serves(row) {
 		return nil, fmt.Errorf("%s: the plugin serves no such method", what)
+	}
+	if err := hostsvc.CheckInput(row, payload); err != nil {
+		return nil, fmt.Errorf("%s: its request: %w", what, err)
 	}
 	var node struct {
 		Identity spec.Ref `json:"identity"`
@@ -163,7 +167,13 @@ func callProviderRow(ctx context.Context, prov provider, row string, payload, he
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
-	return []byte(raw), nil
+	if row == opRun { // its answer is the exit status, which runTerminalRow has read from the stream
+		return nil, nil
+	}
+	if err := hostsvc.CheckOutput(row, raw); err != nil {
+		return nil, fmt.Errorf("%s: its answer: %w", what, err)
+	}
+	return raw, nil
 }
 
 // activeCharlyBinary returns the path of the running charly executable (regular file, absolute).

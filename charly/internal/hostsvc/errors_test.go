@@ -19,6 +19,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
+// anEvent is an audit record.
+const anEvent = `{"event":{"at":"2026-01-01T00:00:00Z","event":"mutate","outcome":"ok","identity":"web"}}`
+
 // overWire is a client of s behind a real gRPC connection.
 func overWire(t *testing.T, s *Server) pb.CharlyClient {
 	t.Helper()
@@ -60,7 +63,7 @@ func TestACallFailsWithItsError(t *testing.T) {
 			Relay:   func(context.Context, string, string, []byte, []byte) ([]byte, error) { return nil, c.fail },
 		}
 		for at, client := range map[string]pb.CharlyClient{"wire": overWire(t, s), "process": NewInProcClient(s)} {
-			_, own := client.Audit(t.Context(), &pb.AuditInput{})
+			_, own := client.Audit(t.Context(), &pb.AuditInput{Audit: []byte(anEvent)})
 			_, relayed := client.Resolve(t.Context(), &pb.ResolveInput{HeaderJson: []byte(`{"key":"kind:pod"}`)})
 			for row, err := range map[string]error{"audit": own, "resolve": relayed} {
 				var got *callerror.Error

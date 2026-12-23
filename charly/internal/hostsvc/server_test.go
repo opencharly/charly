@@ -10,6 +10,8 @@ import (
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // fakeVenue is a spec.DeployExecutor whose captures and files are fixed test data.
@@ -70,7 +72,11 @@ func (s *fakeExecStream) Recv() (*pb.TerminalFrame, error) {
 
 func inputFrame(t *testing.T, identity string, command []string, runAs string) *pb.TerminalFrame {
 	t.Helper()
-	b, err := json.Marshal(map[string]any{"identity": identity, "command": command, "run_as": runAs})
+	arguments := make([]spec.Text, len(command))
+	for i, arg := range command {
+		arguments[i] = spec.Text(arg)
+	}
+	b, err := json.Marshal(spec.ExecInput{Identity: spec.Ref(identity), Command: arguments, Run_as: spec.Name(runAs)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,9 +107,9 @@ func arms(t *testing.T, frames []*pb.TerminalFrame) (stdout, stderr string, exit
 
 func TestExecRunsAsDeploymentUser(t *testing.T) {
 	v := NewVenues()
-	v.Register("deploy:web", "kind:pod", &fakeVenue{stdout: "hello\n", stderr: "warn\n", exit: 0})
+	v.Register("web", "kind:pod", &fakeVenue{stdout: "hello\n", stderr: "warn\n", exit: 0})
 	s := &Server{Venues: v, ExecAllowed: func(context.Context, string, string, []byte) bool { return true }}
-	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "deploy:web", []string{"sh", "-c", "echo hello"}, "")}}
+	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "web", []string{"sh", "-c", "echo hello"}, "")}}
 	if err := s.Exec(st); err != nil {
 		t.Fatalf("Exec: %v", err)
 	}
@@ -115,25 +121,25 @@ func TestExecRunsAsDeploymentUser(t *testing.T) {
 
 func TestExecRefusesUnauthorizedVenue(t *testing.T) {
 	v := NewVenues()
-	v.Register("deploy:web", "kind:pod", &fakeVenue{stdout: "should-not-run\n"})
+	v.Register("web", "kind:pod", &fakeVenue{stdout: "should-not-run\n"})
 	s := &Server{Venues: v, ExecAllowed: func(_ context.Context, identity, owner string, _ []byte) bool {
-		return identity == "deploy:web" && owner == "kind:vm"
+		return identity == "web" && owner == "kind:vm"
 	}}
-	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "deploy:web", []string{"sh", "-c", "echo bad"}, "")}}
+	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "web", []string{"sh", "-c", "echo bad"}, "")}}
 	if err := s.Exec(st); err == nil {
 		t.Fatal("Exec ran a venue whose owning capability the caller does not serve")
 	}
 	if len(st.sent) != 0 {
 		t.Fatalf("denied Exec sent frames: %v", st.sent)
 	}
-	if err := (&Server{Venues: v}).Exec(&fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "deploy:web", []string{"sh", "-c", "echo bad"}, "")}}); err == nil {
+	if err := (&Server{Venues: v}).Exec(&fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "web", []string{"sh", "-c", "echo bad"}, "")}}); err == nil {
 		t.Fatal("Exec ran a venue with no ExecAllowed policy")
 	}
 }
 
 func TestExecRefusesUnknownIdentity(t *testing.T) {
 	s := &Server{Venues: NewVenues()}
-	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "deploy:none", []string{"sh", "-c", "true"}, "")}}
+	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "none", []string{"sh", "-c", "true"}, "")}}
 	if err := s.Exec(st); err == nil {
 		t.Fatal("Exec answered an identity with no registered venue")
 	}
@@ -150,9 +156,9 @@ func TestGetDeniesWithoutOwnership(t *testing.T) {
 			return &statestore.Scope{OwnsKind: func(spec.Ref) bool { return false }}
 		},
 	}
-	key, _ := json.Marshal(map[string]any{"state": map[string]any{"identity": "web", "key": "port"}})
+	key, _ := json.Marshal(map[string]any{"state": map[string]any{"identity": "web", "name": "port"}})
 	_, gerr := s.Get(context.Background(), &pb.GetInput{Get: key})
-	if gerr == nil {
-		t.Fatal("get answered without ownership")
+	if status.Code(gerr) != codes.PermissionDenied {
+		t.Fatalf("get without ownership: %v", gerr)
 	}
 }
