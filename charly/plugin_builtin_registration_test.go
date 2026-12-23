@@ -30,7 +30,7 @@ func TestGeneratedBuiltinRegistration(t *testing.T) {
 	server := &registeredTestServer{}
 	server.desc.Module = spec.Module(entry.Repo + "/candy/plugin-box")
 	server.desc.Method.Subcommand = map[string][]spec.Word{"box": {"run"}}
-	registerCompiledPlugin(entry, server, nil)
+	registerCompiledPlugin(entry, server)
 	keys, err := builtinKeys(entry)
 	if err != nil || !slices.Equal(keys, []spec.Key{"subcommand:box"}) {
 		t.Fatalf("keys=%v err=%v", keys, err)

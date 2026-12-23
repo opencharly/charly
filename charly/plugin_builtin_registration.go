@@ -26,7 +26,7 @@ type builtinPlugin struct {
 
 var builtinPlugins []builtinPlugin
 
-func registerCompiledPlugin(entry builtinPlugin, server pb.CharlyServer, _ func([]string) int) {
+func registerCompiledPlugin(entry builtinPlugin, server pb.CharlyServer) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var err error

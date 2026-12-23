@@ -224,11 +224,9 @@ func generate(root, cfg string, devs []devPlugin, builtin map[string]string) (ge
 		g.WriteString(")\n\n")
 		g.WriteString("func init() {\n")
 		for _, e := range entries {
-			// Every built-in plugin serves the one method-table service: it exports
-			// NewServer() pb.CharlyServer (the same value an out-of-process plugin serves through
-			// transport.Main) and CLIMain(args) int for command-mode dispatch in-process.
-			// The entry names the repository, rev and tag the server is built from (D-CORE-4).
-			fmt.Fprintf(&g, "\tregisterCompiledPlugin(%s, %s.NewServer(), %s.CLIMain)\n", builtin[e.name], e.alias, e.alias)
+			// NewServer is the plugin, wherever it runs. The entry names the repository, rev and tag the
+			// server is built from (D-CORE-4).
+			fmt.Fprintf(&g, "\tregisterCompiledPlugin(%s, %s.NewServer())\n", builtin[e.name], e.alias)
 		}
 		g.WriteString("}\n" + carriedFiles)
 	}

@@ -120,15 +120,17 @@ func TestDevPluginOverrideReadsTheLocalTree(t *testing.T) {
 	local := filepath.Join(root, "local", "plugin-fake")
 	writeCandy(t, local, map[string]string{
 		"go.mod":    "module github.com/opencharly/plugin-fake\n\ngo 1.26.4\n",
-		"plugin.go": "package fake\n\nfunc NewServer() any { return nil }\n\nfunc CLIMain(args []string) int { return 0 }\n",
+		"plugin.go": "package fake\n\nfunc NewServer() any { return nil }\n",
 	})
 
 	genGo, genWork, genDevWork, err := generate(root, "charly/charly.yml", []devPlugin{{name: "plugin-fake", dir: local}}, map[string]string{"plugin-fake": "builtinPlugin{}"})
 	if err != nil {
 		t.Fatalf("generate with a dev override: %v", err)
 	}
-	if want := "github.com/opencharly/plugin-fake"; !strings.Contains(string(genGo), want) {
-		t.Fatalf("plugins_generated.go does not import %s:\n%s", want, genGo)
+	for _, want := range []string{"github.com/opencharly/plugin-fake", "registerCompiledPlugin(builtinPlugin{}, cp_plugin_fake.NewServer())\n"} {
+		if !strings.Contains(string(genGo), want) {
+			t.Fatalf("plugins_generated.go does not have %s:\n%s", want, genGo)
+		}
 	}
 	// The committed workspace stays override-free: the build resolves the local module through
 	// the DEV workspace only, so a plain build cannot inherit the override.
