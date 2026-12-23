@@ -78,6 +78,7 @@ type schemaWalk struct {
 	reference func(ref *yaml.Node, kinds []string)
 	step      func(step *yaml.Node)
 	file      func(path, file *yaml.Node)
+	field     string // the field the value stands in
 }
 
 // value goes through one written value, forms being the shapes the schema gives it.
@@ -132,6 +133,17 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 			w.saw("verb", key)
 			continue
 		}
+		if types && slices.Contains(spec.ProviderClasses, key.Value) {
+			// A role word is core's own (D-CAP-2). What a node needs under it are words of that role; what it
+			// provides are the plugin's own, which it names without its namespace (D-PLUG-7). An api it uses may
+			// have no owner (D-API-2).
+			for name := range entries(resolved(value)) {
+				if w.field != "provide" && (w.field != "use" || key.Value != string(ClassAPI)) {
+					w.saw(key.Value, name)
+				}
+			}
+			continue
+		}
 		if types {
 			w.saw("type", key)
 			for name := range entries(resolved(value)) {
@@ -154,6 +166,7 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 			}
 			continue
 		}
+		w.field = key.Value
 		w.value(value, shapesOf(fields))
 	}
 }

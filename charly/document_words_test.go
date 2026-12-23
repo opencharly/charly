@@ -74,6 +74,32 @@ app:
 	}
 }
 
+// TestTheWordsUnderARoleAreWordsOfThatRole (D-CAP-2): the role is core's, so no plugin serves it. The words a
+// plugin candy provides are its own, and one that a candy needs is a word like any other.
+func TestTheWordsUnderARoleAreWordsOfThatRole(t *testing.T) {
+	project := func(need string) error {
+		files := map[string]string{}
+		for name, file := range schemaPlugin("lit", "#LitCheck: {}\n", "verb:lit").Tree.(fstest.MapFS) {
+			files[name] = string(file.Data)
+		}
+		files["charly.yml"] = "repo: acme/plugin-lit\nplugin-lit:\n  description: d\n  module: github.com/acme/plugin-lit\n  provide:\n    verb: {lit: {}}\n" + need
+		_, err := projectClosure(writeTree(t, files), schemaBuiltins())
+		return err
+	}
+	for name, tc := range map[string]struct{ need, want string }{
+		"provided":      {"", ""},
+		"served":        {"  need: {verb: {command: {}}}\n", ""},
+		"used api":      {"  use: {api: {nowhere: {}}}\n", ""},
+		"needed api":    {"  need: {api: {nowhere: {}}}\n", `charly.yml:7: api word "nowhere" is served by no plugin`},
+		"used verb":     {"  use: {verb: {nowhere: {}}}\n", `charly.yml:7: verb word "nowhere" is served by no plugin`},
+		"nobody has it": {"  need: {verb: {nowhere: {}}}\n", `charly.yml:7: verb word "nowhere" is served by no plugin`},
+	} {
+		if err := project(tc.need); (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
 // TestProjectClosureJudgesTheWordsOfItsDocuments loads a project end to end: the built-in plugins its
 // words use are reported, and a word nothing serves is an error at its line (D-PLUG-6, D-VAL-16).
 func TestProjectClosureJudgesTheWordsOfItsDocuments(t *testing.T) {

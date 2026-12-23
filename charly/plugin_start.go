@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/opencharly/charly/charly/internal/hostsvc"
 	"github.com/opencharly/sdk"
@@ -119,7 +121,8 @@ func startProcess(ctx context.Context, p servingPlugin, command []string, ready 
 	defer cancel()
 	methods, err := pluginMethods(bounded, p, conn.Charly)
 	if err != nil {
-		late := bounded.Err() != nil && ctx.Err() == nil
+		// The plugin is told the same deadline, and may say that it passed before core's own timer does.
+		late := ctx.Err() == nil && (bounded.Err() != nil || status.Code(err) == codes.DeadlineExceeded)
 		end()
 		if late {
 			return nil, fmt.Errorf("it did not become ready within %s: %w", ready, err)
