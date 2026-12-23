@@ -40,10 +40,10 @@ github.com/opencharly/plugin-builder v0.2026357.348 h1:DaNh+kU+De4F2lKKK9ojpNwQn
 github.com/opencharly/plugin-builder v0.2026357.348/go.mod h1:gx3mnzd6LcHXOBHUrKAFuHzWCB5/xs8GLwtUbTWgg9A=
 github.com/opencharly/plugin-candy v0.0.0-20261223020758-c96b53103bc5 h1:xEVkpz4TS+AnTOqWUAyfxnY9vLOTY5rYvDRW0SduvLc=
 github.com/opencharly/plugin-candy v0.0.0-20261223020758-c96b53103bc5/go.mod h1:QWDaFDFKYhtb9vIoDNKr/PrmCsjldWunkPGjXIBzJXE=
-github.com/opencharly/plugin-command v0.0.0-20261223011719-cf3af6445d14 h1:5W9XClg+HhIE7oHyGh/0eejlie5KSGoF08P+596qwjw=
-github.com/opencharly/plugin-command v0.0.0-20261223011719-cf3af6445d14/go.mod h1:fY8bztU27kfboDD6NTcczvMqCh8jPpVwIGEIytGURI8=
-github.com/opencharly/plugin-doc v0.0.0-20261223011721-3219e403eb21 h1:JqNx+Q/dJLPAcjFjSf8u1pB5fMtOGWTCqfnEyZHHPfU=
-github.com/opencharly/plugin-doc v0.0.0-20261223011721-3219e403eb21/go.mod h1:AJO8hj4UWQ66lr88WlgInwUax9Z58ghFDJYJeNrgMHw=
+github.com/opencharly/plugin-command v0.2026357.441 h1:kNQ5af1e7PWjeWkNGQCf82bzL6yUIj8pwUp2o7gswn4=
+github.com/opencharly/plugin-command v0.2026357.441/go.mod h1:9MMyGS227+faOFjy1pKmpvpg0uX91FBAoOWStc51RHg=
+github.com/opencharly/plugin-doc v0.2026357.418 h1:D0+IWPwDbb08ZmfEtNPv+mIBhBPIV84QwJHv5G0tnn0=
+github.com/opencharly/plugin-doc v0.2026357.418/go.mod h1:vKC8sCjJmA58suaNPyRiIgc7pq+UC3uVwcAaYs+iXPQ=
 github.com/opencharly/plugin-hook v0.2026357.408 h1:78SuHaRjDCYhbQVhp7Jtm4Un0uqmWG4KU2iZu3xc+WI=
 github.com/opencharly/plugin-hook v0.2026357.408/go.mod h1:0u7+tMt2n6EcMQfEYPn2e1+UKylo8nXG7L5RoGwkuzk=
 github.com/opencharly/plugin-init v0.2026357.356 h1:7huDvp1Yls2I5rWBKHaAFGNFfCKREjKbi8TIevR3Lxc=
