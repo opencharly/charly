@@ -723,6 +723,35 @@ func TestObserve_CompiledInPeerDescendantIOIsProgress(t *testing.T) {
 	}
 }
 
+// TestObserveCountsWorkAfterAProcessLeftTheTree holds a sample against the one before it, whatever left the
+// tree in between: an exiting process takes its ticks and bytes out of the sum, and the work of the others
+// still counts. A tree that does nothing still shows no progress.
+func TestObserveCountsWorkAfterAProcessLeftTheTree(t *testing.T) {
+	withoutDaemonDiscovery(t)
+	busy := exec.Command("dd", "if=/dev/zero", "of=/dev/null", "bs=64k")
+	startInOwnGroup(t, busy)
+	idle := exec.Command("sleep", "60")
+	startInOwnGroup(t, idle)
+	a := newCompiledInPluginActivity()
+	before := a.work()
+	for deadline := time.Now().Add(20 * time.Second); before.ioBytes < 1<<30 && time.Now().Before(deadline); before = a.work() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := syscall.Kill(-busy.Process.Pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := busy.Process.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	after, attempts, moved := a.observe(nil, before, a.touchAttempts())
+	if !moved || after.ioBytes >= before.ioBytes {
+		t.Fatalf("the baseline did not follow the tree down: %+v -> %+v, moved %v", before, after, moved)
+	}
+	if _, _, moved = a.observe(nil, after, attempts); moved {
+		t.Fatal("a tree whose processes do nothing showed progress")
+	}
+}
+
 // TestIdleBoundedContext_CompiledInPeerDescendantWorkIsProgress is the R7 regression guard
 // for opencharly/charly#1088 (item (c) of opencharly/.github#263): a compiled-in peer whose
 // work is a HOST CHILD running past the no-progress window must not be killed, while the

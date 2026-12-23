@@ -106,8 +106,8 @@ var (
 //     only AFTER that descendant has been REAPED, so a peer parked in wait() on a
 //     live CPU-active child reads as frozen for the child's entire life — the shape of a
 //     deploy plugin while its overlay/engine children run. The tree sum is monotone for
-//     CPU: a reaped descendant's ticks move into its parent's cutime, itself summed. (I/O bytes have no reap accounting, so the sum can DIP when a descendant
-//     exits; a dip never counts as advance, so it cannot manufacture progress.)
+//     CPU: a reaped descendant's ticks move into its parent's cutime, itself summed. I/O bytes have no reap accounting, so the sum drops when a descendant
+//     exits. Any change counts: a tree that does nothing keeps its sum, and an exit happens once.
 type pluginActivity struct {
 	// pid is the tree root: the peer plugin process whose process tree's CPU/I/O counts as
 	// progress; 0 = no polling (an unplumbed pid). For a compiled-in peer this is the HOST
@@ -410,7 +410,7 @@ func (a *pluginActivity) observe(wake <-chan struct{}, last procWork, lastAttemp
 		return last, attempts, true
 	default:
 	}
-	if cur := a.work(); cur.advancedFrom(last) {
+	if cur := a.work(); cur != last {
 		a.works.Add(1)
 		a.lastWork.Store(time.Now().UnixNano())
 		return cur, attempts, true
@@ -799,17 +799,12 @@ func procTreeProcs(pid int) []procInfo {
 	return procTrees([]int{pid})
 }
 
-// procWork is one sample of the watched tree's progress: CPU ticks plus I/O bytes. CPU is
-// monotone across a reap (cutime/cstime); I/O bytes can dip when a descendant exits, so
-// advancedFrom treats a dip as NO advance and only a rise as progress — a dip can never
-// manufacture a reset.
+// procWork is one sample of the watched tree's progress: CPU ticks plus I/O bytes. A process that exits takes
+// its bytes, and under an excluded root its ticks, out of the sum, so a sample is compared for a change and
+// not for a rise: otherwise the work of the others would not count until it passed the old sum.
 type procWork struct {
 	cpuTicks uint64
 	ioBytes  uint64
-}
-
-func (w procWork) advancedFrom(prev procWork) bool {
-	return w.cpuTicks > prev.cpuTicks || w.ioBytes > prev.ioBytes
 }
 
 // readProcIO returns a process's cumulative I/O bytes: rchar + wchar from
