@@ -20,6 +20,7 @@ const judgedSchema = `
 	word?:        "one" | "two"
 	size?:        {percent!: int} | {least?: int, most?: int}
 	show?:        *["one", "two"] | [...("one" | "two")]
+	step?:        [...{run!: string, guard!: string}]
 }
 `
 
@@ -56,6 +57,8 @@ func TestAValueIsJudgedByTheAlternativeItIsWrittenAs(t *testing.T) {
 		"in a list":                             {"place:\n  - path: /a\n  - url: 3\n", "charly.yml:3: web: place[1].url: conflicting values"},
 		"in a named entry":                      {"entry:\n  x: {role: a}\n  y: {role: c}\n", "charly.yml:3: web: entry.y.role: "},
 		"a missing field":                       {"entry:\n  x: {}\n", `charly.yml:2: web: entry.x: "role" is missing`},
+		"a missing field in a list":             {"step:\n  - run: a\n", `charly.yml:2: web: step[0]: "guard" is missing`},
+		"a missing field later in a list":       {"step:\n  - {run: a, guard: b}\n  - run: c\n", `charly.yml:3: web: step[1]: "guard" is missing`},
 		"a wrong word in a list with a default": {"show:\n- one\n- three\n", "charly.yml:3: web: show[1]: is none of: one, two"},
 		"a wrong word":                          {"word: three\n", "charly.yml:1: web: word: is none of: one, two"},
 		"the form with no tag":                  {"size: {most: 3}\n", ""},

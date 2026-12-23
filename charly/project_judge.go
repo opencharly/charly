@@ -268,6 +268,8 @@ func (j *schemaJudge) refused(n *yaml.Node, shapes []cue.Value) error {
 		return open
 	case taken:
 		return nil
+	case refusal == nil:
+		return open
 	}
 	return refusal
 }
