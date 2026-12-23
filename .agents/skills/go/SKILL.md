@@ -14,31 +14,27 @@ before the first build or test run of the binary under change.
 ## Rules that never bend
 
 1. **Build the worktree-local, CalVer-stamped binary** with `scripts/bootstrap-charly.sh` and
-   invoke it through that worktree's `bin/`; never install it as a shared binary. A shared
-   binary is not the source under test (C10, this repo's `AGENTS.md`).
-2. **Confirm the binary is the source**: `./bin/charly version` matches what you built. Syncing
-   source does not rebuild anything, and an old version means the fix under test is not under
-   test (C10).
-3. **The core gate is `go test ./...` and `go vet ./...` from `charly/`**, then the build above;
-   never run bare module-wide Go commands from the superproject.
+   invoke it through that worktree's `bin/`. An installed binary is not the source under test (C10, this
+   repo's `AGENTS.md`).
+2. **Confirm the binary is the source**: `./bin/charly version` prints the version that the last
+   line of `bootstrap-charly.sh` names. Syncing source rebuilds nothing, and an old version means the fix is
+   not under test (C10).
+3. **Run Go inside `charly/`**, which is the module. While you work, `go test ./...` and `go vet ./...`; before a push,
+   the whole list of *Before every push*.
 4. **All logic lives in Go.** The ONE non-charly entrypoint is `scripts/bootstrap-charly.sh`;
    repository maintenance is the `kind: task` entities in `charly.yml`, run via `charly task`.
-   A few umbrella-only helper scripts (PR-body generation, dispatcher splicing) are invoked BY
-   those tasks.
+   A script below `scripts/` checks a build or a pin in CI and holds nothing charly does.
 5. **Core is a plugin host.** No per-kind branch, no kind-word switch, no per-kind map, no
    charly-side re-export alias: authored param types are referenced as `spec.X` directly, and
    the compiler is the field-parity check. A concrete-kind need creates a plugin
    (`/charly-internals:plugin`).
-6. **A `charly.yml` schema change is CUE-first**: edit `spec/schema/*.cue`, run `charly task
-   cue-gen` in the spec repo, and never hand-edit `spec/spec/cue_types_gen.go` or `vocab_gen.go`;
-   `TestGenReproducible` fails when the committed generated files differ from a fresh run (SDD;
-   `references/sdd.md`).
-7. **A new runtime OS dependency goes into the charly candy's `packaging:` section**
-   (`packaging/charly.yml` `packaging.formats.*.depends`, e.g. `nc`, `socat`, `xorriso`,
-   `qemu-guest-agent`), the single source the `charly release-package` plugin reads
-   (`sdk/packagekit`). A manual install on one host does not survive a fresh install on a synced
-   host.
-8. **Keep `TMPDIR`/`GOTMPDIR` short, on disk, one per lane.** The system temp dir is often a
+6. **A schema change is CUE first, in the repository that owns the shape**: the plugin's when only its word uses
+   it, `opencharly/spec` otherwise. The Go types are generated and never edited
+   (`references/schema-change-recipe.md`).
+7. **What the `charly` program itself needs from the operating system goes into its package**
+   (`packaging/charly.yml`, `packaging.formats.*.depends`, such as `socat`), which every install reads. A tool a
+   box needs is a package of that box's candy instead (`/charly-image:layer`).
+8. **Keep `TMPDIR`/`GOTMPDIR` short, on disk, one per worktree.** The system temp dir is often a
    capped or RAM-backed tmpfs, and the failures it produces read as tool bugs
    (`references/environment.md`).
 9. **Test files sit beside their source** (`foo.go` → `foo_test.go`).
@@ -50,39 +46,35 @@ before the first build or test run of the binary under change.
 | Action | Command |
 |---|---|
 | Build | `scripts/bootstrap-charly.sh` (compiles to `bin/charly`, CalVer-stamped; no install) |
-| Install for solo use | `scripts/bootstrap-charly.sh --install` (copies to `$HOME/.local/bin/charly`) |
-| Package a release | `charly release-package` (nFPM; `packaging/charly.yml` is its source; publishes to the per-distro package repos, which you install from with your own package manager) |
 | Run all tests | `cd charly && go test ./...` |
 | Run one test | `cd charly && go test -run TestName ./...` |
 | Vet | `cd charly && go vet ./...` |
 | Format | `cd charly && gofmt -w .` |
 
-In a multi-teammate or multi-worktree setup, no task installs to the host during in-flight
-work: each worktree builds its own `bin/charly` with `scripts/bootstrap-charly.sh`. The
-charly-dev candy (declared in the repo-root `charly.yml`) copies that repo-root file directly,
-so there is no second path to keep in sync.
+Each worktree builds its own `bin/charly`, and nothing is installed on the host while a change is in work. The
+`charly-dev` candy of the root `charly.yml` copies `bin/charly` into a guest.
+
+**What a build serves** is `version`, and the command of every plugin program that lies in a plugin directory
+(`/charly-internals:plugin`); `bin/charly --help` lists them. For any other command a text names, such as `charly
+task`, use a `charly` release that serves it.
 
 #### Before every push
 
-From `charly/`, the repository's one Go module, run `go vet ./...`, `go test ./...`,
-`golangci-lint run ./...` and `go mod tidy -diff`. Then commit, and run the umbrella's
-`scripts/check-pins.mjs` in the worktree: it judges the commit, and every pin is at its producer's newest
-release (D-REF-10). The org-required check is only the validator, so nothing after the push stops a red `ci` job.
+Run what the job `go` of `.github/workflows/ci.yml` runs. Its steps hold the exact commands: all tests, then
+`-race` for the plugin tests, `gofmt` and `golangci-lint`. Then:
 
-### Add a CLI command
+```sh
+cd charly && go vet ./... && go mod tidy -diff && cd ..
+scripts/bootstrap-charly.sh                 # builds bin/charly
+node <the umbrella>/scripts/check-pins.mjs  # judges the commit of the repository it is run in: every pin at its newest release
+```
 
-1. Define the command struct in the file that owns its area (or a new file).
-2. Add it to the `CLI` struct in `charly/main.go`.
-3. Implement its `Run()` method.
-4. Add `*_test.go` coverage beside it.
-5. `cd charly && go test ./... && go build -o ../bin/charly .`
+A pull request with a red `go` job is not merged, so a failure is found here or it costs a review round.
 
-### Add a validation rule
+### Add a command or a rule
 
-A host-natural check that needs the raw loader goes in
-`candy/plugin-box/validate_schema_rules.go`; the per-kind/op/candy/graph rule engine lives in
-the compiled-in `command:box` plugin (`candy/plugin-box`) over the resolved-project envelope.
-Add per-entity and per-op rules there (`/charly-internals:plugin` for placement).
+A command, and a rule about a kind, belong to a plugin (`/charly-internals:plugin`): core's own commands are
+the ones in the `CLI` struct of `charly/main.go`, such as `version`, which no plugin serves.
 
 ### Change the charly.yml schema
 
@@ -93,10 +85,10 @@ changes.
 ### Debug a build (`/charly-build:build`, `/charly-build:generate`)
 
 ```bash
-bin/charly box generate                 # emit Containerfiles without building
+charly box generate                 # emit Containerfiles without building
 cat .build/<image>/Containerfile        # inspect the generated output
-bin/charly box validate                 # validate the configuration
-bin/charly box inspect <image>          # inspect the resolved image config
+charly box validate                 # validate the configuration
+charly box inspect <image>          # inspect the resolved image config
 ```
 
 Live verification of the deployed binary is `/charly-check:check` (Standards 7–9); the binary

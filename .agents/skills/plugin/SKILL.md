@@ -58,7 +58,8 @@ such as `verb:port`. A **row** is one method of DESIGN's method table, which cor
    system must have (D-CAP-5, D-CANDY-6).
 4. **Write the schema and the server.** Start from a released plugin of the same role that has its candy at
    the root of its repository, such as `opencharly/plugin-parameter`: `schema/` holds the CUE package,
-   `cmd/serve/main.go` starts the server, and the Go package at the root answers the rows.
+   `cmd/serve/main.go` starts the server, and the Go package at the root answers the rows. The function
+   `Generate` of `github.com/opencharly/spec/schemaparams` writes the Go types of `schema/`.
 5. **Prove it**: `go vet ./...`, `go test ./...`, and the checks of the plugin's candy (`/charly-check:check`).
 6. **Release it.** In charly's organization a merge makes the release (`/charly-internals:git-workflow`);
    anywhere else a git tag does, best in the CalVer form (D-REF-11). A project uses it by an entry of
@@ -73,17 +74,19 @@ such as `verb:port`. A **row** is one method of DESIGN's method table, which cor
 Every other word is written under its plugin's namespace, `hello.hello` for the example above, so that it never hides one of
 charly's (D-PLUG-7).
 
-**What the core of this repository does with a plugin.** It starts none for a project. A plugin's
-program that lies in a plugin directory, beside a file `<program>.providers` that lists `subcommand:<word>`, is
-run as a program for `charly <word>`: `CHARLY_PLUGIN_DIR` names such a directory, and `/usr/lib/charly/plugins` is the
-installed one.
+**What the binary of this repository runs today.** It reads no `plugin:` entry and calls no plugin's server, so
+a plugin written as above does not run on it. It runs a program that has a command line of its own, as the
+released `plugin-review` has: put the program into a directory, beside a text file with the program's name and
+`.providers` that holds one line, `subcommand:<word>`. `charly <word>` then runs it, and the word is the one on that
+line, without a namespace. `CHARLY_PLUGIN_DIR` names the directory; an installed charly also reads
+`/usr/lib/charly/plugins`.
 
 ## When it goes wrong
 
 | Symptom | Cause | The ONE action |
 |---|---|---|
-| `unexpected argument <word>` | No plugin directory has a program that serves the word | Read the commands `charly --help` lists, then the `.providers` file |
-| The command prints nothing | It writes to the output of its process | Write to `Stdout` and `Stderr` of the call |
+| `unexpected argument <word>` | No plugin directory has a program for the word | Read what `charly --help` lists, then the line in the `.providers` file |
+| A command's text does not reach the caller | The plugin writes to the output of its process | Write to `Stdout` and `Stderr` of the call |
 
 ## References
 

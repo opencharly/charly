@@ -38,8 +38,7 @@ what is wrong, and it is reimplemented to DESIGN (`/charly-internals:design`).
 For this core the consequence is concrete: `charly` is a generic plugin host, so **core
 never grows a per-kind branch that `DESIGN.md` places in a plugin.** The boundary law below
 states the placement in principle; `DESIGN.md` is where each kind's placement is written
-down, and a branch added here that the contract assigns to a plugin is a contract violation
-whatever the boundary law's shorthand suggests.
+down, and a branch added here that the contract assigns to a plugin is a contract violation.
 
 ## The kernel/plugin boundary law
 
@@ -114,7 +113,6 @@ org's D-REF-10 control, `scripts/check-pins.mjs` of the umbrella, which
 
 - One `charly.yml` generic kind-container uses lowercase hyphenated names and shape-based
   routing; top-level names are unique within a document.
-- `candy:` is the sole image/layer kind; `base:` or `from:` makes an image.
 - Runtime plugins stamp only usable committed source provenance; failures remain errors at
   their source.
 - Strict CLI commands and idempotent internal reconciliation are separate contracts.
