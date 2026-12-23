@@ -106,11 +106,15 @@ func projectOfCall(request string) (*loadedProject, error) {
 	return done.project, nil
 }
 
-// askKind calls the method of a kind on the plugin that serves it.
+// askKind calls the method of a kind on the plugin that serves it. A kind without rules of its own leaves
+// `validate` out of its description, and core does not call it (D-ROLE-1): it has nothing to say.
 func askKind(ctx context.Context, p servingPlugin, method, kind string, identity spec.Ref, in, out any) error {
 	prov, err := providerIn(ctx, p, ClassKind, kind)
 	if err != nil {
 		return err
+	}
+	if method == opValidate && !prov.serves(method) {
+		return nil
 	}
 	payload, err := json.Marshal(in)
 	if err != nil {

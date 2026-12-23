@@ -215,3 +215,22 @@ func TestOnlyAMethodTheKeyListsIsCalled(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// TestAKindWithoutRulesIsNotAskedToValidate (D-ROLE-1): it leaves the method out, and that is no error. A
+// method every kind has stays one.
+func TestAKindWithoutRulesIsNotAskedToValidate(t *testing.T) {
+	p := probeServing()
+	p.Key = testModule + "@without-rules"
+	started := make(chan struct{})
+	close(started)
+	plugins.mu.Lock()
+	plugins.byKey[p.Key] = &runningPlugin{started: started, instance: &pluginInstance{methods: map[spec.Key][]spec.Word{"kind:probed": {"migrate"}}}}
+	plugins.mu.Unlock()
+	var said spec.ValidateOutput
+	if err := askKind(t.Context(), p, opValidate, "probed", "web", spec.ValidateInput{}, &said); err != nil || len(said.Diagnostic) != 0 {
+		t.Errorf("%+v, %v", said, err)
+	}
+	if err := askKind(t.Context(), p, opResolve, "probed", "web", spec.NodeInput{}, &spec.ResolveOutput{}); err == nil {
+		t.Error("a missing resolve is no error")
+	}
+}
