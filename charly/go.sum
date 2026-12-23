@@ -38,8 +38,8 @@ github.com/opencharly/plugin-box v0.2026357.408 h1:GXlQj5SLBf9/fcEtXfUK8mRPEv3/V
 github.com/opencharly/plugin-box v0.2026357.408/go.mod h1:k6pf3HX3nvz8nL2oY5gnWkGMS7rMZ6cHY0+29fRFOMc=
 github.com/opencharly/plugin-builder v0.2026357.348 h1:DaNh+kU+De4F2lKKK9ojpNwQnx0TwwRPO6TkjMJl9i4=
 github.com/opencharly/plugin-builder v0.2026357.348/go.mod h1:gx3mnzd6LcHXOBHUrKAFuHzWCB5/xs8GLwtUbTWgg9A=
-github.com/opencharly/plugin-candy v0.0.0-20261223020758-c96b53103bc5 h1:xEVkpz4TS+AnTOqWUAyfxnY9vLOTY5rYvDRW0SduvLc=
-github.com/opencharly/plugin-candy v0.0.0-20261223020758-c96b53103bc5/go.mod h1:QWDaFDFKYhtb9vIoDNKr/PrmCsjldWunkPGjXIBzJXE=
+github.com/opencharly/plugin-candy v0.2026357.517 h1:ojvI0d7ZKg1rhZBdN8JbYEoH0HZKaRYnROWfohr4iR0=
+github.com/opencharly/plugin-candy v0.2026357.517/go.mod h1:fApy1HWUBdLlyQLWT6f972+1G6RXqpNu7bY3H11c054=
 github.com/opencharly/plugin-command v0.2026357.441 h1:kNQ5af1e7PWjeWkNGQCf82bzL6yUIj8pwUp2o7gswn4=
 github.com/opencharly/plugin-command v0.2026357.441/go.mod h1:9MMyGS227+faOFjy1pKmpvpg0uX91FBAoOWStc51RHg=
 github.com/opencharly/plugin-doc v0.2026357.418 h1:D0+IWPwDbb08ZmfEtNPv+mIBhBPIV84QwJHv5G0tnn0=

@@ -7,7 +7,7 @@ require (
 	github.com/alecthomas/kong v1.17.0
 	github.com/opencharly/plugin-box v0.2026357.408
 	github.com/opencharly/plugin-builder v0.2026357.348
-	github.com/opencharly/plugin-candy v0.0.0-20261223020758-c96b53103bc5
+	github.com/opencharly/plugin-candy v0.2026357.517
 	github.com/opencharly/plugin-command v0.2026357.441
 	github.com/opencharly/plugin-doc v0.2026357.418
 	github.com/opencharly/plugin-hook v0.2026357.408

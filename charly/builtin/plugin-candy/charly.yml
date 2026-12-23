@@ -2,8 +2,8 @@ repo: opencharly/plugin-candy
 
 plugin-candy:
     description: |-
-        The kind `candy`, which is also a box when it says what it starts from, and the command
-        `candy`, which changes a candy's document and generates a plugin's Go types.
+        The kind `candy`, the unit that boxes and deployments are made of, and the command `charly candy`,
+        which changes a candy's document and generates a plugin's Go types.
     module: github.com/opencharly/plugin-candy
     provide:
         kind: {candy: {}}

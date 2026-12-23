@@ -25,7 +25,7 @@ import "github.com/opencharly/spec/schema"
 	description!: schema.#Text                                          // D-KIND-3
 	step?:        [...schema.#Step]
 	on?:          [...schema.#CheckOn] & list.UniqueItems()             // D-CHK-1: the deployments its checks run on, each realized as a check instance (D-CHK-2)
-	#ContentFields...
+	require?:     schema.#RefSet @ref(candy)                            // D-CANDY-2: candies only, by reference
 	need?:        #CandyNeed
 	use?:         #CandyUse
 	provide?:     schema.#Provide
