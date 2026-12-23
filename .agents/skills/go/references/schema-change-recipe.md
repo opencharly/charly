@@ -4,7 +4,7 @@
 
 | The shape is used by | It stands in | Follow |
 |---|---|---|
-| one plugin only, such as a field of its kind, its verb or its command | `schema/` of that plugin | `/charly-internals:plugin`, *Change a field* in `references/schema.md` |
+| one plugin only, such as a field of its kind, its verb or its command | `schema/` of that plugin | `/charly-internals:plugin`, *Change a field* in its `schema.md` |
 | several plugins, or core and plugins | `schema/` of `opencharly/spec` | the steps below |
 
 That is D-SCH-11. A box is a candy with `from:`, so a setting of a box or a candy is `opencharly/plugin-candy`'s, unless

@@ -98,4 +98,4 @@ and `testing`. A command needs no Go type of its own, because the SDK hands it `
 schema passes for a definition that takes everything.
 
 A shape two repositories use is a definition of `spec` instead (D-SCH-11), and lands there first
-(`/charly-internals:go`, `references/sdd.md`).
+(`/charly-internals:go`, its `sdd.md`).

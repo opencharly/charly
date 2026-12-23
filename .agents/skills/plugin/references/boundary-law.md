@@ -26,7 +26,7 @@ reaches what core holds through the host service (D-PROTO-13).
 |---|---|---|
 | A branch, a `switch` or a map on a kind, a verb or a driver | Core has no plugin's word | Send the row to the key's owner, or read the fact from the composed schema |
 | A read of a field only one kind has | That kind's shape is its plugin's | Let the kind's `resolve` or `validate` answer |
-| A table of which plugin serves which word | A plugin's own candy says it | `serving` or `serves` (`/charly-internals:go`, `references/loader.md`) |
+| A table of which plugin serves which word | A plugin's own candy says it | `serving` or `serves` (`/charly-internals:go`, its `loader.md`) |
 | `type X = spec.X`, or a variable that only renames one | A second name for one thing (D-LAW-1) | Use the name of the module that owns it |
 | An import of a plugin, outside the generated registration | Core imports no plugin (D-MOD-1) | Send its key a request |
 | An import of an `sdk` package `import_purity_test.go` does not list | Core builds on the parts of `sdk` a host needs, such as the store; the rest is what plugins are built with | Move the caller to its plugin |
@@ -41,4 +41,4 @@ A plugin asks core by one row of the method table, under one key (D-ROLE-3). Loo
 node; an api for what another plugin offers. A need no row serves is a change to DESIGN (D-LAW-8), and
 lands there first.
 
-The tests that hold these boundaries are listed in `/charly-internals:go`, `references/source-map.md`.
+The tests that hold these boundaries are listed in `/charly-internals:go`, its `source-map.md`.
