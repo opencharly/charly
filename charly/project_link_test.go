@@ -101,17 +101,17 @@ tool:
 func TestLinkRefusesAReferenceThatFails(t *testing.T) {
 	const lib = "base: {source: {url: 'https://example.com/x'}}\n"
 	for want, root := range map[string]string{
-		`charly.yml:2: a: "b" names no node: `:                                                    "a: {description: d, from: b}\n",
-		`charly.yml:2: a: "base" names no node: `:                                                 "a: {description: d, from: base}\n",
-		`charly.yml:2: a: "lib.bas" names no node: `:                                              "a: {description: d, from: lib.bas}\n",
-		`charly.yml:2: a: "lib" is a namespace and names no node of it`:                           "a: {description: d, from: lib}\n",
-		`charly.yml:2: a: "b" is a candy, and this field names a source, box, pod, vm`:            "a: {description: d, from: b}\nb: {description: d}\n",
-		`charly.yml:2: a: "b" is a box, and this field names a candy`:                             "a: {description: d, require: [b]}\nb: {description: d, from: lib.base}\n",
-		`charly.yml:2: a: "b" is a candy, and this field names a harness`:                         "a: {description: d, need: {harness: {b: {}}}}\nb: {description: d}\n",
-		`charly.yml:2: "lib" is a namespace of `:                                                  "lib: {description: d}\n",
-		`the references form a circle: a (`:                                                       "a: {description: d, require: [b]}\nb: {description: d, require: [a]}\n",
-		"charly.yml:2: a: \"@github.com/o/kit:v1\" is a repository, and a reference names a node": "a: {description: d, require: ['@github.com/o/kit:v1']}\n",
-		`charly.yml:3) -> a (`:                                                                    "a: {description: d, require: [b]}\nb: {description: d, require: [a]}\n",
+		`charly.yml:2: a: "b" names no node: `:                                                       "a: {description: d, from: b}\n",
+		`charly.yml:2: a: "base" names no node: `:                                                    "a: {description: d, from: base}\n",
+		`charly.yml:2: a: "lib.bas" names no node: `:                                                 "a: {description: d, from: lib.bas}\n",
+		`charly.yml:2: a: "lib" is a namespace and names no node of it`:                              "a: {description: d, from: lib}\n",
+		`charly.yml:2: a: "b" is of the kind candy, and this field names source or box or pod or vm`: "a: {description: d, from: b}\nb: {description: d}\n",
+		`charly.yml:2: a: "b" is of the kind box, and this field names candy`:                        "a: {description: d, require: [b]}\nb: {description: d, from: lib.base}\n",
+		`charly.yml:2: a: "b" is of the kind candy, and this field names harness`:                    "a: {description: d, need: {harness: {b: {}}}}\nb: {description: d}\n",
+		`charly.yml:2: "lib" is a namespace of `:                                                     "lib: {description: d}\n",
+		`the references form a circle: a (`:                                                          "a: {description: d, require: [b]}\nb: {description: d, require: [a]}\n",
+		"charly.yml:2: a: \"@github.com/o/kit:v1\" is a repository, and a reference names a node":    "a: {description: d, require: ['@github.com/o/kit:v1']}\n",
+		`charly.yml:3) -> a (`: "a: {description: d, require: [b]}\nb: {description: d, require: [a]}\n",
 	} {
 		if _, _, err := linked(t, root, lib); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want %q, got %v", want, err)

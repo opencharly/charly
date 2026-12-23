@@ -89,7 +89,7 @@ func (r *projectRegistry) link(local *yaml.Node) (*projectLink, error) {
 		n.Refs = l.references(n, n.Body, func(ref *yaml.Node, kinds []string) (*linkedNode, error) {
 			to, err := l.resolve(n.Project, ref.Value)
 			if err == nil && !slices.Contains(kinds, to.kind()) {
-				err = fmt.Errorf("is a %s, and this field names a %s", to.kind(), strings.Join(kinds, ", "))
+				err = fmt.Errorf("is of the kind %s, and this field names %s", to.kind(), strings.Join(kinds, " or "))
 			}
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s:%d: %s: %q %w", n.File, ref.Line, n.Identity, ref.Value, err))

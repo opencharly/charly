@@ -192,7 +192,7 @@ func (p *documentParser) node(name, value *yaml.Node) *documentNode {
 func (p *documentParser) admitted(parent *documentNode, key, value *yaml.Node, admit []string, where string) *documentNode {
 	if value.Kind != yaml.MappingNode || len(admit) == 0 ||
 		len(p.kindWords(value)) == 0 && !slices.Contains(admit, defaultKind) {
-		p.fail(key, "node %q: %q is no field of a %s%s", parent.Name, key.Value, parent.Kind, nearest(key.Value, p.table.Kinds[parent.Kind].Fields))
+		p.fail(key, "node %q: %q is no field of the kind %s%s", parent.Name, key.Value, parent.Kind, nearest(key.Value, p.table.Kinds[parent.Kind].Fields))
 		return nil
 	}
 	n := p.node(key, value)

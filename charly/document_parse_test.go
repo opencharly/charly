@@ -100,14 +100,14 @@ func TestParseDocumentRefusals(t *testing.T) {
 		doc  string
 		want []string
 	}{
-		{"web:\n  description: d\n  stepp: []\n", []string{`f.yml:3: node "web": "stepp" is no field of a candy; the nearest is "step"`}},
-		{"b:\n  description: d\n  platform: [x]\n", []string{`f.yml:3: node "b": "platform" is no field of a candy`}},
+		{"web:\n  description: d\n  stepp: []\n", []string{`f.yml:3: node "web": "stepp" is no field of the kind candy; the nearest is "step"`}},
+		{"b:\n  description: d\n  platform: [x]\n", []string{`f.yml:3: node "b": "platform" is no field of the kind candy`}},
 		{"b:\n  description: d\n  platform: [x]\n  from: A B\n", []string{`f.yml:4: node "b": from: `}},
-		{"p:\n  pod: {from: x, mounts: {}}\n", []string{`f.yml:2: node "p": "mounts" is no field of a pod; the nearest is "mount"`}},
+		{"p:\n  pod: {from: x, mounts: {}}\n", []string{`f.yml:2: node "p": "mounts" is no field of the kind pod; the nearest is "mount"`}},
 		{"p:\n  pod: {from: x}\n  vm: {from: y}\n", []string{`f.yml:1: node "p": exactly one of: pod, vm`}},
 		{"p:\n  pod:\n    from: x\n    s: {source: {}}\n", []string{`f.yml:4: node "s": a source cannot stand inside a pod, which admits vm, agent`}},
-		{"p:\n  pod:\n    from: x\n    c: {description: d}\n", []string{`f.yml:4: node "p": "c" is no field of a pod`}},
-		{"s:\n  source: {}\n  p: {pod: {from: x}}\n", []string{`f.yml:3: node "s": "p" is no field of a source`}},
+		{"p:\n  pod:\n    from: x\n    c: {description: d}\n", []string{`f.yml:4: node "p": "c" is no field of the kind pod`}},
+		{"s:\n  source: {}\n  p: {pod: {from: x}}\n", []string{`f.yml:3: node "s": "p" is no field of the kind source`}},
 		{"v:\n  vm: {from: x}\n  w: {vm: {from: y}}\n", []string{`f.yml:3: node "w": a vm cannot stand beside a vm, which admits pod`}},
 		{"p:\n  pod: x\n", []string{`f.yml:1: node "p": the body of pod is a mapping`}},
 		{"a: {description: d}\na: {description: e}\n", []string{`f.yml:2: "a" is already written at line 1`}},
