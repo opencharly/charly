@@ -5,6 +5,7 @@ package repository
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -79,7 +80,7 @@ func Open(refresh bool) (*Repositories, error) {
 	}
 	return &Repositories{
 		store: store, views: views, refresh: refresh,
-		url:   func(repo string) string { return "https://" + repo + ".git" },
+		url:   hostURL,
 		known: map[Reference]func() (Files, error){},
 	}, nil
 }
@@ -143,7 +144,7 @@ func (r *Repositories) resolve(ref Reference) (string, error) {
 		rev, err := r.store.ReadBlob(entry.Payload)
 		return string(rev), err
 	}
-	rev, err := askHost(r.url(ref.Repo), ref.At)
+	rev, err := askHost(context.Background(), r.url(ref.Repo), ref.At)
 	if err != nil {
 		return "", err
 	}
@@ -158,46 +159,75 @@ func (r *Repositories) resolve(ref Reference) (string, error) {
 	return rev, err
 }
 
-// askHost asks a repository's host which commit a tag is (D-REF-11).
-func askHost(url, tag string) (string, error) {
-	names := []string{"refs/tags/" + tag, "refs/heads/" + tag}
-	switch {
-	case tag == newest:
-		names = []string{"refs/tags/v*"}
-	case isRelease(tag):
-		names = names[:1]
-	}
-	args := append(make([]string, 0, 2+2*len(names)), "ls-remote", url)
-	for _, name := range names {
-		args = append(args, name, name+"^{}")
-	}
-	out, err := git("", args...)
+// hostURL is where the host of a repository answers for it.
+func hostURL(repo string) string { return "https://" + repo + ".git" }
+
+// ErrNoRelease says that a repository has no tag of the CalVer form.
+var ErrNoRelease = errors.New("the repository has no release")
+
+// NewestRelease asks the host of a repository, named as host/owner/name, for its newest release. The content
+// store has no part in it (D-PROTO-18).
+func NewestRelease(ctx context.Context, repo string) (string, error) {
+	release, _, err := newestOf(ctx, hostURL(repo))
+	return release, err
+}
+
+// newestOf is the newest release a host lists, and the commit it is.
+func newestOf(ctx context.Context, url string) (release, commit string, err error) {
+	commits, err := listed(ctx, url, "refs/tags/v*")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	commits := map[string]string{} // an annotated tag is listed as itself and, with ^{}, as its commit
-	release := ""
-	for line := range strings.Lines(out) {
-		commit, name, _ := strings.Cut(strings.TrimSpace(line), "\t")
-		commits[name] = commit
+	for name := range commits {
 		if t := strings.TrimPrefix(name, "refs/tags/"); isRelease(t) {
 			release = max(release, t)
 		}
 	}
+	if release == "" {
+		return "", "", ErrNoRelease
+	}
+	return release, commits["refs/tags/"+release], nil
+}
+
+// askHost asks a repository's host which commit a tag is (D-REF-11).
+func askHost(ctx context.Context, url, tag string) (string, error) {
 	if tag == newest {
-		if release == "" {
-			return "", errors.New("the repository has no release")
-		}
-		names = []string{"refs/tags/" + release}
+		_, commit, err := newestOf(ctx, url)
+		return commit, err
+	}
+	names := []string{"refs/tags/" + tag, "refs/heads/" + tag}
+	if isRelease(tag) {
+		names = names[:1]
+	}
+	commits, err := listed(ctx, url, names...)
+	if err != nil {
+		return "", err
 	}
 	for _, name := range names {
-		for _, listed := range []string{name + "^{}", name} {
-			if commits[listed] != "" {
-				return commits[listed], nil
-			}
+		if commits[name] != "" {
+			return commits[name], nil
 		}
 	}
 	return "", errors.New("the repository has no such tag")
+}
+
+// listed is the commit of each name a host has of those that are asked for.
+func listed(ctx context.Context, url string, names ...string) (map[string]string, error) {
+	args := append(make([]string, 0, 2+2*len(names)), "ls-remote", url)
+	for _, name := range names {
+		args = append(args, name, name+"^{}")
+	}
+	out, err := git(ctx, "", args...)
+	if err != nil {
+		return nil, err
+	}
+	commits := map[string]string{}
+	for line := range strings.Lines(out) {
+		// An annotated tag is listed as itself and then, with ^{}, as its commit.
+		commit, name, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		commits[strings.TrimSuffix(name, "^{}")] = commit
+	}
+	return commits, nil
 }
 
 // files is the stored tree of a rev.
@@ -226,7 +256,7 @@ func (r *Repositories) files(repo, rev string) (string, error) {
 		{"checkout", "--quiet", "FETCH_HEAD"},
 		{"submodule", "--quiet", "update", "--init", "--recursive", "--depth=1"},
 	} {
-		if _, err := git(checkout, args...); err != nil {
+		if _, err := git(context.Background(), checkout, args...); err != nil {
 			return "", err
 		}
 	}
@@ -286,13 +316,18 @@ func (r *Repositories) view(repo, tree string) (string, error) {
 	return view, nil
 }
 
+// afterCancel is how long the output of a git that was cancelled is waited for. The program git talks to a host with
+// goes on without it, and holds the output open until the host answers.
+const afterCancel = time.Second
+
 // git runs git with the access the user's own configuration gives, and returns what it prints. It never asks
 // for a password, because nobody would see the question. A host that stops sending ends it, a slow one does
 // not. The files of a rev are the same on every machine, so line endings stay as they are stored.
-func git(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{
+func git(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{
 		"-c", "core.autocrlf=false", "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=30",
 	}, args...)...)
+	cmd.WaitDelay = afterCancel
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	var said bytes.Buffer

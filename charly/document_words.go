@@ -79,7 +79,17 @@ type schemaWalk struct {
 	step      func(step *yaml.Node)
 	file      func(path, file *yaml.Node)
 	relPath   func(path *yaml.Node)
-	field     string // the field the value stands in
+	scalar    func(value *yaml.Node, fields []cue.Value) // each one that stands in a field or a list, with what the schema says of it
+	field     string                                     // the field the value stands in
+}
+
+// written goes through the value of a field or an element of a list, fields being what the schema says of it.
+func (w schemaWalk) written(n *yaml.Node, fields []cue.Value) {
+	n = resolved(n)
+	if w.scalar != nil && n.Kind == yaml.ScalarNode {
+		w.scalar(n, fields)
+	}
+	w.value(n, shapesOf(fields))
 }
 
 // value goes through one written value, forms being the shapes the schema gives it.
@@ -97,7 +107,7 @@ func (w schemaWalk) value(n *yaml.Node, forms []cue.Value) {
 	case yaml.SequenceNode:
 		elements := elementsOf(forms)
 		for _, element := range n.Content {
-			w.value(element, shapesOf(elements))
+			w.written(element, elements)
 		}
 	}
 }
@@ -129,6 +139,10 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 		}
 	}
 	for key, value := range entries(n) {
+		if w.scalar != nil && key.Tag == mergeTag {
+			w.merged(value, forms)
+			continue
+		}
 		common, ok := w.table.checkField[key.Value]
 		if verbs && !ok {
 			w.saw("verb", key)
@@ -138,14 +152,7 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 			continue // core's own rows, which the schema names (D-ROLE-7, D-CAP-2)
 		}
 		if types && slices.Contains(spec.ProviderClasses, key.Value) {
-			// A role word is core's own (D-CAP-2). What a node needs under it are words of that role; what it
-			// provides are the plugin's own, which it names without its namespace (D-PLUG-7). An api it uses may
-			// have no owner (D-API-2).
-			for name := range entries(resolved(value)) {
-				if w.field != "provide" && (w.field != "use" || key.Value != string(ClassAPI)) {
-					w.saw(key.Value, name)
-				}
-			}
+			w.roleWords(key.Value, value)
 			continue
 		}
 		if types {
@@ -158,6 +165,10 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 			}
 		}
 		fields := fieldsOf(forms, key.Value)
+		if w.scalar != nil && len(fields) == 0 {
+			// A name no entry can have is one more error of the load, and its value stands where an entry's does.
+			fields = fieldsOf(forms, "a")
+		}
 		if verbs {
 			fields = []cue.Value{common}
 		}
@@ -176,7 +187,33 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 			continue
 		}
 		w.field = key.Value
-		w.value(value, shapesOf(fields))
+		w.written(value, fields)
+	}
+}
+
+// mergeTag is what the parser says of the key `<<`, which takes the entries of another mapping in.
+const mergeTag = "!!merge"
+
+// merged goes through what a merge key brings in, one mapping or a list of them, as if it stood where the key does: so
+// the load decodes it.
+func (w schemaWalk) merged(value *yaml.Node, forms []cue.Value) {
+	if value.Kind == yaml.MappingNode {
+		w.mapping(value, forms)
+		return
+	}
+	for _, from := range value.Content {
+		w.mapping(resolved(from), forms)
+	}
+}
+
+// roleWords reports the words under a role word, which is core's own (D-CAP-2). What a node needs there are words of
+// that role; what it provides are the plugin's own, which it names without its namespace (D-PLUG-7). An api it uses may
+// have no owner (D-API-2).
+func (w schemaWalk) roleWords(role string, value *yaml.Node) {
+	for name := range entries(resolved(value)) {
+		if w.field != "provide" && (w.field != "use" || role != string(ClassAPI)) {
+			w.saw(role, name)
+		}
 	}
 }
 
@@ -241,6 +278,19 @@ func refersTo(v cue.Value, definitions ...string) bool {
 	}
 	op, args := v.Expr()
 	return op == cue.AndOp && slices.ContainsFunc(args, func(arg cue.Value) bool { return refersTo(arg, definitions...) })
+}
+
+// admits says whether a value is the definition, or one of several things and the definition is one of them.
+func admits(v cue.Value, definition string) bool {
+	if refersTo(v, definition) {
+		return true
+	}
+	for _, at := range []cue.Value{v, cue.Dereference(v)} {
+		if op, args := at.Expr(); op == cue.OrOp {
+			return slices.ContainsFunc(args, func(arg cue.Value) bool { return admits(arg, definition) })
+		}
+	}
+	return false
 }
 
 // fieldsOf is a field as each of forms declares it.

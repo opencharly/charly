@@ -55,6 +55,11 @@ func earlyOptions(args []string) (dir string, refresh bool, err error) {
 	return dir, line.Refresh, err
 }
 
+// inNoProject is the error of what needs a project in a directory that has none.
+func inNoProject(dir string) error {
+	return fmt.Errorf("%s is in no project: no %s with `repo:` stands in it or above it", dir, spec.UnifiedFileName)
+}
+
 // projectRoot is the root of the project dir stands in, the nearest directory from it upwards whose
 // document has `repo:`, or none outside a project (DESIGN's heading "Parse rules", step 1).
 func projectRoot(dir string) (string, error) {
@@ -66,11 +71,11 @@ func projectRoot(dir string) (string, error) {
 		}
 		if err == nil {
 			head, err := readHead(data)
-			if err != nil {
-				return "", fmt.Errorf("%s: %w", file, err)
-			}
 			if head.Repo != "" {
 				return dir, nil
+			}
+			if err != nil {
+				return "", fmt.Errorf("%s: %w", file, err)
 			}
 		}
 		up := filepath.Dir(dir)

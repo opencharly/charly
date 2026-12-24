@@ -1,0 +1,470 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/opencharly/spec/climodel"
+	"github.com/opencharly/spec/spec"
+)
+
+// reported writes the documents of a project a line per entry, so that a test reads what a command is told.
+func reported(t *testing.T, documents []spec.DocumentReport) string {
+	t.Helper()
+	if err := climodel.ValidateGenerated("#StoreValue", spec.StoreValueWire{Document: &documents}); err != nil {
+		t.Errorf("the answer is none the contract has: %v", err)
+	}
+	var out strings.Builder
+	for _, d := range documents {
+		fmt.Fprintf(&out, "%s", d.File)
+		if d.Error != nil {
+			fmt.Fprintf(&out, " refused %s", d.Error.Code)
+		}
+		fmt.Fprintln(&out)
+		for _, n := range d.Node {
+			fmt.Fprintf(&out, "  %d:%d %s %s\n", n.Line, n.Column, n.Name, n.Kind)
+		}
+		if d.Reference == nil {
+			continue
+		}
+		for _, r := range *d.Reference {
+			fmt.Fprintf(&out, "  %d:%d @%s %s%s", r.Line, r.Column, r.Repo, r.Tag, r.Rev)
+			if r.Override != "" {
+				fmt.Fprintf(&out, " at %s", r.Override)
+			}
+			fmt.Fprintln(&out)
+		}
+	}
+	return out.String()
+}
+
+func refusalOf(documents []spec.DocumentReport, file string) string {
+	for _, d := range documents {
+		if string(d.File) == file && d.Error != nil {
+			return string(d.Error.Message)
+		}
+	}
+	return ""
+}
+
+// documentsOf is the documents of the project of files. Its imports and its plugins are read from repos, by
+// `repo:tag`; one that is not there cannot be had.
+func documentsOf(t *testing.T, files map[string]string, repos map[string]map[string]string) (projectDocuments, error) {
+	t.Helper()
+	dir := writeTree(t, files)
+	src := wordSource(t, repos)
+	src.Override = func(repo string) (string, bool, error) {
+		return "/work/forge", repo == "git.example.org/acme/forge", nil
+	}
+	fetch := func(repo, at string) (string, string, error) {
+		files, ok := repos[repo+":"+at]
+		if !ok {
+			return "", "", fmt.Errorf("%s has no %s", repo, at)
+		}
+		return writeTree(t, files), repo + "@" + at, nil
+	}
+	documents, err := projectDocumentsIn(dir, schemaBuiltins(), src, fetch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = openProject(dir, "", schemaBuiltins(), src, fetch)
+	return documents, err
+}
+
+// TestADocumentThatWritesAWordOfTwoRevsIsAnswered (D-PROTO-17, D-PLUG-8): the load refuses a word whose plugin the
+// closure reaches at two revs, and a command that ends this needs the references of the very document that writes it.
+func TestADocumentThatWritesAWordOfTwoRevsIsAnswered(t *testing.T) {
+	beam := func(fields string) map[string]string {
+		return map[string]string{
+			"charly.yml":         "it: {module: m, provide: {kind: {beam: {}}}}\n",
+			"cue.mod/module.cue": "module: \"example.com/beam@v0\"\nlanguage: version: \"v0.18.0\"\n",
+			"schema/a.cue":       "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#Beam: {description!: schema.#Text, " + fields + "}\n",
+		}
+	}
+	reaches := func(word, at string) map[string]string {
+		return map[string]string{"charly.yml": "plugin: {beam: '@github.com/opencharly/plugin-beam:" + at + "'}\n" + commandDoc(word)}
+	}
+	documents, _ := documentsOf(t, map[string]string{
+		"charly.yml":           "repo: acme/shop\ndiscover: [box]\nplugin: {tool: '@github.com/acme/plugin-tool:v1', other: '@github.com/acme/plugin-other:v1'}\n",
+		"box/first/charly.yml": "one: {beam: {description: d, old: '@github.com/acme/old:v1'}}\n",
+		"box/last/charly.yml":  "two: {beam: {description: d, new: '@github.com/acme/new:v1'}}\n",
+		"box/none/charly.yml":  "four: {beam: {description: d, never: 1}}\n",
+		"box/text/charly.yml":  "three: {beam: {description: d, both: '@github.com/acme/both:v1', same: '@github.com/acme/same:v1', back: '@github.com/acme/back:v1'}}\n",
+	}, map[string]map[string]string{
+		"github.com/acme/plugin-tool:v1":       reaches("tool", "v1"),
+		"github.com/acme/plugin-other:v1":      reaches("other", "v2"),
+		"github.com/opencharly/plugin-beam:v1": beam("old?: schema.#RepositoryRef, both?: schema.#Text, back?: schema.#RepositoryRef, same?: schema.#RepositoryRef"),
+		"github.com/opencharly/plugin-beam:v2": beam("new?: schema.#RepositoryRef, both?: schema.#RepositoryRef, back?: schema.#Text, same?: schema.#RepositoryRef"),
+	})
+	want := `charly.yml
+  3:16 @acme/plugin-tool v1
+  3:58 @acme/plugin-other v1
+box/first/charly.yml
+  1:1 one beam
+  1:35 @acme/old v1
+box/last/charly.yml
+  1:1 two beam
+  1:35 @acme/new v1
+box/none/charly.yml refused invalid
+  1:1 four beam
+box/text/charly.yml
+  1:1 three beam
+  1:38 @acme/both v1
+  1:72 @acme/same v1
+  1:106 @acme/back v1
+`
+	if got := reported(t, documents.Report); got != want {
+		t.Errorf("the documents:\n%s\nwant:\n%s\n%s", got, want, refusalOf(documents.Report, "box/first/charly.yml"))
+	}
+	for _, repo := range []spec.Repo{"acme/old", "acme/new", "acme/both", "acme/same", "acme/back"} {
+		if !documents.Repos[repo] {
+			t.Errorf("%s is named by no document", repo)
+		}
+	}
+}
+
+// TestAReferenceAMergeKeyBringsInIsOne: the load decodes it as if it stood there, and fetches it.
+func TestAReferenceAMergeKeyBringsInIsOne(t *testing.T) {
+	documents, _ := documentsOf(t, map[string]string{
+		"charly.yml": "repo: acme/shop\nimport:\n  <<: {lib: '@github.com/acme/lib:v1'}\nplugin:\n  <<: [{one: '@github.com/acme/plugin-one:v1'}, {two: '@github.com/acme/plugin-two:v1'}]\n",
+	}, map[string]map[string]string{"github.com/acme/lib:v1": {"charly.yml": "repo: acme/lib\n"}})
+	const want = "charly.yml\n  3:13 @acme/lib v1\n  5:14 @acme/plugin-one v1\n  5:55 @acme/plugin-two v1\n"
+	if got := reported(t, documents.Report); got != want {
+		t.Errorf("the document:\n%s\nwant:\n%s%s", got, want, refusalOf(documents.Report, "charly.yml"))
+	}
+}
+
+// TestAnAnswerLacksNoDocument (D-PROTO-17): a document that cannot be read is refused, and the others are answered. Where
+// core cannot tell which documents there are, the request has an error and no answer.
+func TestAnAnswerLacksNoDocument(t *testing.T) {
+	const pod = "app: {pod: {description: d, from: web}}\n"
+	read := func(files map[string]string, hide string) (projectDocuments, error) {
+		dir := writeTree(t, files)
+		if hide != "" {
+			at := filepath.Join(dir, hide)
+			if err := os.Chmod(at, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(at, 0o700) }) //nolint:gosec // a directory of the test, which removes it
+			if _, err := os.ReadDir(at); err == nil {
+				t.Skip("this user reads everything")
+			}
+		}
+		return projectDocumentsIn(dir, schemaBuiltins(), wordSource(t, nil), nil)
+	}
+	files := map[string]string{"charly.yml": "repo: acme/shop\ndiscover: [box]\n", "box/a/charly.yml": pod, "box/b/charly.yml": "web: {description: d}\n"}
+	documents, err := read(files, "box/b/charly.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reported(t, documents.Report); got != "charly.yml\nbox/a/charly.yml\n  1:1 app pod\nbox/b/charly.yml refused invalid\n" {
+		t.Errorf("beside a document that cannot be read:\n%s", got)
+	}
+	if documents, err := read(files, "box/b"); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("beside a directory that cannot be read: %v\n%s", err, reported(t, documents.Report))
+	}
+	files["charly.yml"] = "repo: acme/shop\ndiscover: {box: 1}\n"
+	if documents, err := read(files, ""); err == nil || !strings.Contains(err.Error(), "discover") {
+		t.Errorf("with a `discover:` that is no list: %v\n%s", err, reported(t, documents.Report))
+	}
+}
+
+// TestTheDocumentsSayWhereTheyWriteThings (D-PROTO-17): every node by its identity and every repository reference, in
+// a project that does not load, and nothing of an import. Columns count characters.
+func TestTheDocumentsSayWhereTheyWriteThings(t *testing.T) {
+	rev := strings.Repeat("ab", 20)
+	documents, loads := documentsOf(t, map[string]string{
+		"charly.yml": `repo: acme/shop
+discover: [box, nowhere]
+import:
+  lib: '@github.com/acme/lib:v2026.300.0100' # not '@github.com/acme/none:v1'
+  über: "@github.com/acme/rev:` + rev + `"
+  forge: &there '@git.example.org/acme/forge:main'
+  again: *there
+  tagged: !!str
+    # the newest one
+    '@github.com/acme/tagged:latest'
+  here: {path: sibling}
+plugin: {ä: '@github.com/acme/none:v1', gone: '@github.com/acme/plugin-gone:v1', short: '@acme/plugin-short:v1'}
+`,
+		"box/a/charly.yml": `web:
+  description: "'@github.com/acme/text:v1'"
+  from: nothing-has-this-name
+  inner: {description: d, require: [neither-has-this]}
+&key app:
+  pod:
+    description: d
+    from: web
+    side: {local: {description: d}}
+  db:
+    pod: {description: d, from: web}
+Not A Name: {description: d}
+`,
+		"box/b/charly.yml":    "work: {description: d, step: [{harness_run: r, harness: a, checkout: [acme/checked-out]}]}\n",
+		"box/c/charly.yml":    "refused: {description: d, step: [{harness_run: r, harness: a, checkout: [acme/refused]}]}\nbad: 1\n",
+		"box/d/charly.yml":    "foo: {description: &k bar}\n*k : {description: d}\n",
+		"sibling/charly.yml":  "repo: acme/sibling\ntheirs-too: {description: d}\n",
+		"unlisted/charly.yml": "no: {description: d, step: [{harness_run: r, harness: a, checkout: [acme/loose]}]}\n",
+	}, map[string]map[string]string{
+		"github.com/acme/lib:v2026.300.0100": {"charly.yml": "repo: acme/lib\ntheirs: {description: d}\nplugin: {of-lib: '@github.com/acme/plugin-of-lib:v1'}\n"},
+		"github.com/acme/rev:" + rev:         {"charly.yml": "repo: acme/rev\n"},
+		"git.example.org/acme/forge:main":    {"charly.yml": "repo: acme/forge\n"},
+		"github.com/acme/tagged:latest":      {"charly.yml": "repo: acme/tagged\n"},
+	})
+	if loads == nil {
+		t.Error("the project loads, and the test is about one that does not")
+	}
+	want := `charly.yml
+  4:8 @acme/lib v2026.300.0100
+  5:9 @acme/rev ` + rev + `
+  6:17 @git.example.org/acme/forge main at /work/forge
+  10:5 @acme/tagged latest
+  12:13 @acme/none v1
+  12:47 @acme/plugin-gone v1
+box/a/charly.yml
+  1:1 web 
+  4:3 web.inner 
+  5:6 app pod
+  9:5 app.side local
+  10:3 app.db pod
+box/b/charly.yml
+  1:1 work 
+box/c/charly.yml refused invalid
+  1:1 refused 
+box/d/charly.yml
+  1:1 foo 
+  2:1 bar 
+`
+	if got := reported(t, documents.Report); got != want {
+		t.Errorf("the documents:\n%s\nwant:\n%s\n%s", got, want, refusalOf(documents.Report, "box/a/charly.yml"))
+	}
+	for repo, named := range map[spec.Repo]bool{
+		"acme/shop": true, "acme/lib": true, "git.example.org/acme/forge": true, "acme/checked-out": true,
+		"acme/text": false, "acme/refused": false, "acme/loose": false, "acme/plugin-of-lib": false,
+	} {
+		if documents.Repos[repo] != named {
+			t.Errorf("%s is named by a document: %t", repo, !named)
+		}
+	}
+}
+
+// TestADocumentIsRefusedForWhatItWrites (D-PROTO-17): one that is not YAML, one Parse refuses, and one with a word
+// whose schema core cannot have. The others of the same project are answered in full.
+func TestADocumentIsRefusedForWhatItWrites(t *testing.T) {
+	const lamp, inlet = "light: {description: d, step: [{check: lit, glow: {lit: true}}]}\n", "door: {inlet: {}}\n"
+	const pod = "app: {pod: {description: d, from: web}}\n"
+	root := func(repo, directives string) string {
+		return "repo: " + cmp.Or(repo, "acme/shop") + "\ndiscover: [box]\n" + directives
+	}
+	broken := func(provide string) map[string]string {
+		return map[string]string{"charly.yml": "it: {module: m, provide: {" + provide + "}}\n", "cue.mod/module.cue": "module: \"example.com/it@v0\"\nlanguage: version: \"v0.18.0\"\n", "schema/a.cue": "#A: {\n"}
+	}
+	for name, c := range map[string]struct {
+		own   string // the project's repository, `acme/shop` when none is given
+		root  string
+		repos map[string]map[string]string
+		docs  map[string]string
+		files map[string]string // what else the project holds
+		want  map[string]string // what the refusal of a document says; every other document is answered in full
+	}{
+		"no YAML": {
+			docs: map[string]string{"bad": "web: [\n", "good": pod}, want: map[string]string{"bad": "yaml"},
+		},
+		"no document": {
+			docs: map[string]string{"list": "- web\n", "word": "web: {pods: 1}\n", "good": pod},
+			want: map[string]string{"list": "a document is a mapping", "word": "is no field of the kind candy"},
+		},
+		"a name two documents define": {
+			docs: map[string]string{"one": "app: {description: d}\n", "two": pod, "good": lamp},
+			want: map[string]string{"one": "is defined at", "two": "is defined at"},
+		},
+		"a plugin that is not there": {
+			root: "plugin: {pod: '@github.com/opencharly/plugin-pod:v9'}\n",
+			docs: map[string]string{"writes": pod, "good": lamp}, want: map[string]string{"writes": "plugin pod: file does not exist"},
+		},
+		"an entry that is no reference": {
+			root: "plugin: {pod: opencharly/plugin-pod}\n",
+			docs: map[string]string{"writes": pod, "good": lamp}, want: map[string]string{"writes": "is not a repository reference"},
+		},
+		"a plugin of a plugin that is not there": {
+			root:  "plugin: {tool: '@github.com/acme/plugin-tool:v1'}\n",
+			repos: map[string]map[string]string{"github.com/acme/plugin-tool:v1": {"charly.yml": "plugin: {pod: '@github.com/opencharly/plugin-pod:v9'}\n" + commandDoc("tool")}},
+			docs:  map[string]string{"writes": pod, "good": lamp}, want: map[string]string{"writes": "plugin tool.pod: file does not exist"},
+		},
+		"a plugin of another owner with the same name": {
+			root: "plugin: {pod: '@github.com/acme/plugin-pod:v9'}\n",
+			docs: map[string]string{"writes": pod, "good": lamp},
+		},
+		"a kind of a plugin that is not there": {
+			root: "plugin: {tool: '@github.com/acme/plugin-tool:v9'}\n",
+			docs: map[string]string{"writes": "x: {tool.box: {description: d}}\n", "beside": "y: {pod: {description: d, from: web}, tool.box: {}}\n", "good": pod},
+			want: map[string]string{"writes": "plugin tool: file does not exist", "beside": "plugin tool: file does not exist"},
+		},
+		"a first-party kind of a plugin that is not there": {
+			root: "plugin: {beam: '@github.com/opencharly/plugin-beam:v9'}\n",
+			docs: map[string]string{"writes": "x: {beam: {description: d}}\n", "good": "web: {description: d, inner: {description: d}}\n"},
+			want: map[string]string{"writes": "plugin beam: file does not exist"},
+		},
+		"an entry that is no text": {
+			root: "plugin: {pod: [1]}\n",
+			docs: map[string]string{"writes": pod, "good": lamp}, want: map[string]string{"writes": `"[1]" is not a repository reference`},
+		},
+		"a `plugin:` that is no mapping": {
+			root: "plugin: 7\n",
+			docs: map[string]string{"writes": pod, "good": "web: {description: d}\n"}, want: map[string]string{"writes": "plugin: "},
+		},
+		"a plugin that may not list what it lists": {
+			root:  "plugin: {tool: '@github.com/acme/plugin-tool:v1'}\n",
+			repos: map[string]map[string]string{"github.com/acme/plugin-tool:v1": {"charly.yml": "it: {module: m, need: {host: {secret: {}}}, provide: {subcommand: {tool: {}}}}\n"}},
+			docs:  map[string]string{"good": pod},
+		},
+		"the project's own plugin in a document that is no YAML": {
+			own:  "opencharly/plugin-beam",
+			docs: map[string]string{"bad": "it: [\n", "writes": "x: {beam: {description: d}}\n", "good": pod},
+			want: map[string]string{"bad": "yaml", "writes": "yaml"},
+		},
+		"the project's own plugin beside a document that is no YAML": {
+			own:  "opencharly/plugin-beam",
+			docs: map[string]string{"bad": "it: [\n", "door": "it: {description: d, module: m, provide: {verb: {beam: {}}}}\n", "writes": strings.ReplaceAll(lamp, "glow", "beam")},
+			want: map[string]string{"bad": "yaml", "writes": "it holds no CUE module"},
+		},
+		"the project's own plugin in one document, and another that is no YAML": {
+			own: "opencharly/plugin-beam",
+			docs: map[string]string{
+				"bad": "it: [\n", "good": strings.ReplaceAll(lamp, "glow", "beam"),
+				"door": "it: {description: d, module: example.com/beam, provide: {verb: {beam: {}}}}\n",
+			},
+			files: map[string]string{
+				"box/door/cue.mod/module.cue": "module: \"example.com/beam@v0\"\nlanguage: version: \"v0.18.0\"\n",
+				"box/door/schema/a.cue":       "package schema\n\n#BeamCheck: {lit!: bool}\n",
+			},
+			want: map[string]string{"bad": "yaml"},
+		},
+		"a rev the project chooses, without the word": {
+			root: "plugin: {tool: '@github.com/acme/plugin-tool:v1', other: '@github.com/acme/plugin-other:v1'}\n",
+			repos: map[string]map[string]string{
+				"github.com/acme/plugin-tool:v1":  {"charly.yml": commandDoc("tool")},
+				"github.com/acme/plugin-other:v1": {"charly.yml": "plugin: {tool: '@github.com/acme/plugin-tool:v2'}\n" + commandDoc("other")},
+				"github.com/acme/plugin-tool:v2":  {"charly.yml": "it: {module: m, provide: {verb: {shine: {}}}}\n"},
+			},
+			docs: map[string]string{"good": strings.ReplaceAll(lamp, "glow", "tool.shine")},
+		},
+		"an import without a document in it": {
+			root:  "import: {lib: '@github.com/acme/lib:v1'}\n",
+			repos: map[string]map[string]string{"github.com/acme/lib:v1": {"charly.yml": "~\n"}},
+			docs:  map[string]string{"good": pod},
+		},
+		"an import that is not there": {
+			root: "import: {lib: '@github.com/acme/lib:v9'}\n",
+			docs: map[string]string{"writes": pod, "good": "web: {description: d}\n"}, want: map[string]string{"writes": `import "lib": github.com/acme/lib has no v9`},
+		},
+		"an import of an import that is not there": {
+			root:  "import: {lib: '@github.com/acme/lib:v1'}\n",
+			repos: map[string]map[string]string{"github.com/acme/lib:v1": {"charly.yml": "repo: acme/lib\nimport: {far: '@github.com/acme/far:v9'}\n"}},
+			docs:  map[string]string{"writes": pod, "good": "web: {description: d}\n"}, want: map[string]string{"writes": "github.com/acme/far has no v9"},
+		},
+		"an import whose other documents cannot be found": {
+			root:  "import: {lib: '@github.com/acme/lib:v1'}\n",
+			repos: map[string]map[string]string{"github.com/acme/lib:v1": {"charly.yml": "repo: acme/lib\ndiscover: [nowhere]\n"}},
+			docs:  map[string]string{"good": pod},
+		},
+		"an import whose `plugin:` is no mapping": {
+			root:  "import: {lib: '@github.com/acme/lib:v1'}\n",
+			repos: map[string]map[string]string{"github.com/acme/lib:v1": {"charly.yml": "repo: acme/lib\nplugin: 7\n"}},
+			docs:  map[string]string{"writes": pod, "good": "web: {description: d, inner: {description: d}}\n", "dotted": "x: {tool.box: {description: d}}\n"},
+			want:  map[string]string{"writes": `import "lib": line 2: plugin:`, "dotted": `import "lib": line 2: plugin:`},
+		},
+		"a root that writes a name twice": {
+			root: "web: {description: d}\nweb: {description: d}\n",
+			docs: map[string]string{"good": pod}, want: map[string]string{"charly.yml": "is already written at line"},
+		},
+		"a schema that does not compile": {
+			root:  "plugin: {lamp: '@github.com/acme/plugin-lamp:v1'}\n", // it stands before the candy's
+			repos: map[string]map[string]string{"github.com/acme/plugin-lamp:v1": broken("verb: {glow: {}}")},
+			docs:  map[string]string{"writes": strings.ReplaceAll(lamp, "glow", "lamp.glow"), "good": pod, "door": inlet},
+			want:  map[string]string{"writes": "plugin github.com/acme/plugin-lamp@v1"},
+		},
+		"a candy whose schema does not compile": {
+			root:  "plugin: {candy: '@github.com/opencharly/plugin-candy:v1'}\n",
+			repos: map[string]map[string]string{"github.com/opencharly/plugin-candy:v1": broken("kind: {candy: {}}")},
+			docs:  map[string]string{"bad": pod},
+			want:  map[string]string{"bad": "plugin-candy@v1: its schema", "charly.yml": "plugin-candy@v1: its schema"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{"charly.yml": root(c.own, c.root)}
+			for doc, data := range c.docs {
+				files["box/"+doc+"/charly.yml"] = data
+			}
+			all := len(files)
+			maps.Copy(files, c.files)
+			documents, _ := documentsOf(t, files, c.repos)
+			reported(t, documents.Report)
+			if len(documents.Report) != all {
+				t.Errorf("%d documents of %d", len(documents.Report), all)
+			}
+			for _, d := range documents.Report {
+				doc := strings.TrimSuffix(strings.TrimPrefix(string(d.File), "box/"), "/charly.yml")
+				said := refusalOf(documents.Report, string(d.File))
+				if want := c.want[doc]; want == "" && said != "" || !strings.Contains(said, want) {
+					t.Errorf("%s is refused with %q; want %q", doc, said, want)
+				}
+				if (d.Reference == nil) != (d.Error != nil) || doc != "bad" && doc != "list" && doc != "charly.yml" && len(d.Node) == 0 {
+					t.Errorf("%s: %+v", doc, d)
+				}
+			}
+		})
+	}
+}
+
+// TestAnErrorOfAProjectIsSaidOnce: whatever else is wrong with the project, each error is in the answer, and none twice.
+func TestAnErrorOfAProjectIsSaidOnce(t *testing.T) {
+	_, err := documentsOf(t, map[string]string{
+		"charly.yml":       "repo: acme/shop\ndiscover: [box]\nimport: {lib: '@github.com/acme/lib:v9'}\nplugin: {tool: '@github.com/acme/plugin-tool:v1', pod: [1]}\nweb: {description: d}\nweb: {description: d}\n",
+		"box/a/charly.yml": "a: [\n",
+		"box/b/charly.yml": "b: {description: d}\nb: {description: d}\n",
+	}, map[string]map[string]string{
+		"github.com/acme/plugin-tool:v1": {"charly.yml": "it: {module: m, need: {host: {secret: {}}}, provide: {subcommand: {tool: {}}}}\n"},
+	})
+	if err == nil {
+		t.Fatal("the project opens")
+	}
+	for _, part := range []string{"lib has no v9", "lists the row secret", `"[1]" is not a repository reference`, `"web" is already written`, `"b" is already written`, filepath.Join("box", "a", "charly.yml")} {
+		if got := strings.Count(err.Error(), part); got != 1 {
+			t.Errorf("%q is said %d times in:\n%v", part, got, err)
+		}
+	}
+}
+
+// TestAPlaceIsTheSameWhateverEndsALine (D-PROTO-17).
+func TestAPlaceIsTheSameWhateverEndsALine(t *testing.T) {
+	const doc = "repo: acme/shop\nplugin:\n  none: !!str \n\n    '@github.com/acme/none:v1'\n"
+	for _, text := range []string{doc, strings.ReplaceAll(doc, "\n", "\r\n")} {
+		documents, _ := documentsOf(t, map[string]string{"charly.yml": text}, nil)
+		if got := reported(t, documents.Report); got != "charly.yml\n  5:5 @acme/none v1\n" {
+			t.Errorf("%q: %s", text, got)
+		}
+	}
+}
+
+// TestAnOverrideThatIsWrongIsSaidOnce (D-REF-9): whatever it stands in the way of, and the store gives it in place of an answer.
+func TestAnOverrideThatIsWrongIsSaidOnce(t *testing.T) {
+	dir := writeTree(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: {candy: '@github.com/opencharly/plugin-candy:v1'}\n"})
+	for _, value := range []string{"nonsense", "opencharly/plugin-candy=/nowhere"} {
+		t.Setenv("CHARLY_REPO_OVERRIDE", value)
+		_, err := openProject(dir, "", schemaBuiltins(), gitRepoSource, fetchProject)
+		if err == nil || strings.Count(err.Error(), "CHARLY_REPO_OVERRIDE") != 1 {
+			t.Errorf("%s: %v", value, err)
+		}
+		// No document is wrong, and where the reference leads cannot be told.
+		documents, err := projectDocumentsIn(dir, schemaBuiltins(), gitRepoSource, fetchProject)
+		if err == nil || strings.Count(err.Error(), "CHARLY_REPO_OVERRIDE") != 1 || documents.Report != nil {
+			t.Errorf("%s: the documents are %v, %v", value, documents.Report, err)
+		}
+	}
+}

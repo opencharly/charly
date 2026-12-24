@@ -135,6 +135,15 @@ func parseReference(ref spec.RepositoryRef) (repo, at string, err error) {
 	return repo, rest[i+1:], nil
 }
 
+// lostPlugin is a declaration whose plugin cannot be read: its repository, if the entry names one, the name its
+// words have (D-PLUG-1), where it is declared, and why.
+type lostPlugin struct {
+	Repo   string
+	Word   spec.Name
+	Origin origin
+	Err    error
+}
+
 // overrideKey is the rev part of the one key every reference to an overridden repository shares.
 const overrideKey = "override"
 
@@ -171,13 +180,12 @@ func (s repoSource) prepare(refs iter.Seq[spec.RepositoryRef]) {
 // declarationWalk walks the root project's own `plugin:`, each import's under its namespace, and, recursively, each plugin's own repository
 // document at its rev (D-PLUG-4), returning one declaration per `(repo, rev)` with every tag and
 // path that brought it in (D-PLUG-8). Every reference to an overridden repository is the one working
-// tree, whatever it names (D-REF-9).
-func declarationWalk(scopes []*projectScope, src repoSource) ([]declaration, error) {
-	var out []declaration
+// tree, whatever it names (D-REF-9). A plugin that cannot be read is among the lost ones, and the walk goes on.
+func declarationWalk(scopes []*projectScope, src repoSource) (out []declaration, lost []lostPlugin) {
 	index := map[string]int{}   // `repo@rev` to its declaration
 	read := map[string]string{} // `repo:tag or rev` to the key it resolved to
-	var expand func(ds []pendingDeclaration) error
-	expand = func(ds []pendingDeclaration) error {
+	var expand func(ds []pendingDeclaration)
+	expand = func(ds []pendingDeclaration) {
 		src.prepare(func(yield func(spec.RepositoryRef) bool) {
 			for _, d := range ds {
 				if !yield(d.ref) {
@@ -186,17 +194,27 @@ func declarationWalk(scopes []*projectScope, src repoSource) ([]declaration, err
 			}
 		})
 		for _, d := range ds {
+			lose := func(repo string, err error) {
+				word := spec.Name(d.name)
+				if repo != "" {
+					word = pluginWord(repo)
+				}
+				lost = append(lost, lostPlugin{Repo: repo, Word: word, Origin: d.origin, Err: err})
+			}
 			repo, at, err := parseReference(d.ref)
 			if err != nil {
-				return fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(d.via), "."), err)
+				lose("", fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(d.via), "."), err))
+				continue
 			}
 			if want := pluginWord(repo); spec.Name(d.name) != want {
-				return fmt.Errorf("closure: plugin %s: the entry of %s is written `%s:`, the name of its repository (D-PLUG-4)", strings.Join(namesOf(d.via), "."), repo, want)
+				lose(repo, fmt.Errorf("closure: plugin %s: the entry of %s is written `%s:`, the name of its repository (D-PLUG-4)", strings.Join(namesOf(d.via), "."), repo, want))
+				continue
 			}
 			overridden := false
 			if src.Override != nil {
 				if _, overridden, err = src.Override(repo); err != nil {
-					return err
+					lose(repo, err)
+					continue
 				}
 			}
 			if overridden {
@@ -206,7 +224,8 @@ func declarationWalk(scopes []*projectScope, src repoSource) ([]declaration, err
 			var got repoRead
 			if !seen {
 				if got, err = src.Read(repo, at); err != nil {
-					return fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(d.via), "."), err)
+					lose(repo, fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(d.via), "."), err))
+					continue
 				}
 				key = pluginKey(repo, string(got.Rev))
 				if overridden {
@@ -237,7 +256,7 @@ func declarationWalk(scopes []*projectScope, src repoSource) ([]declaration, err
 			if known {
 				continue
 			}
-			var own []pendingDeclaration
+			own := make([]pendingDeclaration, 0, len(got.Doc.Plugin))
 			for _, name := range sortedKeys(got.Doc.Plugin) {
 				own = append(own, pendingDeclaration{
 					name:   name,
@@ -246,16 +265,11 @@ func declarationWalk(scopes []*projectScope, src repoSource) ([]declaration, err
 					origin: origin{Scope: scopePlugin, Namespace: d.origin.Namespace, Project: d.origin.Project, Owner: key},
 				})
 			}
-			if err := expand(own); err != nil {
-				return err
-			}
+			expand(own)
 		}
-		return nil
 	}
-	if err := expand(rootDeclarations(scopes)); err != nil {
-		return nil, err
-	}
-	return out, nil
+	expand(rootDeclarations(scopes))
+	return out, lost
 }
 
 // pluginKey is the identity of a plugin: its repository at a rev (D-PROTO-4).
@@ -502,7 +516,7 @@ func ofProject(tree fs.FS, dir string) (bool, error) {
 	}
 	data, err := fs.ReadFile(tree, name)
 	if err != nil {
-		return false, err
+		return true, nil //nolint:nilerr // it is a document of the project, whose own reading says why it cannot be read
 	}
 	head, _ := readHead(data) // the parse of the document reports what is wrong with it
 	return head.Repo == "", nil

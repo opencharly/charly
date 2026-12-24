@@ -88,6 +88,10 @@ type Server struct {
 	OnDeleteSecret func(ctx context.Context, name spec.Name, headerJSON []byte) error
 	// OnConfig gives the section of the local document that is the caller's own (D-STORE-2); a nil callback gives none.
 	OnConfig func(ctx context.Context, headerJSON []byte) (spec.Opaque, error)
+	// OnDocument and OnRelease answer the `document` and `release` stores of `get` (D-PROTO-17, D-PROTO-18); without
+	// them Store refuses the row by its name.
+	OnDocument func(ctx context.Context, headerJSON []byte) ([]spec.DocumentReport, error)
+	OnRelease  func(ctx context.Context, repo spec.Repo, headerJSON []byte) (spec.Release, error)
 	// Relay answers a row a plugin sent for the key of another one (relay.go).
 	Relay Relay
 	// OnProject, OnClosure, OnLease, OnStep, OnReport and OnAudit answer the six host rows core owns
@@ -233,8 +237,15 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	if err := json.Unmarshal(in.GetGet(), &key); err != nil {
 		return nil, callerror.Errorf("invalid", "get: #StoreKey: %s", err)
 	}
-	if key.Secret != "" {
+	switch {
+	case key.Secret != "":
 		return s.getSecret(ctx, key.Secret, in.GetHeaderJson())
+	case key.Document != nil && s.OnDocument != nil:
+		documents, err := s.OnDocument(ctx, in.GetHeaderJson())
+		return entry(spec.StoreValueWire{Document: &documents}, err)
+	case key.Release != "" && s.OnRelease != nil:
+		release, err := s.OnRelease(ctx, key.Release, in.GetHeaderJson())
+		return entry(spec.StoreValueWire{Release: release}, err)
 	}
 	store, scope, err := s.state(ctx, "get", in.GetHeaderJson())
 	if err != nil {
@@ -253,10 +264,15 @@ func (s *Server) getSecret(ctx context.Context, name spec.Name, headerJSON []byt
 		return nil, callerror.Errorf("unavailable", "host serves no secret")
 	}
 	value, err := s.OnSecret(ctx, name, headerJSON)
+	return entry(spec.StoreValueWire{Secret: value}, err)
+}
+
+// entry is the answer of a store that core serves itself, or err.
+func entry(value spec.StoreValueWire, err error) (*pb.GetOutput, error) {
 	if err != nil {
 		return nil, callerror.Answer(err)
 	}
-	out, err := json.Marshal(spec.StoreValueWire{Secret: value})
+	out, err := json.Marshal(value)
 	return &pb.GetOutput{Get: out}, err
 }
 

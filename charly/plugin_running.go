@@ -76,7 +76,7 @@ func loadThis(ctx context.Context) (*loadedProject, error) {
 	}
 	if registered.Scopes[0].Project.Key == local {
 		dir, err := os.Getwd()
-		return nil, errors.Join(err, fmt.Errorf("%s is in no project: no %s with `repo:` stands in it or above it", dir, spec.UnifiedFileName))
+		return nil, errors.Join(err, inNoProject(dir))
 	}
 	loaded, err := registered.load(local, askKind)
 	if err != nil {

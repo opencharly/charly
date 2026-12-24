@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/opencharly/spec/spec"
-	"go.yaml.in/yaml/v4"
 )
 
 // projectRegistry is what the Register stage finds: every plugin of the load, and for each project the
@@ -20,6 +19,7 @@ import (
 type projectRegistry struct {
 	Scopes  []*projectScope // the root project first
 	Decls   []declaration
+	Lost    []lostPlugin
 	Reached []servingPlugin // what each declaration serves
 	Builtin []builtinServing
 
@@ -92,15 +92,18 @@ func reachedFrom(p *project) map[*project]bool {
 }
 
 // registerProjects reads every plugin the projects of a load can use, as data: those their `plugin:`
-// declares, each one's own, and the built-in ones (D-PLUG-4, D-PLUG-8).
+// declares, each one's own, and the built-in ones (D-PLUG-4, D-PLUG-8). After an error it goes on, and answers what it
+// found beside it.
 func registerProjects(root *project, builtin []builtinPlugin, src repoSource) (*projectRegistry, error) {
 	r := &projectRegistry{Scopes: projectScopes(root)}
-	var err error
-	if r.Decls, err = declarationWalk(r.Scopes, withBuiltins(src, builtin)); err != nil {
-		return nil, err
-	}
-	if r.Builtin, err = serveBuiltins(builtin, src); err != nil {
-		return nil, fmt.Errorf("closure: %w", err)
+	var errs []error
+	r.Decls, r.Lost = declarationWalk(r.Scopes, withBuiltins(src, builtin))
+	var lost []lostPlugin
+	r.Builtin, lost = serveBuiltins(builtin, src)
+	r.Lost = append(r.Lost, lost...)
+	add := func(err error) { errs = appendNew(errs, err) }
+	for _, lost := range r.Lost {
+		add(lost.Err)
 	}
 	for _, d := range r.Decls {
 		p := servingPlugin{Key: d.key(), Repo: d.Repo, Tree: d.tree}.stating(d.Repo, d.doc)
@@ -108,14 +111,14 @@ func registerProjects(root *project, builtin []builtinPlugin, src repoSource) (*
 			p.Dir = filepath.Join(d.dir, d.doc.Dir)
 		}
 		if err := p.mayList(d.Repo); err != nil {
-			return nil, fmt.Errorf("closure: %w", err)
+			add(fmt.Errorf("closure: %w", err))
 		}
 		r.Reached = append(r.Reached, p)
 	}
 	for _, s := range r.Scopes {
-		if s.Words.Own, err = ownPlugins(s.Project); err != nil {
-			return nil, err
-		}
+		var err error
+		s.Words.Own, err = ownPlugins(s.Project)
+		add(err)
 		for i, d := range r.Decls {
 			declares, reaches := false, false
 			for _, o := range d.Paths {
@@ -130,20 +133,29 @@ func registerProjects(root *project, builtin []builtinPlugin, src repoSource) (*
 			}
 		}
 	}
-	return r, nil
+	return r, errors.Join(errs...)
+}
+
+// appendNew appends an error whose text is not among errs yet: one cause may stand in the way of several plugins.
+func appendNew(errs []error, err error) []error {
+	if err == nil || slices.ContainsFunc(errs, func(other error) bool { return other.Error() == err.Error() }) {
+		return errs
+	}
+	return append(errs, err)
 }
 
 // ownPlugins returns the plugin candies of a project's own documents (D-PLUG-8).
 func ownPlugins(p *project) ([]servingPlugin, error) {
 	var own []servingPlugin
+	var errs []error
 	repo := ""
 	if p.Head.Repo != "" {
 		repo, _ = spec.NormalizeRepoSpec(p.Head.Repo)
 	}
-	for _, f := range p.Files {
-		var nodes map[string]yaml.Node
-		if err := yaml.Unmarshal(f.Data, &nodes); err != nil {
-			return nil, fmt.Errorf("%s: %w", filepath.Join(p.Dir, f.Name), err)
+	for i, f := range p.Files {
+		nodes, err := topLevel(f.Data)
+		if err != nil && i > 0 { // readHead has said it of the root document
+			errs = append(errs, fmt.Errorf("%s: %w", filepath.Join(p.Dir, f.Name), err))
 		}
 		for _, name := range slices.Sorted(maps.Keys(nodes)) {
 			keys, module := provideOf(nodes[name]), manifestOf(nodes[name]).Module
@@ -151,21 +163,23 @@ func ownPlugins(p *project) ([]servingPlugin, error) {
 				continue // it provides capabilities, if anything
 			}
 			if repo == "" {
-				return nil, fmt.Errorf("%s: %s is a plugin, and the project states no `repo:`, which its words are named after (D-PLUG-1)", filepath.Join(p.Dir, f.Name), name)
+				errs = append(errs, fmt.Errorf("%s: %s is a plugin, and the project states no `repo:`, which its words are named after (D-PLUG-1)", filepath.Join(p.Dir, f.Name), name))
+				continue
 			}
 			tree, err := fs.Sub(os.DirFS(p.Dir), path.Dir(f.Name))
 			if err != nil {
-				return nil, err
+				errs = append(errs, err)
+				continue
 			}
 			doc := pluginRepoDoc{Module: module, Keys: keys, APIs: listedUnder(nodes[name], "api"), Rows: listedUnder(nodes[name], "host"), Secrets: secretsOf(nodes[name])}
 			plugin := ownPlugin(filepath.Join(p.Dir, path.Dir(f.Name)), name, tree).stating(repo, doc)
 			if err := plugin.mayList(repo); err != nil {
-				return nil, err
+				errs = append(errs, err)
 			}
 			own = append(own, plugin)
 		}
 	}
-	return own, nil
+	return own, errors.Join(errs...)
 }
 
 func (r *projectRegistry) builtins() []servingPlugin {
@@ -220,18 +234,21 @@ func (s wordScope) schemaPlugins(builtin []servingPlugin) []wordPlugin {
 	return out
 }
 
-// parse parses the documents of a project. A name defined twice names both documents.
+// parse parses the documents of a project. A name defined twice refuses both documents.
 func (p *project) parse(schema *documentSchema) error {
 	var errs []error
 	p.kinds, p.Docs, p.Words = schema.Kinds, nil, nil
 	defined := map[string]*documentNode{}
+	in := map[*documentNode]*parsedDocument{}
 	for i, f := range p.Files {
-		doc, err := schema.Kinds.parseDocument(filepath.Join(p.Dir, f.Name), f.Data, i == 0)
-		if err != nil {
-			errs = append(errs, err)
-		}
+		file := filepath.Join(p.Dir, f.Name)
+		doc, err := schema.Kinds.parseDocument(file, f.Data, i == 0)
 		if doc == nil {
-			continue
+			doc = &parsedDocument{File: file}
+		}
+		doc.Err = errors.Join(f.Err, err)
+		if doc.Err != nil {
+			errs = append(errs, doc.Err)
 		}
 		p.Docs = append(p.Docs, doc)
 		p.Words = append(p.Words, schema.Kinds.writtenWords(doc))
@@ -239,8 +256,13 @@ func (p *project) parse(schema *documentSchema) error {
 			if n == nil {
 				continue
 			}
+			in[n] = doc
 			if first := defined[n.Name]; first != nil {
-				errs = append(errs, fmt.Errorf("%s:%d: %q is defined at %s:%d too", n.File, n.Line, n.Name, first.File, first.Line))
+				twice := fmt.Errorf("%s:%d: %q is defined at %s:%d too", n.File, n.Line, n.Name, first.File, first.Line)
+				errs = append(errs, twice)
+				if in[first] != doc {
+					in[first].Err, doc.Err = errors.Join(in[first].Err, twice), errors.Join(doc.Err, twice)
+				}
 				continue
 			}
 			defined[n.Name] = n

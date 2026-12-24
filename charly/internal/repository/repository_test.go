@@ -1,7 +1,9 @@
 package repository
 
 import (
+	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -162,14 +164,48 @@ func TestATagIsWhatTheDesignSays(t *testing.T) {
 	h.want(r, "both", first, "first")
 	h.want(r, "v2026.009.0001", first, "first") // an annotated tag is the commit it names
 	h.want(r, "latest", second, "second")
+	h.git(repo, "config", "--global", "url."+h.dir+"/.insteadOf", "https://")
+	if release, err := NewestRelease(t.Context(), repo); err != nil || release != "v2026.010.0001" {
+		t.Errorf("the newest release is %q, %v", release, err)
+	}
+	h.git(repo, "tag", "v2026.010.0002")
+	if release, err := NewestRelease(t.Context(), repo); err != nil || release != "v2026.010.0002" {
+		t.Errorf("after one more release: %q, %v", release, err)
+	}
 	for _, at := range []string{"v2026.300.0001", "none", "ma"} {
 		if files, err := r.At(Reference{repo, at}); err == nil {
 			t.Errorf("%s is %+v, want an error", at, files)
 		}
 	}
-	h.git(repo, "tag", "--delete", "v2026.009.0001", "v2026.010.0001")
+	ended, end := context.WithCancel(t.Context())
+	end()
+	if release, err := NewestRelease(ended, repo); !errors.Is(err, context.Canceled) {
+		t.Errorf("a call that has ended still asks: %q, %v", release, err)
+	}
+	h.git(repo, "tag", "--delete", "v2026.009.0001", "v2026.010.0001", "v2026.010.0002")
 	if _, err := h.run(true).At(Reference{repo, "latest"}); err == nil {
 		t.Error("a repository without a release has a newest one")
+	}
+	if release, err := NewestRelease(t.Context(), repo); !errors.Is(err, ErrNoRelease) {
+		t.Errorf("without a release: %q, %v", release, err)
+	}
+}
+
+// TestAQuestionEndsWithItsRequest: also while the host is silent, which the program git asks it with waits for.
+func TestAQuestionEndsWithItsRequest(t *testing.T) {
+	host, err := net.Listen("tcp", "127.0.0.1:0") // it never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = host.Close() })
+	ctx, end := context.WithTimeout(t.Context(), time.Second)
+	defer end()
+	start := time.Now()
+	if _, _, err := newestOf(ctx, "http://"+host.Addr().String()+"/acme/shop"); err == nil {
+		t.Error("a silent host has a newest release")
+	}
+	if took := time.Since(start); took > 15*time.Second { // git itself gives up after 30
+		t.Errorf("the question went on for %s", took)
 	}
 }
 

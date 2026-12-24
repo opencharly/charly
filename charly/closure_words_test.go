@@ -317,15 +317,15 @@ func TestManifestStatesModuleAndKeys(t *testing.T) {
 		"no module":       {"box:\n  candy: {}\n", "", nil, ""},
 		"two modules":     {"a: {module: example.com/a}\nb: {module: example.com/b}\n", "", nil, "a repository holds one plugin"},
 	} {
-		served, err := serveBuiltins([]builtinPlugin{{Repo: box, Tree: oneDocument(c.doc)}}, repoSource{})
+		served, unread := serveBuiltins([]builtinPlugin{{Repo: box, Tree: oneDocument(c.doc)}}, repoSource{})
 		if c.err != "" {
-			if err == nil || !strings.Contains(err.Error(), c.err) {
-				t.Errorf("%s: %v", name, err)
+			if len(unread) != 1 || !strings.Contains(unread[0].Err.Error(), c.err) {
+				t.Errorf("%s: %v", name, unread)
 			}
 			continue
 		}
-		if err != nil || len(served) != 1 || served[0].Module != c.module || !slices.Equal(served[0].Words, c.words) {
-			t.Errorf("%s: a built-in copy = %+v, %v", name, served, err)
+		if unread != nil || len(served) != 1 || served[0].Module != c.module || !slices.Equal(served[0].Words, c.words) {
+			t.Errorf("%s: a built-in copy = %+v, %v", name, served, unread)
 		}
 		doc, err := readRepoDocument(oneDocument(c.doc), box)
 		if err != nil {
@@ -333,13 +333,13 @@ func TestManifestStatesModuleAndKeys(t *testing.T) {
 		}
 		src := repoSource{Read: func(string, string) (repoRead, error) { return repoRead{Rev: revOf("v2026.001.0000"), Doc: doc}, nil }}
 		tree := repoSource{Read: src.Read, Override: func(string) (string, bool, error) { return "/work/box", true, nil }}
-		served, err = serveBuiltins([]builtinPlugin{{Repo: box}}, tree)
-		if err != nil || len(served) != 1 || served[0].Module != c.module {
-			t.Errorf("%s: a working tree in place of the copy = %+v, %v", name, served, err)
+		served, unread = serveBuiltins([]builtinPlugin{{Repo: box}}, tree)
+		if unread != nil || len(served) != 1 || served[0].Module != c.module {
+			t.Errorf("%s: a working tree in place of the copy = %+v, %v", name, served, unread)
 		}
-		decls, err := declarationWalk(projectScopes(walked(t, boxDecl(box, "v2026.001.0000"), nil)), src)
-		if err != nil || len(decls) != 1 || decls[0].Module != c.module {
-			t.Errorf("%s: a declaration = %+v, %v", name, decls, err)
+		decls, lost := declarationWalk(projectScopes(walked(t, boxDecl(box, "v2026.001.0000"), nil)), src)
+		if lost != nil || len(decls) != 1 || decls[0].Module != c.module {
+			t.Errorf("%s: a declaration = %+v, %v", name, decls, lost)
 		}
 	}
 }
