@@ -45,7 +45,8 @@ down, and a branch added here that the contract assigns to a plugin is a contrac
 Core is a generic plugin host (D-LAW-3): it reads and links a project, finds the plugin that serves a word,
 starts and calls plugins, and answers what they ask of their host. A kind, a verb, a command, a capability
 type or a driver is its plugin's, end to end (D-PLUG-1). What a plugin needs of core or of another plugin is
-one request for one key (D-ROLE-3).
+one request for one key (D-ROLE-3). What the binary of this tree runs today is in
+`/charly-internals:plugin`.
 
 Core imports only permitted contract surfaces, gains no kind-word switches or per-kind
 maps, and never adds or grows alias files. *Detail:* `/charly-internals:plugin`.

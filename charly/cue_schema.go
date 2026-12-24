@@ -2,8 +2,7 @@ package main
 
 // cue_schema.go — the KERNEL's composed document schema, kept for exactly two in-core mechanisms:
 // the plugin-schema SPLICE (plugin_loader.go unifies each plugin's served `schema_cue` onto this
-// base to gate its authored input) and the structural-kind VALUE gate (provider_kind_invoke.go's
-// validateKindValueCUE, which types a substrate/candy node's rich authored value against the
+// base to gate its authored input) and the structural-kind VALUE gate (which types a substrate/candy node's rich authored value against the
 // #<Kind>Value def its provider declares, read from the COMPOSED base & units value, before
 // threading it to the plugin). Both are clause-M kernel mechanisms — plugin loading and
 // prescan-dispatch — so the schema they consume stays here with them.

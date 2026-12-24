@@ -7,14 +7,10 @@ import (
 // gpu_allocate.go — the core-side GPU-resource PREREQ helpers. The create-time auto-allocation
 // pipeline (autoAllocateExclusiveGPUs + vfioGpuToHostdevs + the instance-override persistence)
 // is candy/plugin-vm's, with the `charly vm create` handler; this file holds
-// bedGPUPrereqMissing/gpuPrereqMissing, the pure resource-vocabulary predicate reached via the
-// narrow host_build_check_bed_gpu_prereq.go seam — the ONE piece of check-bed's session that
-// stays host-side, GPU host-DETECTION being the project's explicitly keeper-dropped exception,
-// fenced from relocation per gpu_shim.go's header (its DetectVFIO leg is the only GPU shim; the
-// detect-host-devices/ensure-cdi shims are candy/plugin-deploy-pod's). The live GPU-allocation
-// copy the arbiter uses is candy/plugin-vm/gpu_allocate.go.
+// gpuPrereqMissing, the pure resource-vocabulary predicate. The live GPU-allocation copy the arbiter
+// uses is candy/plugin-vm/gpu_allocate.go.
 
-// gpuPrereqMissing is the pure decision behind bedGPUPrereqMissing: given the
+// gpuPrereqMissing decides whether a GPU that a token asks for is missing: given the
 // claimant's resource tokens, the resolved resource vocabulary, and a
 // lazily-invoked host VFIO detector, return the first token whose GPU vendor has
 // no matching card. detect is called AT MOST ONCE, only when a GPU-selector

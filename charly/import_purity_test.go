@@ -40,7 +40,7 @@ var allowedThirdPartyPrefixes = []string{
 	"cuelang.org/go",             // CUE ingress-schema validation (cue_*.go)
 	"github.com/alecthomas/kong", // the Kong CLI grammar (main.go, image.go, …)
 	"golang.org/x/term",          // terminal-detection (main.go)
-	"google.golang.org/grpc",     // host service gRPC transport (internal/hostsvc, plugin_host_service.go)
+	"google.golang.org/grpc",     // host service gRPC transport (internal/hostsvc)
 	"go.yaml.in/yaml/v4",         // comment-preserving *yaml.Node edits (tests, spec helpers)
 	"gopkg.in/yaml.v3",           // comment-preserving *yaml.Node edits (manifest decode)
 }
@@ -386,7 +386,7 @@ func TestZeroAliases_NoAliasFilesInCharlyCore(t *testing.T) {
 
 // aliasFormTargetImportPaths are the imports this gate polices: github.com/opencharly/spec/spec
 // (the shared wire-TYPE vocabulary — Config/CalVer/RunMode/CredentialHealth/CheckEnv/…, the
-// surface the 8 pre-W0 inline forms and gpu_shim.go's filename-evading forms all re-exported),
+// surface an inline or a filename-evading form re-exports),
 // plus github.com/opencharly/spec/ops (the Op* TRANSPORT-PROTOCOL vocabulary) and
 // github.com/opencharly/spec/schema (the embedded CUE schema FS) — K5 W4 closes the W0-registered
 // IOU that carved those two out: `const OpRun = ops.OpRun` (provider.go, 258 call sites) and
@@ -407,7 +407,7 @@ var aliasFormTargetImportPaths = []string{
 // TestNoAliasForms_ZeroPackageLevelReexports is the FORM-based half of the ZERO-ALIASES gate
 // (W0): TestZeroAliases_NoAliasFilesInCharlyCore only catches a re-export FILE named
 // *_aliases.go/*_alias.go; it says nothing about a re-export hiding in an innocuously-named
-// file (gpu_shim.go) or an inline top-level `type X = spec.Y` / `var x = spec.Y` / `const x =
+// file or an inline top-level `type X = spec.Y` / `var x = spec.Y` / `const x =
 // spec.Y` declaration anywhere in charly/*.go (8 such forms across 6 files, pre-W0). This test
 // parses every non-test charly/*.go file's AST and fails on any top-level type/var/const
 // declaration whose RHS is EXACTLY a bare selector into aliasFormTargetImportPath — never a call

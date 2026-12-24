@@ -56,9 +56,8 @@ jobs:
           # A CI runner takes about three times as long as a fast host, which exceeds go test's
           # default of ten minutes. A hang still fails the job, by name, inside the job limit.
           go test -timeout 20m ./charly/...
-          # The tests that start and call plugins also run under the race detector: a process, its two
-          # sockets and its log are read and closed from several goroutines.
-          go test -race -count=1 -timeout 10m -run 'Plugin|TestOnlyAMethodTheKeyListsIsCalled|TestACommandRunsOnThePluginThatServesIt|TestRelayHostRow|TestHostStoreRows|TestACall' ./charly/
+          # The plugin tests also run under the race detector.
+          go test -race -count=1 -timeout 10m -run Plugin ./charly/
 
       - name: gofmt
         run: |

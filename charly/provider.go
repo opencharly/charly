@@ -14,8 +14,7 @@ import (
 // Charly method-table service). The registry and every call site treat both
 // identically — the transport is invisible above the registry (see registry.go).
 //
-// `Invoke` is core's internal call into a Provider; provider_rows.go sends the
-// matching typed method-table row (D-ROLE-2).
+// `Invoke` is core's internal call into a Provider that runs in this process.
 type Provider interface {
 	// Reserved is the reserved word this provider serves ("exampleprobe","cdp",
 	// "box","local","pixi"). It is the registry key within the provider's Class.
@@ -95,9 +94,7 @@ func providerKey(class ProviderClass, word, parent string) string {
 	return string(class) + ":" + word
 }
 
-// Operation is core's internal invocation envelope for a Provider. The provider's row adapter
-// (provider_rows.go) turns it into one typed row of the method-table service (DESIGN §4.2):
-// Params is the operation's payload JSON and Identity the authored node identity a kind row takes
+// Operation is core's internal invocation envelope for a Provider. Params is the operation's payload JSON and Identity the authored node identity a kind row takes
 // (#NodeInput.identity). Op is a charly-internal selector and never crosses the wire.
 type Operation struct {
 	Reserved string          `json:"reserved"`           // the reserved word
@@ -137,9 +134,7 @@ type PluginUnit struct {
 	Requires []spec.PluginRequirement
 }
 
-// Operation selectors (Operation.Op) are charly-internal string constants defined in
-// provider_rows.go (`opRun`, `opLoad`, `opValidate`, ...); they never cross the wire —
-// provider_rows.go maps each selector to its method-table row (D-ROLE-2). This file re-exports
+// Operation selectors (Operation.Op) are charly-internal string constants; they never cross the wire. This file re-exports
 // no op constant (the ZERO-ALIASES rule enforced by TestNoAliasForms_ZeroPackageLevelReexports).
 
 // marshalParams / unmarshalResult are the small helpers the in-proc adapters and

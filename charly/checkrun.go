@@ -10,8 +10,7 @@ import (
 //
 // candyDirsFromScan / checkRunnerContext live here: the candy-name → SourceDir map and its
 // carrier are the data forwarded onto the wire CheckEnv
-// (h.cc.CandyDirs()/h.cc.CandyScanErr()), and resolveCheckRunnerContext
-// (check_cmd.go) folds the same map into the check-load-plugins side effect.
+// (h.cc.CandyDirs()/h.cc.CandyScanErr()).
 //
 // The check-engine driver itself is kit.Runner (sdk/kit/runner.go). The host-coupled surfaces —
 // the verb dispatch (hostVerbResolver), the do-mode/context grammar (opInContext/opEffectiveContexts), and the

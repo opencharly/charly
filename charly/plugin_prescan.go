@@ -291,12 +291,6 @@ func declaredExternalCommandIdentities() map[string]string {
 	return out
 }
 
-// `charly box validate` registers the external VERB/STEP words a plugin candy declares from the
-// project's own envelope: candy/plugin-box reads the three fields (CandyView.IsPlugin /
-// PluginSource / PluginProviders) and sends the capability strings to
-// hostBuildValidateWordSets (validate_project_host.go). The registration stays kernel: it mutates
-// the provider registry.
-
 // resolveImportedProject resolves one `import:` ref to the directory holding its manifest —
 // the local submodule checkout when the ref maps to one, else the fetched cache path. Var, not
 // func, so a test can substitute a local directory (mirroring resolveRemotePluginRepo).

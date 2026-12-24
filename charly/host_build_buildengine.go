@@ -11,8 +11,7 @@ package main
 //     //go:embed charly.yml (clause B/D — a static fact of THIS binary, unreachable from another
 //     module).
 //
-// Class-generic action-noun kinds (never provider words — the F11 uniform-API gate), mirroring
-// host_build_loader_floor.go's loader-* legs one level up the stack. Each kind DEFINES a
+// Class-generic action-noun kinds (never provider words — the F11 uniform-API gate). Each kind DEFINES a
 // mechanism the host runs; a leg that only CALLS one on a plugin's behalf is not a kind here —
 // the defines-vs-calls test.
 
@@ -31,5 +30,3 @@ func parseEmbeddedContextIgnoreBaseline() []string {
 	}
 	return doc.ContextIgnoreBaseline
 }
-
-// B12 regression gate: see host_build_buildengine_test.go

@@ -104,8 +104,7 @@ inside a container is `/charly-tools:charly`, and rebuildable targets are
 - The MCP server and the declarative `mcp:` verb — `/charly-build:charly-mcp-cmd`,
   `/charly-coder:charly-mcp`.
 - The out-of-process live-container verbs — `/charly-check:wl`, `/charly-check:cdp`,
-  `/charly-check:vnc`, `/charly-check:dbus` (served by `candy/plugin-wl`, `candy/plugin-cdp`,
-  `candy/plugin-vnc`, `candy/plugin-dbus`).
+  `/charly-check:vnc`, `/charly-check:dbus`.
 
 ## When it goes wrong
 
@@ -117,8 +116,7 @@ inside a container is `/charly-tools:charly`, and rebuildable targets are
 | Bash output capture exits 1 with no output, `python3` exits 120 | cumulative `/tmp` cap reached | Remove your own temp dirs; keep `TMPDIR` on disk |
 | An intermediate image reuses a stale binary | podman cache on an existing intermediate tag | `charly clean --invalidate '<name>*'`, then rebuild |
 | A test that host-builds a plugin takes ~15 s on every run, or a `go build` a test starts compiles the sdk from nothing | the test moved `XDG_CACHE_HOME` to a temp dir and Go's default build cache (`$XDG_CACHE_HOME/go-build`) followed it, so every child `go` starts cold | `TestMain` pins the real cache as `GOCACHE` (`pinGoBuildCache`) before any test runs; a test never unsets `GOCACHE`, and one that moves a cache root checks what else lives under it (`charly/gocache_pin_test.go`) |
-| A baked plugin answers instead of the project candy | a baked word short-circuits the project scan | Prove the project loaded (`references/environment.md`) |
-| A timing test reds only on a loaded self-hosted runner | its window measures more than the mechanism bounds — a composite spawn+handshake, or a fixed window asserted against scheduler delay | Size the window to the mechanism and the host: a NAMED margin above the longest measured value, or a window scaled by a measured scheduling overshoot, never a constant raised until green (`charly/plugin_activity_test.go`) |
+| A timing test reds only on a loaded self-hosted runner | its window measures more than the mechanism bounds — a composite spawn+handshake, or a fixed window asserted against scheduler delay | Size the window to the mechanism and the host: a NAMED margin above the longest measured value, or a window scaled by a measured scheduling overshoot, never a constant raised until green |
 
 ## References
 
@@ -126,8 +124,6 @@ inside a container is `/charly-tools:charly`, and rebuildable targets are
   capabilities. Load before reading `charly/loader_threaded.go` or `sdk/loaderkit`.
 - `references/sdd.md` — Schema Driven Design and the `spec/spec` package. Load before any
   CUE or generated-type work.
-- `references/subsystems.md` — the external substrates, the InstallPlan IR, the VM path and
-  self-exec. Load for deploy/substrate work.
 - `references/source-map.md` — the file-by-file source map. Load when locating a file.
 - `references/schema-change-recipe.md` — the step-by-step recipe for changing the `charly.yml`
   schema. Load at "Change the charly.yml schema".

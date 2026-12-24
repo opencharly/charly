@@ -29,9 +29,7 @@ import (
 const cliBuilderKind = "cli"
 
 // hostBuildCli runs a `charly <argv>` subcommand host-side and returns the CliReply. A non-zero exit
-// rides CliReply.Error unless BestEffort. The context carries this call's plugin-activity clock
-// (plugin_activity.go): while the child runs, runCliSubcommand heartbeats it, so the enclosing
-// plugin call is seen as progressing for the child's whole (possibly ~13min) duration. The child
+// rides CliReply.Error unless BestEffort. The child
 // runs under the call's context (D-PROTO-8): a deadline the caller declared ends it, and the
 // call answers `deadline`; a cancelled call ends it too, answering `cancelled`. A call that
 // carries no deadline (an interactive leg: the host TTY owns its lifetime) is bounded by nothing
@@ -105,14 +103,6 @@ func runCliSubcommandWithIO(ctx context.Context, executable string, req spec.Cli
 	// share a process (compiled-in). Passing them here makes the child receive them
 	// identically whether the caller is compiled-in or runtime-loaded.
 	cmd.Env = mergedChildEnv(req.Env)
-	// The host CHILD being alive IS forward progress for the enclosing plugin call:
-	// a lifecycle rebuild runs a full unattended OS install here (~13min), and the
-	// idle guard must see it as progress for its whole duration, else a legitimate
-	// long install is killed as if wedged. Start the heartbeat before Run, stop it
-	// after Run returns (the child is gone). The clock rides the invoke ctx.
-	stopHeartbeat := startPluginActivityHeartbeat(pluginActivityFrom(ctx))
-	defer stopHeartbeat()
-
 	var stdoutOnly bytes.Buffer
 	var combined *combinedLineCapture
 	switch {

@@ -88,8 +88,8 @@ func (c *hostCheckCarrier) MCPProvide() []spec.CandyMCPProvide { return c.mcpPro
 // hostVerbResolver is the verb-dispatch seam — the ONE thing the walk needs from the core
 // provider registry — plus the host machinery a live-container verb reaches THROUGH the check
 // context: the reverse-leg endpoint/graphics/cluster/image-label resolution (check_endpoint_
-// resolve.go), the out-of-process verb Invoke (provider_checkenv.go), the do:act runner
-// (checkrun_act.go), and the committed-APK anchoring (checkrun_charly_verbs.go). It holds the
+// resolve.go), the out-of-process verb Invoke (provider_checkenv.go) and the do:act runner
+// (checkrun_act.go). It holds the
 // spec-backed hostCheckCarrier (the CheckContext engine-state legs, projected off the live venue —
 // NOT kit.Runner, so this rendezvous imports only spec) and OWNS the per-Invoke endpointCleanups
 // (the host reverse-leg lifecycle — which a plugin module lacks the machinery for).
