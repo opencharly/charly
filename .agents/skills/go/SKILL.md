@@ -64,7 +64,7 @@ Run what the job `go` of `.github/workflows/ci.yml` runs. Its steps hold the exa
 `-race` for the plugin tests, `gofmt` and `golangci-lint`. Then:
 
 ```sh
-cd charly && go vet ./... && go mod tidy -diff && cd ..
+(cd charly && go vet ./... && go mod tidy -diff)
 scripts/bootstrap-charly.sh                 # builds bin/charly
 node <the umbrella>/scripts/check-pins.mjs  # judges the commit of the repository it is run in: every pin at its newest release
 ```
