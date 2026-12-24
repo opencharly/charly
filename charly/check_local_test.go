@@ -53,3 +53,22 @@ func TestRootExecutorForDeployNode(t *testing.T) {
 		t.Errorf("box+user → User=%q Host=%q, want u/box", ssh.User, ssh.Host)
 	}
 }
+
+// TestResolveDeployChain_LocalNoHop: a `target: local` root node must resolve
+// (no error) and add NO hop — the chain stays at the passed-in root executor.
+// Pre-cutover, AppendHopForFlatPath had no `local` case → "unknown target".
+func TestResolveDeployChain_LocalNoHop(t *testing.T) {
+	roots := map[string]spec.DeployNode{
+		"workstation": {Target: "local", Descent: &spec.DescentDescriptor{Transport: "none"}},
+	}
+	node, chain, err := exec.ResolveDeployChain(roots, "workstation", exec.ShellExecutor{})
+	if err != nil {
+		t.Fatalf("local node must resolve without error: %v", err)
+	}
+	if node == nil || node.Target != "local" {
+		t.Fatalf("resolved node = %+v, want Target=local", node)
+	}
+	if _, ok := chain.(exec.ShellExecutor); !ok {
+		t.Errorf("local node added a hop: chain = %T, want ShellExecutor (no hop)", chain)
+	}
+}

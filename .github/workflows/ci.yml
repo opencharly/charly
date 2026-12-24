@@ -56,8 +56,7 @@ jobs:
           # A CI runner takes about three times as long as a fast host, which exceeds go test's
           # default of ten minutes. A hang still fails the job, by name, inside the job limit.
           go test -timeout 20m ./charly/...
-          # The plugin tests also run under the race detector.
-          go test -race -count=1 -timeout 10m -run Plugin ./charly/
+          go test -race -count=1 -timeout 20m ./charly/...
 
       - name: Test tools modules
         # -count=1 defeats Go's test cache for this sweep, and it is load-bearing rather
@@ -85,6 +84,10 @@ jobs:
             echo "$out" >&2
             exit 1
           fi
+
+      # The system plugin list generator (DESIGN D-PLUG-4, D-PLUG-5): its mapping and its refusals.
+      - name: System plugin list generator
+        run: python3 scripts/gen-system-config.py --self-test
 
       # golangci-lint in CI. The committed local git gate (carried ONLY by the
       # umbrella `opencharly/opencharly` and installed per clone by `charly task

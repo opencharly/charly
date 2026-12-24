@@ -83,10 +83,8 @@ jobs:
       # design (opencharly/distro-ubuntu's `github-runner-ubuntu` candy: "Go is
       # deliberately NOT here: every workflow that needs it uses actions/setup-go,
       # which downloads the pinned toolchain"). A runner image that does not carry
-      # Go turns the whole workflow into `go: command not found` (exit 127) —
-      # which is what the `opencharly-ubuntu` fleet did, for every release build
-      # since 2026-10-22. Same step, same form, same version source as
-      # ci.yml: the Go version is the one the module being built declares.
+      # Go turns the whole workflow into `go: command not found` (exit 127). The Go version is
+      # the one the module being built declares.
       - uses: actions/setup-go@v5
         with:
           go-version-file: charly/go.mod

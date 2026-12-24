@@ -306,7 +306,7 @@ charly-dev:
             - '@github.com/opencharly/plugin-example-stepkind/candy/plugin-example-stepkind:v2026.338.0950'
             - '@github.com/opencharly/plugin-example-structkind/candy/plugin-example-structkind:v2026.347.0552'
             # The declared-requires witness (A6): its manifest declares TWO peers
-            # (verb:externalprobe and verb:exampledispatchpeer)
+            # (verb:externalprobe of plugin-example-external and verb:exampledispatchpeer of plugin-example-dispatch)
             # and its examplerequire verb peer-invokes both. Pinned so the check bed's
             # load drives the requires gate at pass-1.
             - '@github.com/opencharly/plugin-example-require/candy/plugin-example-require:v2026.347.0553'
@@ -363,6 +363,9 @@ charly-dev:
               file:
                 file: /usr/bin/qemu-system-x86_64
                 exists: true
+            - check: charly doctor runs and emits its Summary line
+              exit_status: 0
+              command: charly doctor 2>&1 | grep -q "Summary:"
             - check: command=command -v charly
               id: charly-binary
               exit_status: 0
@@ -375,6 +378,16 @@ charly-dev:
                 # wouldn't match the trailing newline).
                 - matches: "/usr/(local/)?s?bin/charly"
               command: command -v charly
+            - check: the plugin-candy `params` verb is registered (the pin's own effect)
+              id: candy-params-registered
+              exit_status: 0
+              stdout:
+                # plugin-candy v0.2026281.948 registers `params` (command.go: `case "params"`);
+                # v0.2026271.2318 does NOT, so this check fails on the old pin and passes on
+                # the new one - which is what makes it coverage for THIS change rather than a
+                # statement that the `candy` command family exists at all.
+                - matches: "usage: charly candy params"
+              command: charly candy params --help 2>&1
 # check-k3s-vm-ctx / check-k8s-deploy-cluster-ctx — per-BED kind:kubernetes cluster templates (task #18
 # rework). check-k3s-vm and check-k8s-deploy (the group root's own vm:) both `from: k3s-vm` (the SAME shared kind:vm
 # entity), so their kubeconfig contexts are now per-deploy-DOMAIN-scoped, not shared by entity (see
@@ -2225,11 +2238,8 @@ check-builder-local-app:
 check-feature-app:
     local:
         description: |-
-            Minimal kind:local template for the check-agent-local / check-preflight beds — composes the
-            command-only candy/plugin-feature (no install content) so the bed exercises the
-            externalized `charly feature` CLI host-side.
-        candy:
-            - '@github.com/opencharly/plugin-feature/candy/plugin-feature:v2026.348.1137'
+            The empty template of the check-agent-local and check-preflight beds, which install nothing.
+        candy: []
 # =================================================================
 # check-agent-local — R10 witness for the agent de-type (Cutover E). The AI-CLI
 # grader catalog (kind:agent) is a plugin kind stored OPAQUELY; candy/plugin-agent's
@@ -2262,18 +2272,14 @@ check-agent-local:
               context:
                 - runtime
 # =================================================================
-# check-commands-local — the commands of plugin-clean, plugin-settings, plugin-status and plugin-substrate, run
-# on the host in a form that changes nothing.
+# check-commands-local — the commands `settings`, `candy`, `clean`, `box`, `status` and `reap-orphans`, run on the
+# host in a form that leaves this project as it is.
 # =================================================================
 check-commands-app:
     local:
         description: |-
-            The plugins whose commands check-commands-local runs: clean, settings, status and substrate.
-        candy:
-            - '@github.com/opencharly/plugin-clean/candy/plugin-clean:v2026.348.1117'
-            - '@github.com/opencharly/plugin-settings/candy/plugin-settings:v2026.341.1609'
-            - '@github.com/opencharly/plugin-status/candy/plugin-status:v2026.347.1125'
-            - '@github.com/opencharly/plugin-substrate/candy/plugin-substrate:v2026.350.0625'
+            The empty template of check-commands-local. The commands that it runs come from the plugin directories.
+        candy: []
 check-commands-local:
     local:
         from: check-commands-app
@@ -2281,7 +2287,7 @@ check-commands-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Runs the commands of four released plugins on the host, each in a form that changes nothing: `charly settings list`, `charly clean --dry-run`, also with `--deep`, `charly status` with its JSON form, and `charly reap-orphans`.
+            Runs the commands `settings`, `candy`, `clean`, `box`, `status` and `reap-orphans` on the host. None of them changes this project: the steps that write do so in a scratch project.
         plan:
             - check: command=charly settings list exits 0 and lists the resolved runtime-config keys (proving the settings command owns the get/set/list/reset/path grammar and its config)
               id: settings-list-runs
@@ -2293,6 +2299,69 @@ check-commands-local:
               command:
                 command: ${CHARLY_BIN} settings list
                 in_container: false
+            - check: command=charly candy --help exits 0 (proving the externalized candy command resolves + dispatches its own set/add-{rpm,deb,pac,aur} grammar without mutating any candy manifest)
+              id: candy-help-runs
+              exit_status: 0
+              context:
+                - runtime
+              command:
+                command: ${CHARLY_BIN} candy --help
+                in_container: false
+            - check: command=charly candy params generates params/cue_types_gen.go for a scratch plugin candy authored IN the step (a yaml tag beside every json tag), AND command=charly candy params --check is green on a current projection and RED in BOTH failing directions - a drifted file (is STALE) and a missing projection (is missing) - naming the file in every failing case
+              id: candy-params-contracts
+              exit_status: 0
+              stdout:
+                - contains: 'wrote'
+              context:
+                - runtime
+              command:
+                command: |
+                  set -eu
+                  # charly#839: the R4a `candy params` verb had no standing witness in the bed roster.
+                  # ONE step, because the four contracts share ONE scratch fixture (R3: the setup is not
+                  # copy-pasted per arm), and because the label above must not claim more than the step
+                  # asserts - each failing arm checks the file name it says it checks.
+                  #
+                  # Exit status is asserted with if/grep -q and NEVER through a pipe: `cmd | grep`
+                  # reports GREP's status, so a piped assertion cannot tell a red gate from a green one -
+                  # the trap codified in the rulebook (opencharly/opencharly#444) after a false rc=0.
+                  d=$(mktemp -d)
+                  trap 'rm -rf "$d"' EXIT
+                  ${CHARLY_BIN} -C "$d" box new project . >/dev/null
+                  ${CHARLY_BIN} -C "$d" box new candy p839 >/dev/null
+                  # `box new candy` alone is NOT enough: `candy params` refuses a candy with no CUE
+                  # schema ("no schema directory at candy/<name>/schema"), so the step authors the
+                  # minimal params-bearing schema itself. Measured while spiking this row.
+                  mkdir -p "$d/candy/p839/schema"
+                  printf '#P839Input: {\n\tName: string\n\tTags?: [...string]\n}\n' > "$d/candy/p839/schema/p839.cue"
+                  f="$d/candy/p839/params/cue_types_gen.go"
+                  out="$d/check.out"
+                  # ARM 1 - generate: the projection is written and carries the schemaretag contract.
+                  ${CHARLY_BIN} -C "$d" candy params p839
+                  test -f "$f"
+                  if grep -n 'json:"' "$f" | grep -v 'yaml:"' | grep -q .; then
+                    echo "a json tag without a yaml tag in $f"; exit 1
+                  fi
+                  grep -q 'yaml:"Name,omitempty" json:"Name"' "$f"
+                  # ARM 2 - current: green.
+                  if ! ${CHARLY_BIN} -C "$d" candy params p839 --check >"$out" 2>&1; then
+                    echo "a current projection failed --check"; cat "$out"; exit 1
+                  fi
+                  grep -q 'is current' "$out"
+                  # ARM 3 - drift: RED, and it NAMES the file.
+                  printf '\n// drift\n' >> "$f"
+                  if ${CHARLY_BIN} -C "$d" candy params p839 --check >"$out" 2>&1; then
+                    echo "a DRIFTED projection passed --check"; cat "$out"; exit 1
+                  fi
+                  grep -q 'is STALE' "$out"
+                  grep -q 'cue_types_gen.go' "$out"
+                  # ARM 4 - missing projection: RED, and it NAMES the file too (the arm the label promises).
+                  rm -f "$f"
+                  if ${CHARLY_BIN} -C "$d" candy params p839 --check >"$out" 2>&1; then
+                    echo "a MISSING projection passed --check"; cat "$out"; exit 1
+                  fi
+                  grep -q 'is missing' "$out"
+                  grep -q 'cue_types_gen.go' "$out"
             - check: command=charly clean --dry-run exits 0 and prints the would-remove retention report (proving the clean command owns the report, touching nothing)
               id: clean-dry-run-runs
               exit_status: 0
@@ -2313,6 +2382,82 @@ check-commands-local:
               command:
                 command: ${CHARLY_BIN} clean --deep --dry-run
                 in_container: false
+            - check: charly box new + candy + box + validate + generate render a valid box Containerfile in a scratch project, proving the box command plugin (candy/plugin-box, P15) dispatches its NESTED verbs end-to-end host-side — new via the sdk/kit scaffold engine, validate via the plugin's own validate ENGINE over the HostBuild("validate-project") resolved-project envelope (task #60), generate via InvokeProvider to the build-generate word then build-resolve
+              id: box-new-validate-generate
+              exit_status: 0
+              context:
+                - runtime
+              command:
+                command: "rm -rf /tmp/charly-p15-boxbed && ${CHARLY_BIN} box new project /tmp/charly-p15-boxbed && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed box new candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed candy add-rpm my-candy curl && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed box new box my-box --base quay.io/fedora/fedora:43 --build rpm --candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed box validate && ${CHARLY_BIN} -C /tmp/charly-p15-boxbed box generate my-box && test -f /tmp/charly-p15-boxbed/.build/my-box/Containerfile"
+                in_container: false
+            - check: charly box reconcile --remote --dry-run exercises the cached, disk-persisted gitClient().LatestTag path (candy/plugin-box#22, charly#736) on THIS project — the retired raw per-process git ls-remote reintroduced the 90-94 concurrent fanout the cache exists to avoid, and the churn-STABLE way to catch that regression is to require the SECOND --remote run to be served from the persisted cache (no cold "fetching git metadata" burst) and to agree with the first. The step still PRINTS a pin-drift report (the "would rewrite N pin(s)" shape) when upstream has moved; that is upstream's property, refreshed by `charly task ff`, and asserting its ABSENCE made this gate go red the moment any upstream repo published a tag (opencharly/charly#650's class — a gate keyed on a moving external state is a false-red generator). The two invocations run under an ISOLATED cache directory (XDG_CACHE_HOME), because the shared ref cache is mutable by any other charly process on the host — that was this step's last false-red generator, and with an isolated cache the second run is cache-served by construction rather than by luck
+              id: box-reconcile-remote-cached
+              exit_status: 0
+              # MEASURED 2026-11-18 on this host: the two isolated-cache reconciles this step
+              # needs run 2m33 in total (each is a COLD fetch of this project's ~400 pin
+              # targets — the isolation that makes the second run cache-served by construction
+              # is exactly what makes them expensive). That is past the per-step never-hang
+              # ceiling, so the probe was killed mid-step and the shell carried on against a
+              # truncated capture — the failure charly#1137 names. The ceiling is not a tunable,
+              # so a step longer than it declares its own bound, as the check skill requires.
+              timeout: 600s
+              stdout:
+                - contains: BOX-RECONCILE-CACHED-OK
+              context:
+                - runtime
+              command:
+                command: |
+                  set -eu
+                  # The ref cache lives under os.UserCacheDir() and is PROCESS-SHARED: any other
+                  # charly process on this host (another session's bed, a user's build) can
+                  # perturb it between these two invocations, which is a gate keyed on shared
+                  # mutable state — a false-red generator (charly#650). Isolating the cache makes
+                  # the second run cache-served BY CONSTRUCTION, which is what this step has
+                  # always meant to assert.
+                  cache=$(mktemp -d)
+                  trap 'rm -rf "$cache"' EXIT
+                  first=$(XDG_CACHE_HOME=$cache ${CHARLY_BIN} box reconcile --remote --dry-run 2>&1)
+                  printf '%s\n' "$first"
+                  second=$(XDG_CACHE_HOME=$cache ${CHARLY_BIN} box reconcile --remote --dry-run 2>&1)
+                  printf '%s\n' "$second"
+                  if printf '%s' "$second" | grep -q 'fetching git metadata'; then
+                    echo "box reconcile --remote re-probed the remote instead of serving the persisted cache"; exit 1
+                  fi
+                  # The equality below compares the reconcile REPORT, never the loader's own
+                  # preamble. MEASURED (2026-11-18, this host, on BOTH the shipped 2026.321.2122
+                  # binary and the tree under test): the "plugin <name>: served from …" lines
+                  # that precede the report label the SAME project plugin by its short name in
+                  # one run and by its module path in the next, and print in map order — so a
+                  # whole-stdout comparison made this gate red over two runs whose reconcile
+                  # report was byte-identical (68 pin(s), the same list). What the step means by
+                  # "agree with the first" is the report: it begins at the first
+                  # "already reconciled" / "would rewrite N pin(s):" line.
+                  report() { printf '%s\n' "$1" | awk '/^(already reconciled|would rewrite [0-9]+ pin\(s\):)/{on=1} on'; }
+                  report "$first" > "$cache/first.report"
+                  report "$second" > "$cache/second.report"
+                  # EVERY arm names what failed: a bare `test` prints nothing, and a step that
+                  # fails without a word is the class charly#1149 and charly#1141 carry — the run
+                  # cannot say which assertion went red, so the next reader guesses.
+                  if [ ! -s "$cache/first.report" ]; then
+                    echo "the first run printed no reconcile report (want 'already reconciled' or 'would rewrite N pin(s):')"; exit 1
+                  fi
+                  if ! cmp -s "$cache/first.report" "$cache/second.report"; then
+                    echo "the second run's reconcile report differs from the first:"
+                    diff "$cache/first.report" "$cache/second.report" || true
+                    exit 1
+                  fi
+                  echo BOX-RECONCILE-CACHED-OK
+                in_container: false
+            - check: charly box authoring verbs (set/add-candy/rm-candy/write/cat) dispatch NESTED under the box grammar group and mutate a scratch project's charly.yml byte-faithfully, proving the authoring command plugin (candy/plugin-authoring, command:set/add-candy/rm-candy/write/cat, P14b) owns the yaml.Node candy-list edits (kit.MappingChild / kit.SaveYAMLNodeFile) + the dot-path writer (kit.SetByDotPath) + the project-rooted file escape hatch (resolveProjectFile) host-side — add-candy appends, rm-candy removes (curl absent after), set writes default.image_registry, write+cat round-trip a file. fetch/refresh stay covered by the Go tests + the golden-parity spike (they reenter core over HostBuild("cli") and hit the network, unsuitable for this bed)
+              id: box-authoring-dispatches
+              exit_status: 0
+              stdout:
+                - contains: 'hi-p14b'
+              context:
+                - runtime
+              command:
+                command: "rm -rf /tmp/charly-p14b-authoringbed && ${CHARLY_BIN} box new project /tmp/charly-p14b-authoringbed && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box new candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box new box my-box --base quay.io/fedora/fedora:43 --build rpm --candy my-candy && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box add-candy my-box curl && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box rm-candy my-box curl && ! grep -q '\\- curl' /tmp/charly-p14b-authoringbed/box/my-box/charly.yml && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box set default.image_registry p14b-registry && grep -q 'p14b-registry' /tmp/charly-p14b-authoringbed/charly.yml && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box write hello.txt --content hi-p14b && ${CHARLY_BIN} -C /tmp/charly-p14b-authoringbed box cat hello.txt"
+                in_container: false
             - check: charly status exits 0 (table render) AND charly status --json exits 0 emitting a JSON array
               id: status-runs
               # Killed at the 120s per-attempt ceiling under the full 28-bed roster (~30-40
@@ -2330,7 +2475,7 @@ check-commands-local:
               command:
                 command: "${CHARLY_BIN} status >/dev/null && ${CHARLY_BIN} status --json"
                 in_container: false
-            - check: command=charly reap-orphans exits 0 and reports "no orphaned ephemerals" on this clean bed (proving the externalized reap-orphans command, candy/plugin-substrate's command:reap-orphans (K5), runs its deploykit.LoadDeployConfig-driven orphan scan end-to-end with zero ephemeral vm_state entries to reap)
+            - check: command=charly reap-orphans exits 0 and reports "no orphaned ephemerals" on this clean bed (proving the reap-orphans command, candy/plugin-substrate's subcommand:reap-orphans, runs its deploykit.LoadDeployConfig-driven orphan scan end-to-end with zero ephemeral vm_state entries to reap)
               id: reap-orphans-runs
               exit_status: 0
               stdout:
@@ -3330,21 +3475,6 @@ mods-tidy:
           echo "all lockstep modules on sdk=$want_sdk spec=$want_spec"
         context: [runtime]
 
-push:
-  task:
-    description: Build all enabled images and push to ghcr.io/opencharly (requires gh write:packages)
-    dir: .
-    plan:
-      - check: the gh token carries the write:packages scope (needed to push)
-        command: gh auth status -h github.com 2>&1 | grep -q 'write:packages'
-        context: [deploy]
-      - run: log podman into ghcr.io with the gh token
-        command: gh auth token | podman login ghcr.io -u "$(gh api /user --jq .login)" --password-stdin
-        context: [deploy]
-      - run: build and push every enabled image
-        command: charly box build --push
-        context: [deploy]
-
 # =============================================================================
 # pins — the pin operation over THIS repo's own box/* gitlinks.
 #
@@ -3413,10 +3543,10 @@ ff:
 
 # =============================================================================
 # check-task-app + check-task — the R10 witness for the `charly task`
-# surface (candy/plugin-task: kind:task / command:task / verb:task).
+# surface (candy/plugin-task: kind:task / subcommand:task / verb:task).
 #
 # A disposable kind:local deploy on host: local drives the FULL task path:
-#   - `command:task` lists the declared task (it reads the host's
+#   - `subcommand:task` lists the declared task (it reads the host's
 #     loaded project and enumerates kind:task entities);
 #   - `verb:task` composes a declared task into the bed's own plan (a `task:` verb
 #     step).
@@ -3495,10 +3625,11 @@ check-task:
     description: >-
       R10 witness of `charly task` (candy/plugin-task) on a disposable kind:local deployment: the command lists the declared tasks, and the bed's plan runs the task check-task-smoke through a `task:` step, which writes and reads a marker.
     plan:
-      - check: command=charly task list enumerates the declared tasks (command:task reads the host project)
+      - check: command=charly task list enumerates the declared tasks (subcommand:task reads the host project)
         id: task-list-declared
         stdout:
           - contains: check-task-smoke
+          - contains: mods-tidy
           # The pin surface this change adds must be DECLARED and loadable: each
           # string below can only be printed by the task entity that carries it, so
           # the bed goes RED if the surface is missing (opencharly/charly#936).
@@ -3621,8 +3752,8 @@ check-task:
 # =============================================================================
 # check-plugin-requires-local — the R10 witness of the DECLARED inter-plugin
 # dependency gate (`plugin.requires:`). The fixture candy/plugin-example-require
-# declares TWO peers in its candy manifest — verb:externalprobe and verb:exampledispatchpeer (served by
-# candy/plugin-example-dispatch) — and its
+# declares TWO peers in its candy manifest — verb:externalprobe (served by
+# candy/plugin-example-external) and verb:exampledispatchpeer (served by candy/plugin-example-dispatch) — and its
 # examplerequire verb peer-invokes both over the host broker. NO plan references
 # exampledispatchpeer: the gate connects it at LOAD from the authored declaration
 # alone (the manifest is THE source; there is no sdk.NewMetaWithRequires call and

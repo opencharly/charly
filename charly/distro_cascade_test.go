@@ -104,3 +104,26 @@ func TestExpandPackageInheritance(t *testing.T) {
 		t.Errorf("nil dc must return input unchanged, got %v", got)
 	}
 }
+
+// TestRejectLegacyTopLevelFormatAndDistroKeys: a package format or a distro is recognized as a key that does not
+// belong at the root of a candy.
+func TestRejectLegacyTopLevelFormatAndDistroKeys(t *testing.T) {
+	dc, _ := buildVocabulary(t)
+	cases := []struct {
+		key  string
+		want bool
+	}{
+		// `aur` is a builder, not a format.
+		{"pac", true}, {"deb", true}, {"rpm", true}, {"aur", false},
+		{"debian", true}, {"debian:13", true}, {"debian,ubuntu", true},
+		{"arch", true}, {"fedora", true},
+		{"package", false}, {"distro", false}, {"service", false},
+		{"task", false}, {"description", false}, {"", false},
+		{"cachyos", true},
+	}
+	for _, tc := range cases {
+		if got := spec.NewCandyVocab(dc).LooksLikeDistroOrFormatKey(tc.key); got != tc.want {
+			t.Errorf("CandyVocab.LooksLikeDistroOrFormatKey(%q) = %v, want %v", tc.key, got, tc.want)
+		}
+	}
+}

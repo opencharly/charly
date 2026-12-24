@@ -1,7 +1,7 @@
 // Command golden-compile writes charly/testdata/deploy_compile_parity_golden.json: the install
 // plans that sdk/deploykit's BuildDeployPlan compiles for three fixture candies. No test of this
-// repository reads the file: the parity test that comments below name is gone. The tool is its own module,
-// outside the repo-root go.work, because the core module imports no mechanism kit of the sdk.
+// repository reads the file, and the parity test that comments below name is not in the tree. The tool is its
+// own module, outside the repo-root go.work, because the core module imports no mechanism kit of the sdk.
 //
 // DETERMINISM: BuildDeployPlan is a pure function of (candy, ResolvedBox, HostContext) — it never
 // dials a plugin itself (see candy/plugin-fleet/install_build_test.go's

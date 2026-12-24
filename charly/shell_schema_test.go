@@ -121,3 +121,26 @@ func TestLabelShellSet_RoundTrip(t *testing.T) {
 // TestExecutor_ResolveHome_Local / TestAppendShellPathLines_FishSyntax relocated to
 // candy/plugin-fleet (#55 decoupling, Batch A) — they asserted kit.ShellExecutor /
 // deploykit.AppendShellPathLines directly, zero charly dep.
+
+// TestShellConfig_PerShellOverride — parser splits per-shell sub-blocks
+// (bash/zsh/fish/sh) into ByShell while leaving the intrinsic Init
+// in place.
+func TestShellConfig_PerShellOverride(t *testing.T) {
+	src := []byte(`
+init: |
+  check "$(direnv hook ${SHELL_NAME})"
+fish:
+  init: |
+    direnv hook fish | source
+`)
+	var cfg spec.Shell
+	if err := yaml.Unmarshal(src, &cfg); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if cfg.ByShell()["fish"] == nil {
+		t.Fatal("ByShell[fish] missing")
+	}
+	if !strings.Contains(cfg.ByShell()["fish"].Init, "direnv hook fish | source") {
+		t.Fatalf("fish init: %q", cfg.ByShell()["fish"].Init)
+	}
+}
