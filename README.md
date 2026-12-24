@@ -292,7 +292,7 @@ is the live census of every word and the plugin that serves it.
    so a box composes someone else's candy without vendoring it. `charly box reconcile` keeps the pins
    aligned.
 2. **A plugin is reached the same way wherever it lives.** Built in or fetched, it is called,
-   checked and permitted the same way. The binary of `main` has no built-in plugin yet, and starts the
+   checked and permitted the same way. The binary of `main` has no built-in plugin, and starts the
    programs of commands only.
 3. **Building and deploying share one input.** Building renders a multi-stage Containerfile from your
    candy list; deploying reduces the *same* list to the install plan, which each substrate realises

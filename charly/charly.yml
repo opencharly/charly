@@ -1,11 +1,3 @@
-# providers — the provider words this binary registers itself, by class. registry_bootstrap.go reads it at start,
-# and refuses to start when it and the compiled-in instances differ.
-providers:
-    kind: []
-    verb: [plugin]
-    deploy: []
-    step: []
-    builder: []
 # ovmf_paths — the secure and nonsecure OVMF firmware paths of each distro family, in order.
 ovmf_paths:
     fedora:

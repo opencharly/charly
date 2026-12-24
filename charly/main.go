@@ -1,12 +1,10 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 
 	"github.com/alecthomas/kong"
-	"github.com/opencharly/spec/exitcode"
 	"github.com/opencharly/spec/hostenv"
 	"github.com/opencharly/spec/proc"
 	"golang.org/x/term"
@@ -76,10 +74,10 @@ func main() {
 
 	// The top-level commands of the plugin directories enter the grammar before it is parsed. Such a command
 	// runs as the program of its plugin.
-	discoverBakedPluginWords()
+	discoverCommandPrograms()
 	var cli CLI
-	var commands map[string]externalCommandDispatch
-	cli.Plugins, commands = collectExternalCommandPlugins()
+	var commands map[string]externalCommand
+	cli.Plugins, commands = collectExternalCommands()
 
 	ctx := kong.Parse(&cli,
 		kong.Name("charly"),
@@ -122,17 +120,10 @@ func main() {
 	proc.SweepStaleTemps()
 
 	var err error
-	if d, sub, ok := resolveCommandDispatch(ctx.Command(), commands); ok {
-		err = dispatchCommand(d, sub)
+	if c, ok := commands[commandPathKey(ctx.Command())]; ok {
+		err = runExternalCommand(c)
 	} else {
 		err = ctx.Run()
 	}
-	// An *exitcode.ExitCodeError carries an exit code. No command of this binary returns one.
-	if err != nil {
-		if ece, ok := errors.AsType[*exitcode.ExitCodeError](err); ok && ece.Code != 0 {
-			fmt.Fprintln(os.Stderr, FormatCLIError(err))
-			os.Exit(ece.Code)
-		}
-	}
-	ctx.FatalIfErrorf(FormatCLIError(err))
+	ctx.FatalIfErrorf(err)
 }

@@ -86,13 +86,12 @@ func bakedPluginDirs() []string {
 	return append(dirs, bakedPluginDir)
 }
 
-// bakedPluginBinaries maps a word with its class, such as `subcommand:mcp`, to the program that lies in a plugin
-// directory. A word may exist in two classes.
-var bakedPluginBinaries = map[string]string{}
+// commandPrograms maps the word of a command, such as `mcp`, to its program in a plugin directory.
+var commandPrograms = map[string]string{}
 
-// discoverBakedPluginWords reads the `.providers` file beside each program of the plugin directories. It
-// registers the commands and records the program of every word. It starts nothing.
-func discoverBakedPluginWords() {
+// discoverCommandPrograms fills commandPrograms from the `.providers` file beside each program of the plugin
+// directories. A command is a line `subcommand:<word>`. It starts nothing.
+func discoverCommandPrograms() {
 	for _, dir := range bakedPluginDirs() {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -106,19 +105,16 @@ func discoverBakedPluginWords() {
 			if err != nil {
 				continue
 			}
-			binPath := filepath.Join(dir, strings.TrimSuffix(e.Name(), ".providers"))
-			for _, line := range strings.Split(string(data), "\n") {
-				class, word, parent, ok := splitCapability(strings.TrimSpace(line))
-				if !ok {
+			program := filepath.Join(dir, strings.TrimSuffix(e.Name(), ".providers"))
+			for line := range strings.Lines(string(data)) {
+				word, ok := strings.CutPrefix(strings.TrimSpace(line), "subcommand:")
+				if !ok || word == "" || strings.Contains(word, ":") {
 					continue
 				}
-				if class == ClassCommand {
-					registerDeclaredExternalCommand(word, parent)
-				}
-				// FIRST dir wins (CHARLY_PLUGIN_DIR ahead of the FHS path): a word that
-				// $CHARLY_PLUGIN_DIR lacks still comes from the FHS path.
-				if _, seen := bakedPluginBinaries[providerKey(class, word, parent)]; !seen {
-					bakedPluginBinaries[providerKey(class, word, parent)] = binPath
+				// The first directory wins: a word that $CHARLY_PLUGIN_DIR lacks still comes from the
+				// package's own.
+				if _, seen := commandPrograms[word]; !seen {
+					commandPrograms[word] = program
 				}
 			}
 		}

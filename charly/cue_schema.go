@@ -33,8 +33,7 @@ import (
 // diagnostic deterministic and free of machine-specific paths.
 const specModuleRoot = "/charly/spec-module"
 
-// cueSchemaCtx is the CUE context that every use of sharedCueSchema shares. It is LAZY, because
-// composing the schema takes time that `charly version` must not pay.
+// cueSchemaCtx is the CUE context that every use of sharedCueSchema shares.
 var cueSchemaCtx = sync.OnceValue(func() *cue.Context { return cuecontext.New() })
 
 // sharedCueSchema is the base document schema composed by import: the `schema` package of the

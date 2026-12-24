@@ -25,10 +25,10 @@ import (
 // invented.
 var allowedThirdPartyPrefixes = []string{
 	"cuelang.org/go",             // CUE ingress-schema validation (cue_*.go)
-	"github.com/alecthomas/kong", // the Kong CLI grammar (main.go, provider_command.go, …)
+	"github.com/alecthomas/kong", // the Kong CLI grammar (main.go, provider_command_external.go)
 	"golang.org/x/term",          // terminal-detection (main.go)
 	"google.golang.org/grpc",     // host service gRPC transport (internal/hostsvc)
-	"go.yaml.in/yaml/v4",         // YAML decoding (registry_bootstrap.go, tests)
+	"go.yaml.in/yaml/v4",         // YAML decoding (tests)
 }
 
 // allowedOpencharlyPrefixes is the reviewed opencharly-module allowlist.

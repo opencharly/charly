@@ -13,7 +13,8 @@
 // standalone fetch) and NEVER imports the candy modules (it string-templates their
 // import paths from each compiled plugin's module path — github.com/opencharly/<name>/
 // candy/<name>, the standalone convention), so it builds and runs without a pre-built
-// charly and without the candy modules resolving. Run it
+// charly and without the candy modules resolving — which is what lets `scripts/bootstrap-charly.sh`
+// run it BEFORE the `go build` that needs go.work (dodging the chicken-and-egg). Run it
 // with GOWORK=off so a stale go.work can't fail workspace load before regeneration.
 //
 // STANDALONE SHAPE (the candy de-submodule cutover, Phase 4): the compiled-in plugin
@@ -27,10 +28,12 @@
 // (repeatable) builds a COMPILED-IN plugin from a LOCAL checkout instead of its pinned
 // module-proxy tag, and emits the workspace that resolves it (go.work.dev, selected by an
 // explicit GOWORK — never auto-detected) so a bed run on that binary exercises UNMERGED plugin
-// source. Without an override no dev workspace exists.
+// source. Without an override nothing changes: the three committed artifacts stay byte-identical
+// and no dev workspace exists.
 //
-// Nothing runs this command. Of the files it writes, this tree has only go.work, which is edited by
-// hand: core links no plugin.
+// Reproducible: same `compiled_plugins:` list -> byte-identical outputs (guarded by
+// TestPluginsGenReproducible). Run from `scripts/bootstrap-charly.sh`; edit charly.yml's
+// compiled_plugins and re-run, never the generated files.
 package main
 
 import (
@@ -389,7 +392,8 @@ func writeDevOverrideSibling(root string, envPairs []string) error {
 }
 
 // generate produces the byte content of plugins_generated.go + go.work from a
-// charly.yml's compiled_plugins: list, WITHOUT writing — so a test can read it.
+// charly.yml's compiled_plugins: list, WITHOUT writing — so the reproducibility gate
+// (TestPluginsGenReproducible) can diff against the committed files.
 func generate(root, cfg, corpusFile string, devs []devPlugin) (genGo, genWork, genDevWork, genRefs, genWelded []byte, err error) {
 	names, err := readCompiledPlugins(filepath.Join(root, cfg))
 	if err != nil {
@@ -753,7 +757,9 @@ func readCompiledPlugins(path string) ([]string, error) {
 // corpusRepoList returns the plugin repos whose manifests the word->ref index covers: the
 // compiled_plugins: list PLUS the org-wide corpus file, so an out-of-tree plugin (a substrate
 // served out-of-process, never compiled in) is still discoverable by word. Sorted, so the
-// generated index is stable. This is the ONE place that set is built.
+// generated index is stable. This is the ONE place that set is built — the generator and the
+// index soundness gate (internal/pluginsgen/main_test.go, TestPluginsRefsIndexSound) must not
+// disagree about what "the corpus" means.
 func corpusRepoList(root, corpusFile string, names []string) []string {
 	repoSet := map[string]bool{}
 	for _, n := range names {

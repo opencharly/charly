@@ -2,7 +2,7 @@
 // plugin on CHARLY_HOST_SOCKET (D-PROTO-1, D-PROTO-13, DESIGN §4.6).
 //
 // It is deliberately free of charly's package main so it compiles and is tested on its own while
-// the core's registration layer is ported, and nothing in core calls it yet: a Server answers the host rows from the pieces the
+// the core's registration layer is ported: a Server answers the host rows from the pieces the
 // contract already defines — the `exec` row over a live spec.DeployExecutor, `get`/`put`/`commit`
 // over spec/statestore, `project`/`report`/`audit` through the callbacks the host wires.
 package hostsvc
@@ -23,8 +23,9 @@ import (
 )
 
 // Venues maps the identity a plugin's Executor carries (D-PROTO-12: host-issued, never a wire
-// choice) to the live venue executor of that dispatch. The exec row carries only the identity, so
-// this registry holds the executor for the span of a dispatch.
+// choice) to the live venue executor of that dispatch. The old model threaded the executor per
+// dispatch; the exec row carries only the identity, so the host keeps this registry for the span
+// of a dispatch.
 type venueBinding struct {
 	ex    spec.DeployExecutor
 	owner string // the capability key whose core call bound this venue
@@ -139,7 +140,7 @@ func execScript(command []string) string {
 // Exec answers the `exec` row: the plugin's first frame carries {"identity","command","run_as"};
 // the host resolves the venue by identity, runs the command and streams chunk frames and one exit
 // frame. Stdin chunks the plugin sends are drained (the venue executors run non-interactive
-// scripts).
+// scripts; stdin is consumed by the caller before the script starts when it is small).
 func (s *Server) Exec(stream pb.Charly_ExecServer) error {
 	first, err := stream.Recv()
 	if errors.Is(err, io.EOF) {
@@ -164,8 +165,8 @@ func (s *Server) Exec(stream pb.Charly_ExecServer) error {
 	}
 	script := execScript(in.Command)
 
-	// Stdin: the plugin may send stdin chunks; they are read, and do not reach the
-	// script yet (the DeployExecutor runs scripts, not pipes).
+	// Stdin: the plugin may send stdin chunks; a non-empty stdin is delivered to the script's
+	// standard input through a temp file on the venue (the DeployExecutor runs scripts, not pipes).
 	var stdinMu sync.Mutex
 	var stdin []byte
 	go func() {

@@ -5,12 +5,13 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
 
 // TestNoProviderRefMapInKernel: core does not know which plugin serves which word. No file holds the reference of a
-// plugin candy, nor a map of strings whose keys are `<class>:<word>`.
+// plugin candy, nor a map of strings whose keys are `<role>:<word>`.
 func TestNoProviderRefMapInKernel(t *testing.T) {
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -37,7 +38,7 @@ func TestNoProviderRefMapInKernel(t *testing.T) {
 					}
 				}
 			case *ast.CompositeLit:
-				// A map[string]string whose keys are capability strings ("<class>:<word>").
+				// A map[string]string whose keys are capability strings ("<role>:<word>").
 				if !isStringKeyedMap(v) {
 					return true
 				}
@@ -50,7 +51,7 @@ func TestNoProviderRefMapInKernel(t *testing.T) {
 					if !ok || key.Kind != token.STRING {
 						continue
 					}
-					if capabilityKeyRE(strings.Trim(key.Value, "`\"")) {
+					if capabilityKey.MatchString(strings.Trim(key.Value, "`\"")) {
 						offenders = append(offenders, name+": word→ref map key "+key.Value)
 					}
 				}
@@ -77,12 +78,5 @@ func isStringKeyedMap(v *ast.CompositeLit) bool {
 	return ok && key.Name == "string"
 }
 
-// capabilityKeyRE reports whether s starts with a class and a colon, as the key of a capability does.
-func capabilityKeyRE(s string) bool {
-	i := strings.IndexByte(s, ':')
-	if i <= 0 || i == len(s)-1 {
-		return false
-	}
-	class := ProviderClass(s[:i])
-	return providerClasses[class]
-}
+// capabilityKey matches the key of a word: a role of D-ROLE-6, a colon and the word.
+var capabilityKey = regexp.MustCompile(`^(kind|driver|verb|subcommand|type|api|host):.`)

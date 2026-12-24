@@ -1470,7 +1470,7 @@ check-local-vm:
         ram: 2G
         lifecycle: dev
         description: >-
-            Guest-as-host proof of the kind:local layer-application path via ShellExecutor, run INSIDE the disposable eval-host-vm guest (off the user's workstation). Boots eval-host-vm, welds charly-dev (add_candy:[charly-dev] → copy: bin/charly), scps the pruned check-local project (check/eval-host-project/charly.yml alone — its candy closure is pinned by @github ref and resolved by the guest, as the sdk + spec contract modules already were) into the guest, then runs `charly --host charly-check-local-vm check run check-local`: the guest charly resolves the delivered project via CHARLY_PROJECT_DIR and applies check-local-layer to its OWN host: local (guest ShellExecutor), dropping /etc/check-local-marker + the examplestep /tmp markers in the GUEST. ALSO the witness for the STEP DEPLOY-EXECUTE leg of external plugin execution (ExternalPluginStep → InvokeWithExecutor(OpExecute) over the E3b reverse channel): the guest builds the out-of-tree examplestep + deploy:local plugins in-guest (their go.mods resolve the sdk contract module from the module proxy at the pinned require version). exit 0 from the nested run proves the kind:local path end-to-end; every side-effect is confined to the disposable guest.
+            Guest-as-host proof of a kind:local deployment. It boots eval-host-vm, delivers the project check/eval-host-project/charly.yml into the guest, and runs `charly --host charly-check-local-vm check run check-local`: the guest's charly resolves the pinned candies and plugins itself, and applies check-local-layer and the examplestep to the guest's own host. Every side effect stays in the disposable guest.
         add_candy:
             # Welded charly-dev (copy: bin/charly — the local-source install, charly check
             # beds only) so the guest has `charly` on PATH — the
@@ -2377,7 +2377,7 @@ check-loader-flat-import-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Sole R10 witness for the FLAT-import plugin prescan path (charly/plugin_prescan.go's import leg). Validates the committed fixture charly/testdata/flat-import-project: a root charly.yml whose `import:` has a FLAT bare-filename entry (`- flat.yml`); the flat-imported sibling carries BOTH the only pin for the out-of-tree plugin-example-kind plugin AND an `examplekind:` entity it provides. `charly box validate -C <fixture>` proves the flat entry decoded (the prescan ran) AND the flat file's own ref was read (so the plugin kind word registered) — a pre-fix binary fails at parse with "no kind discriminator", and a decode-fix-only binary (flat read removed) ALSO fails, so both halves of the fix are witnessed by this ONE bed.
+            Sole R10 witness for the FLAT-import plugin prescan path. Validates the committed fixture charly/testdata/flat-import-project: a root charly.yml whose `import:` has a FLAT bare-filename entry (`- flat.yml`); the flat-imported sibling carries BOTH the only pin for the out-of-tree plugin-example-kind plugin AND an `examplekind:` entity it provides. `charly box validate -C <fixture>` proves the flat entry decoded (the prescan ran) AND the flat file's own ref was read (so the plugin kind word registered) — a pre-fix binary fails at parse with "no kind discriminator", and a decode-fix-only binary (flat read removed) ALSO fails, so both halves of the fix are witnessed by this ONE bed.
         plan:
             - check: a flat import plus a plugin-provided kind validates (both the decode fix and the flat-file read are exercised)
               id: loader-flat-import-validates
@@ -2429,7 +2429,7 @@ check-migrate-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Sole R10 witness for the `command:migrate` DELIVERY (candy/plugin-migrate). Step 1 is the negative control: the committed fixture's RETIRED pipeline spelling is refused at load, naming `stages: field not allowed` AND `concurrency: field not allowed` — so the fixture is genuinely pre-cutover and a pass later cannot be vacuous. Step 2 copies the fixture to a temp dir, runs `charly migrate`, and asserts the emitted shape (retired keys gone; an intent label `- run: assess` with the verb key as its SIBLING and NO bare `- agent:` sugar; the pooled fan-out lane arm `lanes:` / `batch_size:` / `item_var:`; the fan-out collection arg `prs:` with NO invalid `args.type:`; and the retired per-lane `$pr` REBOUND to the lane item as `$pr.stdout`) and then that the emitted document LOADS (`box validate: OK`, rc=0). A pre-#22 plugin-migrate pin emits bare verb sugar, `args.pr.type: string` and leaves `$pr` unbound, and the same step fails with `plan[0] has no intent keyword`; a current pin passes.
+            R10 witness for the document that `charly migrate` emits. Step 1 is the negative control: the fixture's retired pipeline spelling is refused at load, naming `stages: field not allowed` and `concurrency: field not allowed`. Step 2 copies the fixture, runs `charly migrate`, asserts the emitted shape, and loads the emitted document (`box validate: OK`).
         plan:
             - check: the committed fixture's RETIRED pipeline spelling is refused, naming both retired keys (the negative control)
               id: retired-grammar-is-refused
@@ -3493,7 +3493,7 @@ check-task:
     disposable: true
     lifecycle: dev
     description: >-
-      Sole R10 witness of the `charly task` surface (candy/plugin-task). A disposable kind:local deploy on host: local (a) lists the declared tasks through command:task (its Invoke(OpRun) reads the host's loaded project over the reverse channel), and (b) composes the declared check-task-smoke task into the bed's own plan through a `task:` verb step — proving the kind:task load, the command:task CLI, and the verb:task composition end-to-end, plus the task plan walk (kit.RunPlan) that writes and reads the marker.
+      R10 witness of `charly task` (candy/plugin-task) on a disposable kind:local deployment: the command lists the declared tasks, and the bed's plan runs the task check-task-smoke through a `task:` step, which writes and reads a marker.
     plan:
       - check: command=charly task list enumerates the declared tasks (command:task reads the host project)
         id: task-list-declared
@@ -3642,9 +3642,9 @@ check-plugin-requires-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Sole R10 witness of the DECLARED inter-plugin dependency gate (plugin.requires). The fixture candy/plugin-example-require declares TWO peers in its candy manifest — verb:externalprobe and verb:exampledispatchpeer (served out-of-process by candy/plugin-example-dispatch: the on-demand connect branch) — and its examplerequire verb peer-invokes both over the host broker. NO plan references verb:exampledispatchpeer: the gate connects it at LOAD from the authored declaration alone (the manifest is THE source; no sdk.NewMetaWithRequires call, no charly-core change per new plugin) — the run log's plugin-example-dispatch served line is the retained evidence. The step proves the fixture's verb dispatches and peer-invokes BOTH declared peers (a non-optional miss would have failed the bed's load loud). disposable: true authorizes destroy+rebuild.
+            R10 witness of the declared dependencies of a plugin (plugin.requires). candy/plugin-example-require declares two peers in its manifest, verb:externalprobe and verb:exampledispatchpeer, and its verb examplerequire calls both. No plan names verb:exampledispatchpeer, so the load connects it from the declaration alone; the run log's plugin-example-dispatch served line shows it.
         plan:
-            - check: the examplerequire verb dispatches and PEER-INVOKES both declared peers (verb:externalprobe; verb:exampledispatchpeer, connected on demand from the authored declaration) over the host broker — the bed's own load resolved the declaration first (a non-optional miss would have failed it loud), and the run log's plugin-example-dispatch served line shows the gate connected the out-of-process peer although NO plan references its word
+            - check: the verb examplerequire calls both declared peers, verb:externalprobe and verb:exampledispatchpeer
               id: examplerequire-dispatches
               examplerequire:
                 marker: plugin-requires-ok
@@ -4608,7 +4608,7 @@ check-nested-overlay:
         disposable: true
         lifecycle: dev
         description: >-
-            Host-build regression guard for the nested-overlay path. Deploys the committed fixture (charly/testdata/nested-overlay) from a FIXED host path: the parent supplies its RESOLVED parent volumes and the nested child pod's add_candy overlay build must still succeed ON THE HOST — the venue translation applies only to a build that runs through the parent's venue (opencharly/plugin-deploy-pod#122), which `deploy add` is not. A regression in the host prep or in the plugin's venue gate fails this deploy. Requires network (the fixture's fedora-minimal base image and the @github candy refs resolve at build) and nested rootless podman.
+            Regression guard for the overlay build of a nested child pod. It deploys the fixture charly/testdata/nested-overlay from the host: the parent supplies its resolved volumes, and the child's add_candy overlay build must succeed ON THE HOST, because only a build that runs through the parent's venue is translated to it. It needs the network and nested rootless podman.
         plan:
             - check: the nested parent deploys and its child overlay builds through the parent's bind volumes
               id: nested-overlay-builds
