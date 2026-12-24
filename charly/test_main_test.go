@@ -54,13 +54,8 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// pinGoBuildCache exports the toolchain's real build cache as GOCACHE for every child `go`
-// the package's tests start. The default cache is $XDG_CACHE_HOME/go-build, so a test that
-// relocates XDG_CACHE_HOME to a temp dir would otherwise start each build cold: one plugin
-// end-to-end test takes 16.6 s that way and 2.3 s against a warm cache. A GOCACHE the
-// environment already sets is the cache the run was given and is left alone. It must run
-// before any test changes XDG_CACHE_HOME, because `go env` answers for the environment at the
-// time it is asked.
+// pinGoBuildCache sets GOCACHE to Go's own build cache, unless it is set. It runs before a test moves
+// XDG_CACHE_HOME, because `go env` answers for the environment of the moment.
 func pinGoBuildCache() error {
 	if os.Getenv("GOCACHE") != "" {
 		return nil

@@ -1,12 +1,8 @@
 package hostsvc
 
-// inproc.go — a pb.CharlyClient over a built-in plugin's pb.CharlyServer.
-//
-// A built-in plugin is registered as a pb.CharlyServer (the same value an out-of-process plugin
-// serves through transport.Main). The host speaks to every plugin through the one pb.CharlyClient
-// interface, so this adapter is the bridge for the in-process placement: D-PROTO-3 — a built-in
-// plugin is called, validated and permitted exactly as a fetched one is. Unary rows call the
-// server directly; streaming rows run the server's streaming method over channels.
+// inproc.go — a pb.CharlyClient over a pb.CharlyServer in the same process. Unary rows call the
+// server directly; streaming rows run the server's streaming method over channels. Only the tests
+// of this package use it.
 
 import (
 	"context"
@@ -20,7 +16,7 @@ import (
 
 type inprocClient struct{ srv pb.CharlyServer }
 
-// NewInProcClient wraps a built-in plugin's server as the client the host calls it through.
+// NewInProcClient returns a client that calls srv in this process.
 func NewInProcClient(srv pb.CharlyServer) pb.CharlyClient { return &inprocClient{srv: srv} }
 
 func (c *inprocClient) Validate(ctx context.Context, in *pb.ValidateInput, _ ...grpc.CallOption) (*pb.ValidateOutput, error) {

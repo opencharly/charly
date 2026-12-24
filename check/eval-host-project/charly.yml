@@ -6,10 +6,10 @@
 # plugin-example-step, plugin-deploy-local) are pinned below by @github ref and resolved
 # by the guest itself, the way the sdk + spec contract modules already were. Then runs `charly --host charly-check-local-vm check run
 # check-local` (the guest's domain/alias is named after the DEPLOY check-local-vm, not the
-# eval-host-vm entity — P33). The guest's welded charly (add_candy:[charly] → copy: bin/charly) resolves
+# eval-host-vm entity — P33). The guest's charly (add_candy:[charly-dev] → copy: bin/charly) resolves
 # THIS project via CHARLY_PROJECT_DIR (set in the guest's /etc/environment) and runs the
-# check-local bed below against its OWN `host: local` venue — the guest ShellExecutor +
-# HostDeployTarget path — so the kind:local layer-application coverage is preserved OFF
+# check-local bed below against its OWN `host: local` venue — the guest ShellExecutor
+# path — so the kind:local layer-application coverage is preserved OFF
 # the user's workstation (all /etc + /tmp markers land in the disposable guest).
 #
 # PRUNED: only deploy:local + examplestep build in-guest (2 out-of-tree Go plugins whose
@@ -34,8 +34,8 @@ check-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Guest-run proof of the kind:local layer-application path via ShellExecutor +
-            HostDeployTarget, executed INSIDE the disposable eval-host-vm guest (driven from
+            Guest-run proof of the kind:local layer-application path via ShellExecutor,
+            executed INSIDE the disposable eval-host-vm guest (driven from
             the user's host by `charly --host`). Applies check-local-layer to the guest's
             own `host: local`, dropping /etc/check-local-marker in the GUEST, then runs host-side
             command/file probes plus charly status --json asserting kind:local + source:ledger.
@@ -74,14 +74,8 @@ check-local:
               command:
                 command: "test -f /tmp/charly-examplestep/examplestep-deploy/probe && echo EXAMPLESTEP-DEPLOY-PROBE-PRESENT"
                 in_container: false
-            # #55 W3 B4 coverage — proves the render-service DISPATCH path a target:local
-            # deploy-compile actually exercises (deploy-compile -> CompileServiceSteps ->
-            # renderServiceViaSeam -> renderSeamCaller.renderService -> direct
-            # InvokeProvider(kind:init) + InvokeProvider(verb:egress)), not just the
-            # RENDERER unit-tested in isolation (candy/plugin-init's own
-            # unit test) or the mocked wiring test
-            # (sdk/deploykit/plan_compile_test.go). check-local-layer's custom
-            # check-local-marker-daemon service: entry writes this marker on start.
+            # A service of a candy on a local deployment: check-local-layer's check-local-marker-daemon writes this
+            # marker on start.
             - check: the check-local-layer custom systemd service wrote its marker on the guest — proves the rendered unit was installed, enabled, and started at deploy
               id: check-local-service-marker
               stdout:

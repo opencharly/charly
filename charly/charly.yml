@@ -6,9 +6,7 @@ providers:
     deploy: []
     step: []
     builder: []
-# ovmf_paths — distro family -> secure/nonsecure ordered OVMF firmware candidate path
-# pairs, formerly inline literals in ovmf_paths.go. The alias->family resolution, secure
-# selection, and unknown-distro union stay Go logic; only the path data is here.
+# ovmf_paths — the secure and nonsecure OVMF firmware paths of each distro family, in order.
 ovmf_paths:
     fedora:
         secure:

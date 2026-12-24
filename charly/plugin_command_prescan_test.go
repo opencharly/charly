@@ -46,23 +46,3 @@ func TestCommandPrescan_RegisterAndCollect(t *testing.T) {
 		}
 	}
 }
-
-// TestScanDirFlag covers the pre-parse -C/--dir project-dir scan (both spaced and = forms).
-func TestScanDirFlag(t *testing.T) {
-	cases := []struct {
-		args []string
-		want string
-	}{
-		{[]string{"charly", "examplecommand"}, ""},
-		{[]string{"charly", "-C", "/p", "examplecommand"}, "/p"},
-		{[]string{"charly", "--dir", "/q", "x"}, "/q"},
-		{[]string{"charly", "-C=/r", "x"}, "/r"},
-		{[]string{"charly", "--dir=/s", "x"}, "/s"},
-		{[]string{"charly", "-C"}, ""}, // dangling flag, no value
-	}
-	for _, tc := range cases {
-		if got := scanDirFlag(tc.args); got != tc.want {
-			t.Errorf("scanDirFlag(%v) = %q, want %q", tc.args, got, tc.want)
-		}
-	}
-}

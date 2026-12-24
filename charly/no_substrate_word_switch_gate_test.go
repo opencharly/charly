@@ -22,10 +22,9 @@ import (
 // kernel consults it BY TRAIT.
 //
 // The gate parses each production file's AST and flags any binary comparison of a `.Target`
-// selector against a concrete substrate-word string literal ("pod"/"vm"/"local"/"kubernetes"). It ALLOWLISTS the surfaces where reading the substrate WORD is legitimate and
-// NOT a behaviour-branch (kernel-recognition Data or work the P9 contract deliberately did not
-// touch): the loader/classifier (produces the word for dispatch), the validators (P13/P15 —
-// they check the word is a recognized kind), and the status collectors (P14, not yet moved).
+// selector against a concrete substrate-word string literal ("pod"/"vm"/"local"/"kubernetes").
+// Files named status_* or validate* may read the word: a validator checks that it is a known kind,
+// and a status report prints it.
 // A regrown `node.Target == "<substrate>"` behaviour-branch in any de-branched deploy/check
 // consult file trips this gate.
 func TestNoSubstrateWordSwitchInDeployConsult(t *testing.T) {
@@ -36,17 +35,7 @@ func TestNoSubstrateWordSwitchInDeployConsult(t *testing.T) {
 	// status-reporting, NOT a substrate-behaviour branch. Keep this list tight — a new deploy
 	// consult site does NOT belong here; it reads node.Descent traits instead.
 	allowPrefix := []string{"status_", "validate"}
-	allowExact := map[string]bool{
-		// Loader / classifier: these PRODUCE the substrate word (dispatch classification,
-		// kind-recognition Data), they do not branch on how the substrate behaves.
-		"deploy_nodeform.go": true,
-		"deploy_add_cmd.go":  true, // `target` string dispatch (not `.Target`); classifyNodeTarget itself moved to deploykit.ClassifyNodeTarget (W4)
-		"plugin_prescan.go":  true, // recognizedDeploySubstrate registry gate
-	}
 	allowed := func(f string) bool {
-		if allowExact[f] {
-			return true
-		}
 		for _, p := range allowPrefix {
 			if strings.HasPrefix(f, p) {
 				return true

@@ -10,12 +10,9 @@ import (
 )
 
 // TestNoHardcodedYAMLFilenames is the file-agnostic invariant guard. charly.yml
-// is the ONE YAML filename the code knows. The binary-embedded default config is
-// node-form YAML (//go:embed charly.yml, embed_defaults.go), parsed by the
-// same unified loader as any project charly.yml. Outside migration code (which must name legacy
+// is the ONE YAML filename the code knows. Outside migration code (which must name legacy
 // files to migrate FROM) and tests, no source may hardcode a per-kind project
-// filename — discovery + the UnifiedFileName constant cover them all. build.yml
-// and sidecar.yml are now legacy filenames (named only in migration + tests);
+// filename — spec.UnifiedFileName is that name;
 // deploy.yml (per-machine host state) and charly.yml are deliberately NOT in the
 // forbidden set.
 func TestNoHardcodedYAMLFilenames(t *testing.T) {

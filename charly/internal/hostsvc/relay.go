@@ -11,8 +11,8 @@ import (
 
 // Relay forwards one unary row a plugin sent to its host service to the key's owner (D-ROLE-3:
 // core relays every request to the key's owner, D-ROLE-7: under the caller's permissions). The
-// host service does not hold the plugin registry itself: core implements Relay over its registry
-// and the D-ROLE-7 checks, and the rows below forward through it.
+// host service holds no registry of plugins: the rows below forward through a Relay that its user
+// sets. Nothing in core sets one.
 //
 // row is the method-table row name ("resolve", "validate", …, "call"), key the registry key the
 // request's call header names (<role>:<word>), and payload the row's own opaque bytes. The reply

@@ -1,5 +1,5 @@
 go 1.27.5
 
-// The charly module is the one member. Every other module is a `require` of charly/go.mod,
+// The charly module is the one member. Every other module it uses is a `require` of charly/go.mod,
 // resolved from the module proxy.
 use ./charly

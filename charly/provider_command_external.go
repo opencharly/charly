@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"reflect"
@@ -11,7 +10,6 @@ import (
 	"github.com/alecthomas/kong"
 
 	"github.com/opencharly/spec/climodel"
-	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/transport"
 )
 
@@ -36,8 +34,8 @@ type externalCommandDispatch struct {
 func collectExternalCommandPlugins() (topLevel kong.Plugins, table map[string]externalCommandDispatch) {
 	table = map[string]externalCommandDispatch{}
 	seen := map[string]bool{} // command words already given a holder
-	// (a) already-registered external command providers (rare at dispatch time). A capability
-	// that names a parent has no core command to nest under, so it gets no grammar word.
+	// The commands of registered providers, of which this binary has none. One under a parent has no command of core to stand under, so it gets
+	// no place in the grammar.
 	for _, p := range providerRegistry.allProviders() {
 		if p.Class() != ClassCommand {
 			continue
@@ -60,10 +58,7 @@ func collectExternalCommandPlugins() (topLevel kong.Plugins, table map[string]ex
 		topLevel = append(topLevel, holder)
 		table[word] = d
 	}
-	// (b) prescanned command words — TOP-LEVEL holders, no declared subcommands (no Describe has
-	// run yet); the connect stays deferred to dispatch. A prescanned capability that names a parent
-	// (the manifest's three-segment `command:<word>:<parent>` form) has no core command to nest
-	// under, so it gets no grammar word.
+	// The commands of the plugin directories. Their subcommands are not known, so the plugin parses them.
 	for identity, parent := range declaredExternalCommandIdentities() {
 		class, word, _, ok := splitCapability(identity)
 		if !ok || class != ClassCommand || seen[identity] || parent != "" {
@@ -160,21 +155,6 @@ func dispatchCommand(d externalCommandDispatch, sub string) error {
 	return dispatchExternalCommand(d, sub)
 }
 
-// commandRunParams builds the input of a command's run: its arguments and the host's environment.
-func commandRunParams(d externalCommandDispatch, sub string) ([]byte, error) {
-	// os.Executable names charly only in this process, so the host's environment goes with the request (DESIGN
-	// §4.2).
-	var hostEnv any
-	if raw := hostEnvJSON(); len(raw) > 0 {
-		_ = json.Unmarshal(raw, &hostEnv)
-	}
-	params, err := marshalJSON(spec.RunInput{Config: spec.Opaque{"args": externalCommandArgs(d, sub), "host_env": hostEnv}})
-	if err != nil {
-		return nil, fmt.Errorf("command %q: marshal args: %w", d.word, err)
-	}
-	return params, nil
-}
-
 // dispatchExternalCommand replaces this process with the command's program, so the program has the terminal.
 // It returns only when the program cannot be started.
 func dispatchExternalCommand(d externalCommandDispatch, sub string) error {
@@ -192,7 +172,7 @@ func dispatchExternalCommand(d externalCommandDispatch, sub string) error {
 // itself replaces the process image and cannot be unit-tested): it reads the pass-through args
 // out of the kong-populated holder, resolves the plugin binary by word, and builds the exec
 // argv (binary + args) and env (charly's environ minus the plugin transport socket variables, plus
-// CHARLY_BIN).
+// CHARLY_BIN and CHARLY_COMMAND_WORD).
 func externalCommandExecPlan(d externalCommandDispatch, sub string) (bin string, argv, env []string, err error) {
 	args := externalCommandArgs(d, sub)
 	bin, err = resolveCommandPluginBinary(d.word)
@@ -233,8 +213,7 @@ func externalCommandArgs(d externalCommandDispatch, sub string) []string {
 	return append([]string{sub}, childArgs...)
 }
 
-// resolveCommandPluginBinary returns the program of the plugin that serves command:<word>: the one beside this
-// binary, which discoverBakedPluginWords found.
+// resolveCommandPluginBinary returns the program of the plugin that serves a command, which discoverBakedPluginWords found.
 func resolveCommandPluginBinary(word string) (string, error) {
 	identity := providerKey(ClassCommand, word, "")
 	if bin := bakedPluginBinaries[identity]; bin != "" {

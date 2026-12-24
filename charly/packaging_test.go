@@ -5,7 +5,8 @@ package main
 // metadata: `charly release-package` (sdk/packagekit) reads ONLY it, and the
 // per-distro package repos pass it to the plugin as --candy. There are no pkg/*
 // PKGBUILD/spec/control files; this file asserts (a) the section parses into the
-// spec.Packaging type with every entry a plain package name, (b) the systemd: unit
+// spec.Packaging type with every entry a plain package name, and its variants name the
+// plugins of scripts/host-command-plugins.txt, (b) the systemd: unit
 // section the package ships (the systemd-started charly MCP server's units)
 // and that it ships no /etc/charly/charly.yml, and (c) what the release workflow publishes.
 
@@ -24,6 +25,7 @@ import (
 
 const (
 	candyCharlyYML = "../packaging/charly.yml"
+	hostPlugins    = "../scripts/host-command-plugins.txt"
 	// charly-dev is declared in the PROJECT manifest, not a candy dir: its
 	// `copy: bin/charly` must resolve against the repo root, and a candy takes its
 	// declaring file's directory as SourceDir.
@@ -178,7 +180,8 @@ func TestPackagingDeclaresTheKindClusterTool(t *testing.T) {
 
 // TestPackagingDeclaresTheVirtctlClient — virtctl (the KubeVirt client) is a host
 // runtime dependency of the `kubevirt:` deploy substrate's HOST-side guest-ssh
-// `virtctl port-forward` (the managed alias `prepare-venue` publishes). Arch ships it AUR-only (`virtctl-bin` → optdepend, like
+// `virtctl port-forward` (the managed alias `prepare-venue` publishes; RCA
+// plugin-kubevirt#11). Arch ships it AUR-only (`virtctl-bin` → optdepend, like
 // cloudflared-bin), so rpm/deb SUGGEST it — the same convention as `kind`
 // (no native package in the Fedora/Debian repos).
 func TestPackagingDeclaresTheVirtctlClient(t *testing.T) {
@@ -210,9 +213,50 @@ func checkPlainNames(t *testing.T, what string, names ...string) {
 	}
 }
 
+// TestPackagingVariantsCoverWeldedPlugins: the variants of the package name the plugins of
+// scripts/host-command-plugins.txt, every one of them and no other.
+func TestPackagingVariantsCoverWeldedPlugins(t *testing.T) {
+	pkg := loadPackaging(t)
+
+	welded := readWeldedPlugins(t)
+	union := map[string]bool{}
+	for _, v := range pkg.Variant {
+		for _, p := range v.Plugin {
+			union[p] = true
+			if !welded[p] {
+				t.Errorf("variant plugin %q is not in scripts/host-command-plugins.txt", p)
+			}
+		}
+	}
+	for w := range welded {
+		if !union[w] {
+			t.Errorf("welded plugin %q appears in no packaging variant", w)
+		}
+	}
+}
+
+// TestPackagingFullVariantIsComplete: the variant `full` names every one of them itself.
+func TestPackagingFullVariantIsComplete(t *testing.T) {
+	pkg := loadPackaging(t)
+
+	full, ok := pkg.Variant["full"]
+	if !ok {
+		t.Fatal("no `full` variant")
+	}
+	have := map[string]bool{}
+	for _, p := range full.Plugin {
+		have[p] = true
+	}
+	for w := range readWeldedPlugins(t) {
+		if !have[w] {
+			t.Errorf("full variant is missing welded plugin %q", w)
+		}
+	}
+}
+
 // TestPackagingSystemdDeclarations — the packaging.systemd section ships two
 // non-autostarting charly-mcp units (system + user scope), both binding the MCP
-// server to loopback only on the HOST (--listen 127.0.0.1:18765; a
+// server to loopback only on the HOST (P3 — --listen 127.0.0.1:18765; a
 // pod/VM deployment overrides with --listen 0.0.0.0:18765) and both running
 // from the shipped system project (/etc/charly). sdk/packagekit renders them to
 // /usr/lib/systemd/{system,user}/<name>.service; the per-distro install tests
@@ -254,9 +298,14 @@ func TestPackagingSystemdDeclarations(t *testing.T) {
 	}
 }
 
-// TestPackagingDropsSystemProject: the package ships no system configuration. charly reads
-// /etc/charly/charly.yml when the keeper wrote one, so neither a packaging field nor a step of the plan may
-// put a file there.
+// TestPackagingDropsSystemProject — there is no #PackagingConfig (no packaging.config
+// section), so the system project is dropped from the package config:
+// /etc/charly/charly.yml stays a
+// READ location only (loaderkit.DefaultSystemConfigPath), with NO package
+// artifact. This test is the witness of the DROP and fails if the deletion is
+// reverted on EITHER the field or a plan run-step. (It replaces the deleted
+// TestPackagingConfigDeclared; the behavioural drop itself lives in the sdk
+// bump — sdk v0.2026272.1813 deleted packagekit/config.go's pkg.Config render.)
 func TestPackagingDropsSystemProject(t *testing.T) {
 	data, err := os.ReadFile(candyCharlyYML)
 	if err != nil {
@@ -275,7 +324,7 @@ func TestPackagingDropsSystemProject(t *testing.T) {
 	}
 	if pkg, ok := body["packaging"].(map[string]any); ok {
 		if _, declared := pkg["config"]; declared {
-			t.Error("packaging.config is declared; the package must NOT ship /etc/charly/charly.yml")
+			t.Error("packaging.config is declared; spec#183 dropped it — the package must NOT ship /etc/charly/charly.yml")
 		}
 	}
 	if plan, ok := body["plan"].([]any); ok {
@@ -283,7 +332,7 @@ func TestPackagingDropsSystemProject(t *testing.T) {
 			sm, _ := st.(map[string]any)
 			cmd, _ := sm["command"].(string)
 			if strings.Contains(cmd, "/etc/charly/charly.yml") {
-				t.Errorf("packaging plan step %v ships /etc/charly/charly.yml; that path is only read", sm["run"])
+				t.Errorf("packaging plan step %v ships /etc/charly/charly.yml; spec#183 dropped the system project from the package config (the path is a read location only)", sm["run"])
 			}
 		}
 	}
@@ -413,12 +462,34 @@ func TestCharlyDevCandyDeclared(t *testing.T) {
 	}
 }
 
+// readWeldedPlugins returns the names in scripts/host-command-plugins.txt.
+func readWeldedPlugins(t *testing.T) map[string]bool {
+	t.Helper()
+	data, err := os.ReadFile(hostPlugins)
+	if err != nil {
+		t.Fatalf("read %s: %v", hostPlugins, err)
+	}
+	out := map[string]bool{}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, ref, ok := strings.Cut(line, "@")
+		if !ok || name == "" || ref == "" {
+			t.Errorf("%s: %q is not `<name>@<tag>`", hostPlugins, line)
+			continue
+		}
+		out[name] = true
+	}
+	return out
+}
+
 // releaseWorkflow is the workflow that publishes a release.
 const releaseWorkflow = "../.github/workflows/release-binary.yml"
 
 // TestTheReleaseIsTheBinaryAlone: a release publishes the binary of each architecture and the metadata its
-// packages are built from, and no plugin file, because the binary carries every built-in plugin (D-PLUG-11).
-// scripts/check-release.sh has run the binary alone before the upload, and the release stays a pre-release
+// packages are built from, and no plugin file (D-PLUG-11). The release stays a pre-release
 // while a command of the latest one is missing from it.
 func TestTheReleaseIsTheBinaryAlone(t *testing.T) {
 	data, err := os.ReadFile(releaseWorkflow)
@@ -535,7 +606,7 @@ func TestPackagingPluginPinsMatchTheProjectManifest(t *testing.T) {
 			continue
 		}
 		if projectTag != pkg[repo] {
-			t.Errorf("%s pins %s at %s while %s pins it at %s — the packaged layer drifted from the binary's plugin set; bump BOTH manifests in one change",
+			t.Errorf("%s pins %s at %s while %s pins it at %s — the two manifests drifted; bump BOTH manifests in one change",
 				candyCharlyYML, repo, pkg[repo], rootCharlyYML, projectTag)
 		}
 	}

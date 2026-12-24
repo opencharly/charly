@@ -1,50 +1,25 @@
 package main
 
 import (
-	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/alecthomas/kong"
 
 	"github.com/opencharly/spec/climodel"
-	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/transport"
 )
 
-// TestExternalCommandExecPlan_PassthroughArgs proves the external-command FORK/EXEC path: a
-// dynamic Kong subcommand built by externalCommandHolder parses a command line, and
-// externalCommandExecPlan reads the parsed pass-through args (flags included, via passthrough),
-// resolves the plugin binary by word (a baked binary here), and builds the exec argv + env —
-// the plan dispatchExternalCommand then hands to syscall.Exec. The env must STRIP the D-PROTO-2
-// socket variables (so the plugin runs in CLI mode, not serve mode) and stamp CHARLY_BIN.
+// TestExternalCommandExecPlan_PassthroughArgs: the arguments of a command, flags included, reach the program of
+// its plugin as they are.
 func TestExternalCommandExecPlan_PassthroughArgs(t *testing.T) {
 	const word = "zzexeccmd"
 	assertExternalCommandExecPlan(t, word, "/fake/plugins/"+word,
 		[]string{word, "nodes", "--wide"}, []string{"nodes", "--wide"})
 }
 
-// TestExternalCommandExecPlan_Udev proves the externalized `charly udev` command rides the
-// SAME fork/exec seam: a dynamic Kong holder built for the `udev` word parses `udev generate`,
-// externalCommandExecPlan resolves the (baked) plugin-udev binary by word and builds the exec
-// argv `<bin> generate` + the CLI-mode env (handshake cookie stripped, CHARLY_BIN stamped).
-// This is the externalization gate: `charly udev` resolves to candy/plugin-udev over this path.
-func TestExternalCommandExecPlan_Udev(t *testing.T) {
-	const word = "udev"
-	assertExternalCommandExecPlan(t, word, "/fake/plugins/plugin-"+word,
-		[]string{word, "generate"}, []string{"generate"})
-}
-
-// (TestExternalCommandExecPlan_Vm does not exist: `charly vm` is a COMPILED-IN command served by
-// candy/plugin-vm (command:vm), dispatched IN-PROC, so it is not an example word for this suite. The
-// generic external exec-plan mechanism stays covered by the passthrough/udev/tmux/nested cases.)
-
-// assertExternalCommandExecPlan proves an externalized top-level command rides the fork/exec
-// seam: a dynamic Kong holder built for the word parses the given argv, externalCommandExecPlan
-// resolves the baked plugin binary by word and builds the exec argv (binary ++ pass-through
-// args) + a CLI-mode env (handshake cookie stripped, CHARLY_BIN stamped — asserted by
-// assertCommandEnv). Shared by the passthrough/udev/vm exec-plan tests (R3).
+// assertExternalCommandExecPlan parses a command line with the grammar of the word, and checks the program, the
+// arguments and the environment that dispatchExternalCommand would start it with.
 func assertExternalCommandExecPlan(t *testing.T, word, bakedBin string, parse, wantTail []string) {
 	t.Helper()
 	// Set the D-PROTO-2 socket variables so the strip is non-trivial (assertCommandEnv checks
@@ -233,38 +208,8 @@ func assertCommandEnv(t *testing.T, env []string, word string) {
 	}
 }
 
-// --- the `charly box feature run` unreachability cutover (charly#B) ---
-
-// fakeCommandProvider / fakeNestedCommandProvider are minimal ClassCommand Providers for the
-// registry parking + parented-resolve tests. The nested one additionally answers CommandParent(),
-// which is exactly what register keys its parking decision on.
-type fakeCommandProvider struct {
-	word string
-}
-
-func (p *fakeCommandProvider) Reserved() string     { return p.word }
-func (p *fakeCommandProvider) Class() ProviderClass { return ClassCommand }
-func (p *fakeCommandProvider) Invoke(context.Context, *Operation) (*Result, error) {
-	return &Result{}, nil
-}
-
-type fakeNestedCommandProvider struct {
-	fakeCommandProvider
-	parent string
-}
-
-func (p *fakeNestedCommandProvider) CommandParent() string { return p.parent }
-
-// TestExportedCommandField_AlwaysExported is the regression gate for the STARTUP PANIC half of the
-// cutover. exportedCommandField's contract is an EXPORTED Go field name, and reflect.StructOf
-// PANICS on an unexported one — inside collectExternalCommandPlugins, which runs during main(). So
-// a single declared subcommand name that broke the contract did not degrade one command, it
-// aborted the whole binary before any command could run.
-//
-// Capitalizing the first byte only works for a leading LETTER: `__feature-box` (the hidden bridge
-// leaf `charly box feature run` forwards) sanitizes to `__feature_box`, whose leading `_` ToUpper
-// leaves alone. Fails without the fix — not with an assertion, but by panicking in the
-// nestedSubcommandType arm below, exactly as the real binary did.
+// TestExportedCommandField_AlwaysExported: reflect.StructOf panics on a field name that is not exported, and it runs
+// in main() for every command. So the name of any word must start with an upper-case letter.
 func TestExportedCommandField_AlwaysExported(t *testing.T) {
 	cases := []string{"__feature-box", "_leading-underscore", "9lives", "feature-box", "box", "x"}
 	for _, word := range cases {
@@ -276,84 +221,7 @@ func TestExportedCommandField_AlwaysExported(t *testing.T) {
 			t.Errorf("exportedCommandField(%q) = %q — first byte %q is not an uppercase letter, so reflect.StructOf rejects the field as unexported", word, got, string(c))
 		}
 	}
-	// The property that actually matters: reflect.StructOf must ACCEPT the derived name. This is
-	// the call that panicked the binary at startup.
+	// reflect.StructOf takes the name.
 	subs := []climodel.CLISubcommand{{Name: "__feature-box", Help: "hidden bridge leaf", Hidden: true}}
-	_ = nestedSubcommandType(subs) // panics on the pre-fix derivation
-}
-
-// TestResolveCommand_NestedWinsOverCollidingTopLevel is the regression gate for the DISPATCH half.
-// The registry deliberately gives the plain key to a TOP-LEVEL command and parks a colliding NESTED
-// one at "command:<word>:<parent>" (register's parking rule). dispatchCommand resolved by the plain
-// word alone, so `charly box feature run` was handed the TOP-LEVEL `charly feature` capability,
-// whose grammar has no `run` — the nested command was unreachable from the day it was introduced.
-//
-// Fails without resolveCommand: the parented lookup returns the top-level provider.
-func TestResolveCommand_NestedWinsOverCollidingTopLevel(t *testing.T) {
-	r := newRegistry()
-	top := &fakeCommandProvider{word: "zzfeature"}
-	nested := &fakeNestedCommandProvider{fakeCommandProvider: fakeCommandProvider{word: "zzfeature"}, parent: "zzbox"}
-	if err := r.register(top, "test-top"); err != nil {
-		t.Fatalf("register top-level: %v", err)
-	}
-	if err := r.register(nested, "test-nested"); err != nil {
-		t.Fatalf("register nested: %v", err)
-	}
-
-	// A NESTED invocation must reach the nested capability.
-	got, ok := r.resolveCommand("zzfeature", "zzbox")
-	if !ok {
-		t.Fatal("resolveCommand(zzfeature, zzbox) did not resolve")
-	}
-	if got != Provider(nested) {
-		t.Fatalf("resolveCommand(zzfeature, zzbox) returned the TOP-LEVEL provider — `charly zzbox zzfeature` would run `charly zzfeature`")
-	}
-	// A TOP-LEVEL invocation is unchanged.
-	got, ok = r.resolveCommand("zzfeature", "")
-	if !ok || got != Provider(top) {
-		t.Fatalf("resolveCommand(zzfeature, \"\") = %v, ok=%v — want the top-level provider", got, ok)
-	}
-	// A nested word that never COLLIDED was never parked: the parented key misses and the plain key
-	// answers. This is every other `box <word>` (build, validate, list, …), each uniquely worded —
-	// the reason only `feature` was broken.
-	lone := &fakeNestedCommandProvider{fakeCommandProvider: fakeCommandProvider{word: "zzlonely"}, parent: "zzbox"}
-	if err := r.register(lone, "test-lone"); err != nil {
-		t.Fatalf("register lone nested: %v", err)
-	}
-	if got, ok := r.resolveCommand("zzlonely", "zzbox"); !ok || got != Provider(lone) {
-		t.Fatalf("resolveCommand(zzlonely, zzbox) = %v, ok=%v — want the uniquely-worded nested provider via the plain key", got, ok)
-	}
-}
-
-// TestCommandRunParams_RunInputConfig pins the first `run` TerminalFrame input: #RunInput carrying
-// the command's args and the host env as an object under config (DESIGN §4.2).
-func TestCommandRunParams_RunInputConfig(t *testing.T) {
-	const word = "zzruncfg"
-	field := exportedCommandField(word)
-	holder := externalCommandHolder(word, field, nil)
-	var cli struct{ kong.Plugins }
-	cli.Plugins = kong.Plugins{holder}
-	parser, err := kong.New(&cli, kong.Name("charly"))
-	if err != nil {
-		t.Fatalf("kong.New: %v", err)
-	}
-	if _, err := parser.Parse([]string{word, "nodes", "--wide"}); err != nil {
-		t.Fatalf("kong.Parse: %v", err)
-	}
-	d := externalCommandDispatch{word: word, holder: holder, field: field}
-	raw, err := commandRunParams(d, "")
-	if err != nil {
-		t.Fatalf("commandRunParams: %v", err)
-	}
-	var in spec.RunInput
-	if err := json.Unmarshal(raw, &in); err != nil {
-		t.Fatalf("params is not #RunInput: %v (%s)", err, raw)
-	}
-	args, _ := in.Config["args"].([]any)
-	if len(args) != 2 || args[0] != "nodes" || args[1] != "--wide" {
-		t.Errorf("config.args = %v, want [nodes --wide]", in.Config["args"])
-	}
-	if _, ok := in.Config["host_env"].(map[string]any); !ok {
-		t.Errorf("config.host_env = %T, want an object (not a JSON string)", in.Config["host_env"])
-	}
+	_ = nestedSubcommandType(subs)
 }

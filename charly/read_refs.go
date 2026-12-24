@@ -1,18 +1,10 @@
 package main
 
-// read_refs.go — core's Read stage ref work (DESIGN §11.1 stage 1: "the project root, its
-// discover: documents and its import: closure (each fetched into the store by digest) → documents").
-// The refs fetch and canonicalization live here, on the spec refs layer directly (spec/refs,
-// spec/proc), so the pre-node fetches core makes (an import: ref, --repo, a plugin manifest's
-// repository document, a remote candy or image) never depend on a loader plugin's own fetch seam.
+// read_refs.go — the fetch of a remote project for `--repo`, on spec/refs and spec/proc.
 
 import (
 	"fmt"
 	"os"
-
-	"path/filepath"
-
-	"strings"
 
 	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/refs"
@@ -36,38 +28,6 @@ func coreEnsureRepoDownloaded(repoPath, version string) (string, error) {
 		return refs.RepoCachePath(repoPath, version)
 	}
 	return refs.DownloadRepo(repoPath, version)
-}
-
-// coreCanonicalRef resolves one `import:` ref — a local path, or `@host/org/repo[/sub/path]:version`
-// — to its stable cache key and on-disk path: a remote ref is fetched through the cache first; a
-// local ref resolves to its absolute path, which is both key and path.
-func coreCanonicalRef(ref, baseDir string) (key, path string, err error) {
-	if strings.HasPrefix(ref, "@") {
-		parsed := spec.ParseRemoteRef(ref)
-		version := parsed.Version
-		if version == "" {
-			branch, e := gitClient().DefaultBranch(refs.RepoGitURL(parsed.RepoPath))
-			if e != nil {
-				return "", "", fmt.Errorf("resolving default branch for %s: %w", parsed.RepoPath, e)
-			}
-			version = branch
-		}
-		cachePath, e := coreEnsureRepoDownloaded(parsed.RepoPath, version)
-		if e != nil {
-			return "", "", fmt.Errorf("downloading remote ref %q: %w", ref, e)
-		}
-		return parsed.RepoPath + "@" + version + "/" + parsed.SubPath,
-			filepath.Join(cachePath, parsed.SubPath), nil
-	}
-	p := ref
-	if !filepath.IsAbs(p) {
-		p = filepath.Join(baseDir, ref)
-	}
-	abs, e := filepath.Abs(p)
-	if e != nil {
-		return "", "", fmt.Errorf("resolving %s: %w", ref, e)
-	}
-	return abs, abs, nil
 }
 
 // coreResolveProjectRepo turns a `--repo` spec ("owner/repo", "owner/repo@ref", a host-qualified

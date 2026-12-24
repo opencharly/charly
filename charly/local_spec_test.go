@@ -65,8 +65,7 @@ func TestSshExecutor_WithUserPortArgs(t *testing.T) {
 	}
 }
 
-// containsStr is a local helper to avoid colliding with the existing
-// `contains` helper in registry.go.
+// containsStr reports whether haystack contains needle.
 func containsStr(haystack, needle string) bool {
 	for i := 0; i+len(needle) <= len(haystack); i++ {
 		if haystack[i:i+len(needle)] == needle {

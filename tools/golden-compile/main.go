@@ -1,15 +1,7 @@
-// Command golden-compile regenerates the golden fixture
-// charly/testdata/deploy_compile_parity_golden.json that
-// charly/deploy_compile_parity_test.go's TestDeployCompileParity_PluginRoundTrip compares its
-// live plugin-compiled output against.
-//
-// WHY THIS TOOL EXISTS: the parity test compares its live plugin-compiled output against a
-// checked-in golden file, so charly/ deploy_compile_parity_test.go never imports
-// github.com/opencharly/sdk/deploykit — charly-core's import-purity target (charly imports ONLY
-// spec + the proto/plugin-api wire contract, never an sdk mechanism kit). This tool computes that
-// ground truth OFFLINE, standalone (a separate module — mirrors the tools/gomod-canonical
-// precedent: its own go.mod, NOT part of the repo-root go.work), and writes it to the golden file
-// the charly-side test loads via plain encoding/json.
+// Command golden-compile writes charly/testdata/deploy_compile_parity_golden.json: the install
+// plans that sdk/deploykit's BuildDeployPlan compiles for three fixture candies. No test of this
+// repository reads the file: the parity test that comments below name is gone. The tool is its own module, outside the repo-root go.work, because
+// the core module imports no mechanism kit of the sdk.
 //
 // DETERMINISM: BuildDeployPlan is a pure function of (candy, ResolvedBox, HostContext) — it never
 // dials a plugin itself (see candy/plugin-fleet/install_build_test.go's

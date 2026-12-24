@@ -7,8 +7,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestFormatCLIError_ExtractsRefRegardlessOfWrapping: the image reference is found whether the error stands
-// alone or inside another one.
+// TestFormatCLIError_ExtractsRefRegardlessOfWrapping proves FormatCLIError's marker search finds
+// the image ref whether spec.ErrImageNotLocal is the WHOLE message (the direct ExtractMetadata
+// caller shape) or wrapped by an outer layer ("command %q: %w").
 func TestFormatCLIError_ExtractsRefRegardlessOfWrapping(t *testing.T) {
 	const ref = "totally-nonexistent-image-xyz"
 	want := fmt.Sprintf("image %q is not available locally.\nRun 'charly box pull %s' to fetch it first", ref, ref)

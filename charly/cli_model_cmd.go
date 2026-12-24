@@ -38,13 +38,9 @@ func (CliModelCmd) Run() error {
 // extracted command like `ssh` is described identically to a hardcoded field) into an
 // spec.CLIModel — the model walk implemented ONCE in clireflect.BuildCLIModel (R3), so every
 // command plugin and the host emit the same CUE-generated
-// contract. EXTERNAL and COMPILED-IN command CANDIES with NO declared subcommand catalog (mcp /
-// secrets / udev / vm / alias — dynamic opaque pass-through Args holders) are NOT reflected here —
-// they dispatch via syscall.Exec or an in-proc Invoke(opRun), carrying no per-subcommand shape the
-// host could describe. A command-class capability that DOES declare a catalog (F-CLI-NEST — e.g.
-// candy/plugin-check's "check" word) gets its REAL holder, one child per declared subcommand,
-// included here too, so `charly __cli-model` (and therefore MCP tool generation) sees one leaf
-// per declared child exactly as if it were a static Kong field.
+// contract. A command plugin that declares no catalog of subcommands is not in the model: charly
+// replaces itself with that plugin's program and knows nothing of its arguments. One that declares a
+// catalog gets a holder with one child per declared subcommand.
 func buildCLIModel() (*spec.CLIModel, error) {
 	var modelCLI CLI
 	modelCLI.Plugins = collectCommandPlugins()

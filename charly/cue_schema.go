@@ -1,7 +1,16 @@
 package main
 
-// cue_schema.go — the document schema of `github.com/opencharly/spec/schema`, loaded as a CUE module instance
-// over an in-memory overlay. The tests of the schema gates are its only readers.
+// cue_schema.go — the document schema of the contract, compiled once. Only the tests of this package
+// use it.
+//
+// THE BASE IS COMPOSED BY IMPORT (D-SCH-2).
+// `github.com/opencharly/spec/schema` is ONE CUE package in the `github.com/opencharly/spec` CUE
+// module, so the base is loaded as a CUE MODULE INSTANCE — that package, in that module, under the
+// language version the module declares — instead of every `schema/*.cue` body being concatenated
+// into one package-less compilation unit. Both halves travel with the spec Go module: the package
+// source (`schema.FS`) and the module that owns it (`specmodule.FS`, i.e. `cue.mod/module.cue`).
+// The instance is composed over an in-memory OVERLAY, so no checkout, no module-cache entry and
+// no host filesystem path is consulted at runtime.
 
 import (
 	"fmt"
@@ -24,17 +33,13 @@ import (
 // diagnostic deterministic and free of machine-specific paths.
 const specModuleRoot = "/charly/spec-module"
 
-// cueSchemaCtx is the kernel's CUE context — the one every splice/ingest/Unify call on
-// sharedCueSchema must use. LAZY: composing the module instance costs ~39ms (measured on this
-// tree: 0.2ms to read the embedded overlay + 39ms to load and build the package), and a command
-// that touches neither the plugin splice nor a structural-kind value (`charly version`) must not
-// pay it.
+// cueSchemaCtx is the CUE context that every use of sharedCueSchema shares. It is LAZY, because
+// composing the schema takes time that `charly version` must not pay.
 var cueSchemaCtx = sync.OnceValue(func() *cue.Context { return cuecontext.New() })
 
 // sharedCueSchema is the base document schema composed by import: the `schema` package of the
 // `github.com/opencharly/spec` CUE module, loaded as a module instance and compiled in
-// cueSchemaCtx. A compose failure is a process invariant violation (panic): a command that reached
-// validation without a base schema would have nothing to validate against.
+// cueSchemaCtx. A compose failure is a process invariant violation (panic).
 var sharedCueSchema = sync.OnceValue(func() cue.Value {
 	v, err := composeBaseSchema()
 	if err != nil {
@@ -57,8 +62,8 @@ func composeBaseSchema() (cue.Value, error) {
 }
 
 // buildSpecModuleInstance loads ./schema out of an assembled module overlay. It is the ONE load
-// path — production passes the real overlay, and the parity test passes variants of it to prove a
-// change in the source is visible in the composed value.
+// path: the parity test passes variants of the overlay to prove that a change in the source is
+// visible in the composed value.
 func buildSpecModuleInstance(overlay map[string]load.Source) (cue.Value, error) {
 	instances := load.Instances([]string{"./schema"}, &load.Config{
 		Dir:     specModuleRoot,

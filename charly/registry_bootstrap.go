@@ -48,8 +48,7 @@ func manifestInstanceProblems(manifest providerManifest, byKey map[string]Provid
 }
 
 // unmarshalEmbeddedDefaults decodes the embedded charly.yml (the //go:embed default
-// config) into dst via a minimal yaml decode.
-// embeddedCharlyDefaults is populated before init(). Panics on an unparseable embed (a
+// config) into dst. It panics on an unparseable embed (a
 // build-time invariant, never a runtime input).
 func unmarshalEmbeddedDefaults(dst any) {
 	if err := yaml.Unmarshal(embeddedCharlyDefaults, dst); err != nil {

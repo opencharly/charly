@@ -1,0 +1,15 @@
+# The command plugins of the native packages, one `<name>@<tag>` per line. charly/packaging_test.go holds the
+# variants of packaging/charly.yml to this list. A tag is a merged release, never a branch.
+plugin-secrets@v2026.357.0404
+plugin-udev@v2026.348.1013
+plugin-preempt@v2026.341.1425
+plugin-feature@v2026.348.1137
+plugin-vm@v2026.348.0137
+plugin-doctor@v2026.351.0410
+plugin-clean@v2026.348.1117
+plugin-settings@v2026.341.1609
+plugin-candy@v2026.357.0517
+plugin-mcp@v2026.347.1126
+
+plugin-review@v2026.352.1224
+plugin-pipeline@v2026.348.1129

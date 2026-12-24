@@ -291,10 +291,9 @@ is the live census of every word and the plugin that serves it.
    `@github.com/...` references to other repos, and resolves each candy to a pinned CalVer version —
    so a box composes someone else's candy without vendoring it. `charly box reconcile` keeps the pins
    aligned.
-2. **A plugin is reached the same way wherever it lives.** A release can carry a plugin in its
-   binary; every other one runs as a program of its own, over gRPC. Both speak one `Provider` contract, so
-   placement is an operational choice, not an API difference. Every substrate's deploy backend runs
-   out of process.
+2. **A plugin is reached the same way wherever it lives.** Built in or fetched, it is called,
+   checked and permitted the same way. The binary of `main` has no built-in plugin yet, and starts the
+   programs of commands only.
 3. **Building and deploying share one input.** Building renders a multi-stage Containerfile from your
    candy list; deploying reduces the *same* list to the install plan, which each substrate realises
    its own way.

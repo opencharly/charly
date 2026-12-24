@@ -44,17 +44,6 @@ priority: 10
 	}
 }
 
-// TestShellConfig_RejectsUnknownShell — author typos for shell name
-// fail at parse time rather than silently dropping.
-func TestShellConfig_RejectsUnknownShell(t *testing.T) {
-	// Unknown-shell-key rejection moved from the deleted ShellConfig.UnmarshalYAML
-	// to CUE closed-schema validation. That validation is wired into the loader
-	// only AFTER schema/*.cue is canonical-tightened (#Shell currently describes
-	// the authored bash/zsh shape, not the normalizer's by_shell canonical shape).
-	// Re-enable once load-time CUE validation lands. See cue-loader-switch-design.
-	t.Skip("unknown-shell rejection moves to CUE validation; pending schema canonical-tighten + load validation")
-}
-
 // TestResolveShellSpec_SelectionRule relocated to candy/plugin-fleet (#55 decoupling, Batch
 // A) — it asserted deploykit.ResolveShellSpec directly, zero charly dep.
 

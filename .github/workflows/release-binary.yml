@@ -61,7 +61,7 @@ jobs:
     # runner, whose queue can stall a release build indefinitely: a hosted run sat `queued`
     # for >15 min and never started (charly#806). This workflow fires on a `workflow_run`
     # or a manual dispatch, NOT on a pull request, so its consequence is a STALLED release build —
-    # not a red PR check (only `ci.yml`, which runs on pull_request, can gate a PR). The
+    # not a red PR check. The
     # hosted runner remains the fallback.
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
     # THE FLEET'S EGRESS REFUSES proxy.golang.org's SIGNED REDIRECT. Go's COMMA
@@ -86,8 +86,7 @@ jobs:
       # which downloads the pinned toolchain"). A runner image that does not carry
       # Go turns the whole workflow into `go: command not found` (exit 127) —
       # which is what the `opencharly-ubuntu` fleet did, for every release build
-      # since 2026-10-22, while `ci.yml` and `pin-currency.yml` stayed green
-      # because THEY declare Go. Same step, same form, same version source as
+      # since 2026-10-22. Same step, same form, same version source as
       # ci.yml: the Go version is the one the module being built declares.
       - uses: actions/setup-go@v5
         with:

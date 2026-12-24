@@ -18,10 +18,10 @@ touching the matching code:
 |---|---|
 | Go source work (adding/modifying `charly` commands) | `/charly-internals:go` |
 | Go code quality / `golangci-lint` / `dupl` / `.golangci.yml` | `/charly-internals:go-quality`, `/charly-internals:engineering-rules` |
-| `spec/schema/*.cue` / `charly task cue-gen` / `cue_types_gen.go` / SDD | `/charly-internals:go` |
+| `spec/schema/*.cue` / `charly task cue-gen` / `cue_types_gen.go` / SDD | `/charly-internals:go`, `/charly-internals:plugin` |
 | Writing a plugin, its schema or its manifest / the plugin SDK / whether code belongs in core or a plugin | `/charly-internals:plugin` |
 | IR / InstallPlan / EmitTarget / OCITarget | `/charly-internals:install-plan` |
-| `charly box build` / `charly box generate` / Containerfile (the package `deploykit` of `opencharly/sdk` writes it) | `/charly-build:build`, `/charly-build:generate`, `/charly-internals:generate-source` |
+| `charly box build` / `charly box generate` / Containerfile | `/charly-build:build`, `/charly-build:generate`, `/charly-internals:generate-source` |
 | `charly box validate` / schema error | `/charly-build:validate` |
 | `charly migrate` / CalVer schema version | `/charly-build:migrate` |
 | Egress config validation | `/charly-internals:egress` |
@@ -38,15 +38,16 @@ what is wrong, and it is reimplemented to DESIGN (`/charly-internals:design`).
 For this core the consequence is concrete: `charly` is a generic plugin host, so **core
 never grows a per-kind branch that `DESIGN.md` places in a plugin.** The boundary law below
 states the placement in principle; `DESIGN.md` is where each kind's placement is written
-down, and a branch added here that the contract assigns to a plugin is a contract violation.
+down, and a branch added here that the contract assigns to a plugin is a contract violation
+whatever the boundary law's shorthand suggests.
 
 ## The kernel/plugin boundary law
 
-Core is a generic plugin host (D-LAW-3): it reads and links a project, finds the plugin that serves a word,
+DESIGN makes core a generic plugin host (D-LAW-3): it reads and links a project, finds the plugin that serves a word,
 starts and calls plugins, and answers what they ask of their host. A kind, a verb, a command, a capability
 type or a driver is its plugin's, end to end (D-PLUG-1). What a plugin needs of core or of another plugin is
-one request for one key (D-ROLE-3). What the binary of this tree runs today is in
-`/charly-internals:plugin`.
+one request for one key (D-ROLE-3). Of this, the tree can only start the program of a
+command from a plugin directory. It loads no project and calls no plugin.
 
 Core imports only permitted contract surfaces, gains no kind-word switches or per-kind
 maps, and never adds or grows alias files. *Detail:* `/charly-internals:plugin`.
@@ -64,11 +65,12 @@ is a no-op; any generation exception requires RCA and a live schema spike. *Deta
 - Build the CalVer-stamped, worktree-local binary with `scripts/bootstrap-charly.sh`, invoke
   it through that worktree's `bin/`, confirm `bin/charly version` and dependency/gitlink
   consistency, and never install it as a shared binary.
-- The core gate is what *Before every push* of `/charly-internals:go` lists. `charly/` is the module, so
-  run Go there.
+- The core gate is `go test ./...` and `go vet ./...` from `charly/`, then the C10 build
+  above, and the other steps of `.github/workflows/ci.yml`: format, lint, the race run and `tools/`. Never run bare module-wide Go commands from the superproject.
 - What `charly` itself needs from the operating system belongs in the `packaging:` section of
   `packaging/charly.yml`. Repository maintenance is the `kind: task` surface in
-  `charly.yml`, run via `charly task <name>`.
+  `charly.yml`, run via `charly task <name>`. The binary of this tree has no `task`: run it with the
+  `charly` that the umbrella builds at its own `charly` pin.
 - A workflow that runs `go` on the fleet declares the fleet's `GOPROXY`. The fleet's egress
   cannot reach `proxy.golang.org`, so a host with a cold module cache fails the build with
   `403 Forbidden`; `ci.yml` declares `GOPROXY: https://goproxy.io,direct`,
@@ -83,12 +85,13 @@ Every pin of this repository — a `box/*` gitlink, a repository reference or a
 `plugin-x@<release>` row, a module requirement on an `opencharly` module, a reusable workflow
 reference — drifts when nothing advances it. The control that keeps them honest is the
 org's D-REF-10 control, `scripts/check-pins.mjs` of the umbrella, which
-`.github/workflows/pin-currency.yml` runs on every PR that touches the pin surface.
+`.github/workflows/pin-currency.yml` runs on every PR that edits a file with pins: a `charly.yml`,
+a `go.mod`, `.gitmodules`, `box/` or a workflow.
 
 - **What it asks.** Whether every pin of this repository's tree is at its producer's newest
   release: a submodule at the tip of the branch its `.gitmodules` entry declares, a reference
-  or a module requirement at the newest CalVer tag, a reusable workflow reference at a release
-  or its producer's default branch. A change that edits this repository owes every pin, so a
+  or a module requirement at the newest CalVer tag, a reusable workflow reference at the newest
+  release or its producer's default branch. A change that edits this repository owes every pin, so a
   behind pin FAILS whether or not the change moved it; there is no exemption list, no
   neglect bound and no age.
 - **It is never copied here.** The workflow checks the umbrella out and runs its script, so
@@ -96,11 +99,9 @@ org's D-REF-10 control, `scripts/check-pins.mjs` of the umbrella, which
 - **The remedy is the advance, in the same pull request.** Move each pin the control names to
   its producer's newest release — for a `box/*` gitlink, the tip of the branch its
   `.gitmodules` entry declares. `charly task ff` (the `pins` task with `MODE=ff`) fast-forwards
-  EVERY `box/*` gitlink this repository declares, which is the set a change that edits the
-  repository owes, and does not commit. Never hand-pin a gitlink, never check
-  out a branch to "catch up", never write the SHA into the index by hand: a hand-pin cannot be
-  judged and is therefore a failure. Holding a pin below its producer's newest release is
-  C5's workaround and D-REF-10's refusal: the failure is fixed at its owner.
+  EVERY `box/*` gitlink this repository declares, and does not commit. Never hand-pin a gitlink,
+  never check out a branch to "catch up", never write the SHA into the index by hand. Holding a pin
+  below its producer's newest release is C5's workaround and D-REF-10's refusal: the failure is fixed at its owner.
 - **The control is proved before it judges.** The job runs the control's `--self-test` first:
   a stale pin of each kind must be found and a current one must not.
 - **`charly task pins` takes a closed `MODE`** (`status|ff|verify|currency`): `ff`

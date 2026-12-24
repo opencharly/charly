@@ -30,13 +30,8 @@ type CLI struct {
 	HostIdentityFile string   `name:"host-identity-file" env:"CHARLY_HOST_IDENTITY_FILE" help:"SSH identity file for --host" type:"path"`
 	HostOption       []string `name:"host-option" env:"CHARLY_HOST_OPTION" help:"OpenSSH option for --host (repeatable, KEY=VALUE)"`
 
-	// Dir is the project directory that every build-mode command resolves
-	// charly.yml / candy/ relative to. Default is the process
-	// cwd. Useful for MCP servers and remote agents that run outside a
-	// project checkout — set CHARLY_PROJECT_DIR or pass -C / --dir to point at
-	// a mounted project root. Build-mode commands call os.Getwd()
-	// unconditionally; when this flag is set, main() chdirs before Kong's
-	// ctx.Run() so every existing call site picks up the change.
+	// Dir is the project directory. main() changes to it before it runs a command,
+	// so the program of a command plugin starts there. Default is the process cwd.
 	Dir string `short:"C" name:"dir" env:"CHARLY_PROJECT_DIR" help:"Project directory containing charly.yml (default: cwd)" type:"path"`
 
 	// Repo points charly at a remote git repo as the project source instead
@@ -54,7 +49,7 @@ type CLI struct {
 	Version VersionCmd `cmd:"" help:"Print computed CalVer tag"`
 }
 
-// VersionCmd prints the computed CalVer tag
+// VersionCmd prints the version of this binary.
 type VersionCmd struct{}
 
 func (c *VersionCmd) Run() error {
@@ -110,7 +105,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "charly: --repo and --dir are mutually exclusive")
 			os.Exit(1)
 		}
-		path, err := ResolveProjectRepo(cli.Repo)
+		path, err := coreResolveProjectRepo(cli.Repo)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "charly: cannot resolve --repo %q: %v\n", cli.Repo, err)
 			os.Exit(1)

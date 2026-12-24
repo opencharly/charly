@@ -9,20 +9,8 @@ import (
 	"testing"
 )
 
-// TestNoProviderRefMapInKernel is the C5 structural gate — the teeth that keep the
-// "which plugin serves which word" fact out of charly's kernel. That fact is kind-recognition
-// Data (boundary-law clause D): it lives in each plugin's OWN repo (`plugin.providers:` +
-// `plugin.source:`). A hand-written
-// per-word/per-kind map or a candy-ref string literal in production code is BY DEFINITION an
-// R-item that leaked: there is no hand-written kernel candy map and no single-verb candy-ref helper.
-//
-// The gate flags two shapes in production (.go, non-_test) source:
-//
-//  1. a candy-ref literal — a string containing `github.com/opencharly/` … `/candy/`.
-//  2. a `map[string]string` composite literal whose keys are reserved-word capability strings
-//     (`<class>:<word>`) — a hand-written word→ref table.
-//
-// There is no exemption list.
+// TestNoProviderRefMapInKernel: core does not know which plugin serves which word. No file holds the reference of a
+// plugin candy, nor a map of strings whose keys are `<class>:<word>`.
 func TestNoProviderRefMapInKernel(t *testing.T) {
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -71,13 +59,12 @@ func TestNoProviderRefMapInKernel(t *testing.T) {
 		})
 	}
 	if len(offenders) > 0 {
-		t.Errorf("charly kernel carries a word→provider fact (boundary-law clause D — it belongs in the plugin repo, reached via the GENERATED index):\n  %s",
+		t.Errorf("charly kernel carries a word→provider fact (it belongs in the plugin's repository):\n  %s",
 			strings.Join(offenders, "\n  "))
 	}
 }
 
-// isStringKeyedMap reports whether a composite literal is a `map[string]<...>` — the shape a
-// hand-written word→ref table takes. (A struct literal or a slice literal is not it.)
+// isStringKeyedMap reports whether a composite literal is a map with string keys.
 func isStringKeyedMap(v *ast.CompositeLit) bool {
 	if v.Type == nil {
 		return false
@@ -90,8 +77,7 @@ func isStringKeyedMap(v *ast.CompositeLit) bool {
 	return ok && key.Name == "string"
 }
 
-// capabilityKeyRE reports whether s looks like a reserved-word capability key
-// ("<class>:<word>" or the command three-segment form) — the key a word→ref map would use.
+// capabilityKeyRE reports whether s starts with a class and a colon, as the key of a capability does.
 func capabilityKeyRE(s string) bool {
 	i := strings.IndexByte(s, ':')
 	if i <= 0 || i == len(s)-1 {
