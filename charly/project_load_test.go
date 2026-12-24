@@ -63,6 +63,17 @@ func loadOf(t *testing.T, root, lib string) (*loadedProject, *askedKinds) {
 	return p, asked
 }
 
+// TestARowOfCoreIsJudgedByTheSchema (D-ROLE-7): no plugin serves the rows a candy needs under `host`, and the
+// schema names every one of them.
+func TestARowOfCoreIsJudgedByTheSchema(t *testing.T) {
+	for row, want := range map[string]string{"transition": "", "transitoin": `charly.yml:4: web: need.host: "transitoin" is no field here`} {
+		p, _ := loadOf(t, "web:\n  description: d\n  need: {host: {"+row+": {}}}\n", "base: {description: d}\n")
+		if err := p.validate(t.Context(), nil); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", row, err, want)
+		}
+	}
+}
+
 // TestEachKindIsAskedWithTheWholeLoad: a kind validates each of its nodes after those the node references,
 // with the body its defaults complete, every other node of the load and the stacks (D-ROLE-8, D-DEF-3,
 // D-CANDY-2). A node of an import is named after its namespace and says what it is in its own project.

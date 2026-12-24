@@ -92,6 +92,7 @@ func TestTheWordsUnderARoleAreWordsOfThatRole(t *testing.T) {
 		"used api":      {"  use: {api: {nowhere: {}}}\n", ""},
 		"needed api":    {"  need: {api: {nowhere: {}}}\n", `charly.yml:7: api word "nowhere" is served by no plugin`},
 		"used verb":     {"  use: {verb: {nowhere: {}}}\n", `charly.yml:7: verb word "nowhere" is served by no plugin`},
+		"core's row":    {"  need: {host: {transition: {}}}\n", ""},
 		"nobody has it": {"  need: {verb: {nowhere: {}}}\n", `charly.yml:7: verb word "nowhere" is served by no plugin`},
 	} {
 		if err := project(tc.need); (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {

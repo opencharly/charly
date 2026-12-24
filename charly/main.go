@@ -111,7 +111,7 @@ func run() int {
 	registered, unread := thisProject()
 	if unread != nil {
 		fmt.Fprintf(os.Stderr, "charly: only the built-in commands are here, because the project cannot be read: %v\n", unread)
-		if registered, unread = registerProjects(&project{}, builtinPlugins, repoSource{}); unread != nil {
+		if registered, unread = builtinsAlone(builtinPlugins); unread != nil {
 			fmt.Fprintf(os.Stderr, "charly: %v\n", unread)
 			return 1
 		}

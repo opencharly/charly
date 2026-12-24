@@ -134,6 +134,9 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 			w.saw("verb", key)
 			continue
 		}
+		if types && key.Value == string(ClassHost) {
+			continue // core's own rows, which the schema names (D-ROLE-7, D-CAP-2)
+		}
 		if types && slices.Contains(spec.ProviderClasses, key.Value) {
 			// A role word is core's own (D-CAP-2). What a node needs under it are words of that role; what it
 			// provides are the plugin's own, which it names without its namespace (D-PLUG-7). An api it uses may

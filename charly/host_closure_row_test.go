@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/opencharly/spec/spec"
@@ -72,6 +73,27 @@ func TestClosureOfWalksDeclarationsUnderOverride(t *testing.T) {
 	}
 	if f := byWord["foo"]; len(f.Via) != 2 || len(f.Provide) != 2 {
 		t.Errorf("foo entry wants two declaring paths (project, box.foo) and two keys: %+v", f)
+	}
+}
+
+// TestAnOverrideServesABuiltinWithoutAProject (D-REF-9): the project of the call cannot be read, so the built-in
+// plugins stand alone. The working tree an override names serves the words of its plugin there too.
+func TestAnOverrideServesABuiltinWithoutAProject(t *testing.T) {
+	box := filepath.Join(t.TempDir(), "plugin-box")
+	writeDoc(t, box, "plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide:\n    subcommand: {box: {}}\n")
+	builtin := []builtinPlugin{{Repo: "github.com/opencharly/plugin-box", Rev: revOf("box"), Tag: "v2026.001.0000", Tree: fstest.MapFS{
+		"charly.yml": {Data: []byte("plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide:\n    subcommand: {box: {}}\n")},
+	}}}
+	for override, want := range map[string]string{"": "", "github.com/opencharly/plugin-box=" + box: box} {
+		t.Setenv("CHARLY_REPO_OVERRIDE", override)
+		r, err := builtinsAlone(builtin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		served, ok := r.commands()["box"]
+		if !ok || served.Plugin.Dir != want {
+			t.Errorf("override %q: box is served from %q (%v), want %q", override, served.Plugin.Dir, ok, want)
+		}
 	}
 }
 

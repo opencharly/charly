@@ -42,6 +42,12 @@ var thisProject = sync.OnceValues(func() (*projectRegistry, error) {
 	return openProject(root, local, builtinPlugins, gitRepoSource, fetchProject)
 })
 
+// builtinsAlone registers the built-in plugins without a project. An override of the repository of one still
+// serves its words (D-REF-9).
+func builtinsAlone(builtin []builtinPlugin) (*projectRegistry, error) {
+	return registerProjects(&project{}, builtin, gitRepoSource)
+}
+
 // loadOutcome is what became of the load of this process's project.
 type loadOutcome struct {
 	project *loadedProject
