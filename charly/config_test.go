@@ -6,14 +6,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestMergeBoxConfig_BuildTunables relocated to sdk/loaderkit/merge_test.go
-// alongside mergeBoxConfig (K1-proper — the merge half of the loader moved to loaderkit).
-
-// TestResolveImage / TestResolveImageNotFound / TestResolveImageBuilders / TestCollectBoxEndpoints /
-// TestFullTag / TestEnabledField / TestResolveImageDistroBaseChain / TestResolveImageBuildBaseChain
-// moved to candy/plugin-build/box_resolve_test.go (#55 decoupling cone, Batch B) — each asserts
-// buildkit.ResolveBox / ResolveAllBox / deploykit.CollectBoxEndpoints directly, zero charly coupling.
-
 // TestResolveOpts_ShouldIncludeDisabled covers the scoping helper used by
 // ResolveBox / ResolveAllBox / validateBoxDAG. The scope semantics
 // matter for `charly box build <name> --include-disabled` so widening the

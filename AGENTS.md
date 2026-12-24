@@ -86,7 +86,7 @@ Every pin of this repository — a `box/*` gitlink, a repository reference or a
 reference — drifts when nothing advances it. The control that keeps them honest is the
 org's D-REF-10 control, `scripts/check-pins.mjs` of the umbrella, which
 `.github/workflows/pin-currency.yml` runs on every PR that edits a file with pins: a `charly.yml`,
-a `go.mod`, `.gitmodules`, `box/` or a workflow.
+a `go.mod`, `.gitmodules`, `box/`, `scripts/host-command-plugins.txt` or a workflow.
 
 - **What it asks.** Whether every pin of this repository's tree is at its producer's newest
   release: a submodule at the tip of the branch its `.gitmodules` entry declares, a reference

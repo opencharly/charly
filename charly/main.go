@@ -38,15 +38,14 @@ type CLI struct {
 	// of cwd / --dir. Spec is OWNER/REPO[@REF] (auto-prefixed with
 	// github.com/) or HOST/OWNER/REPO[@REF]. The literal "default" expands
 	// to opencharly/charly. main() resolves this to a local cache path
-	// (the cache root's repos/...) and falls through into the existing --dir
-	// chdir block, so every os.Getwd() site Just Works. Mutually exclusive
-	// with --dir.
+	// (the cache root's repos/...) and changes to it, as for --dir. Mutually
+	// exclusive with --dir.
 	Repo string `name:"repo" env:"CHARLY_PROJECT_REPO" placeholder:"OWNER/REPO[@REF]" help:"Read charly.yml from a remote git repo (e.g. opencharly/charly). Use 'default' for opencharly/charly."`
 
 	CliModel CliModelCmd `cmd:"" name:"__cli-model" hidden:"" help:"internal: emit the CLI command tree as JSON (spec.CLIModel) for the out-of-process MCP bridge"`
 
 	// version is core's own: it names the binary itself, so it answers whatever the project is.
-	Version VersionCmd `cmd:"" help:"Print computed CalVer tag"`
+	Version VersionCmd `cmd:"" help:"Print the version of this binary"`
 }
 
 // VersionCmd prints the version of this binary.
@@ -64,10 +63,10 @@ func (c *VersionCmd) Run() error {
 }
 
 func main() {
-	// On SIGTERM, SIGINT and SIGHUP the registered temporary files are removed.
+	// On SIGTERM, SIGINT and SIGHUP the commands that charly runs are stopped.
 	proc.InstallSignalHandler()
 
-	// Load project .env into process environment before any config resolution.
+	// Load the .env of the current directory before the flags are read.
 	// Real env vars take precedence over .env values.
 	if dir, err := os.Getwd(); err == nil {
 		if err := hostenv.LoadProcessDotenv(dir); err != nil {
@@ -75,7 +74,7 @@ func main() {
 		}
 	}
 
-	// The commands of the plugins beside the binary enter the grammar before it is parsed. Such a command
+	// The top-level commands of the plugin directories enter the grammar before it is parsed. Such a command
 	// runs as the program of its plugin.
 	discoverBakedPluginWords()
 	var cli CLI
@@ -128,7 +127,7 @@ func main() {
 	} else {
 		err = ctx.Run()
 	}
-	// A command says its exit code by an *exitcode.ExitCodeError.
+	// An *exitcode.ExitCodeError carries an exit code. No command of this binary returns one.
 	if err != nil {
 		if ece, ok := errors.AsType[*exitcode.ExitCodeError](err); ok && ece.Code != 0 {
 			fmt.Fprintln(os.Stderr, FormatCLIError(err))

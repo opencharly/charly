@@ -53,12 +53,3 @@ func TestSelectGPUByVendor(t *testing.T) {
 		t.Error("expected no match on an empty report")
 	}
 }
-
-// The requiredGPUResource selection logic, and its coverage, live in
-// candy/plugin-vm/gpu_allocate.go.
-
-// The GPU auto-allocation coverage (TestVfioGpuToHostdevs / TestAutoAllocate_* /
-// TestWriteInstanceOverride_PreservesClassification) lives in candy/plugin-vm
-// with the `charly vm create` create pipeline (autoAllocateExclusiveGPUs +
-// vfioGpuToHostdevs + the instance-override persistence). Core keeps only the
-// resource-vocabulary predicates tested above.

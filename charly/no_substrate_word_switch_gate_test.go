@@ -12,29 +12,15 @@ import (
 	"testing"
 )
 
-// TestNoSubstrateWordSwitchInDeployConsult is the P9 word-switch structural gate — the teeth
-// that keep the descent/traits de-branching from regrowing. A DEPLOY CONSULT site (one that
-// branches on HOW a substrate BEHAVES — which venue it uses, whether it is a machine, whether
-// it is a chain leaf) must read the node's stamped #DeployTraits off node.Descent (via
-// nodeTraits / deployTraitDescent / nodeDescentVenue), NEVER a comparison `node.Target == "vm"`
-// against a concrete substrate kind word (the kernel/plugin boundary law: a switch on a kind
-// word is an incomplete seam). The DECLARED trait table lives in candy/plugin-substrate; the
-// kernel consults it BY TRAIT.
-//
-// The gate parses each production file's AST and flags any binary comparison of a `.Target`
-// selector against a concrete substrate-word string literal ("pod"/"vm"/"local"/"kubernetes").
-// Files named status_* or validate* may read the word: a validator checks that it is a known kind,
-// and a status report prints it.
-// A regrown `node.Target == "<substrate>"` behaviour-branch in any de-branched deploy/check
-// consult file trips this gate.
+// TestNoSubstrateWordSwitchInDeployConsult: no production file of core or of sdk/deploykit compares a `.Target`
+// with the word of a substrate. How a substrate behaves stands in the traits of node.Descent, and a comparison
+// with its word would leave out every other one. A file named validate* may read the word, to check that it is a
+// known kind.
 func TestNoSubstrateWordSwitchInDeployConsult(t *testing.T) {
 	substrateWords := map[string]bool{
 		"pod": true, "vm": true, "local": true, "kubernetes": true, "kindcluster": true, "kubevirt": true,
 	}
-	// Allowlisted files: reading the substrate WORD here is classification / validation /
-	// status-reporting, NOT a substrate-behaviour branch. Keep this list tight — a new deploy
-	// consult site does NOT belong here; it reads node.Descent traits instead.
-	allowPrefix := []string{"status_", "validate"}
+	allowPrefix := []string{"validate"}
 	allowed := func(f string) bool {
 		for _, p := range allowPrefix {
 			if strings.HasPrefix(f, p) {

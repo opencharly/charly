@@ -31,8 +31,7 @@ profile.cov
 # Dependency directories (remove the comment below to include it)
 # vendor/
 
-# go.work is committed. It has one member, whose go.sum holds every hash, so go.work.sum has
-# nothing to record.
+# go.work is committed. `go list -m all` writes a go.work.sum, which no build needs.
 /go.work.sum
 
 # env files and GPG-encrypted secrets
@@ -131,7 +130,7 @@ pytorch_model*.bin
 *.onnx
 *.h5
 
-# scratch project golden-compile and the parity test materialize the fixtures into
+# scratch project golden-compile writes its fixtures into
 .parity/
 
 # Session worktrees. A subrepo's own rulebook puts them under `<repo>/.worktrees/`, and

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,6 +28,9 @@ func assertExternalCommandExecPlan(t *testing.T, word, bakedBin string, parse, w
 	// they are absent from the built exec env — otherwise the plugin would enter serve mode).
 	t.Setenv(transport.PluginSocketEnv, "/tmp/fake-plugin.sock")
 	t.Setenv(transport.HostSocketEnv, "/tmp/fake-host.sock")
+	// A charly that a plugin called inherits both of these.
+	t.Setenv("CHARLY_BIN", "/tmp/other-charly")
+	t.Setenv("CHARLY_COMMAND_WORD", "other")
 	bakedPluginBinaries[provKey(ClassCommand, word)] = bakedBin
 	defer delete(bakedPluginBinaries, provKey(ClassCommand, word))
 
@@ -182,29 +187,34 @@ func equalStrings(a, b []string) bool {
 }
 
 // assertCommandEnv checks commandExecEnv stripped the two D-PROTO-2 socket variables (so the
-// fork/exec'd plugin runs in CLI mode, not serve mode — transport.IsServeMode) and stamped CHARLY_BIN.
+// fork/exec'd plugin runs in CLI mode, not serve mode — transport.IsServeMode), and holds CHARLY_BIN and
+// CHARLY_COMMAND_WORD once, each with the value of this process.
 func assertCommandEnv(t *testing.T, env []string, word string) {
 	t.Helper()
 	pluginSock := transport.PluginSocketEnv + "="
 	hostSock := transport.HostSocketEnv + "="
-	hasBin := false
-	hasWord := false
+	var bins, words []string
 	for _, e := range env {
 		if strings.HasPrefix(e, pluginSock) || strings.HasPrefix(e, hostSock) {
 			t.Fatalf("env must NOT carry a plugin transport socket variable (the plugin would enter serve mode): %q", e)
 		}
 		if strings.HasPrefix(e, "CHARLY_BIN=") {
-			hasBin = true
+			bins = append(bins, e)
 		}
-		if e == "CHARLY_COMMAND_WORD="+word {
-			hasWord = true
+		if strings.HasPrefix(e, "CHARLY_COMMAND_WORD=") {
+			words = append(words, e)
 		}
 	}
-	if !hasBin {
-		t.Fatal("env must stamp CHARLY_BIN so the plugin shells back to the dispatching charly")
+	// A program reads the first value of a variable, so an inherited one must not stand before this process's own.
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !hasWord {
-		t.Fatalf("env must stamp CHARLY_COMMAND_WORD=%s so a multi-command plugin selects the dispatched grammar", word)
+	if want := []string{"CHARLY_BIN=" + exe}; !slices.Equal(bins, want) {
+		t.Fatalf("CHARLY_BIN: got %q, want %q", bins, want)
+	}
+	if want := []string{"CHARLY_COMMAND_WORD=" + word}; !slices.Equal(words, want) {
+		t.Fatalf("CHARLY_COMMAND_WORD: got %q, want %q", words, want)
 	}
 }
 

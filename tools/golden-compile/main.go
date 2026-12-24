@@ -1,7 +1,7 @@
 // Command golden-compile writes charly/testdata/deploy_compile_parity_golden.json: the install
 // plans that sdk/deploykit's BuildDeployPlan compiles for three fixture candies. No test of this
-// repository reads the file: the parity test that comments below name is gone. The tool is its own module, outside the repo-root go.work, because
-// the core module imports no mechanism kit of the sdk.
+// repository reads the file: the parity test that comments below name is gone. The tool is its own module,
+// outside the repo-root go.work, because the core module imports no mechanism kit of the sdk.
 //
 // DETERMINISM: BuildDeployPlan is a pure function of (candy, ResolvedBox, HostContext) — it never
 // dials a plugin itself (see candy/plugin-fleet/install_build_test.go's
@@ -279,10 +279,8 @@ func loadEmbeddedBuildVocabulary(repoRoot string) (*spec.DistroConfig, *spec.Bui
 		return nil, nil, fmt.Errorf("read %s: %w", path, err)
 	}
 
-	// A top-level entry is a plain map[string]yaml.Node first — charly.yml carries plenty of
-	// non-entity top-level keys (version, providers, install_hints, the various
-	// device/OVMF data tables, …) that are scalars or sequences, not {distro:}/{builder:} mapping
-	// nodes; only entries whose VALUE is itself a mapping node get a distro/builder decode attempt.
+	// charly.yml has top-level keys that declare neither a distro nor a builder (providers, ovmf_paths, …). Each
+	// entry whose value is a mapping gets a distro/builder decode attempt.
 	var rootNodes map[string]yaml.Node
 	if err := yaml.Unmarshal(data, &rootNodes); err != nil {
 		return nil, nil, fmt.Errorf("parse %s: %w", path, err)

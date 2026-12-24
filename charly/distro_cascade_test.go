@@ -104,5 +104,3 @@ func TestExpandPackageInheritance(t *testing.T) {
 		t.Errorf("nil dc must return input unchanged, got %v", got)
 	}
 }
-
-// --- Legacy-shape rejection (no migration; hard error) --------------------

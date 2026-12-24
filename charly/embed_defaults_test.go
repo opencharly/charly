@@ -10,8 +10,7 @@ import (
 )
 
 // TestNoHardcodedYAMLFilenames is the file-agnostic invariant guard. charly.yml
-// is the ONE YAML filename the code knows. Outside migration code (which must name legacy
-// files to migrate FROM) and tests, no source may hardcode a per-kind project
+// is the ONE YAML filename the code knows. Outside tests, no source may hardcode a per-kind project
 // filename — spec.UnifiedFileName is that name;
 // deploy.yml (per-machine host state) and charly.yml are deliberately NOT in the
 // forbidden set.
@@ -22,8 +21,8 @@ func TestNoHardcodedYAMLFilenames(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range entries {
-		if strings.HasSuffix(f, "_test.go") || strings.HasPrefix(f, "migrate_") {
-			continue // tests + migration are the sanctioned homes for legacy names
+		if strings.HasSuffix(f, "_test.go") {
+			continue
 		}
 		data, err := os.ReadFile(f)
 		if err != nil {

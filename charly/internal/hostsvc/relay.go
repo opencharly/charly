@@ -10,7 +10,7 @@ import (
 )
 
 // Relay forwards one unary row a plugin sent to its host service to the key's owner (D-ROLE-3:
-// core relays every request to the key's owner, D-ROLE-7: under the caller's permissions). The
+// core is to relay every request to the key's owner, D-ROLE-7: under the caller's permissions). The
 // host service holds no registry of plugins: the rows below forward through a Relay that its user
 // sets. Nothing in core sets one.
 //

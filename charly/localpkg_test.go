@@ -26,9 +26,7 @@ import (
 // short-circuits before reading the def's fields) — it asserted deploykit.BuildDepPkgsOnHost
 // directly.
 
-// repoRootDir walks up from the test's working dir to the directory containing
-// charly.yml (the project root), so the round-trip test finds the real config
-// regardless of the package-test cwd.
+// repoRootDir returns the nearest directory with a charly.yml, from the test's working directory up.
 func repoRootDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
@@ -36,7 +34,6 @@ func repoRootDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	for range 16 {
-		// The repo root holds the unified charly.yml entry point.
 		if _, err := os.Stat(filepath.Join(dir, spec.UnifiedFileName)); err == nil {
 			return dir
 		}
@@ -46,6 +43,6 @@ func repoRootDir(t *testing.T) string {
 		}
 		dir = parent
 	}
-	t.Skip("charly.yml not found walking up from test cwd; skipping round-trip")
+	t.Skip("charly.yml not found walking up from test cwd")
 	return ""
 }

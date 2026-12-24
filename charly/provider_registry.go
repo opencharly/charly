@@ -24,14 +24,13 @@ func newRegistry() *Registry {
 // provKey is providerKey without a parent command.
 func provKey(c ProviderClass, word string) string { return providerKey(c, word, "") }
 
-// providerIdentity renders a provider's registry IDENTITY from its own declared
-// class/word/parent — the key every map and diagnostic must use so a nested command and
-// its top-level same-word twin never collide.
+// providerIdentity is the key of a provider in the registry.
 func providerIdentity(p Provider) string {
 	return providerKey(p.Class(), p.Reserved(), commandParentOf(p))
 }
 
 // commandParentOf returns the command that a provider's command stands under, or "" for one at the top.
+// No provider of this binary is a command.
 func commandParentOf(p Provider) string {
 	if p.Class() != ClassCommand {
 		return ""
@@ -76,7 +75,7 @@ func (r *Registry) register(p Provider, origin string) error {
 const originBuiltin = "builtin"
 
 // RegisterBuiltinProvider is called from init() for an in-process built-in. It
-// panics on conflict (a startup invariant, like the bijection gate) — a built-in
+// panics on conflict (a startup invariant) — a built-in
 // duplicate is a programming error, caught at start.
 func RegisterBuiltinProvider(p Provider) {
 	if err := providerRegistry.register(p, originBuiltin); err != nil {

@@ -30,10 +30,6 @@ CALVER="$(bash scripts/calver.sh)"
 (cd charly && GOWORK="$ROOT/go.work" go build -buildvcs=false \
   -ldflags "-X main.BuildCalVer=${CALVER}" -o ../bin/.charly.next .)
 
-# A workspace build can write go.work.sum when the module cache is cold. The one member's go.sum carries
-# every hash, so that file is no part of the tree.
-rm -f go.work.sum
-
 mv bin/.charly.next bin/charly
 echo "bootstrap-charly: built ./bin/charly ($CALVER)"
 

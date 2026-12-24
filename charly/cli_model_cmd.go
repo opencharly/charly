@@ -13,13 +13,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// cli_model_cmd.go implements `charly __cli-model` — the hidden seam that emits charly's
-// kong command tree as an spec.CLIModel JSON document on stdout. It is the host half of the
-// CLI-reflection contract: an external COMMAND plugin that must mirror the WHOLE charly CLI
-// (the `charly mcp serve` MCP bridge in candy/plugin-mcp) fork/execs this command to learn
-// every leaf + its args WITHOUT importing the package-main CLI struct, then drives each
-// command by fork/exec'ing `charly <path…> <args>`. Reflecting over the CLI is intrinsic to
-// the binary, so this stays in core; the MCP/go-sdk tool surface it feeds lives in the plugin.
+// cli_model_cmd.go implements `charly __cli-model`, which writes the commands of the CLI struct with their
+// arguments as JSON (spec.CLIModel), so a program can read them without this package.
 
 // CliModelCmd: `charly __cli-model` (hidden machinery).
 type CliModelCmd struct{}
@@ -34,13 +29,10 @@ func (CliModelCmd) Run() error {
 	return enc.Encode(model)
 }
 
-// buildCLIModel reflects the CLI struct (+ the builtin command-provider grammar, so an
-// extracted command like `ssh` is described identically to a hardcoded field) into an
-// spec.CLIModel — the model walk implemented ONCE in clireflect.BuildCLIModel (R3), so every
-// command plugin and the host emit the same CUE-generated
-// contract. A command plugin that declares no catalog of subcommands is not in the model: charly
-// replaces itself with that plugin's program and knows nothing of its arguments. One that declares a
-// catalog gets a holder with one child per declared subcommand.
+// buildCLIModel returns the model of the command line, which clireflect.BuildCLIModel reads from the CLI struct.
+// In this binary that is all of it: no command of a plugin is in the model. A command from a plugin directory
+// says nothing about its arguments, and no registered provider serves a command. The code below adds the
+// commands of registered providers, when there are any.
 func buildCLIModel() (*spec.CLIModel, error) {
 	var modelCLI CLI
 	modelCLI.Plugins = collectCommandPlugins()
@@ -78,12 +70,8 @@ func buildCLIModel() (*spec.CLIModel, error) {
 	return model, nil
 }
 
-// declaringCommandHolders returns the Kong holders for every command-class capability that
-// DECLARED a subcommand catalog (F-CLI-NEST), so buildCLIModel can fold them into the reflected
-// model while PRESERVING the exclusion above for every other (flat, undeclared) command-class
-// capability. The per-leaf kong-reflection walk itself now lives in clireflect.BuildCLIModel (R3, moved
-// out from this file alongside the CommandModel/CUE-generated protocol pipeline) — this helper
-// only selects WHICH holders join that walk.
+// declaringCommandHolders returns the holders of the commands in table that declare subcommands. No command of
+// this binary does.
 func declaringCommandHolders(table map[string]externalCommandDispatch) kong.Plugins {
 	var top kong.Plugins
 	for _, d := range table {

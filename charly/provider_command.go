@@ -4,8 +4,8 @@ import (
 	"github.com/alecthomas/kong"
 )
 
-// CommandProvider is a registered provider that serves a command. This binary has none. KongCommand returns a pointer to a struct
-// whose fields enter the grammar of the command line.
+// CommandProvider is a registered provider that serves a command. This binary has none. KongCommand returns a
+// pointer to a struct whose fields enter the model of the command line (cli_model_cmd.go).
 type CommandProvider interface {
 	Provider
 	KongCommand() any

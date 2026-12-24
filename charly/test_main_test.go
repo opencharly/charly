@@ -31,19 +31,11 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
-	// Go's build cache follows XDG_CACHE_HOME, which some tests move, and a build in an empty one compiles every
+	// Go's build cache follows XDG_CACHE_HOME, which a test moves, and a build in an empty one compiles every
 	// dependency again.
 	if err := pinGoBuildCache(); err != nil {
 		_ = os.RemoveAll(configHomeDir)
 		fmt.Fprintf(os.Stderr, "TestMain: %v\n", err)
-		os.Exit(1)
-	}
-
-	// The tests ask Go about this module. In the workspace the same question, `go list -m all`, writes a
-	// go.work.sum, which the repository does not have.
-	if err := os.Setenv("GOWORK", "off"); err != nil {
-		_ = os.RemoveAll(configHomeDir)
-		fmt.Fprintf(os.Stderr, "TestMain: set GOWORK: %v\n", err)
 		os.Exit(1)
 	}
 

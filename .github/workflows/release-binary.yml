@@ -39,8 +39,7 @@ jobs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
       # A tag-on-merge completion is for the NEWEST v* tag: older
-      # unreleased tags stay unreleased, since releasing one would make it "latest", which
-      # every consumer follows. A manual dispatch has no tag and uploads nothing.
+      # unreleased tags stay unreleased. A manual dispatch has no tag and uploads nothing.
       - id: tag
         run: |
           set -euo pipefail

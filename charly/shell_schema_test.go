@@ -44,9 +44,6 @@ priority: 10
 	}
 }
 
-// TestResolveShellSpec_SelectionRule relocated to candy/plugin-fleet (#55 decoupling, Batch
-// A) — it asserted deploykit.ResolveShellSpec directly, zero charly dep.
-
 // TestShellSnippetStep_ReverseOps — UseDropin=true reverses via
 // rm-file-* per scope; UseDropin=false reverses via remove-managed-block.
 func TestShellSnippetStep_ReverseOps(t *testing.T) {

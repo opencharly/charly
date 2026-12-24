@@ -7,16 +7,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// These tests pin the target-dispatch unification for local deploys: every
-// surface that picks an executor for a `target: local` deployment now routes
-// through ONE selection (rootExecutorForDeployNode) and ONE chain case (the
-// `local` arm of AppendHopForFlatPath), instead of assuming a container. Each
-// test FAILS against the pre-cutover code (no helper; no `local` chain case).
-// The THIRD historical test in this file, TestResolveScoringChain_Local (pinning the AI
-// harness's scoring-chain resolver not fabricating an charly-<pod> container for a local
-// target), moved to candy/plugin-check/score_live_test.go's TestPluginResolveScoringChain_Local
-// (K1-unblock wave arm 3 — the scoring-chain resolver itself moved plugin-side).
-
+// TestRootExecutorForDeployNode pins which executor spec/exec picks for a `target: local` node.
 func TestRootExecutorForDeployNode(t *testing.T) {
 	// nil node → host shell.
 	if e, err := exec.RootExecutorForDeployNode(nil); err != nil {

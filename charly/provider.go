@@ -15,7 +15,8 @@ type Provider interface {
 	// roles (e.g. "kubernetes" is both a kind and a verb), so the registry keys on
 	// (Class, Reserved), never Reserved alone.
 	Class() ProviderClass
-	// Invoke runs one operation: op.Params is its input and Result.JSON its answer, both as JSON.
+	// Invoke runs one operation: op.Params is its input and Result.JSON its answer, both as JSON. Nothing in
+	// this binary calls it.
 	Invoke(ctx context.Context, op *Operation) (*Result, error)
 }
 
@@ -76,7 +77,7 @@ func providerKey(class ProviderClass, word, parent string) string {
 	return string(class) + ":" + word
 }
 
-// Operation is one call of a Provider.
+// Operation is the input of Invoke.
 type Operation struct {
 	Reserved string          `json:"reserved"`           // the reserved word
 	Op       string          `json:"op"`                 // the operation
@@ -85,7 +86,7 @@ type Operation struct {
 	Identity string          `json:"identity,omitempty"` // the name of the node, for a kind
 }
 
-// Result is a provider call's reply: the row's payload JSON, decoded by the call site.
+// Result is the answer of Invoke, as JSON.
 type Result struct {
 	JSON json.RawMessage `json:"json"`
 }

@@ -352,8 +352,8 @@ func optdepNames(f *spec.PackagingFormat) []string {
 }
 
 // TestDistroRepoInstallDeclared — the charly candy's `distro:` section must
-// declare the charly package + a signed repo entry for every distro the
-// release workflow publishes (debian, ubuntu, fedora, arch). The
+// declare the charly package + a signed repo entry for every distro
+// that has a package repository (debian, ubuntu, fedora, arch). The
 // distro repo install is the canonical binary source for box compositions
 // (there is no baked `copy: bin/charly` step); a box composing the candy without these entries would have no
 // charly binary. Fails without the distro-repo change.
@@ -585,7 +585,7 @@ func refsInCandyList(t *testing.T, manifest string, keys ...string) map[string]s
 }
 
 // TestPackagingPluginPinsMatchTheProjectManifest: the packaged `charly` candy (packaging/charly.yml) and the
-// `charly-dev` candy the check beds build (charly.yml) ship the same plugins at the same tags. A plugin moved in
+// `charly-dev` candy the check beds build (charly.yml) pin a plugin at the same tag: charly-dev has every plugin of charly, and more. A plugin moved in
 // one of them only would ship an old release beside a tree that names the new one.
 func TestPackagingPluginPinsMatchTheProjectManifest(t *testing.T) {
 	project := refsInCandyList(t, rootCharlyYML, "charly-dev", "candy", "candy")

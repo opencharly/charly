@@ -22,14 +22,14 @@ import (
 type externalCommandDispatch struct {
 	word string // the command word: keys the binary resolve
 	// holder is the Kong grammar of the command: one level of declared subcommands, if there are any, and the rest
-	// of the arguments as they are.
+	// of the arguments as they are. Only the tests declare subcommands.
 	holder      any
 	field       string                   // the exported holder field name (Kong needs exported fields)
 	subcommands []climodel.CLISubcommand // non-empty => the NESTED holder shape; empty => the flat shape
 }
 
-// collectExternalCommandPlugins builds a Kong subcommand for every command that a program outside this binary
-// serves. Kong cannot call it, so dispatchExternalCommand does, after the parse; the table is keyed by the
+// collectExternalCommandPlugins builds a Kong subcommand for every top-level command of a program outside this
+// binary. Kong cannot call it, so dispatchExternalCommand does, after the parse; the table is keyed by the
 // command's word. It is empty when no plugin directory declares a command.
 func collectExternalCommandPlugins() (topLevel kong.Plugins, table map[string]externalCommandDispatch) {
 	table = map[string]externalCommandDispatch{}
@@ -41,7 +41,7 @@ func collectExternalCommandPlugins() (topLevel kong.Plugins, table map[string]ex
 			continue
 		}
 		if _, builtin := p.(CommandProvider); builtin {
-			continue // builtin commands use their static KongCommand()
+			continue // not a program outside this binary; there is none
 		}
 		if commandParentOf(p) != "" {
 			continue
@@ -75,14 +75,14 @@ func collectExternalCommandPlugins() (topLevel kong.Plugins, table map[string]ex
 }
 
 // commandSubcommandCarrier is a command provider that declares its own subcommands, by name and help text, so
-// `--help` can list them.
+// `--help` can list them. This binary has none.
 type commandSubcommandCarrier interface {
 	Provider
 	declaredSubcommands() []climodel.CLISubcommand
 }
 
-// commandPathKey cuts the trailing " <args>" off the path that Kong renders: "check live <args>" gives
-// "check live".
+// commandPathKey cuts the trailing " <args>" off the path that Kong renders: "box <args>" gives
+// "box".
 func commandPathKey(kongCommand string) string {
 	return strings.TrimSuffix(kongCommand, " <args>")
 }
@@ -230,7 +230,8 @@ func commandExecEnv(word string) []string {
 	src := os.Environ()
 	env := make([]string, 0, len(src)+1)
 	for _, e := range src {
-		if strings.HasPrefix(e, pluginSock) || strings.HasPrefix(e, hostSock) {
+		if strings.HasPrefix(e, pluginSock) || strings.HasPrefix(e, hostSock) ||
+			strings.HasPrefix(e, "CHARLY_BIN=") || strings.HasPrefix(e, "CHARLY_COMMAND_WORD=") {
 			continue
 		}
 		env = append(env, e)

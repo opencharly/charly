@@ -138,7 +138,7 @@ k3s-vm:
 # candies write inside the guest and never touch the user's workstation.
 # See /charly-core:deploy "Deploy-into nesting"; the shipped precedent is box/arch's
 # check-arch-vm -> arch-host. This entity is the shared read-only DISK BASE: each bed that
-# references it (check-builder-vm / check-group) gets
+# references it gets
 # its OWN libvirt domain (charly-<bed>) + per-domain disk overlay + host ssh port, so the beds are
 # collision-free BY CONSTRUCTION and run concurrently — the domain is keyed by the DEPLOY, never the
 # entity (see /charly-vm:vm "per-deploy domain identity"; the naming logic is vmshared.VmDomainIdentity).
@@ -1215,8 +1215,7 @@ check-k8s-deploy:
 # check-sidecar-pod — disposable R10 for the sidecar de-type (Cutover D). The
 # sidecar KIND's business logic (embedded<project<deploy template MERGE, CLI
 # env-flag ROUTING, and volume/secret-name + env_from RESOLUTION) moved out of the
-# kernel into candy/plugin-sidecar's OpResolve leg; the kernel stores sidecar defs
-# OPAQUELY (map[string]json.RawMessage). This bed deploys the minimal fedora
+# kernel into candy/plugin-sidecar's OpResolve leg. This bed deploys the minimal fedora
 # check-k8s-deploy-app pod with the project `mypause` sidecar attached: `charly
 # config` resolves the sidecar THROUGH the plugin and generates the sidecar quadlet. If the de-type broke
 # resolution, config errors and the bed never reaches steady state; the pause
@@ -1582,7 +1581,7 @@ check-group:
         ram: 2G
         lifecycle: dev
         description: >-
-            R10 witness for the POST-MIGRATE member-tree bed shape with an IN-SUBSTRATE nested member (the group-kind removal's unroll-group-deploy target spelling, Cutover C task 1): the former targetless `group:` node was unrolled by `charly migrate` — the first member (check-group) became this vm: primary carrying the group scalars, and the bed's structure is otherwise unchanged. The nested check-group-member (a kind:local deploy of check-group-app) stays INSIDE the vm node — tree position, no `host:` field — so it lands INSIDE the disposable eval VM via kit.NestedExecutor and the marker is written on the GUEST filesystem, never the user's workstation. The marker check is authored on the MEMBER'S OWN node plan: a composed candy's `plan:` is NEVER surfaced to a deploy-scope check runner for a non-image deploy, so a check authored only in check-group-layer silently never ran (this bed printed "No plan steps to run." and asserted NOTHING before that fix). NOTE: a nested child runs on NestedExecutor over the guest venue, NOT ShellExecutor; the host-side ShellExecutor arm is witnessed by check-local running INSIDE the guest-as-host VM (the check-local-vm bed) — the guest's charly applies check-local to the GUEST'S OWN host:local via the guest ShellExecutor, still ShellExecutor, just off the user's workstation (see /charly-core:deploy "Deploy-into nesting").
+            R10 witness for a local member nested in a vm. check-group-member (a kind:local deploy of check-group-app) stands INSIDE the vm node, with no `host:` field, so it lands in the disposable eval VM via kit.NestedExecutor and writes its marker on the GUEST filesystem, never on the user's workstation. Its check stands in the member's OWN plan, because the plan of a composed candy never runs for a deployment without an image. The check-local-vm bed witnesses a local deployment on the host itself (see /charly-core:deploy "Deploy-into nesting").
         # NESTED under the vm node (tree position) => the local: deploy lands INSIDE
         # the guest via kit.NestedExecutor. No `host:` field: the venue comes from the
         # parent. Precedent: box/arch check-arch-vm -> arch-host.
@@ -2531,20 +2530,30 @@ check-migrate-local:
 # cache wave (charly#896): the plugin build cache is the ONE OCI-Image-Layout
 # store, keyed by D-STORE-4's inputs (module source, go.sum, toolchain,
 # platform) rather than by the absolute source PATH.
-#   Core has no loader, so nothing serves this bed.
 #
 # WHAT THIS BED PROVES, AND WHAT IT DOES NOT.
-#   Proves: the loader builds a plugin through buildcache.Build.
-#   Arms 1-3 drive the loader's host-build leg — a
+#   Proves: the LOADER's two changed build call sites go through
+#   buildcache.Build. (The THIRD changed site — the F10 `plugin-binary` HostBuild
+#   leg hostBuildPluginBinary — is NOT driven here: it is a plugin→host leg whose
+#   caller is an out-of-process plugin, and it is witnessed by
+#   TestPluginDispatch_InvokeProviderAndHostBuild, which drives HostBuild with
+#   kind "plugin-binary" + build_candy_dir and asserts the returned path exists.)
+#   Arms 1-3 drive resolvePluginBinary's host-build leg — a
 #   REPEATED build of an unchanged plugin performs NO `go build`, an edited source
 #   performs exactly one, and the result is served as the store's hardlink view
 #   with the binary published once as a content-addressed payload blob. ARM 4
-#   drives the LOCAL-OVERRIDE arm, which no other arm
+#   drives overridePluginBinary — the LOCAL-OVERRIDE arm, which no other arm
 #   reaches because it needs CHARLY_REPO_OVERRIDE set for the plugin's repo — and
 #   asserts both its provenance tell ("using LOCAL OVERRIDE") and that its build
 #   lands in its own store's view dir. A changed call site named in a claim must be
 #   executed by the run that makes the claim.
-#   Does NOT prove: the path of the plugins that a package installs under /usr/lib/charly/plugins.
+#   Does NOT DRIVE: the F10 `plugin-binary` HostBuild leg (named above — witnessed
+#   by TestPluginDispatch_InvokeProviderAndHostBuild, not by this bed).
+#   Does NOT prove: the `plugin-build` candy's own host build (it is compiled IN,
+#   so it is never host-built — it owns the mechanism, it is not a consumer of
+#   it), nor the package-delivery path (the plugins the OS package installs under
+#   /usr/lib/charly/plugins, exercised by packaging/CI). Saying so keeps a reader
+#   from inflating this bed's coverage.
 #
 # THE INSTRUMENT IS THE ABSENCE OF WORK, never a success exit: a PATH shim
 # records every `go build`, and the store's payload-blob count corroborates.
@@ -2552,11 +2561,13 @@ check-migrate-local:
 #
 # THE SUBJECT AND ITS TRIGGER ARE MEASURED, NOT ASSUMED:
 #   * The subject is `examplekind` from candy/plugin-example-kind, vendored as the
-#     fixture charly/testdata/plugin-buildcache-project. It is OUT-OF-TREE, so a host build is
+#     fixture charly/testdata/plugin-buildcache-project. It is OUT-OF-TREE (absent
+#     from the 48 compiled_plugins) and NOT one of the 17 welded words (measured:
+#     `cat /usr/lib/charly/plugins/*.providers | wc -l` → 17), so a host build is
 #     genuinely what serves it.
 #   * The trigger is a REFERENCED WORD belonging to that out-of-tree plugin, in a
-#     project whose candy scan finds its candy: the loader scopes on
-#     exactly that. Measured under a PATH shim on
+#     project whose candy scan finds its candy: loadProjectPlugins perf-scopes on
+#     exactly that (pluginProvidesReferencedWord). Measured under a PATH shim on
 #     this host: the positive arm produced exactly ONE
 #     `go build -buildvcs=false -o …/plugins/<name>.build ./cmd/serve`, and two
 #     negative arms — no such candy in the scan (rc=2, "no provider registered for
@@ -2600,7 +2611,7 @@ check-plugin-buildcache-local:
         disposable: true
         lifecycle: dev
         description: >-
-            R10 witness for the plugin build cache in the store, keyed by D-STORE-4's inputs. Core has no loader, so nothing serves this bed.
+            R10 witness for PHASE 1 of the one-store cache wave (charly#896): the plugin build cache is the ONE OCI-Image-Layout store, keyed by D-STORE-4's inputs (module source, go.sum, toolchain, platform) rather than by the absolute source PATH, so the `.stamp` content-stamp sidecar dies by construction and the per-binary lock leaves the cache tree for the runtime root. Three arms against the committed fixture charly/testdata/plugin-buildcache-project, whose out-of-tree `examplekind` candy triggers the loader's host-build arm: a COLD build records exactly one `go build`, a REPEATED build of unchanged source records NONE (observed through a PATH shim — the absence of work, never a success exit), and an edited source records exactly one; a FOURTH arm sets CHARLY_REPO_OVERRIDE for the plugin's repo so the loader's other changed call site, overridePluginBinary, actually executes, and asserts its LOCAL-OVERRIDE provenance plus a build in its own store. The cold arm is the PERMANENT POSITIVE CONTROL: it demonstrates in the same run that the path under test DOES build, so a cache that does nothing cannot pass. The store's payload blob is asserted to exist once and to be the SAME INODE as the view that served the build, and the store tree is asserted to carry no lock and no `.stamp` (the two things this cutover deletes). The subject is out-of-tree and non-welded, and the arms drive `${CHARLY_BIN}`, so the binary under review is what is measured.
         plan:
             - check: the LOADER's two changed build call sites serve the store's hardlink view — the host-build arm records exactly ONE `go build` cold, NONE on a repeated build of unchanged source, and exactly one more after an edit, while the CHARLY_REPO_OVERRIDE arm logs its LOCAL OVERRIDE provenance and builds into its own store (all measured through a PATH shim that records every go build the cache spawns, plus the store's blob and view counts)
               id: buildcache-arms
@@ -2765,8 +2776,8 @@ check-plugin-buildcache-local:
                   fi
 
                   # --- ARM 4: CHARLY_REPO_OVERRIDE — the loader's OTHER changed call site ---------
-                  # The override is a path of its own, and arms 1-3 never
-                  # reach it (no override is set, so the resolve never takes the override
+                  # overridePluginBinary is a changed path in this cutover, and arms 1-3 never
+                  # reach it (no override is set, so resolvePluginBinary never takes the override
                   # arm). Setting an override for the plugin's REPO is the ONLY thing that routes
                   # the resolve through it. Two assertions make the arm ATTRIBUTABLE rather than
                   # assumed: the run log must name the LOCAL OVERRIDE provenance (a run that
@@ -2792,12 +2803,12 @@ check-plugin-buildcache-local:
                   }
                   override_after="$(count_builds)"
                   if [ "${override_after}" -le "${override_before}" ]; then
-                    echo "FAIL: with CHARLY_REPO_OVERRIDE set for the plugin's repo, NO 'go build' ran (${override_before} -> ${override_after}) — the override was not exercised" >&2
+                    echo "FAIL: with CHARLY_REPO_OVERRIDE set for the plugin's repo, NO 'go build' ran (${override_before} -> ${override_after}) — overridePluginBinary was not exercised" >&2
                     tail -20 "${work}/arm-override.log" >&2
                     exit 1
                   fi
                   if ! grep -q 'using LOCAL OVERRIDE' "${work}/arm-override.log"; then
-                    echo "FAIL: the override arm logged no LOCAL OVERRIDE provenance — it fell back to a plain host build, so the override is still unproven" >&2
+                    echo "FAIL: the override arm logged no LOCAL OVERRIDE provenance — it fell back to a plain host build, so overridePluginBinary is still unproven" >&2
                     tail -20 "${work}/arm-override.log" >&2
                     exit 1
                   fi
@@ -4210,13 +4221,36 @@ check-kind-host-vm:
 # =====================================================================
 # check-wave-pins — the R10 gate for the wave's COMMITTED pin story.
 #
-# Core links no plugin, so nothing serves this bed.
+# WHY THIS BED EXISTS, and why it is not `check-k3s-vm`: the change class here is a Go module
+# dependency-pin adoption whose runtime effect is the COMPILED-IN plugins charly loads in-process
+# (`charly/go.mod` requires plugin-build + plugin-vm, so the adopted versions are linked into the
+# binary and registered as providers in charly's own process). The gate that exercises THAT path
+# therefore has to dispatch the adopted providers — and this bed does it on a `disposable: true`
+# target, in-process, in seconds, instead of through a guest-VM bed whose red is owned by three
+# other walls (charly#880, charly#882, plugin-kube#22).
 #
-# What it asks of a core that links plugins: the versions of plugin-build and plugin-vm in charly/go.mod are the
-# ones in the binary (wp-pins), and `charly box generate` and `charly vm list` answer (wp-build-generate, wp-vm-list).
+# WHAT IT PROVES, step by step (named per step, because "the bed passed" is not evidence):
+#   wp-pins            the module graph the binary was built from carries the ADOPTED versions —
+#                      read from `go list -m`, i.e. from the lockstep modules themselves, not from
+#                      a hand-copied string.
+#   wp-build-generate  the adopted plugin-build ANSWERS: `charly box generate` dispatches the
+#                      compiled-in build-generate provider and renders a Containerfile.
+#   wp-vm-list         the adopted plugin-vm ANSWERS: `charly vm list` dispatches the compiled-in
+#                      command:vm provider and lists the host's libvirt domains.
+#
+# WHAT IT DOES NOT PROVE, said here rather than left to be inferred: a guest-VM DEPLOY, and with
+# it plugin-vm's ssh-stanza behaviour end to end. That needs a booted guest and is the evidence of
+# the VM beds (`check-k3s-vm`, whose three walls are named above; the kubevirt beds; and the
+# plugin's OWN bed in its own repo). This bed proves the adopted pins BUILD, LINK and DISPATCH —
+# which is the failure mode a pin adoption actually has: an incompatible pin does not compile or
+# does not register, and neither of those can hide here.
 check-wave-pins-app:
     local:
-        description: The template of check-wave-pins. It composes no candy.
+        description: |-
+            Minimal kind:local template for the check-wave-pins bed: composes nothing
+            (`candy: []` is required on a kind:local template) because the pinned plugins this bed
+            exercises are COMPILED IN — the subject is the module graph the binary was built from,
+            not a candy composed at deploy time.
         candy: []
 
 check-wave-pins:

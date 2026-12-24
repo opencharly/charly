@@ -25,17 +25,16 @@ import (
 // invented.
 var allowedThirdPartyPrefixes = []string{
 	"cuelang.org/go",             // CUE ingress-schema validation (cue_*.go)
-	"github.com/alecthomas/kong", // the Kong CLI grammar (main.go, image.go, …)
+	"github.com/alecthomas/kong", // the Kong CLI grammar (main.go, provider_command.go, …)
 	"golang.org/x/term",          // terminal-detection (main.go)
 	"google.golang.org/grpc",     // host service gRPC transport (internal/hostsvc)
-	"go.yaml.in/yaml/v4",         // comment-preserving *yaml.Node edits (registry_bootstrap.go, tests)
+	"go.yaml.in/yaml/v4",         // YAML decoding (registry_bootstrap.go, tests)
 }
 
 // allowedOpencharlyPrefixes is the reviewed opencharly-module allowlist.
 //   - github.com/opencharly/spec is the wire-type + Op-vocabulary contract every
 //     host and plugin shares (the proto/plugin-api wire contract lives at
-//     spec/proto, itself under this prefix) — the ONE opencharly dependency the
-//     host mechanism code may reach for.
+//     spec/proto, itself under this prefix).
 //   - github.com/opencharly/charly is THIS repo's own module tree.
 //   - github.com/opencharly/plugin-* is a STANDALONE plugin module
 //     (github.com/opencharly/plugin-<name>/candy/<name>): only the registration of a
