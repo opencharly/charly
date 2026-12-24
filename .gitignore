@@ -8,6 +8,12 @@
 *.so
 *.dylib
 
+# Built standalone tools/<name> binaries (`go build ./tools/<name>` with no -o produces a
+# binary named after the dir) — never committed, same pattern as the plugin binaries above.
+tools/golden-compile/golden-compile
+tools/golden-cloudinit/golden-cloudinit
+tools/ledger-validate/ledger-validate
+
 # Test binary, built with `go test -c`
 *.test
 
@@ -112,6 +118,8 @@ pytorch_model*.bin
 *.onnx
 *.h5
 
+# scratch project golden-compile and the parity test materialize the fixtures into
+.parity/
 
 # Session worktrees.
 .worktrees/

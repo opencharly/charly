@@ -57,10 +57,6 @@ func TestSelectGPUByVendor(t *testing.T) {
 // The requiredGPUResource selection logic, and its coverage, live in
 // candy/plugin-vm/gpu_allocate.go.
 
-// The root-wins name-keyed merge is mergePluginKindsMap — covered by
-// TestMergePluginKindsMap_NameKeyedOverride + the resource arm of
-// TestEmbeddedDefaults_AllVocabKindsOverridable.
-
 // The GPU auto-allocation coverage (TestVfioGpuToHostdevs / TestAutoAllocate_* /
 // TestWriteInstanceOverride_PreservesClassification) lives in candy/plugin-vm
 // with the `charly vm create` create pipeline (autoAllocateExclusiveGPUs +

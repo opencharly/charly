@@ -8,13 +8,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// The pure localpkg-mechanism tests (TransferAndInstallPkgs, VenueHasPkgManager,
-// ExecLocalPkgInstall, RenderLocalPkgImageInstall) live in
-// sdk/deploykit/localpkg_test.go — they exercise ONLY
-// deploykit.CandyModel/buildkit.ResolvedBox-adjacent SDK types, no
-// *Config/registry. The source-build half lives plugin-side, so the plugin builds the package.
-// What stays HERE needs the loader (LoadBuildConfigForBox).
-
 // TestCompileLocalPkgStep / TestBuildDeployPlanLocalPkgOrdering live in
 // candy/plugin-fleet — they assert
 // deploykit.CompileLocalPkgStep/BuildDeployPlan directly, zero charly dep.

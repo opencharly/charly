@@ -7,21 +7,8 @@ import (
 	"testing"
 )
 
-// TestDiscoverBakedPluginWordsRecordsEveryClass is the regression guard for
-// opencharly/charly#831: a bed could not witness a local DEPLOY-class plugin.
-//
-// The baked route (`CHARLY_PLUGIN_DIR` + a `<binary>.providers` manifest) is the documented way to
-// point charly at a plugin built from a working tree, and it worked for a VERB word while silently
-// doing nothing for a `deploy:` word: `discoverBakedPluginWords`'s class switch skipped every class
-// other than command/verb with a `default: continue`, and the `continue` fired BEFORE the
-// `bakedPluginBinaries` record below it — so the binary was not merely unregistered, it was never
-// even recorded, and `connectPluginByWordRef` (which consults that map FIRST, class-agnostically,
-// before the project scan) could not answer. An R10 bed then graded the RELEASED plugin while the
-// author believed it was grading their branch: `grep -c "<worktree>"` on the bed log returned 0 and
-// the log said `Resolved … -> main (default branch)`.
-//
-// Both halves are pinned here: a deploy word must be RECORDED (and a class that needs no eager
-// surface must not gain one), and a command/verb line must keep working exactly as before.
+// TestDiscoverBakedPluginWordsRecordsEveryClass: a plugin directory records the program of a word of every
+// class, and registers only commands and verbs for the command line.
 func TestDiscoverBakedPluginWordsRecordsEveryClass(t *testing.T) {
 	dir := t.TempDir()
 	// Discovery never executes the binary — it records the path beside the manifest — so a plain
@@ -49,8 +36,7 @@ func TestDiscoverBakedPluginWordsRecordsEveryClass(t *testing.T) {
 
 	discoverBakedPluginWords()
 
-	// THE FIX: a kind-class word is recorded, which is what makes connectPluginByWordRef able to
-	// serve `kind:pod` from this binary instead of scanning the project closure.
+	// A word of the kind class is recorded.
 	if got, ok := bakedPluginBinaries[deployKey]; !ok || got != bin {
 		t.Errorf("the baked manifest's `kind:pod` was not recorded (got %q, present=%v, want %q).\n"+
 			"  Without it a bed cannot witness a local kind-class plugin: the same directory works\n"+

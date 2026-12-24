@@ -61,10 +61,7 @@ import:
 discover:
     # Runtime candies live in their own kind-prefixed repos and are referenced by
     # @github pin. Discover tools/ — the release-package shim, which is not a
-    # deployable candy but the
-    # dev-path re-export that makes `charly release-package` resolvable from a
-    # CHECKOUT. It has to be discovered because the project fall-through
-    # (ScanAllCandy -> findCommandPluginCandy) is the only resolution path it serves.
+    # deployable candy.
     - path: tools
       recursive: true
 default:
@@ -247,7 +244,7 @@ charly-vm:
 # charly-dev — the LOCAL-SOURCE charly install, for charly check beds ONLY.
 #
 # Declared HERE rather than in a candy/ directory on purpose. A candy takes its
-# DECLARING FILE's directory as SourceDir (loader_threaded.go:395), so `copy:
+# DECLARING FILE's directory as SourceDir, so `copy:
 # bin/charly` below resolves against the REPO ROOT — where `scripts/bootstrap-charly.sh`
 # already writes the binary. The former candy/charly-dev/bin/charly copy, and the
 # historical `cp` in the deleted build task that kept it in step, existed only to make
@@ -314,7 +311,7 @@ charly-dev:
             - '@github.com/opencharly/plugin-example-stepkind/candy/plugin-example-stepkind:v2026.338.0950'
             - '@github.com/opencharly/plugin-example-structkind/candy/plugin-example-structkind:v2026.347.0552'
             # The declared-requires witness (A6): its manifest declares TWO peers
-            # (verb:externalprobe compiled-in; verb:exampledispatchpeer out-of-process)
+            # (verb:externalprobe and verb:exampledispatchpeer)
             # and its examplerequire verb peer-invokes both. Pinned so the check bed's
             # load drives the requires gate at pass-1.
             - '@github.com/opencharly/plugin-example-require/candy/plugin-example-require:v2026.347.0553'
@@ -1124,9 +1121,8 @@ check-k8s-deploy-app:
 # header comment for why the two beds each need their OWN dedicated kind:kubernetes
 # profile rather than a shared `cluster: "${DEPLOY_NAME}"`); check-k8s-deploy-workload (a
 # `target: kubernetes` deploy of check-k8s-deploy-app) comes up SECOND — at bring-up the
-# plugin's own preresolve.go (F6, FINAL/K5 unit 6a) reads the box Capabilities +
-# the check-k8s-deploy-cluster-ctx cluster template (self-loading the project PLUGIN-SIDE now,
-# K-wave W3a A3-phase-2 — no HostBuild round trip left in this leg; its
+# plugin's own preresolve step reads the box Capabilities +
+# the check-k8s-deploy-cluster-ctx cluster template (the plugin loads the project itself; its
 # kubeconfig_context is pinned to vm-check-k8s-deploy, the cluster member's
 # per-domain context) and GENERATES an
 # egress-validated Kustomize tree, then the
@@ -1347,7 +1343,7 @@ check-sidecar-pod:
               command:
                 command: ${CHARLY_BIN} shell check-sidecar-pod -c "echo shell-roundtrip-ok"
                 in_container: false
-            - run: charly logs (bounded, non-follow) through the consolidated seam (charly logs → dispatchLifecycleTarget("logs",…) → LifecycleTarget.Logs, hostBuildPodLogs) — proves the logs verb still dispatches and returns after the file consolidation.
+            - run: charly logs (bounded, non-follow) prints and returns.
               exit_status: 0
               context:
                 - runtime
@@ -1362,7 +1358,7 @@ check-sidecar-pod:
               command:
                 command: timeout 5 ${CHARLY_BIN} logs check-sidecar-pod -f; case $? in 0|124) true;; *) false;; esac
                 in_container: false
-            - run: charly update rebuilds/redeploys the artifact through dispatchByDeployTarget (update_deploy_dispatch.go — the irreducible loadDeployPlugins+ResolveTarget leg pair since K-wave 2 cone CONTESTED; the deploy-node resolution moved plugin-side) — proves the update path still works after the consolidation.
+            - run: charly update rebuilds and redeploys the artifact
               exit_status: 0
               context:
                 - runtime
@@ -1439,7 +1435,7 @@ check-pod-overlay:
         disposable: true
         lifecycle: dev
         description: >-
-            R10 for add_candy: on a pod: deploy — the FIRST disposable bed in this repo to combine the pod substrate with add_candy:, and the acceptance gate for the three-bug fix that makes the feature work end-to-end for the first time: (1) hostBuildOverlay's ctx-threaded plans carrier (overlayBuildInputs) is now seeded in production at (*pluginDeployTarget).Add, so the overlay's candy scan actually sees add_candy: [ripgrep] instead of an empty plan list; (2) the overlay's first-ever PrepareVenue state-save (ResolvedImage, and separately a first-ever `charly config` volume-persist, VolumeProjectChecked) no longer falls through deployDiscForEntity's pod-workload check to "group", which used to corrupt charly.yml on the next read; (3) the check-bed runner's config/start steps no longer force --tag <base-build-tag> for an add_candy bed (CheckBedReply.HasAddCandy), so they deploy the just-built overlay instead of clobbering it with the un-overlaid base image. ripgrep's `package:` field compiles to a SystemPackagesStep, so add_candy: [ripgrep] forces a REAL overlay Containerfile synthesis (hostBuildOverlay + deploykit.OCITarget), not a synthetic no-op. This is NON-VACUOUS both initially and across a genuine `charly update` fresh rebuild (the bed runner's own post-rebuild check-live pass, extended by this same cutover to cover every runtime pod bed — not only ones with nested children — re-evaluates this plan's checks against the ACTUALLY-rebuilt container, not a same-pass no-op): any of the three bugs regressing breaks the overlay build itself or drops ripgrep from the running container, on EITHER the initial deploy or the fresh rebuild.
+            R10 for add_candy: on a pod: deploy — the overlay build sees the added candy, the deploy entry stays valid when its first state is saved, and the pod starts from the image the bed just built.
         add_candy:
             - '@github.com/opencharly/layer-ripgrep:v2026.338.1009' # the standalone repo (the cutover's kind-prefixed naming)
         plan:
@@ -1495,7 +1491,7 @@ check-local-vm:
         ram: 2G
         lifecycle: dev
         description: >-
-            Guest-as-host proof of the kind:local layer-application path via ShellExecutor + HostDeployTarget, run INSIDE the disposable eval-host-vm guest (off the user's workstation). Boots eval-host-vm, welds charly-dev (add_candy:[charly-dev] → copy: bin/charly), scps the pruned check-local project (check/eval-host-project/charly.yml alone — its candy closure is pinned by @github ref and resolved by the guest, as the sdk + spec contract modules already were) into the guest, then runs `charly --host charly-check-local-vm check run check-local`: the guest charly resolves the delivered project via CHARLY_PROJECT_DIR and applies check-local-layer to its OWN host: local (guest ShellExecutor + HostDeployTarget), dropping /etc/check-local-marker + the examplestep /tmp markers in the GUEST. ALSO the witness for the STEP DEPLOY-EXECUTE leg of external plugin execution (ExternalPluginStep → InvokeWithExecutor(OpExecute) over the E3b reverse channel): the guest builds the out-of-tree examplestep + deploy:local plugins in-guest (their go.mods resolve the sdk contract module from the module proxy at the pinned require version). exit 0 from the nested run proves the kind:local path end-to-end; every side-effect is confined to the disposable guest.
+            Guest-as-host proof that a kind:local layer applies, run INSIDE the disposable eval-host-vm guest (off the user's workstation): the guest gets charly-dev and check/eval-host-project/charly.yml, then `charly --host charly-check-local-vm check run check-local` applies check-local-layer to the guest itself. The guest also builds the examplestep and deploy:local plugins. Every side effect stays in the disposable guest.
         add_candy:
             # Welded charly-dev (copy: bin/charly — the local-source install, charly check
             # beds only) so the guest has `charly` on PATH — the
@@ -2315,17 +2311,7 @@ check-agent-local:
 #                                any candy manifest — the tree has no non-mutating read verb);
 #   - `charly clean --dry-run`→ exit 0 + stdout carries the "would remove" retention report (dry-run
 #                                touches nothing).
-# clean + settings + candy are all COMPILED-IN and OWN their commands: each Invoke(OpRun) is dispatched
-# in-proc (dispatchInProcCommand). clean reaches a shared core engine over the "retention" HostBuild
-# seam; settings OWNS its config subsystem directly (its "settings" seam RETIRED); candy owns its ENTIRE logic (the yaml.Node
-# candy-manifest mutation) itself, sharing only the generic kit.SetByDotPath / kit.MappingChild utilities
-# (sdk/kit/yaml.go). None uses a hidden core command — proving the externalized commands end-to-end.
-# NOTE: `charly version` is a DELIBERATE value/risk EXCEPTION kept core — NOT "unfixable". RDD (2026-07-01)
-# refuted the chicken-and-egg claim (the CalVer is already
-# computed by the bootstrap build via scripts/calver.sh, so externalizing IS feasible), but it sheds ZERO deps and would
-# make R9's canonical identity command depend on the plugin subsystem across 3 package repos — worst-value,
-# highest-blast-radius; keeper-decided to keep it a core command. Not exercised here (covered by
-# candy/charly's own version check).
+# None of them uses a hidden core command.
 # =================================================================
 check-commands-app:
     local:
@@ -2352,7 +2338,7 @@ check-commands-local:
         description: >-
             Sole proof of cutover C15's three remaining externalized COMMANDs (candy/plugin-clean, plugin-settings, plugin-candy — command:clean / command:settings / command:candy), the sixth-through-eighth welded-command externalizations in the core-externalization program. A disposable kind:local deploy on host: local runs each command host-side with a safe read-only / dry-run / --help invocation. clean + settings + candy are all COMPILED-IN and OWN their commands (each Invoke(OpRun) dispatched in-proc): clean reaches a shared core engine over the "retention" HostBuild seam; settings OWNS its config subsystem directly (its "settings" HostBuild seam is RETIRED — the plugin does the config I/O itself, reaching only verb:credential over the reverse channel); candy owns its ENTIRE logic (the yaml.Node candy-manifest mutation) itself, sharing only the generic kit.SetByDotPath / kit.MappingChild utilities. None uses a hidden core command. Every command exits 0 — proving the externalized commands end-to-end. (`charly version` is excluded — it stays a core command; pkgver() stamps the package version via it.) P15 EXTENSION — the bed also composes candy/plugin-box and exercises the `charly box` command verbs (generate/validate/new, nested under the box grammar group): one step scaffolds a project + candy + box then drives box validate + box generate to a rendered Containerfile (proving command:new/validate/generate end-to-end, generate via InvokeProvider to the build-generate word). P14a EXTENSION — the bed also composes candy/plugin-status and exercises the externalized `charly status` (command:status): one step asserts `charly status` + `charly status --json` (exit 0 + a JSON array), proving the status command OWNS the render + the PURE nested overlay and reaches the collectors via InvokeProvider(verb:status-fanout) directly (the "status-substrate" HostBuild seam is DELETED, K-wave 2). K5 EXTENSION — the bed also composes candy/plugin-substrate (already compiled-in for its 5 substrate kinds) and exercises the externalized `charly reap-orphans` (command:reap-orphans): a step asserts exit 0 and the clean-bed "no orphaned ephemerals" output, proving reap-orphans dispatches in-proc (dispatchCommand → Invoke(OpRun)) and its vm-liveness probe reaches the verb:libvirt peer provider over InvokeProvider (F10) rather than a deleted core-private accessor. --DEEP EXTENSION — the bed also exercises `charly clean --deep --dry-run` (the store-wide untagged/dangling-image purge category, closing the CLI-only-interface gap issue #173 identified: unlabeled multi-stage build intermediates accumulate invisibly to the charly-labeled default sweep): a step asserts exit 0 and a "deep:" line reporting a would-remove count + an UPPER-BOUND reclaimable-byte total (RDD-verified live: the naive per-image Size sum can heavily overstate actual freed disk when removed images share layers with the many that remain — pair --deep with --invalidate for the fullest reclaim), proving --deep reaches pruneDeepDanglingImages over the SAME "retention" HostBuild seam as the pre-existing charly-labeled sweep, still touching nothing under --dry-run.
         plan:
-            - check: command=charly settings list exits 0 and lists the resolved runtime-config keys (proving the externalized settings command owns the get/set/list/reset/path grammar + owns its config subsystem directly, the "settings" HostBuild seam retired)
+            - check: command=charly settings list exits 0 and lists the resolved runtime-config keys (proving the settings command owns the get/set/list/reset/path grammar and its config)
               id: settings-list-runs
               exit_status: 0
               stdout:
@@ -2425,7 +2411,7 @@ check-commands-local:
                   fi
                   grep -q 'is missing' "$out"
                   grep -q 'cue_types_gen.go' "$out"
-            - check: command=charly clean --dry-run exits 0 and prints the would-remove retention report (proving the externalized clean command owns the report + reaches the shared retention engine over the "retention" HostBuild seam, touching nothing)
+            - check: command=charly clean --dry-run exits 0 and prints the would-remove retention report (proving the clean command owns the report, touching nothing)
               id: clean-dry-run-runs
               exit_status: 0
               stdout:
@@ -2551,7 +2537,7 @@ check-commands-local:
 # =================================================================
 # check-loader-flat-import-local — R10 witness for the FLAT-import plugin PRESCAN path.
 #
-# The changed code is the import leg of `prescanDeclaredPluginWords` (charly/plugin_prescan.go):
+# Core has no loader, so nothing serves this bed. What it asks of one:
 # a FLAT `import:` entry (a bare sibling filename, e.g. `- flat.yml`) must be decoded by the
 # canonical `spec.ImportList` decoder AND its own pinned plugin refs read, so a plugin-provided
 # kind word (`examplekind:`) is registered BEFORE parse.
@@ -2744,6 +2730,7 @@ check-migrate-local:
 # cache wave (charly#896): the plugin build cache is the ONE OCI-Image-Layout
 # store, keyed by D-STORE-4's inputs (module source, go.sum, toolchain,
 # platform) rather than by the absolute source PATH.
+#   Core has no loader, so nothing serves this bed.
 #
 # WHAT THIS BED PROVES, AND WHAT IT DOES NOT.
 #   Proves: the LOADER's two changed build call sites go through
@@ -2752,11 +2739,11 @@ check-migrate-local:
 #   caller is an out-of-process plugin, and it is witnessed by
 #   TestPluginDispatch_InvokeProviderAndHostBuild, which drives HostBuild with
 #   kind "plugin-binary" + build_candy_dir and asserts the returned path exists.)
-#   Arms 1-3 drive resolvePluginBinary's host-build leg — a
+#   Arms 1-3 drive the loader's host-build leg — a
 #   REPEATED build of an unchanged plugin performs NO `go build`, an edited source
 #   performs exactly one, and the result is served as the store's hardlink view
 #   with the binary published once as a content-addressed payload blob. ARM 4
-#   drives overridePluginBinary — the LOCAL-OVERRIDE arm, which no other arm
+#   drives the LOCAL-OVERRIDE arm, which no other arm
 #   reaches because it needs CHARLY_REPO_OVERRIDE set for the plugin's repo — and
 #   asserts both its provenance tell ("using LOCAL OVERRIDE") and that its build
 #   lands in its own store's view dir. A changed call site named in a claim must be
@@ -2778,7 +2765,7 @@ check-migrate-local:
 #     fixture charly/testdata/plugin-buildcache-project. It is OUT-OF-TREE, so a host build is
 #     genuinely what serves it.
 #   * The trigger is a REFERENCED WORD belonging to that out-of-tree plugin, in a
-#     project whose candy scan finds its candy: loadProjectPlugins perf-scopes on
+#     project whose candy scan finds its candy: the loader perf-scopes on
 #     exactly that (pluginProvidesReferencedWord). Measured under a PATH shim on
 #     this host: the positive arm produced exactly ONE
 #     `go build -buildvcs=false -o …/plugins/<name>.build ./cmd/serve`, and two
@@ -2823,7 +2810,7 @@ check-plugin-buildcache-local:
         disposable: true
         lifecycle: dev
         description: >-
-            R10 witness for PHASE 1 of the one-store cache wave (charly#896): the plugin build cache is the ONE OCI-Image-Layout store, keyed by D-STORE-4's inputs (module source, go.sum, toolchain, platform) rather than by the absolute source PATH, so the `.stamp` content-stamp sidecar dies by construction and the per-binary lock leaves the cache tree for the runtime root. Three arms against the committed fixture charly/testdata/plugin-buildcache-project, whose out-of-tree `examplekind` candy triggers the loader's host-build arm: a COLD build records exactly one `go build`, a REPEATED build of unchanged source records NONE (observed through a PATH shim — the absence of work, never a success exit), and an edited source records exactly one; a FOURTH arm sets CHARLY_REPO_OVERRIDE for the plugin's repo so the loader's other changed call site, overridePluginBinary, actually executes, and asserts its LOCAL-OVERRIDE provenance plus a build in its own store. The cold arm is the PERMANENT POSITIVE CONTROL: it demonstrates in the same run that the path under test DOES build, so a cache that does nothing cannot pass. The store's payload blob is asserted to exist once and to be the SAME INODE as the view that served the build, and the store tree is asserted to carry no lock and no `.stamp` (the two things this cutover deletes). The subject is out-of-tree and non-welded, and the arms drive `${CHARLY_BIN}`, so the binary under review is what is measured.
+            R10 witness for the plugin build cache in the store, keyed by D-STORE-4's inputs. Core has no loader, so nothing serves this bed.
         plan:
             - check: the LOADER's two changed build call sites serve the store's hardlink view — the host-build arm records exactly ONE `go build` cold, NONE on a repeated build of unchanged source, and exactly one more after an edit, while the CHARLY_REPO_OVERRIDE arm logs its LOCAL OVERRIDE provenance and builds into its own store (all measured through a PATH shim that records every go build the cache spawns, plus the store's blob and view counts)
               id: buildcache-arms
@@ -2988,8 +2975,8 @@ check-plugin-buildcache-local:
                   fi
 
                   # --- ARM 4: CHARLY_REPO_OVERRIDE — the loader's OTHER changed call site ---------
-                  # overridePluginBinary is a changed path in this cutover, and arms 1-3 never
-                  # reach it (no override is set, so resolvePluginBinary never takes the override
+                  # The override is a path of its own, and arms 1-3 never
+                  # reach it (no override is set, so the resolve never takes the override
                   # arm). Setting an override for the plugin's REPO is the ONLY thing that routes
                   # the resolve through it. Two assertions make the arm ATTRIBUTABLE rather than
                   # assumed: the run log must name the LOCAL OVERRIDE provenance (a run that
@@ -3015,12 +3002,12 @@ check-plugin-buildcache-local:
                   }
                   override_after="$(count_builds)"
                   if [ "${override_after}" -le "${override_before}" ]; then
-                    echo "FAIL: with CHARLY_REPO_OVERRIDE set for the plugin's repo, NO 'go build' ran (${override_before} -> ${override_after}) — overridePluginBinary was not exercised" >&2
+                    echo "FAIL: with CHARLY_REPO_OVERRIDE set for the plugin's repo, NO 'go build' ran (${override_before} -> ${override_after}) — the override was not exercised" >&2
                     tail -20 "${work}/arm-override.log" >&2
                     exit 1
                   fi
                   if ! grep -q 'using LOCAL OVERRIDE' "${work}/arm-override.log"; then
-                    echo "FAIL: the override arm logged no LOCAL OVERRIDE provenance — it fell back to a plain host build, so overridePluginBinary is still unproven" >&2
+                    echo "FAIL: the override arm logged no LOCAL OVERRIDE provenance — it fell back to a plain host build, so the override is still unproven" >&2
                     tail -20 "${work}/arm-override.log" >&2
                     exit 1
                   fi
@@ -3035,8 +3022,7 @@ check-plugin-buildcache-local:
                 in_container: false
 # =================================================================
 # check-preflight-local — R10 witness for the RELOCATED check-run image
-# PREFLIGHT (K-wave 2 cone R4: the "check-run" HostBuild kind's last arm
-# "preflight" moved to candy/plugin-check's pluginCheckRunPreflight).
+# PREFLIGHT (candy/plugin-check's pluginCheckRunPreflight).
 #
 # The preflight arm fires ONLY on the ITERATE path when the sandbox classifies
 # as TargetKindHost (candy/plugin-check/run_cmd.go, case targetKindHost). The
@@ -3497,6 +3483,52 @@ docs:
 # be a charly task.
 # =============================================================================
 
+mods-tidy:
+  task:
+    description: Adopt the shared sdk/spec pins in every in-repo module that carries them, then tidy (keeps go.mod AND go.sum in step)
+    dir: .
+    plan:
+      - run: adopt the shared pins and tidy every lockstep module
+        command: |
+          set -e
+          core=charly/go.mod
+          want_sdk=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/sdk[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
+          want_spec=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/spec[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
+          [ -n "$want_sdk" ] || { echo "mods-tidy: no sdk pin found in $core" >&2; exit 1; }
+          [ -n "$want_spec" ] || { echo "mods-tidy: no spec pin found in $core" >&2; exit 1; }
+          echo "shared pins: sdk=$want_sdk spec=$want_spec"
+          n=0; fail=0
+          for d in tools/*/; do
+            [ -f "$d/go.mod" ] || continue
+            grep -qE 'github\.com/opencharly/(sdk|spec)' "$d/go.mod" || continue
+            if ( cd "$d" \
+                 && GOWORK=off GOFLAGS=-mod=mod go mod edit \
+                      -require="github.com/opencharly/sdk@$want_sdk" \
+                      -require="github.com/opencharly/spec@$want_spec" \
+                 && GOWORK=off GOFLAGS=-mod=mod go mod tidy ); then
+              n=$((n+1))
+            else
+              echo "TIDY FAILED: $d" >&2; fail=1
+            fi
+          done
+          echo "aligned and tidied $n modules"
+          exit $fail
+        context: [deploy]
+      - check: every lockstep module now carries the shared pins
+        command: |
+          set -e
+          core=charly/go.mod
+          want_sdk=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/sdk[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
+          want_spec=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/spec[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
+          for d in tools/*/; do
+            [ -f "$d/go.mod" ] || continue
+            grep -qE 'github\.com/opencharly/(sdk|spec)' "$d/go.mod" || continue
+            grep -q "github.com/opencharly/sdk $want_sdk" "$d/go.mod" || { echo "$d on stale sdk pin" >&2; exit 1; }
+            grep -q "github.com/opencharly/spec $want_spec" "$d/go.mod" || { echo "$d on stale spec pin" >&2; exit 1; }
+          done
+          echo "all lockstep modules on sdk=$want_sdk spec=$want_spec"
+        context: [runtime]
+
 push:
   task:
     description: Build all enabled images and push to ghcr.io/opencharly (requires gh write:packages)
@@ -3583,14 +3615,14 @@ ff:
 
 
 # =============================================================================
-# check-task-app + check-task — the R10 witness for the compiled-in `charly task`
+# check-task-app + check-task — the R10 witness for the `charly task`
 # surface (candy/plugin-task: kind:task / command:task / verb:task).
 #
 # A disposable kind:local deploy on host: local drives the FULL task path:
-#   - `command:task` lists the declared task (its Invoke(OpRun) reads the host's
-#     loaded project over the reverse channel and enumerates kind:task entities);
+#   - `command:task` lists the declared task (it reads the host's
+#     loaded project and enumerates kind:task entities);
 #   - `verb:task` composes a declared task into the bed's own plan (a `task:` verb
-#     step dispatching through the compiled-in provider).
+#     step).
 # Both run host-side; nothing is installed and no repo path is touched (the task
 # writes only to a fixed /tmp marker via its declared SMOKE_DIR var, and its own
 # `check:` step reads it back).
@@ -3666,7 +3698,7 @@ check-task:
     description: >-
       Sole R10 witness of the compiled-in `charly task` surface (candy/plugin-task). A disposable kind:local deploy on host: local (a) lists the declared tasks through command:task (its Invoke(OpRun) reads the host's loaded project over the reverse channel), and (b) composes the declared check-task-smoke task into the bed's own plan through a `task:` verb step — proving the kind:task load, the command:task CLI, and the verb:task composition end-to-end, plus the task plan walk (kit.RunPlan) that writes and reads the marker.
     plan:
-      - check: command=charly task list enumerates the declared tasks (command:task reads the host project over the reverse channel)
+      - check: command=charly task list enumerates the declared tasks (command:task reads the host project)
         id: task-list-declared
         stdout:
           - contains: check-task-smoke
@@ -3792,9 +3824,8 @@ check-task:
 # =============================================================================
 # check-plugin-requires-local — the R10 witness of the DECLARED inter-plugin
 # dependency gate (`plugin.requires:`). The fixture candy/plugin-example-require
-# declares TWO peers in its candy manifest — verb:externalprobe (compiled into
-# charly: the resolve branch) and verb:exampledispatchpeer (served out-of-process
-# by candy/plugin-example-dispatch: the on-demand connect branch) — and its
+# declares TWO peers in its candy manifest — verb:externalprobe and verb:exampledispatchpeer (served by
+# candy/plugin-example-dispatch) — and its
 # examplerequire verb peer-invokes both over the host broker. NO plan references
 # exampledispatchpeer: the gate connects it at LOAD from the authored declaration
 # alone (the manifest is THE source; there is no sdk.NewMetaWithRequires call and
@@ -4393,6 +4424,8 @@ check-kind-host-vm:
 # =====================================================================
 # check-wave-pins — the R10 gate for the wave's COMMITTED pin story.
 #
+# Core links no plugin, so nothing serves this bed.
+#
 # WHY THIS BED EXISTS, and why it is not `check-k3s-vm`: the change class here is a Go module
 # dependency-pin adoption whose runtime effect is the COMPILED-IN plugins charly loads in-process
 # (`charly/go.mod` requires plugin-build + plugin-vm, so the adopted versions are linked into the
@@ -4780,7 +4813,7 @@ check-nested-overlay:
         disposable: true
         lifecycle: dev
         description: >-
-            Host-build regression guard for the nested-overlay path. Deploys the committed fixture (charly/testdata/nested-overlay) from a FIXED host path: the parent supplies its RESOLVED parent volumes (hostBuildOverlay -> resolveParentVolumes) and the nested child pod's add_candy overlay build must still succeed ON THE HOST — the venue translation applies only to a build that runs through the parent's venue (opencharly/plugin-deploy-pod#122), which `deploy add` is not. A regression in the host prep or in the plugin's venue gate fails this deploy. Requires network (the fixture's fedora-minimal base image and the @github candy refs resolve at build) and nested rootless podman.
+            Deploys the committed fixture charly/testdata/nested-overlay from a fixed host path: the add_candy overlay of the nested pod builds on the host, not in its parent's venue. Requires network and nested rootless podman.
         plan:
             - check: the nested parent deploys and its child overlay builds through the parent's bind volumes
               id: nested-overlay-builds

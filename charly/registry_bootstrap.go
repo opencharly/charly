@@ -6,70 +6,17 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// builtinProviderInstances supplies every compiled-in Provider INSTANCE — verbs,
-// kinds, deploy targets, steps, builders. The Go types can only be instantiated in
-// Go (data cannot construct a Go value), but WHICH of them register is driven by the
-// `providers:` manifest in the embedded charly.yml (parsed at init below), NOT by
-// this list's membership: the manifest is the registry authority, this list supplies
-// the instances it names, and init() gates the two into bijection. Adding a built-in
-// is a charly.yml manifest entry PLUS its instance here; the gate fails loudly if
-// either side is missing.
-//
-// EXCEPTION — the externalizable dedicated-provider pattern: a provider carrying NO served
-// plugin schema may live in its OWN dedicated plugin_<class>_<name>.go file and self-register
-// from a package-var initializer (RegisterBuiltinProvider), INTENTIONALLY absent from BOTH this
-// slice and the `providers:` manifest, yet dispatching identically through providerRegistry. This covers a schema-LESS IR
-// provider (a deploy-target / step / builder — derived from cross-refs or candy-internal, never
-// user-authored, so no authored input to validate). NO KIND provider remains here: EVERY authoring
-// kind is an externalized plugin candy routed through runPluginKind — the substrate kinds
-// pod/vm/kubernetes/local/kindcluster/kubevirt (candy/plugin-substrate)
-// and the candy box⊻layer factory (candy/plugin-candy-kind). All are
-// COMPILED-IN, host-decoding into the typed core maps (substrates → uf.Deploy/uf.Pod/uf.VM/…; candy
-// → uf.Box/uf.Candy via the bootstrap-critical candyIsImage + buildCandy that stay core) and
-// validating their rich value host-side against the KEPT #<Kind>Value / #CandyValue def
-// (validateKindValueCUE). spec.KindWords is EMPTY. See candy/plugin-deploy-local,
-// plugin_command_ssh.go, candy/plugin-candy-kind.
+// builtinProviderInstances holds the providers of this module. The `providers:` list of the embedded charly.yml
+// names the same ones, and init refuses to start when the two differ.
 var builtinProviderInstances = []Provider{
-	// verbs (ClassVerb) — none of the extracted verbs are here: each is a dedicated plugin
-	// UNIT that self-registers via RegisterBuiltinPluginUnit, absent from both this slice and
-	// the providers: manifest. The goss-tier + state-provision verbs (process/port/dns/http/
-	// interface/addr/matching/file/user/unix_group/kernel-param/mount/command/package/service)
-	// live in compiled-in candies (candy/plugin-*), each registering the same way.
-	// `command` is the install-task-act member and `package`/`service` are the TWO typed-step
-	// members of that set (their typed step is built by the candy's own
-	// StepProvider.MaterializeStep; package main keeps the load-bearing Reverse()).
-	// wl is NOT here either — it is an EXTERNAL-CHARLY-VERB served OUT-OF-PROCESS
-	// (candy/plugin-wl), like dbus/record/cdp/vnc/mcp. ZERO check verbs are in-core;
-	// every live-container verb dispatches out-of-process.
-	// `kube` and `spice` are dep-shedders: each is
-	// an external-charly-verb (candy/plugin-kube,
-	// candy/plugin-spice, source github.com/…) served out-of-process — NOT a compiled-in
-	// instance, absent from this slice AND the providers: manifest; its grpcProvider
-	// registers at loadProjectPlugins time. No dep-shedder is here.
 	pluginVerb{},
-	// kinds (ClassKind) — NONE remain here, and NONE are dedicated-builtin providers:
-	// EVERY authoring kind is an externalized plugin candy routed through runPluginKind. The tier-1
-	// kinds (agent/module/sidecar/package-group/distro/builder/init/resource/target), the substrate
-	// kinds pod/vm/kubernetes/local/kindcluster/kubevirt
-	// (candy/plugin-substrate) and the candy box⊻layer factory
-	// (candy/plugin-candy-kind — candyIsImage + buildCandy → uf.Box/uf.Candy, the
-	// bootstrap-critical routing) are all COMPILED-IN plugins. spec.KindWords is
-	// EMPTY, and every kind resolves via its ClassKind
-	// provider — providerRegistry.ResolveKind, threaded to the loader plugin's Materializer seam as
-	// the spec.Threaded.Kinds snapshot.
-	// Deployment kinds are kind role providers (ClassKind); other kinds register through the
-	// same role word. A builder word is a kind:builder node, not a provider class.
-
-	// resolved in the host-side build pre-pass (candy/plugin-fleet/builder_preresolve.go). No
-	// in-proc BuilderProvider exists here; the registry resolves a builder word to its connected
-	// grpcProvider.
 }
 
 // providerManifest is the parsed `providers:` directive — provider class → the
 // reserved words it contributes (matched against each instance's Class()+Reserved()).
 type providerManifest map[string][]string
 
-// builtinInstanceMap keys every compiled-in instance by provKey(Class, Reserved).
+// builtinInstanceMap keys the providers of this module by class and word.
 func builtinInstanceMap() map[string]Provider {
 	m := make(map[string]Provider, len(builtinProviderInstances))
 	for _, p := range builtinProviderInstances {
@@ -78,10 +25,7 @@ func builtinInstanceMap() map[string]Provider {
 	return m
 }
 
-// manifestInstanceProblems reports every break in the bijection between the manifest
-// and the compiled-in instances: a manifest entry with no instance, or an instance no
-// manifest entry names. Empty result ⇒ they agree exactly. Pure (no registration), so
-// it is unit-testable with doctored inputs.
+// manifestInstanceProblems lists each word that only one of the `providers:` list and the instances has.
 func manifestInstanceProblems(manifest providerManifest, byKey map[string]Provider) []string {
 	var problems []string
 	named := make(map[string]bool, len(byKey))
@@ -104,9 +48,7 @@ func manifestInstanceProblems(manifest providerManifest, byKey map[string]Provid
 }
 
 // unmarshalEmbeddedDefaults decodes the embedded charly.yml (the //go:embed default
-// config) into dst via a minimal yaml decode — the shared reader for top-level directives
-// (providers, context_ignore_baseline) that must be read WITHOUT the full node-form loader
-// (the bootstrap circularity: the loader needs the kind providers the manifest registers).
+// config) into dst via a minimal yaml decode.
 // embeddedCharlyDefaults is populated before init(). Panics on an unparseable embed (a
 // build-time invariant, never a runtime input).
 func unmarshalEmbeddedDefaults(dst any) {
@@ -128,11 +70,7 @@ func parseEmbeddedProviderManifest() providerManifest {
 	return doc.Providers
 }
 
-// init is the ONE built-in provider registration site. The `providers:` manifest in
-// the embedded charly.yml is the authoritative membership: it gates the manifest ⇄
-// compiled-in instances into exact bijection, registers exactly the providers the
-// manifest names, then runs every per-class bijection gate after ALL registration so
-// each observes the full registry.
+// init registers the providers of this module, after it has compared them with the `providers:` list.
 func init() {
 	byKey := builtinInstanceMap()
 	manifest := parseEmbeddedProviderManifest()

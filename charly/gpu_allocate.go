@@ -4,11 +4,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// gpu_allocate.go — the core-side GPU-resource PREREQ helpers. The create-time auto-allocation
-// pipeline (autoAllocateExclusiveGPUs + vfioGpuToHostdevs + the instance-override persistence)
-// is candy/plugin-vm's, with the `charly vm create` handler; this file holds
-// gpuPrereqMissing, the pure resource-vocabulary predicate. The live GPU-allocation copy the arbiter
-// uses is candy/plugin-vm/gpu_allocate.go.
+// gpu_allocate.go — whether a machine has the GPU that a deployment asks for.
 
 // gpuPrereqMissing decides whether a GPU that a token asks for is missing: given the
 // claimant's resource tokens, the resolved resource vocabulary, and a

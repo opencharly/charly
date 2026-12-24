@@ -7,12 +7,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// hostVerbResolverFor builds a *hostVerbResolver over a directly-constructed hostCheckCarrier
-// (the SAME struct-literal shape production fills from a wire snapshot in
-// plugin_dispatch_reverse.go — no kit.Runner involved) with the given venue executor + mode (+
-// optional distro tags) — the in-proc host CheckContext / verb-dispatch source a compiled-in
-// kit verb's RunVerb and the host provision/plugin helpers consume. dialTimeout/httpBase mirror
-// kit.NewRunner's own zero-value defaults (3s / 10s) so fixture behavior stays unchanged.
+// hostVerbResolverFor builds a *hostVerbResolver over a hostCheckCarrier with the given venue executor, mode and
+// distribution tags. dialTimeout and httpBase have kit.NewRunner's defaults (3s / 10s).
 func hostVerbResolverFor(exec spec.DeployExecutor, mode spec.CheckRunMode) *hostVerbResolver {
 	return &hostVerbResolver{cc: &hostCheckCarrier{
 		execFn:      func() spec.DeployExecutor { return exec },

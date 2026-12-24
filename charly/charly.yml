@@ -1,44 +1,11 @@
-# providers — the registry membership manifest (provider class -> the words it
-# contributes). Read at init (registry_bootstrap.go) to drive built-in provider
-# registration from THIS embedded default config instead of a hardcoded Go list. A
-# bijection gate keeps it in sync with the compiled-in instances. External providers
-# load via plugin: candy blocks, not here. A schema-less IR provider extracted into
-# its own dedicated plugin_<class>_<name>.go file (the externalizable
-# dedicated-provider pattern — e.g. deploy:local, builder:cargo, step:Reboot)
-# self-registers from that file and is intentionally NOT listed here. Every deploy
-# target (local/pod/vm/kubernetes/kindcluster/kubevirt) and every builder (aur/pixi/cargo/npm)
-# is now externalized this way, so those two lists are empty by design. EVERY KIND is likewise
-# externalized (C2-candy/C2-substrate complete): the tier-1 build-vocab/calamares kinds and
-# the deploy-shape kinds pod/vm/kubernetes/local/kindcluster/kubevirt + candy (the
-# box⊻layer factory arm) are all externalized plugin candies routed through runPluginKind,
-# so the kind list is empty by design too.
+# providers — the provider words this binary registers itself, by class. registry_bootstrap.go reads it at start,
+# and refuses to start when it and the compiled-in instances differ.
 providers:
     kind: []
     verb: [plugin]
     deploy: []
     step: []
     builder: []
-# context_ignore_baseline — the built-in build-context ignore patterns (VCS/binary
-# excludes + cache-hygiene globs), formerly the Go var baselineContextIgnore. Read by
-# generate.go to emit .containerignore / .dockerignore; a project's
-# defaults.context_ignore overlays on top of these.
-context_ignore_baseline:
-    - .git
-    - bin
-    - charly
-    - "*.md"
-    - "**/__pycache__"
-    - "**/*.pyc"
-    - "**/*.pyo"
-    - "**/*.egg-info"
-    - "**/node_modules"
-    - "**/.git"
-    - "**/.DS_Store"
-    - "**/*~"
-    - "**/*.swp"
-    - "**/*.swo"
-    - "**/.pytest_cache"
-    - "**/.mypy_cache"
 # ovmf_paths — distro family -> secure/nonsecure ordered OVMF firmware candidate path
 # pairs, formerly inline literals in ovmf_paths.go. The alias->family resolution, secure
 # selection, and unknown-distro union stay Go logic; only the path data is here.

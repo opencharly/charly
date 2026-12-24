@@ -12,43 +12,10 @@ import (
 	"github.com/opencharly/spec/volumeplace"
 )
 
-// build_overlay.go — the HOST-SIDE pod-overlay build prep seam (M4 + P11c, SHRUNK further in #55
-// step3 3-II, then the #55 coneB-br2 cutover shed its last sdk/deploykit imports). The overlay's
-// render-prepped resolved-project envelope now comes from candy/plugin-deploy-pod's OWN
-// InvokeProvider("build","generate",sdk.OpResolve,{Boxes:[base],ExtraCandyRefs:overlayCandies}) call
-// — the SAME plugin-side resolveBuildEngine pipeline the main build:box/build:generate drive already
-// runs (RDD-proven live: InitSystem/InitDef/BakedMetadata populate on this Op, unlike
-// build:project's deliberately-lean resolve) — this host seam does not reconstruct a separate
-// *Generator. That plugin-side resolveBuildEngine call ALSO
-// already stages remote add_candy: candy sources (runHostFSPrep's createRemoteCandyCopies, K3
-// host-prep move) and resolves per-candy security (spec.CandyModel.Security is wire-carried; the
-// candy computes it itself via candyByName(dg.Candies,name).Security(), no host fetch needed).
-// candy/plugin-deploy-pod's buildOverlay ALSO resolves the overlay candies' secret_requires:/
-// secret_accepts: env PLUGIN-SIDE (deploykit.SelectCandiesForPlans + ResolveSecretForCandy over
-// deploykit.CredentialAccessViaExecutor + InjectSecretsIntoPlans, mirroring
-// candy/plugin-fleet/secrets_artifacts.go) — and the HOST resolves none of it: there is no
-// resolveCandySecrets, no plan injection, no coreCredentialAccess adapter and no layer_secrets.go
-// on this side, which is why this file carries no deploykit import for them.
-//
-// What GENUINELY remains host-only here: re-attaching the LIVE plans + parent venue that
-// ride the ctx (overlayBuildInputs, set by the host's own PrepareVenue dispatch, never serialized —
-// a live spec.DeployExecutor cannot cross the wire, one of the three reverse-channel legs) — and
-// returning the base image ref, the serialized plans, the parent volumes and the CalVer to the
-// caller.
-//
-// The candy (plugin-deploy-pod podPrepareVenue) calls this shrunk seam via HostBuild("overlay")
-// FIRST (to learn reply.Plans, needed to compute the overlay candy set), THEN makes its own
-// render-prepped resolve call, constructs its deploykit.Generator via the shared
-// deploykit.NewRenderGeneratorFromProject (unchanged, #67/P11c), resolves + injects the overlay
-// candies' secrets plugin-side, renders the overlay Containerfile in its own code, and runs
-// podman build + the alias tag via the served executor.
+// build_overlay.go — how the image under a deployment's own image is named.
 
-// overlayBuildInputs carries the LIVE (non-serializable) inputs for the pod-overlay build across the
-// F10 hostBuilders registry seam: the compiled InstallPlans and, for a nested pod-in-pod overlay,
-// the parent venue executor + node. They cannot cross a []byte specJSON boundary (a live
-// DeployExecutor is not serializable), so they ride the ctx. The externalized pod lifecycle plugin's
-// HostBuild("overlay") receives them re-attached host-side by the reverse server (the proxy's
-// PrepareVenue set them on the Invoke ctx).
+// overlayBuildInputs carries the live inputs of a deployment's image build in the context, because a venue
+// cannot be serialized.
 type overlayBuildInputs struct {
 	plans      []*spec.InstallPlan
 	parentExec spec.DeployExecutor
@@ -68,28 +35,8 @@ func overlayBuildInputsFrom(ctx context.Context) *overlayBuildInputs {
 	return in
 }
 
-// hostBuildOverlay is the F10 "overlay" host-builder (P11c — the overlay-BUILD dissolution;
-// SHRUNK FURTHER in #55 step3 3-II). The render-prepped resolved-project envelope no longer comes
-// from here — candy/plugin-deploy-pod's podPrepareVenue fetches it itself via
-// InvokeProvider("build","generate",sdk.OpResolve,...) BEFORE calling this seam. What remains: the
-// base image ref + tag, the base-image metadata a live podman executor must read (BaseUser/
-// BaseSecurity/BaseRegistry), and re-attaching the live plans + parent venue from ctx
-// (overlayBuildInputs, set host-side by PrepareVenue's own dispatch, never serialized). A build
-// FAILURE rides OverlayBuildReply.Error.
-// isQualifiedRef reports whether an image reference is already fully qualified — it names
-// a registry or repository path, and/or carries a tag — as opposed to a bare box/short
-// name. It is a PURE shape test: it looks nothing up and fetches nothing, so it is safe
-// to ask before any resolution has been attempted.
-//
-// Only "/" and ":" qualify: they are the only separators an image ref carries. A DOT alone
-// does NOT — a namespace-qualified BOX address (`charly.check-k8s-deploy-app`) is not an
-// image repo, and the build names its image by the box's LEAF under the box/namespace
-// registry (charly#968). Counting "." here classified a namespaced box address as a
-// qualified ref, so the overlay prep handed podman a short name it cannot resolve.
-//
-// The distinction it draws is the one charly#867 turned on: a qualified ref can be tagged
-// as-is (a registry/repo/tag ref needs no local CalVer resolution), while a bare name
-// cannot — the local CalVer build is the only ref that names a real image for it.
+// isQualifiedRef reports whether an image reference names a registry, a repository path or a tag. A dot
+// alone does not qualify it: a box address such as `charly.web` is no image reference.
 func isQualifiedRef(ref string) bool {
 	if ref == "" {
 		return false
@@ -97,22 +44,8 @@ func isQualifiedRef(ref string) bool {
 	return strings.ContainsAny(ref, "/:")
 }
 
-// overlayBaseRefFromResolution elects the ref an untagged overlay build tags against, given
-// what the local-CalVer resolver said about `base`.
-//
-// It is the WHOLE decision, split out of hostBuildOverlay so the decision can be exercised
-// directly: the reply `hostBuildOverlay` builds is a contract the caller reads, and the one
-// outcome that must never leave here is "no ref, no error" — an empty reply with a nil error
-// reads downstream as a SUCCESSFUL build of nothing.
-//
-// Three outcomes, one per input shape:
-//   - the resolver elected a ref: use it;
-//   - the resolver refused and `base` is already fully qualified (a registry/repo/tag ref):
-//     the refusal is the expected answer, and `base` is itself taggable, so use it;
-//   - the resolver refused and `base` is a bare box name: the ONLY usable ref was the one the
-//     resolver would have returned, so the refusal is the answer. Propagating it is what
-//     stops an untaggable bare name reaching the deploy-name alias tag and surfacing to the
-//     user as `command exited 125` instead of a named resolution failure (charly#867).
+// overlayBaseRefFromResolution picks the image reference for an overlay without a tag: the resolved one, else
+// base when it is qualified, else the resolver's error. It never returns an empty reference without an error.
 func overlayBaseRefFromResolution(base, resolved string, rerr error) (string, error) {
 	if rerr == nil && resolved != "" {
 		return resolved, nil

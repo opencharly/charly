@@ -7,21 +7,7 @@ import (
 	"sync"
 )
 
-// providerRegistry is the ONE process-wide registry of Providers — the unified
-// dispatch surface the per-class built-in switches register into (kinds, verbs,
-// and deploy targets so far; spec.VerbCatalog, gated by reserved_registry.go's
-// checkVerbBijection, remains the verb-metadata map). An out-of-process live-container verb owns its own method
-// allowlist + required-modifier checks in its plugin (candy/plugin-*), enforced by
-// CUE on core #Op — there is no in-proc method-contract seam in charly anymore.
-// Built-ins register from init() (RegisterBuiltinProvider); plugins register
-// lazily after the loader connects them (RegisterPluginProviders). Every reserved
-// word resolves through here regardless of transport.
-//
-// Every built-in dispatch is registry-driven: VERBS (C1), KINDS (C2), STEPS (C4),
-// BUILDERS (C5), and DEPLOY TARGETS (C3) all register here, and there is no dispatch
-// switch — the call site resolves + dispatches through the registry.
-// The registry also holds every plugin-contributed provider (its first consumer was
-// the example plugin in C0).
+// providerRegistry is the one registry of providers in this process.
 var providerRegistry = newRegistry()
 
 // Registry maps (class, reserved-word) → Provider. Keyed by both because a word
@@ -37,10 +23,7 @@ func newRegistry() *Registry {
 	return &Registry{byKey: map[string]Provider{}, origins: map[string]string{}}
 }
 
-// provKey is the TWO-SEGMENT "<class>:<word>" key, for the one map whose domain is
-// genuinely two-segment: the plugin_input def table (only a command nests, and a command
-// carries no input def). It delegates to providerKey (R3: the ONE key renderer) with an
-// empty parent.
+// provKey is providerKey without a parent command.
 func provKey(c ProviderClass, word string) string { return providerKey(c, word, "") }
 
 // providerIdentity renders a provider's registry IDENTITY from its own declared
@@ -50,11 +33,7 @@ func providerIdentity(p Provider) string {
 	return providerKey(p.Class(), p.Reserved(), commandParentOf(p))
 }
 
-// commandParentOf reports a provider's declared command parent — the parent it nests
-// under (e.g. "box" for `charly box feature`), or "" for a non-command / top-level
-// provider. The value is DECLARED by the plugin (the wire ProvidedCapability.command_parent,
-// populated by buildCapMeta) and carried on the shared capMeta both provider twins embed, so
-// it is identical in every placement — never inferred from plugin Go.
+// commandParentOf returns the command that a provider's command stands under, or "" for one at the top.
 func commandParentOf(p Provider) string {
 	if p.Class() != ClassCommand {
 		return ""
@@ -65,9 +44,7 @@ func commandParentOf(p Provider) string {
 	return ""
 }
 
-// register indexes one provider. It is the single mutation path (R3): it rejects
-// an unknown class and a duplicate (class, word) — fail-fast, like
-// the loader's own kind→def table duplicate check (sdk/loaderkit/cue_schema.go).
+// register adds one provider. It refuses an unknown class, and a word of a class that is taken.
 func (r *Registry) register(p Provider, origin string) error {
 	class, word := p.Class(), p.Reserved()
 	if !providerClasses[class] {
@@ -96,22 +73,8 @@ func (r *Registry) register(p Provider, origin string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, dup := r.byKey[k]; dup {
-		// A registration that does NOT change the identity's placement is a no-op, not a
-		// collision — the per-word placement-coexist rule:
-		//
-		//   - a word already served by a COMPILED-IN provider (originBuiltin) STAYS in-proc:
-		//     an OUT-OF-PROCESS candy declaring it (e.g. candy/plugin-kubevirt, whose
-		//     `kind:kubevirt` is compiled into candy/plugin-substrate while
-		//     `verb:kubevirt` / `deploy:kubevirt` / `command:kubevirt` are its own) must
-		//     still register the words it OWNS; the shared compiled-in word is skipped, not
-		//     overridden and not a collision;
-		//   - an identical ORIGIN is the same unit loaded twice (a candy scanned under two
-		//     keys, or re-loaded on a later connect path) — idempotent, so skipped.
-		//
-		// A genuine collision (a DIFFERENT non-builtin origin claiming an already-registered
-		// identity) still errors, and a BUILTIN-vs-BUILTIN duplicate still errors (panicking
-		// at init() via RegisterBuiltinProvider / RegisterBuiltinPluginUnit) — that startup
-		// fail-fast invariant is preserved.
+		// The same source twice, or a word that a provider of this binary serves already, is no conflict: the first
+		// registration stays.
 		if origin != originBuiltin && (r.origins[k] == originBuiltin || r.origins[k] == origin) {
 			return nil
 		}
@@ -149,21 +112,11 @@ func RegisterBuiltinProvider(p Provider) {
 	}
 }
 
-// builtinPluginUnits holds every in-tree plugin UNIT registered from init() (a
-// candy with a `plugin: { source: builtin }` block — its providers + its embedded
-// self-contained CUE schema). It is the in-proc analogue of an external plugin's
-// served unit: loadBuiltinPluginUnits gates every one of these schemas at process
-// start through the SAME gate an external goes through.
-// Core C1–C5 providers (cdp/box/local/…) are NOT units — their params live in the
-// base schema (#Op/#Box), so they register via RegisterBuiltinProvider; only
-// `plugin:`-block candies contribute a splice-on unit.
+// builtinPluginUnits holds the plugin units that this binary registers at start.
 var builtinPluginUnits []PluginUnit
 
-// RegisterBuiltinPluginUnit registers a built-in plugin unit from init(): it
-// indexes the unit (so loadBuiltinPluginUnits can gate its schema) AND registers
-// every provider (panicking on conflict, a startup invariant like
-// RegisterBuiltinProvider — a built-in provider is available immediately, like a
-// core provider; only its schema gating is deferred to the process-start pass).
+// RegisterBuiltinPluginUnit records a plugin unit of this binary and registers its providers. It panics on a
+// conflict, which is a mistake in this binary.
 func RegisterBuiltinPluginUnit(u PluginUnit) {
 	builtinPluginUnits = append(builtinPluginUnits, u)
 	for _, p := range u.Providers {
@@ -173,21 +126,13 @@ func RegisterBuiltinPluginUnit(u PluginUnit) {
 	}
 }
 
-// RegisterPluginProviders indexes the (already-connected) out-of-process
-// providers of one plugin, tracking the connection for Close(). Unlike a built-in
-// it returns an error rather than panicking — a misbehaving third-party plugin
-// must not crash charly; the loader surfaces the error and skips the plugin.
+// RegisterPluginProviders registers the providers of one plugin and keeps its connection for Close. It returns
+// an error, because a plugin must not crash charly.
 func (r *Registry) RegisterPluginProviders(ps []Provider, origin string, conn io.Closer) error {
 	for _, p := range ps {
 		if err := r.register(p, origin); err != nil {
 			return err
 		}
-		// Deployment kind behavior is served by the kind role's methods; there is no separate
-		// registration here anymore — pluginDeployTarget (unified_targets.go) reads them directly
-		// off the resolved *grpcProvider in ResolveTarget, and candy/plugin-fleet reaches the
-		// substrate's OpPrepareVenue/OpPreresolve itself via specexec.Executor.InvokeProvider. This
-		// loop populates no per-substrate lifecycle/preresolve registry: pluginDeployTarget reads the
-		// flags off the resolved provider.
 	}
 	if conn != nil {
 		r.mu.Lock()

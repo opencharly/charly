@@ -7,27 +7,11 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// CheckVerbProvider is the typed in-process form of a check-verb Provider: it
-// runs the assert-mode probe and returns a CheckResult directly. It is threaded the
-// host verb resolver (*hostVerbResolver — which holds the kit.Runner engine state and
-// builds the live host CheckContext), NOT a serializable value, so it cannot cross the
-// wire. Every built-in verb implements it; the verb dispatch resolves the verb through
-// providerRegistry and calls RunVerb — the switch is gone.
-//
-// An OUT-OF-PROCESS plugin verb does NOT implement this — it is reached via the
-// generic `plugin:` envelope (runPluginVerb → ResolveVerb → the Invoke wire
-// form), so the dispatch only ever deals with in-proc CheckVerbProviders here.
+// CheckVerbProvider is a check verb that runs in this process: it returns the result itself.
 type CheckVerbProvider interface {
 	Provider
 	RunVerb(ctx context.Context, h *hostVerbResolver, step *spec.Step) spec.CheckResult
 }
-
-// The EXTERNAL-CHARLY-VERBS kube/spice/mcp/record/cdp/vnc/dbus/wl/libvirt are
-// live-container verbs served OUT-OF-PROCESS (candy/plugin-*); they are reached via the
-// generic `plugin:` Invoke envelope (invokeVerbProvider), NOT a typed in-proc contract —
-// their method allowlist + required-modifier checks live in the plugin, and their
-// method-name enum is enforced by CUE on core #Op. The method contract and subprocess dispatch
-// live in each verb's plugin.
 
 // ProvisionActor is the optional do:act half of a verb provider: it renders the
 // shell that performs a state-provision verb's side-effect on the live target
@@ -58,30 +42,15 @@ type stepConstructCtx struct {
 	DistroTags []string // img.Tags
 }
 
-// TypedStepProvider is the do:act half of a verb provider whose build/deploy install
-// timeline lowers into a TYPED InstallStep — NOT a RenderProvisionScript shell string.
-// Its current members are `service` (ServicePackagedStep, whose Reverse() records the
-// LOAD-BEARING reversals ReverseOpServiceDisable / RestoreEnabled / RemoveDropin a shell
-// string would drop) and `package` (SystemPackagesStep). hostBuildConstructStep (the
-// "construct-step" seam handler) resolves a `plugin:` verb's provider and, when it
-// implements this, returns ConstructStep (the typed step flows through the SAME
-// ServicePackagedStep/SystemPackagesStep.Emit{OCI,Local,VM} + Reverse() as before)
-// instead of falling through to a generic OpStep. LowersTo names the step kind;
-// ConstructStep builds the step from the op's plugin_input + the pre-resolved
-// stepConstructCtx — both DELEGATE to the candy's checkstep.StepProvider (StepKind +
-// MaterializeStep), so core holds NO per-kind switch (C7). A TypedStepProvider therefore
-// also "acts in build/deploy" (opActsInBuildDeploy) even though it is not a
-// ProvisionActor.
+// TypedStepProvider is a verb provider whose act is a typed install step.
 type TypedStepProvider interface {
 	Provider
 	LowersTo() spec.StepKind
 	ConstructStep(op *spec.Step, ctx stepConstructCtx) spec.InstallStep
 }
 
-// builtinVerbBase supplies the in-proc-only Provider half (Class + a stub Invoke)
-// for every built-in verb provider. A compiled-in verb runs via RunVerb; it does
-// not serve itself out-of-process, so Invoke is an explicit error rather than a
-// silent path. Each verb embeds this and adds Reserved() + RunVerb().
+// builtinVerbBase gives a check verb of this process its class, and an Invoke that is an error, because such a
+// verb is called through RunVerb.
 type builtinVerbBase struct{}
 
 func (builtinVerbBase) Class() ProviderClass { return ClassVerb }

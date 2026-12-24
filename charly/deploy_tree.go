@@ -16,11 +16,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// deployTraitsFor resolves a substrate word's DECLARED #DeployTraits (P9) from the provider
-// registry — the SINGLE plugin-declared source spec.StampDescent stamps onto node.Descent. The
-// substrate kinds are compiled-in (registered at init), so this resolves EVERYWHERE, including
-// project-less commands, with no prescan/schema bump. Returns nil for a word that is not a
-// substrate kind (an unrecognized word, or an empty target) → the external-in-place default.
+// deployTraitsFor returns the traits that a deployment kind declares, or nil for a word that is no such kind.
 func deployTraitsFor(word string) *spec.DeployTraits {
 	prov, ok := providerRegistry.ResolveKind(word)
 	if !ok {
@@ -42,11 +38,5 @@ func deployTraitsFor(word string) *spec.DeployTraits {
 	return nil
 }
 
-// NestedContainerName computes the podman container name used when
-// a container node is nested under a dotted path. Path segments are
-// joined with underscores so the result is a legal podman name.
-// Called by the walker when it knows the full dotted path.
-//
-// The host-side merged-tree read (project charly.yml + per-host overlay) is
-// plugin_loader.go's resolveMergedDeployTree, so this file — pure kind-blind
-// trait/descent loader reads (clause M/D) — does not import sdk/deploykit.
+// NestedContainerName returns the container name of a deployment at a dotted path: the parts of the path, joined
+// with underscores.

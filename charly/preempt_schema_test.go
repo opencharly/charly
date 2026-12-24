@@ -44,14 +44,3 @@ func TestDeployNode_PreemptibleOrthogonal(t *testing.T) {
 		t.Error("absent preemptible must not be preemptible")
 	}
 }
-
-// TestValidatePreemptibleOnNode relocated to candy/plugin-loader (#55 decoupling; Batch A
-// executed this move on Batch C's behalf per the cross-batch file-ownership matrix) — it
-// asserted loaderkit.ValidatePreemptibleOnNode directly, zero charly dep. NOTE: in THIS
-// worktree, preemptDiagHasErr/preemptDiagText (used above by TestPreemptibleConfig_
-// UnmarshalYAML's siblings — actually defined in/used by validate_preempt_test.go, Batch C's
-// file, NOT this one) remain defined there and are STILL used by validate_preempt_test.go's
-// own tests even after this move — so there is nothing dead to clean up on this batch's side;
-// Batch C's own worktree may have already extracted them into a separate
-// preempt_diag_helpers_test.go, which doesn't exist here (separate worktrees) — flagging this
-// for the merge/orchestrator rather than guessing at post-merge dead code.

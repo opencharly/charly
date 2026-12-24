@@ -10,12 +10,11 @@ import (
 
 type hostBuilder func(ctx context.Context, specJSON []byte, build buildEngineContext) ([]byte, error)
 
-// hostBuilders maps a HostBuild kind → its host-side builder. Populated at package-var init time
-// (before any init(), like the substrate/preresolver registries), so the lookup is race-free.
+// hostBuilders maps a kind of host work to the function that does it. It is filled before any init function runs.
 var hostBuilders = map[string]hostBuilder{}
 
-// registerHostBuilder records one host-builder kind (F10). Panics on a duplicate (a startup
-// invariant, like registerCompiledPlugin).
+// registerHostBuilder records one host-builder kind. It panics on a duplicate, which is a mistake in this
+// binary.
 func registerHostBuilder(kind string, fn hostBuilder) {
 	if kind == "" || fn == nil {
 		panic("registerHostBuilder: empty kind or nil builder")
@@ -32,11 +31,7 @@ func hostBuilderFor(kind string) (hostBuilder, bool) {
 	return fn, ok
 }
 
-// typedHostBuilder adapts a typed host-builder onto the []byte hostBuilder wire: it decodes
-// specJSON into In, runs fn, and marshals Out. Domain errors stay the builder's own convention
-// (an in-band Reply.Error the fn sets before returning a nil error, or a Go error the fn returns);
-// a DECODE failure is a host-side contract bug and returns a Go error tagged with label. No
-// per-builder json.Unmarshal/marshalJSON skeleton is hand-rolled.
+// typedHostBuilder adapts a typed function to hostBuilder: it decodes the input and encodes the result.
 func typedHostBuilder[In, Out any](label string, fn func(context.Context, In, buildEngineContext) (Out, error)) hostBuilder {
 	return func(ctx context.Context, specJSON []byte, build buildEngineContext) ([]byte, error) {
 		var in In
@@ -58,9 +53,7 @@ type pluginBinarySpec struct {
 	Name     string `json:"name"`
 }
 
-// hostBuildPluginBinary is the "plugin-binary" host-builder (F10): build a candy's plugin provider
-// binary on the host (buildcache.Build — the ONE store-backed build cache), returning {"path": …}.
-// The concrete host-build proving the HostBuild capability.
+// hostBuildPluginBinary builds a plugin's program and returns its path.
 func hostBuildPluginBinary(ctx context.Context, spec pluginBinarySpec, _ buildEngineContext) (map[string]string, error) {
 	if spec.CandyDir == "" || spec.Name == "" {
 		return nil, fmt.Errorf("plugin-binary host-build: spec requires candy_dir + name")

@@ -23,32 +23,16 @@ import (
 //
 // The state-provision renderers are the do:act half of each verb provider — a
 // ProvisionActor method (verb_builtins.go types). runProvisionAct resolves the
-// verb through the registry and type-asserts ProvisionActor; the per-verb switch
-// is gone (C1b).
+// verb through the registry and type-asserts ProvisionActor.
 //
 // Agent steps (agent-run:/agent-check:) never reach runOne — they route to the
-// grader in runUnit (description_run.go). Runtime act ops are NOT auto-reversed
+// grader. Runtime act ops are NOT auto-reversed
 // (no ledger entry) — the author reverses them with a teardown run: step.
 
-// resolveProvisionScript resolves an op's state-provision verb to its ProvisionActor
-// and renders the act shell — the SINGLE Op→act-shell seam shared by the runtime act
-// path (runProvisionAct) AND every install-emit path: deploykit.Generator.EmitTasks'
-// `case "plugin"` (the box build via WriteCandySteps→EmitTasks, and the pod overlay via
-// candy/plugin-installstep's step:op ops.OpEmit rendering directly against its OWN
-// "resolved-project"-built deploykit.Generator's EmitTasks) AND the reverse-channel
-// RunHostStep handler (plugin_executor_reverse.go) that every out-of-process deploy
-// plugin's kit.WalkPlans drives an act-`plugin:` OpStep through — the local/vm/pod
-// deploy targets' actual act-emit path (every deploy target is out-of-process;
-// RunHostStep's case *spec.OpStep below reaches this identical
-// seam) — so a state-provision verb provisions identically whether run live, baked
-// into an image, or applied at deploy (R3).
-//
-// It threads the plugin indirection: when the op's verb is the generic `plugin:`
-// discriminator, the ProvisionActor is the plugin word's provider (op.Plugin), NOT the
-// pluginVerb dispatcher. ok=false when the resolved provider is not a ProvisionActor (an
-// action verb whose handler already acts, a pure observe verb, or a non-act plugin) — the
-// runtime caller then falls through to the normal dispatch; an emit caller turns it into a
-// hard error (a run: step naming a non-act verb has no build/deploy install path).
+// resolveProvisionScript resolves the state-provision verb of an op to its ProvisionActor and renders the shell of
+// the act, so a verb provisions alike in a running deployment, in an image and at deploy.
+// ok=false when the provider is no ProvisionActor (an action verb whose handler already acts, or a verb that only
+// observes): the runtime then dispatches as usual, and an emit caller makes it an error.
 func resolveProvisionScript(op *spec.Step, distros []string) (string, bool) {
 	word := op.Verb
 	prov, ok := providerRegistry.ResolveVerb(word)
@@ -86,7 +70,7 @@ func (h *hostVerbResolver) runProvisionAct(ctx context.Context, c *spec.Step, ve
 }
 
 // The do:act renderers — the ProvisionActor half of each state-provision verb
-// provider — live with their providers in their relocated compiled-in candies
+// provider — live with their providers in their plugins
 // (candy/plugin-package, candy/plugin-service, candy/plugin-file, candy/plugin-user,
 // candy/plugin-unix-group, candy/plugin-kernel-param, candy/plugin-mount, each implementing
 // kit.ProvisionActor with a candy-private matcher codec). Each decodes

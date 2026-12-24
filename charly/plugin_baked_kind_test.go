@@ -6,23 +6,7 @@ import (
 	"testing"
 )
 
-// plugin_baked_kind_test.go — the gate on the KIND half of opencharly/charly#1006.
-//
-// A plugin's `kind:` word is not merely "resolved on demand" like a `deploy:`/`step:`/`builder:`
-// word: the kind word IS an authored entity's discriminator, so the project's own charly.yml cannot
-// be PARSED without it (loaderkit's classifyKind reads spec.Threaded.Kinds, which loaderThreaded
-// builds from the registered providers plus `declaredKind`).
-//
-// discoverBakedPluginWords' class switch registered a command's kong word and a verb's lazy hook
-// and RECORDED every class's binary — but never called registerDeclaredKind, so a kind baked beside
-// the charly binary never reached the parse-time set. Consequences measured on the base tree: a
-// valid `pipeline:` entity was rejected with `no kind discriminator — none of its keys ("pipeline")
-// is a recognized kind` in every project that did not re-declare the plugin the image already
-// serves, and connectDeclaredKindPlugins (the connect pre-pass) never learned the word it must
-// connect, so the entity would have decode-skipped even once parseable.
-//
-// A COMPILED-IN kind reaches the same set through providerRegistry.allProviders(), which is what a
-// baked one must be the peer of.
+// A kind word in a `.providers` file of a plugin directory is recorded as a declared kind.
 func TestDiscoverBakedPluginWordsThreadsKindWords(t *testing.T) {
 	dir := t.TempDir()
 	// Discovery never executes the binary, so a plain file proves the wiring.

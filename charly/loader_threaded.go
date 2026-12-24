@@ -10,31 +10,10 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// loader_threaded.go — the host side of the unified-config loader seam (P6/K1/#46). It holds the
-// registered per-document PARSER (activeLoaderParser), the registered whole-project WALKER
-// (activeProjectWalker), the registered per-node kind-decode MATERIALIZER (activeMaterializer,
-// K1 unit 1), and builds the registry-derived kind-recognition snapshot (loaderThreaded) the
-// parse/materialize consult instead of querying the provider registry directly (boundary law
-// clause D). The seam CONTRACT types (spec.DocParser / spec.Threaded / spec.WalkSeams /
-// spec.ProjectWalker / spec.MaterializeSeams / spec.Materializer) live in sdk/spec so neither the
-// host nor the loader plugin imports the other — charly core imports NEITHER loaderkit NOR any
-// other sdk mechanism kit; the WALK mechanism (loaderkit.Walk) and the per-node MATERIALIZE POLICY
-// (loaderkit.Materialize) are reached exclusively through the compiled-in loader plugin's typed
-// ProjectWalker / Materializer, resolved here. The ACTUAL registry resolve + provider dispatch a
-// materialize pass performs (clause M) never leaves this file — it is threaded to the plugin via
-// MaterializeSeams.DecodeEntity/BuildDeployEntity, exactly like WalkSeams' callbacks above.
+// loader_threaded.go — the project directory and the `--repo` target of a command line, and the snapshot of
+// kind words that the parser tests read.
 
-// loaderThreaded builds the spec.Threaded snapshot: the recognized kind / deploy-substrate words
-// (registered providers + parse-time pre-scan declarations), the kinds that may nest sub-entity
-// members, and each plugin verb's scalar-sugar primary field. Computed fresh per parse pass:
-// connectDeclaredKindPlugins runs before the document parse, so the registry is stable within a
-// pass, and the re-entrant connect-then-reload re-snapshots.
-// authoredDefName renders a kind word as the name of its AUTHORED twin, when the schema declares
-// one: `vm` -> `Vm`, so a served source carrying `#VmValue` usually carries `#Vm` beside it. The
-// convention is applied ONLY as a probe — the fill uses the authored def only when the source
-// actually declares `#<Name>:` — so a kind with no twin keeps the def its capability DECLARED
-// (`kubevirt` serves `#KubeVirtInput`, which is both its input and its only body def; there is no
-// `#Kubevirt` and none is invented here).
+// authoredDefName renders a kind word as the name of its authored definition: `vm` gives `Vm`.
 func authoredDefName(word string) string {
 	if word == "" {
 		return ""
@@ -110,14 +89,7 @@ func loaderThreaded() spec.Threaded {
 			t.DeploySubstrates[p.Reserved()] = true
 		}
 	}
-	// KindGates: every kind word whose serving plugin DECLARED a gate, plus the UNION of every
-	// plugin's served source — not each plugin's own text. The union is what makes a gate
-	// COMPILE standalone: a served schema cites `schema.#…` defs that other units declare, and
-	// the receiving process never sees the base, so the source it is handed must be the whole
-	// composed set. Def names are per-word (`#VmValue` for `vm`, `#CandyValue` for `candy`), so
-	// the union introduces no cross-plugin collision. The receiving process compiles base+source itself, so a body that moved into
-	// a plugin is reachable from a loader-side helper or a plugin over the reverse channel, with
-	// no registry query and no base fallback (D-SCH-1, D-SCH-3).
+	// A gate is compiled alone, so each one carries the sources of all plugins (D-SCH-1, D-SCH-3).
 	t.KindGates = map[string]spec.KindGate{}
 	pluginSchemas.mu.Lock()
 	src := make([]string, 0, len(pluginSchemas.srcSeen))
@@ -167,8 +139,6 @@ func loaderThreaded() spec.Threaded {
 		t.DeploySubstrates[k] = true
 	}
 	declaredDeployMu.RUnlock()
-	// Member-nesting: any recognized kind/substrate externalKindMayNestMembers accepts (the
-	// resource kinds pod/vm/… are handled by loaderkit's spec-vocab resourceKindSet directly).
 	for k := range t.Kinds {
 		if externalKindMayNestMembers(k) {
 			t.StructuralKinds[k] = true
@@ -182,11 +152,7 @@ func loaderThreaded() spec.Threaded {
 	// The DECLARED GATES: each recognized kind word's served CUE, so a loader-side fill resolves
 	// a plugin-owned body through the schema the SERVING plugin shipped (sdk 0.2026319.104).
 	t.KindGates = pluginSchemas.kindGates(t.Kinds)
-	// K1-LOADER RELOCATION: snapshot each recognized kind/substrate word's DECLARED #DeployTraits
-	// (the SAME deployTraitsFor the loader's per-node descent stamp, loaderkit.StampFleetDescents, calls) so the
-	// venue-hop descent stamp reads DATA, never the registry. A word whose deployTraitsFor is nil
-	// (a non-substrate kind, e.g. distro) is left absent — the DATA closure returns nil for
-	// it, matching deployTraitsFor's nil-for-unrecognized-word semantics via DescentFromTraits(nil).
+	// The traits of each kind go with the snapshot. A kind without traits has no entry.
 	for k := range t.Kinds {
 		if tr := deployTraitsFor(k); tr != nil {
 			t.DeployTraits[k] = tr
@@ -197,26 +163,14 @@ func loaderThreaded() spec.Threaded {
 			t.DeployTraits[k] = tr
 		}
 	}
-	// K1-LOADER RELOCATION: snapshot the EXACT set of words the host's registry-live
-	// isExternalDeploySubstrate accepts, evaluated over every recognized substrate word (the
-	// isExternalDeploySubstrate=true set is a subset of the recognized substrates, since it requires
-	// recognizedDeploySubstrate). loaderkit.ValidateCheckBeds checks membership here instead of
-	// reconstructing the resourceKindSet ∧ externalizedDeploySubstrates ∧ recognizedDeploySubstrate
-	// decision — the byte-exact host predicate is threaded, never approximated.
+	// The kinds of deployment that a plugin outside this binary serves.
 	for w := range t.DeploySubstrates {
 		if isExternalDeploySubstrate(w) {
 			t.ExternalDeploySubstrates[w] = true
 		}
 	}
-	// Cutover C task 0 (the parse-guard feed): snapshot each structural kind's REGISTERED
-	// input-schema body FIELD names (t.StructuralDeclaredFields) from the process-wide
-	// compiled plugin schema set — never a hand-maintained word list (R3). The loader's
-	// in-body member scan consults it to keep a structural body's DECLARED fields as data
-	// even when a field name collides with a kind word (a declared `iterate:` block
-	// carrying the kind word `agent:`), so a body's kind-word keys are members EXCEPT
-	// the kind's own declared fields. A word with no registered input def (schema not loaded — e.g. an external
-	// structural plugin whose connect has not happened yet) is left absent: the
-	// documented no-declared-schema fallback treats every kind-word key as a member.
+	// The declared fields of each structural kind, so a field that is named like a kind stays a field. A kind
+	// without a registered schema has no entry.
 	for k := range t.StructuralKinds {
 		fields := registeredInputDefFields(k)
 		if fields == nil {
@@ -243,12 +197,7 @@ func loaderThreaded() spec.Threaded {
 	return t
 }
 
-// registeredInputDefFields snapshots ONE registered kind's input-schema body FIELD names
-// from the process-wide compiled plugin schema set (the shared extraction primitive for the
-// StructuralDeclaredFields and DeployDeclaredFields feeds — R3). Returns nil when the kind has
-// no registered input def (schema not loaded — e.g. an external plugin whose connect has not
-// happened yet): the caller leaves the map entry absent, the documented
-// no-declared-schema fallback.
+// registeredInputDefFields returns the field names of a kind's registered schema, or nil when it has none.
 func registeredInputDefFields(kind string) map[string]bool {
 	pluginSchemas.mu.Lock()
 	def, ok := pluginSchemas.inputDefs[provKey(ClassKind, kind)]
@@ -271,16 +220,6 @@ func registeredInputDefFields(kind string) map[string]bool {
 	}
 	return fields
 }
-
-// -----------------------------------------------------------------------------
-// The project LOAD-ENTRY forwards.
-//
-// These forwards live here because the ProjectLoader seam declared above is their owner: each is a
-// one-or-two-line forward into it. They are deliberately NOT inlined into their ~40 call sites —
-// that would GROW the kernel to make files disappear, the cosmetic-gaming pattern the residue
-// ledger forbids. The parts that genuinely carry LOGIC live elsewhere: ResolveProjectRepo (the
-// --repo clone-and-cache) and the candy-scan projection in candy/plugin-loader.
-// -----------------------------------------------------------------------------
 
 // ErrNoCharlyYml is the sentinel wrapped by every "no charly.yml found in the project dir" load
 // error. Callers that treat an absent project as EMPTY rather than a hard failure (the

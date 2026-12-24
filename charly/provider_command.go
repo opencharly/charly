@@ -21,7 +21,7 @@ type CommandProvider interface {
 }
 
 // builtinCommandBase supplies the in-proc-only Provider half (Class + a stub Invoke)
-// for every built-in command provider. A compiled-in command contributes via
+// for every built-in command provider. Such a command contributes via
 // KongCommand + its Go Run handler; it does not serve itself out-of-process.
 type builtinCommandBase struct{}
 

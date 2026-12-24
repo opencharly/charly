@@ -14,13 +14,8 @@ func (stubIdemVerb) Invoke(context.Context, *Operation) (*Result, error) {
 	return &Result{JSON: []byte(`{}`)}, nil
 }
 
-// TestPluginAlreadyConnected_Idempotent gates the loader idempotency that makes
-// loadProjectPlugins safe to call on every connect path (build + deploy + check) in one
-// process without the duplicate-registration warning: a same-source re-load is a no-op
-// (skip), while a different-source collision on the same word still errors (the bijection
-// backstop). Without the guard, a single process reaching multiple connect paths in one run
-// (e.g. `charly deploy add`'s loadDeployPlugins, then a pod-overlay build reaching
-// candy/plugin-build's resolveBuildEngine's own hostBuildConnectPlugins) warns on the second load.
+// TestPluginAlreadyConnected_Idempotent: a load from the same source is skipped, and the same word from
+// another source is an error.
 func TestPluginAlreadyConnected_Idempotent(t *testing.T) {
 	t.Cleanup(snapshotProviderState())
 	const src = "github.com/test/idem-plugin"

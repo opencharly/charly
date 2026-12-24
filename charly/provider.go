@@ -8,13 +8,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// Provider is the ONE extension abstraction. Every role word of DESIGN §4.2 — kind,
-// verb, subcommand, type, api and host — is served by a Provider, which may be
-// IN-PROCESS (a compiled-in plugin) or OUT-OF-PROCESS (a plugin served over the one
-// Charly method-table service). The registry and every call site treat both
-// identically — the transport is invisible above the registry (see registry.go).
-//
-// `Invoke` is core's internal call into a Provider that runs in this process.
+// Provider serves one role word of DESIGN §4.2: a kind, verb, subcommand, type, api or host word.
 type Provider interface {
 	// Reserved is the reserved word this provider serves ("exampleprobe","cdp",
 	// "box","local","pixi"). It is the registry key within the provider's Class.
@@ -82,11 +76,8 @@ func splitCapability(s string) (class ProviderClass, word, parent string, ok boo
 	return c, word, parent, true
 }
 
-// providerKey renders a capability's registry IDENTITY — "<class>:<word>", with ":"+parent
-// appended for a nested command. THE one key grammar (R3): the registry, the baked
-// `.providers` word manifests, the generated index, and every diagnostic use it, so a
-// nested command and its top-level same-word twin are two distinct, unambiguous identities
-// rather than a collision the registry has to disambiguate by heuristic.
+// providerKey is the name of a capability in the registry: `<class>:<word>`, and `:<parent>` after it for a
+// command under another one.
 func providerKey(class ProviderClass, word, parent string) string {
 	if parent != "" {
 		return string(class) + ":" + word + ":" + parent
@@ -120,25 +111,18 @@ type PluginSchema struct {
 	InputDefs map[string]string
 }
 
-// PluginUnit is one self-contained plugin as the host sees it — its providers plus
-// its schema. Built-in and external plugins both arrive as a *PluginUnit from
-// PluginTransport.Connect, so the host code that loads, gates, and validates a
-// plugin NEVER branches on which kind it is (the zero-distinction seam).
+// PluginUnit is one plugin as the host sees it: its providers and its schema.
 type PluginUnit struct {
 	Providers []Provider
 	Schema    PluginSchema
-	// Requires is the unit's declared inter-plugin dependencies (F-A3), lifted from
-	// the wire Capabilities.requires into the CUE-authored spec.PluginRequirement shape
-	// (capability identity + source + optional). The host resolves every one before the
-	// unit is treated as loaded (registerPluginUnitRequires) — in every placement.
+	// Requires is what the plugin declares that it needs of other plugins.
 	Requires []spec.PluginRequirement
 }
 
 // Operation selectors (Operation.Op) are charly-internal string constants; they never cross the wire. This file re-exports
 // no op constant (the ZERO-ALIASES rule enforced by TestNoAliasForms_ZeroPackageLevelReexports).
 
-// marshalParams / unmarshalResult are the small helpers the in-proc adapters and
-// the gRPC stubs share so the envelope is built one way (R3).
+// marshalJSON encodes a value as raw JSON.
 func marshalJSON(v any) (json.RawMessage, error) {
 	b, err := json.Marshal(v)
 	if err != nil {

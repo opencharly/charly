@@ -23,33 +23,16 @@ import (
 // inherits charly's terminal stdio/TTY natively (the whole point of the fork/exec seam).
 type externalCommandDispatch struct {
 	word string // the command word: keys the binary resolve
-	// holder is *struct{ <field> *struct{ Args []string } } (the flat pass-through shape) when
-	// subcommands is empty, or *struct{ <field> *struct{ <Child1> *struct{Args []string} `cmd:""...`; ... } }
-	// (F-CLI-NEST — one level of DECLARED subcommands, each still ending in a pass-through leaf)
-	// when it isn't.
+	// holder is the Kong grammar of the command: one level of declared subcommands, if there are any, and the rest
+	// of the arguments as they are.
 	holder      any
 	field       string                   // the exported holder field name (Kong needs exported fields)
 	subcommands []climodel.CLISubcommand // non-empty => the NESTED holder shape; empty => the flat shape
 }
 
-// collectExternalCommandPlugins builds a dynamic Kong subcommand for every OUT-OF-PROCESS
-// command — a ClassCommand that is NOT a builtin CommandProvider (the builtin ones contribute
-// a static KongCommand()). reflect.StructOf cannot attach methods, so a dynamic command has no
-// Run() handler and Kong's ctx.Run() cannot dispatch it; these are dispatched MANUALLY
-// post-parse via dispatchExternalCommand. Returns the holder structs for kong.Plugins embedding
-// on the CLI root, plus the dispatch table keyed by the command's OWN registered word ("vm") —
-// NOT the full Kong-rendered path a
-// declared subcommand may extend by one more token; resolveCommandDispatch (main.go) is what
-// strips that extra token back off at lookup time. TWO sources, unioned:
-//   - (a) an already-CONNECTED external command provider in the registry (the eager path —
-//     uncommon, since command plugins are never connected for dispatch; carries the
-//     commandSubcommandCarrier catalog);
-//   - (b) a PRESCANNED command word (prescanProjectCommandWords, run in main before kong.Parse)
-//     — the common path: a TOP-LEVEL grammar holder with no declared subcommands (no Describe has
-//     run yet to learn any).
-//
-// Empty (no external commands) when the project declares no command plugins — the grammar is
-// then byte-for-byte the builtin set.
+// collectExternalCommandPlugins builds a Kong subcommand for every command that a program outside this binary
+// serves. Kong cannot call it, so dispatchExternalCommand does, after the parse; the table is keyed by the
+// command's word. It is empty when no plugin directory declares a command.
 func collectExternalCommandPlugins() (topLevel kong.Plugins, table map[string]externalCommandDispatch) {
 	table = map[string]externalCommandDispatch{}
 	seen := map[string]bool{} // command words already given a holder
@@ -60,7 +43,7 @@ func collectExternalCommandPlugins() (topLevel kong.Plugins, table map[string]ex
 			continue
 		}
 		if _, builtin := p.(CommandProvider); builtin {
-			continue // builtin commands use their static, compiled-in KongCommand()
+			continue // builtin commands use their static KongCommand()
 		}
 		if commandParentOf(p) != "" {
 			continue
@@ -96,38 +79,21 @@ func collectExternalCommandPlugins() (topLevel kong.Plugins, table map[string]ex
 	return topLevel, table
 }
 
-// commandSubcommandCarrier is an optional refinement of a ClassCommand Provider (F-CLI-NEST): it
-// DECLARES its own one-level-deep CLI subcommand catalog (a name+help pair per child), advertised
-// over Describe via ProvidedCapability.Subcommands. collectExternalCommandPlugins uses it to build
-// a REAL nested Kong grammar — a named `cmd:""` child per entry, each still ending in a pass-through
-// Args leaf — in place of the opaque `[<args>...]` holder every OTHER command-class capability
-// gets, restoring both `--help` fidelity and `charly __cli-model` (MCP) leaf discoverability for
-// the declared children. Promoted onto both provider placements via capMeta embedding; a capability
-// that declares no subcommands (or a prescanned-but-unconnected external command, before any
-// Describe has run) keeps today's flat holder unchanged.
+// commandSubcommandCarrier is a command provider that declares its own subcommands, by name and help text, so
+// `--help` can list them.
 type commandSubcommandCarrier interface {
 	Provider
 	declaredSubcommands() []climodel.CLISubcommand
 }
 
-// commandPathKey strips the trailing " <args>" placeholder Kong renders for a command's
-// deepest pass-through Args leaf, yielding the command PATH Kong actually parsed:
-// "examplecmd <args>" → "examplecmd"; "check kube <args>" → "check kube";
-// "check live <args>" → "check live" (F-CLI-NEST: "live" is a DECLARED subcommand of "check", one
-// token deeper than the "check" entry collectExternalCommandPlugins registered in the dispatch
-// table — resolveCommandDispatch is what strips that extra token back off).
+// commandPathKey cuts the trailing " <args>" off the path that Kong renders: "check live <args>" gives
+// "check live".
 func commandPathKey(kongCommand string) string {
 	return strings.TrimSuffix(kongCommand, " <args>")
 }
 
-// resolveCommandDispatch resolves a Kong-rendered command path (via ctx.Command(), e.g.
-// "check <args>", "check live <args>", "box list <args>", or "box list boxes <args>") to its
-// registered externalCommandDispatch entry plus the declared-subcommand NAME (if any) that must be
-// PREPENDED to the args forwarded to the plugin. A subcommand catalog (F-CLI-NEST) is declared
-// exactly ONE level deep, so at most one extra path token can separate the capability's own
-// registered table key from the fully-rendered path: try the path as-is first (the flat holder with
-// no declared subcommands); if that misses, drop the LAST token (the selected child's name) and retry — a hit there means the
-// dropped token is the child to prepend.
+// resolveCommandDispatch finds the entry of a command path, and the subcommand to put before the arguments.
+// Subcommands are one level deep, so it tries the path, and then the path without its last word.
 func resolveCommandDispatch(kongCommand string, table map[string]externalCommandDispatch) (externalCommandDispatch, string, bool) {
 	path := commandPathKey(kongCommand)
 	if d, ok := table[path]; ok {
@@ -141,18 +107,8 @@ func resolveCommandDispatch(kongCommand string, table map[string]externalCommand
 	return externalCommandDispatch{}, "", false
 }
 
-// externalCommandHolder builds a Kong command holder for one out-of-process (or compiled-in
-// dynamic-dispatch) command:
-//
-//	*struct{ <Field> *struct{ Args []string `arg:"" passthrough:""` } `cmd:"" name:"<word>"` }
-//
-// When subcommands is non-empty (F-CLI-NEST), the inner struct is instead a NAMED child per
-// declared entry — each STILL ending in its own pass-through Args leaf, so the plugin's real
-// internal flag/positional shape beneath any one child stays invisible to the host exactly like
-// today's flat holder; only the CHILD NAMING becomes real, which is what makes it a genuine Kong
-// `cmd:""` node (shows in `--help`, walkable by `charly __cli-model`) instead of an opaque
-// passthrough. The plugin parses its own flags beyond that (its CLI grammar owns that contract),
-// so the core needs no per-flag knowledge here either way.
+// externalCommandHolder builds the Kong grammar of one command: its arguments as they are, or one named child
+// for each declared subcommand.
 func externalCommandHolder(word, field string, subcommands []climodel.CLISubcommand) any {
 	bodyType := passthroughArgsType()
 	if len(subcommands) > 0 {
@@ -180,12 +136,8 @@ func passthroughArgsType() reflect.Type {
 	})
 }
 
-// nestedSubcommandType builds the F-CLI-NEST inner struct: one named `cmd:""` field per declared
-// subcommand, each a pointer to its own pass-through Args leaf. A HIDDEN declared subcommand
-// (Hidden, e.g. the iterate harness's `charly check run-local` re-exec) is still rendered as a REAL
-// Kong `cmd:""` child — so it DISPATCHES — but tagged `hidden:""` so `--help` and the CLI model
-// (MCP tool surface) keep it invisible, byte-identical to the `hidden:""` tag on the plugin's own
-// grammar struct field (F-CLI-NEST hidden-but-reachable).
+// nestedSubcommandType builds one Kong command for each declared subcommand. A hidden one can be called and is
+// not listed.
 func nestedSubcommandType(subcommands []climodel.CLISubcommand) reflect.Type {
 	fields := make([]reflect.StructField, 0, len(subcommands))
 	for _, sc := range subcommands {
@@ -208,18 +160,10 @@ func dispatchCommand(d externalCommandDispatch, sub string) error {
 	return dispatchExternalCommand(d, sub)
 }
 
-// commandRunParams builds the opRun envelope a command dispatch sends to its provider — the ONE
-// construction shared by both placements (R2), so a compiled-in and an out-of-process command candy
-// receive byte-identical params.
+// commandRunParams builds the input of a command's run: its arguments and the host's environment.
 func commandRunParams(d externalCommandDispatch, sub string) ([]byte, error) {
-	// Thread the host spec.HostEnv as DATA on the OpRun envelope (the #200 "threads as DATA, does
-	// not anchor a seam" precedent — hostEnvJSON): os.Executable() resolves
-	// correctly to the charly binary ONLY when called in-core (R10 bed-found bug #5), so every
-	// command plugin receives it verbatim. Class-generic, no provider word (F11-safe):
-	// a command that needs it (command:deploy's from-box pod path, which forwards HostEnvJSON into
-	// deploy:pod's PodConfigSetupRequest) reads it; the rest ignore the extra key.
-	// The first `run` TerminalFrame input_json is #RunInput{config} (DESIGN §4.2): the command's
-	// args and the host env as an object under config.
+	// os.Executable names charly only in this process, so the host's environment goes with the request (DESIGN
+	// §4.2).
 	var hostEnv any
 	if raw := hostEnvJSON(); len(raw) > 0 {
 		_ = json.Unmarshal(raw, &hostEnv)
@@ -231,15 +175,8 @@ func commandRunParams(d externalCommandDispatch, sub string) ([]byte, error) {
 	return params, nil
 }
 
-// dispatchExternalCommand resolves the command word's plugin binary (baked into the image, or
-// host-built from the candy source — the SAME resolver the loader uses) and REPLACES the charly
-// process with it via syscall.Exec, forwarding the parsed pass-through args. The plugin runs in
-// CLI mode (the plugin transport socket variables are stripped from the env, so it does not
-// enter serve mode) and inherits charly's stdin/stdout/stderr/TTY natively — so `charly mcp serve --stdio`
-// reaches a real terminal again, every external command gets real stdout/$EDITOR, and the
-// plugin BECOMES the process (a deployed `--listen` service has no wrapper and no
-// signal-forwarding hop). On success this never returns; only a PRE-exec failure (binary
-// missing / build fail / bad env) returns an error.
+// dispatchExternalCommand replaces this process with the command's program, so the program has the terminal.
+// It returns only when the program cannot be started.
 func dispatchExternalCommand(d externalCommandDispatch, sub string) error {
 	bin, argv, env, err := externalCommandExecPlan(d, sub)
 	if err != nil {
@@ -306,11 +243,8 @@ func resolveCommandPluginBinary(word string) (string, error) {
 	return "", fmt.Errorf("command %q: no plugin beside this binary serves it", identity)
 }
 
-// commandExecEnv is charly's process environment with the D-PROTO-2 socket variables STRIPPED
-// (so the fork/exec'd plugin runs in CLI mode, not serve mode — see transport.IsServeMode) plus
-// CHARLY_BIN stamped with charly's own executable, so a command plugin that shells BACK to
-// charly (the MCP bridge fork/execs `charly __cli-model` + `charly <cmd>`) calls the SAME
-// binary that dispatched it, not whatever `charly` is on PATH — matching LocalTransport.
+// commandExecEnv is the environment of a command's program: this process's own without the socket variables of
+// D-PROTO-2, and with CHARLY_BIN naming this executable, so the program calls back to the same charly.
 func commandExecEnv(word string) []string {
 	pluginSock := transport.PluginSocketEnv + "="
 	hostSock := transport.HostSocketEnv + "="

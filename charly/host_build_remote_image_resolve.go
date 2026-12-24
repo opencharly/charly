@@ -1,20 +1,7 @@
 package main
 
-// host_build_remote_image_resolve.go — the "remote-image-resolve" HostBuild seam behind BOTH
-// candy/plugin-build's build:ensure word (core-min wave 3) AND candy/plugin-box's dispatchBuild for
-// `charly box build @ref` (P8b — after buildkit.DetectRemoteBuildRef detects the pivot sdk-side).
-//
-// The seam does ONLY the git clone/cache (EnsureRepoDownloaded — the host floor, refs.go) +
-// version resolution, returning the cached source dir + the box's short name. The host-side
-// box-RESOLVE (LoadConfig + the vocab fill + deploykit.ResolveSpecBox + projectLoad.scanCandies)
-// and the registry pull ref it produces are PLUGIN-SIDE: the calling plugin
-// (candy/plugin-build's ensureRemoteRef) loads the cached repo's cfg via the loader reverse
-// legs + reads the box's registry/name itself (loaderkit.LoadUnified +
-// the effective default.image_registry + kit.ResolveShellImageRef), which lets
-// charly core shed its deploykit import. The reply carries no candy-map/Resolved/Config field:
-// that output had no reader, so scanning for it would be wasted work. plugin-box's dispatchBuild
-// uses only BoxName+CacheDir (it
-// re-dispatches build:box with Dir=CacheDir), so it is unaffected by the pull-ref drop.
+// host_build_remote_image_resolve.go — downloads the repository of a box named by a remote reference, and
+// returns the directory and the box's name.
 
 import (
 	"context"

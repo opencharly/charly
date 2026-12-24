@@ -1,49 +1,8 @@
 package main
 
-// The remaining IN-CHARLY-MODULE built-in check verb as a CheckVerbProvider (the
-// generic plugin dispatcher below). An internal/dispatch verb, NOT a user-authored
-// plugin: blocks; each wraps its r.runX handler, and runOne resolves them via
-// providerRegistry.ResolveVerb.
-//
-// Every OTHER verb has been relocated to a COMPILED-IN candy (candy/plugin-<name>):
-//   - The goss-tier + state-provision verbs (process/port/dns/http/interface/addr/matching/
-//     file/user/unix_group/kernel-param/mount/command/package/service) — RegisterBuiltinPluginUnit
-//     candies. `package`/`service` are TypedStepProviders (their act lowers to a
-//     SystemPackagesStep / ServicePackagedStep with load-bearing reversals via the host's
-//     via the candy's own StepProvider.MaterializeStep — package main keeps the
-//     load-bearing Reverse()); file/user/unix_group/
-//     kernel-param/mount are ProvisionActors; `command` is the install-task emitCmd branch.
-//   - NO compiled-in live-container verb is in this set: `wl` is served out-of-process by
-//     candy/plugin-wl (below); every live-container verb dispatches out-of-process via
-//     invokeVerbProvider, and no in-core live-verb seam exists.
-// All relocated verbs are absent from builtinProviderInstances + the `providers:` manifest;
-// they dispatch identically through providerRegistry. kube/spice are the two
-// out-of-process external-charly-verbs (below).
+// verb_builtins.go — `plugin`, the one check verb of this module.
 
-// kube is NOT a built-in verb — it is an EXTERNAL-CHARLY-VERB served out-of-process by
-// candy/plugin-kube (the client-go + apimachinery stack
-// lives outside charly's core go.mod). It keeps its `kube:` discriminator + modifiers on core #Op
-// (authoring unchanged) but is NOT a CheckVerbProvider, so it dispatches via
-// invokeVerbProvider (the else-branch in runOne) once the loader registers its grpcProvider
-// — never through this in-proc set. The plugin self-resolves any --cluster profile to a
-// concrete kubeconfig context itself (self-loading the project via
-// sdk/loaderkit.ResolveKubernetesEntityViaExecutor); the same plugin's clientcmd-backed k3s
-// post-provision finalization (kubeconfig rewrite + merge) is reached PEER-TO-PEER too —
-// candy/plugin-fleet's k3sPostProvision (secrets_artifacts.go) InvokeProviders verb:kube
-// directly.
-
-// spice is NOT a built-in verb — it is an EXTERNAL-CHARLY-VERB served out-of-process by
-// candy/plugin-spice (the upstream SPICE wire client library + its
-// cgo opus/portaudio audio transitives live outside charly's core go.mod). It keeps its `spice:`
-// discriminator + modifiers on core #Op (authoring unchanged) but is NOT a
-// CheckVerbProvider, so it dispatches via invokeVerbProvider (the else-branch in runOne)
-// once the loader registers its grpcProvider — never through this in-proc set. The plugin
-// resolves the VM's live SPICE endpoint to a dialable address via the cc.ResolveGraphicsEndpoint
-// reverse-leg, so it needs no go-libvirt.
-
-// pluginVerb — the generic `plugin:` discriminator. Its RunVerb resolves the
-// authored plugin word (op.Plugin) to its registered Provider and Invokes it
-// (the out-of-proc / built-in plugin verb). See runPluginVerb.
+// pluginVerb is the `plugin:` discriminator of a check step.
 type pluginVerb struct{ builtinVerbBase }
 
 func (pluginVerb) Reserved() string { return "plugin" }

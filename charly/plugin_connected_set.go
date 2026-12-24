@@ -6,36 +6,13 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// plugin_connected_set.go — the CONNECTED PLUGIN SET: what the loader ACTUALLY served, per
-// plugin, at the moment it connected it (opencharly/charly#1131).
-//
-// The mapping existed and was thrown away. loadPluginUnit resolves the served provider binary
-// and knows the candy's source dir, prints both (`plugin <ref>: served from <path> (build
-// <sha256>); source <dir>`), registers the unit's providers — and returned nothing. So the one
-// question a consumer could not answer without guessing was "WHICH built binary serves this
-// plugin?", and the only way left to answer it was a directory scan with a newest-wins
-// tie-break: the `pluginStoreDir()` search that candy/plugin-deploy-firecracker's
-// `step:plugin-tree` carried, which is the defect #1131 exists to delete rather than to
-// relocate.
-//
-// This registry is the answer, and it is PROCESS state on purpose: it records what THIS process
-// connected, which is exactly the set the deploy's `deploy-plugins-connect` seam resolved. Two
-// properties make that safe:
-//
-//   - OVER-LOAD is harmless. A consumer selects the entries it was authored with (by leaf), so
-//     an extra entry is ignored; the collection errs toward include, exactly like
-//     collectReferencedPluginWords.
-//   - It is never the answer to "is this plugin available". That question belongs to the
-//     loader's search rules (CHARLY_PLUGIN_DIR, the FHS dir, the project scan). The registry
-//     only reports what a connect already served.
+// connectedPlugins records which program serves each plugin of this process.
 type connectedPlugins struct {
 	mu      sync.RWMutex
 	entries []spec.DeployConnectedPlugin
 }
 
-// connectedPluginSet is the process-wide registry. Its only writer is the loader's connect
-// (recordConnectedPluginFromLoad) and its readers are the seams that hand the set on: the
-// `deploy-plugins-connect` reply and the step-input injection.
+// connectedPluginSet is the one record of this process.
 var connectedPluginSet = &connectedPlugins{}
 
 // recordOne adds one served plugin, idempotently on (key, leaf, view_path). A same-key entry
@@ -77,17 +54,7 @@ func (c *connectedPlugins) forget() {
 	c.entries = nil
 }
 
-// recordConnectedPluginFromLoad records the unit loadPluginUnit just connected. leaf is derived,
-// never passed: the FILENAME a baked plugin binary takes is bakedPluginFileName's rule (the key's
-// last path segment, flattened), and the loader opens the delivered binary by exactly that name —
-// so a second derivation here would be a second rule for one filename (R2).
-//
-// providers are the words the unit REGISTERED, rendered by the ONE identity renderer the rest of
-// the loader uses. They are load-bearing for a delivered tree: the loader resolves a bare
-// command/verb word through a `<leaf>.providers` manifest beside the binary, so a tree without the
-// manifest answers every invocation with charly's usage text (measured on a disposable guest,
-// opencharly/charly#1131). They come from the unit the engine connected — never from scraping the
-// plugin's binary or re-parsing its candy.
+// recordConnectedPluginFromLoad records one plugin. Its name is the one bakedPluginFileName gives its program.
 func recordConnectedPluginFromLoad(key, viewPath, srcDir string, providers []string) {
 	connectedPluginSet.recordOne(spec.DeployConnectedPlugin{
 		Key:       key,

@@ -65,7 +65,7 @@ check-local:
               command:
                 command: ${CHARLY_BIN} status --json
                 in_container: false
-            - check: the external examplestep verb-as-step EXECUTED at local deploy — its OpExecute wrote the probe marker on the guest venue over the E3b reverse channel (proves ExternalPluginStep → InvokeWithExecutor(OpExecute))
+            - check: the external examplestep verb-as-step EXECUTED at local deploy — its OpExecute wrote the probe marker on the guest venue
               id: examplestep-deploy-marker
               stdout:
                 - contains: EXAMPLESTEP-DEPLOY-PROBE-PRESENT
@@ -79,7 +79,7 @@ check-local:
             # renderServiceViaSeam -> renderSeamCaller.renderService -> direct
             # InvokeProvider(kind:init) + InvokeProvider(verb:egress)), not just the
             # RENDERER unit-tested in isolation (candy/plugin-init's own
-            # render_service_unit_test.go) or the mocked wiring test
+            # unit test) or the mocked wiring test
             # (sdk/deploykit/plan_compile_test.go). check-local-layer's custom
             # check-local-marker-daemon service: entry writes this marker on start.
             - check: the check-local-layer custom systemd service wrote its marker on the guest — proves the rendered unit was installed, enabled, and started at deploy

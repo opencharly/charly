@@ -1,27 +1,7 @@
 package main
 
-// cue_schema.go — the KERNEL's composed document schema, kept for exactly two in-core mechanisms:
-// the plugin-schema SPLICE (plugin_loader.go unifies each plugin's served `schema_cue` onto this
-// base to gate its authored input) and the structural-kind VALUE gate (which types a substrate/candy node's rich authored value against the
-// #<Kind>Value def its provider declares, read from the COMPOSED base & units value, before
-// threading it to the plugin). Both are clause-M kernel mechanisms — plugin loading and
-// prescan-dispatch — so the schema they consume stays here with them.
-//
-// This file holds no kind→def table and no handle constructor: the loader owns its own compiled
-// schema (sdk/loaderkit/cue_schema.go), its CUE-validate entry points take no schema parameter, and
-// call sites reach the loader through requireProjectLoader() directly.
-//
-// The two copies never interoperate: a cue.Value is valid only within the cue.Context that built
-// it, and no call path mixes a value from one with a definition from the other.
-//
-// THE BASE IS COMPOSED BY IMPORT (the concat → package cutover: TODO 2.5, D-SCH-2, DESIGN §10.3).
-// `github.com/opencharly/spec/schema` is ONE CUE package in the `github.com/opencharly/spec` CUE
-// module, so the base is loaded as a CUE MODULE INSTANCE — that package, in that module, under the
-// language version the module declares — instead of every `schema/*.cue` body being concatenated
-// into one package-less compilation unit. Both halves travel with the spec Go module: the package
-// source (`schema.FS`) and the module that owns it (`specmodule.FS`, i.e. `cue.mod/module.cue`).
-// The instance is composed over an in-memory OVERLAY, so no checkout, no module-cache entry and
-// no host filesystem path is consulted at runtime.
+// cue_schema.go — the document schema of `github.com/opencharly/spec/schema`, loaded as a CUE module instance
+// over an in-memory overlay. The tests of the schema gates are its only readers.
 
 import (
 	"fmt"

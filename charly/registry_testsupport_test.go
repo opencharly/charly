@@ -7,28 +7,8 @@ import (
 	"cuelang.org/go/cue"
 )
 
-// snapshotProviderState captures the process-wide provider-registration state and returns a
-// restore func. The provider registry (`providerRegistry`) is a package global, so a test that
-// registers providers (RegisterPluginProviders / RegisterBuiltinProvider)
-// LEAKS them into every later test in the process — and under `go test -count>1` the SECOND run of
-// the same test hits `register()`'s fail-fast "provider already registered" duplicate guard. A test
-// that registers providers calls
-//
-//	t.Cleanup(snapshotProviderState())
-//
-// as its FIRST line, so its registrations are undone afterward and the test is hermetic under
-// `-count>1` (which the concurrency-stress gate `go test -race -count=N ./charly/...` needs).
-//
-// It restores ALL the state a plugin registration mutates: the registry (byKey/origins/closers)
-// AND the process-wide plugin schema set
-// (pluginSchemas: sources/srcSeen/defOwners/inputDefs/unified) that a plugin serving an authored
-// input def fills via registerPluginUnitSchema. There are no per-substrate lifecycle/preresolve
-// sub-registries to snapshot: pluginDeployTarget reads gp.lifecycle/gp.preresolve directly off the
-// resolved *grpcProvider. The registry itself is the only structure that
-// duplicate-ERRORS on re-register; the schema set replaces/appends idempotently — since charly#770
-// a REPLAY of an already-spliced source string is a no-op and is neither re-appended nor re-indexed,
-// so the `sources` slice no longer grows under `-count>N` — but restoring it still keeps one test's
-// schema registration from bleeding into the next.
+// snapshotProviderState copies the provider registry and the plugin schemas, and returns the function that puts
+// them back. A test that registers providers defers it, so the next test starts clean.
 func snapshotProviderState() func() {
 	providerRegistry.mu.Lock()
 	byKey := maps.Clone(providerRegistry.byKey)

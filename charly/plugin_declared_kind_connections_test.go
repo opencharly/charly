@@ -1,11 +1,6 @@
 package main
 
-// plugin_declared_kind_connections_test.go — the DECLARED kind-connection error-retention contract.
-//
-// Moved here verbatim from plugin_build_cache_test.go when that file's plugin-build-cache tests were
-// deleted with the loader's cache cluster (the phase-1 store cutover, charly#896): this test is
-// about the declared-kind CONNECT registry, not about a cache path, so it must not be deleted along
-// with its former file-mates.
+// plugin_declared_kind_connections_test.go — the registry of declared kinds keeps the error of a failed connection.
 
 import (
 	"fmt"

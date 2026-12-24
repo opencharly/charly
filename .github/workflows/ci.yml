@@ -59,9 +59,27 @@ jobs:
           # The plugin tests also run under the race detector.
           go test -race -count=1 -timeout 10m -run Plugin ./charly/
 
+      - name: Test tools modules
+        # -count=1 defeats Go's test cache for this sweep, and it is load-bearing rather
+        # than cosmetic: `tools/gomod-canonical`'s TestContractPinsMatchShared reads files
+        # OUTSIDE its own package's input set (../../charly/go.mod as the shared-pin anchor
+        # and ../../tools/*/go.mod as the lockstep modules), so a pin move inside
+        # charly/go.mod leaves the package's inputs unchanged and the cached PASS stands.
+        # Measured: main's own run 37746359346 logged `ok ...gomod-canonical (cached)`
+        # while the assertion failed on a fresh evaluation of the same tree (charly#836).
+        run: |
+          set -e
+          fail=0
+          for d in tools/*/; do
+            [ -f "$d/go.mod" ] || continue
+            echo "== $d =="
+            ( cd "$d" && GOWORK=off go test -count=1 ./... ) || fail=1
+          done
+          exit $fail
+
       - name: gofmt
         run: |
-          out=$(gofmt -l charly)
+          out=$(gofmt -l charly tools)
           if [ -n "$out" ]; then
             echo "gofmt would rewrite these files:" >&2
             echo "$out" >&2
@@ -83,3 +101,14 @@ jobs:
           # The fleet host runs several jobs at once and golangci-lint takes one lock per TMPDIR, so
           # without --allow-parallel-runners a second job fails while another one lints.
           ( cd charly && "$(go env GOPATH)/bin/golangci-lint" run --allow-parallel-runners ./... )
+          # The tools/* modules are separate GOWORK=off modules, so the charly
+          # invocation above never reaches them — the same detection hole the
+          # `Test tools modules` step closes for tests. Each runs the root baseline
+          # config, selected by its own cwd.
+          fail=0
+          for d in tools/*/; do
+            [ -f "$d/go.mod" ] || continue
+            echo "== lint $d =="
+            ( cd "$d" && GOWORK=off "$(go env GOPATH)/bin/golangci-lint" run --allow-parallel-runners ./... ) || fail=1
+          done
+          exit $fail

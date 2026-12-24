@@ -5,13 +5,7 @@ import (
 	"testing"
 )
 
-// build_overlay_baseref_test.go — the two arms of overlayBaseRef (charly#968).
-//
-// The tagged arm is proven end to end by TestHostBuildOverlay_NamespacedBoxNamesTheBuiltImage.
-// The untagged arm cannot be driven end to end in a unit test because production resolves the
-// newest local CalVer through the container engine; its DECISION is proven here with an injected
-// resolver, and its identity (which name the resolver is asked about) comes from the SAME
-// resolveBoxImageRegistryName helper the tagged arm's test exercises.
+// The two ways to the image reference of an overlay: a tag is given, or a resolver elects the newest one.
 
 // TestOverlayBaseRef_UntaggedAsksTheRepoName proves the local-CalVer resolver is asked about the
 // build's REPOSITORY name (`mybox`), never the namespace-qualified box ADDRESS (`ns.mybox`) — the

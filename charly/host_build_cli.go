@@ -17,15 +17,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// host_build_cli.go — the generic "cli" F10 host-builder (M4). A lifecycle plugin
-// (candy/plugin-deploy-pod / -vm), running ON the host but out-of-process, asks the host to run a
-// `charly <argv>` subcommand via Executor.HostBuild("cli", spec.CliRequest{...}). The handler runs
-// in the CHARLY process (os.Args[0] IS charly, which owns the terminal), so Capture=false inherits
-// the host's stdin/stdout/stderr (the interactive legs: charly shell, logs -f — the "exec lane for
-// TTY" doctrine inverted) and Capture=true captures stdout (short results the plugin parses). It is
-// the lifecycle counterpart of the "overlay"/"image"/"plugin-binary" host-builders — a generic
-// action noun, NOT a provider WORD (the F11 uniform-API gate forbids one). It replaces the in-core
-// subprocess plumbing (run_subcommand.go) the compiled-in pod/vm lifecycles used before M4.
+// host_build_cli.go — runs `charly <argv>` for a plugin. With Capture off the command keeps this process's
+// terminal; with Capture on its output is returned.
 const cliBuilderKind = "cli"
 
 // hostBuildCli runs a `charly <argv>` subcommand host-side and returns the CliReply. A non-zero exit
@@ -96,12 +89,7 @@ func runCliSubcommandWithIO(ctx context.Context, executable string, req spec.Cli
 		cmd.Dir = req.Dir
 	}
 	cmd.Stdin = os.Stdin
-	// Merge the request's per-call env over the inherited environment: this is the
-	// placement-invariant carrier for isolation vars (CHARLY_REPO_OVERRIDE /
-	// CHARLY_DEPLOY_CONFIG / CHARLY_PREEMPT_LEASE) the caller would otherwise have
-	// to os.Setenv into its OWN process — which only works when caller and child
-	// share a process (compiled-in). Passing them here makes the child receive them
-	// identically whether the caller is compiled-in or runtime-loaded.
+	// The caller's own environment entries go over the inherited ones.
 	cmd.Env = mergedChildEnv(req.Env)
 	var stdoutOnly bytes.Buffer
 	var combined *combinedLineCapture
@@ -262,8 +250,6 @@ func cliExitResult(err error, bestEffort bool) (int, string) {
 	return -1, err.Error()
 }
 
-// Register the cli host-builder on the F10 HostBuild seam at package-var init (before any init(),
-// like the substrate/preresolver registries + the overlay/image builders).
 var _ = func() bool {
 	registerHostBuilder(cliBuilderKind, typedHostBuilder(cliBuilderKind, hostBuildCli))
 	return true

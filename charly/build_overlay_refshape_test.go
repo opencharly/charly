@@ -42,16 +42,7 @@ func TestIsQualifiedRef(t *testing.T) {
 	}
 }
 
-// TestOverlayBaseRefFromResolution drives the DECISION hostBuildOverlay makes for an untagged
-// overlay build, which is the branch charly#867 changed. It is the behavioural half that
-// TestIsQualifiedRef cannot provide: every case here reaches the elector the overlay build
-// actually calls, so a regression in the three-arm choice fails this test rather than only a
-// predicate test.
-//
-// The case that matters most is `bare name, nil error, no ref`. Returning that pair unchanged
-// yields an EMPTY OverlayBuildReply with a NIL error — which reads downstream as a successful
-// build of nothing. That is the defect the validator found on PR #1099, and this case fails
-// without the synthesized refusal.
+// TestOverlayBaseRefFromResolution: a bare name that the resolver refused is an error, never an empty reference.
 func TestOverlayBaseRefFromResolution(t *testing.T) {
 	refusal := fmt.Errorf("%w: %s", spec.ErrImageNotLocal, "desk-schema")
 

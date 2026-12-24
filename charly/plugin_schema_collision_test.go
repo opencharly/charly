@@ -5,22 +5,8 @@ import (
 	"testing"
 )
 
-// plugin_schema_collision_test.go — the acceptance tests for charly#770: a plugin-vs-plugin CUE
-// def-name collision must make the LOAD GATE fail loudly naming BOTH plugins and the def, instead
-// of CUE silently unifying the two shapes into one.
-//
-// WHY THIS FILE EXISTS (MEASURED, RDD spikes in plan/progress/loader-paths.md): CUE unifies
-// same-name fields across sources in one package, so before the gate, two plugins declaring #X
-// registered with NO error (spike 1) — and then BOTH rejected their own authored input, because the
-// merged #X required the other plugin's field too. The gate is keyed on DECLARATION IDENTITY, never
-// on a value comparison: spike 5 MEASURED that unifying plugin-matching's own
-// `(#MatchingMatcher | [...#MatchingMatcher])` with ITSELF yields a value that is not `Equals` to
-// the original and is strictly LOOSER, so "is this merge a no-op?" is not a decidable question.
-//
-// The real-corpus arm is TestMain: it runs loadBuiltinPluginUnits() (all 63 builtin plugin schemas)
-// and os.Exit(1)s on any gate error — so every `go test` run on this package proves the gate accepts
-// the shipped corpus, including the documented self-contained wire twin
-// (spec/schema/tunnel.cue ↔ plugin-tunnel/schema/tunnel.cue: #TunnelConfig / #TunnelPort).
+// plugin_schema_collision_test.go — two plugins that declare one CUE definition name with different shapes make
+// the gate fail, and the error names both plugins and the definition. CUE alone would unify the two shapes.
 
 // TestPluginSchemaDefNameCollisionErrors is charly#770's core assertion: two plugins declaring one
 // def name is a hard error naming both plugins and the def, the rejected plugin leaves NO state

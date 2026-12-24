@@ -6,14 +6,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// kitVerbAdapter wraps a COMPILED-IN host-coupled verb candy's checkstep.CheckVerbProvider
-// as a package-main CheckVerbProvider, so runOne dispatches it through the SAME
-// providerRegistry path as an typed builtin verb. It passes the live check context
-// (hostCheckContext over the *hostVerbResolver) as a spec.CheckContext and converts the
-// returned kit.Result back to a CheckResult (stamping Op + Verb). It embeds
-// builtinVerbBase for Class()=ClassVerb + the in-proc-only Invoke stub — a kit verb is
-// in-process only (RunVerb needs the live host context, which cannot cross a process
-// boundary).
+// kitVerbAdapter wraps a checkstep.CheckVerbProvider as a CheckVerbProvider of this package, and turns its
+// result into a CheckResult.
 type kitVerbAdapter struct {
 	builtinVerbBase
 	kv spec.CheckVerbProvider

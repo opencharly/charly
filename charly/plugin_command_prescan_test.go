@@ -5,12 +5,8 @@ import (
 	"testing"
 )
 
-// TestCommandPrescan_RegisterAndCollect proves the prescan→grammar path: a declared external
-// command word (registerDeclaredExternalCommand, as the byte-gated prescanPluginManifest does)
-// surfaces in declaredExternalCommandIdentities AND collectExternalCommandPlugins builds a
-// grammar holder + a dispatch entry for it — so `charly <word>` parses before the binary is
-// resolved (the resolve + syscall.Exec are deferred to dispatch). A capability that names a
-// parent has no core command to nest under, so it gets neither a holder nor a dispatch entry.
+// TestCommandPrescan_RegisterAndCollect: a declared external command word gets a grammar holder and a dispatch
+// entry, so `charly <word>` parses before its program is found. One that names a parent gets neither.
 func TestCommandPrescan_RegisterAndCollect(t *testing.T) {
 	declaredDeployMu.Lock()
 	saved := maps.Clone(declaredExternalCommand)

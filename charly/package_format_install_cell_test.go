@@ -7,16 +7,8 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// TestEveryPackageFormatWithContainerInstallAlsoDeclaresHost is the control for the host-venue axis of a
-// distro format's `phase.install`: a format that installs in a container must also install on a host.
-// A format with a `container:` cell and no `host:` cell installs NOTHING on a `target: local` venue —
-// silently — while `deploy del` still records a package-remove op. The assertion is structural (over
-// every format in the committed manifest), so a stray `host:` elsewhere in the file cannot satisfy it.
-//
-// HERMETIC, on purpose: it reads the COMMITTED manifest — the one that ships — but parses it directly
-// instead of through LoadBuildConfigForBox, because that loader resolves every @github ref and reaches for
-// the network. A control that hangs CI cannot report anything, which is a worse failure than the one it
-// catches (R3: no test reaches for infrastructure; R8: a boundary runs live or skips visibly, never hangs).
+// TestEveryPackageFormatWithContainerInstallAlsoDeclaresHost: a package format that installs in a container also
+// installs on a host. It parses the committed file itself and needs no network.
 func TestEveryPackageFormatWithContainerInstallAlsoDeclaresHost(t *testing.T) {
 	path := "charly.yml" // the committed manifest sits beside this test (cwd is <repo>/charly/)
 	raw, err := os.ReadFile(path)

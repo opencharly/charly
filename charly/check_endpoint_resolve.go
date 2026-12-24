@@ -8,13 +8,8 @@ import (
 	specexec "github.com/opencharly/spec/exec"
 )
 
-// check_endpoint_resolve.go — the host-side CheckContext legs for an IN-PROC (compiled-in) check
-// verb: ResolveEndpoint resolves an in-venue TCP port to a host-reachable address through
-// spec/checkhost from the live venue's descriptor (the same checkhost.EndpointForVenue an
-// out-of-process verb calls plugin-side from its #CheckInput venue, D-VENUE-5, D-VERB-9), and the
-// cleanup list closes any ssh -L forward the verb opened when the Invoke returns. ResolveImageLabel
-// is retired (D-VENUE-5/D-VERB-8): a protocol verb reaches its provided endpoint by name through
-// #CheckInput.endpoint.
+// check_endpoint_resolve.go — a host address for a port inside a deployment (D-VENUE-5, D-VERB-9), and the end
+// of the forwards opened for it.
 
 // ResolveEndpoint resolves the current check target's venue-relative TCP port into a
 // host-reachable "host:port" from the live venue executor.

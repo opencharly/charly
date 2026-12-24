@@ -17,11 +17,7 @@ func FormatCLIError(err error) error {
 		return nil
 	}
 	if errors.Is(err, spec.ErrImageNotLocal) {
-		// ExtractMetadata (or any other wrapper — a compiled-in command plugin's generic
-		// dispatchInProcCommand "command %q: %w" wrap included, K3 reentry-class dissolution)
-		// renders as "...image not found in local storage: <ref>"; find the marker WHEREVER it
-		// lands in the message (not just as a whole-message prefix — that broke the moment a
-		// command-dispatch wrap started prefixing it) and pull out the ref from after it.
+		// An outer error may stand before the marker, so look for it anywhere and take the reference after it.
 		marker := spec.ErrImageNotLocal.Error() + ": "
 		msg := err.Error()
 		if idx := strings.LastIndex(msg, marker); idx >= 0 {

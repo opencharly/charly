@@ -1,31 +1,7 @@
 package main
 
-// link_defaults.go — the defaults chain of DESIGN §14.5, resolved by ONE function in core's linker
-// (D-DEF-3) before any plugin sees a node.
-//
-// The document steps of the chain are the local document's `default:` over the project document's
-// (D-CANDY-10: "the local document's `default:` overrides the project document's, so a repository
-// declares where it publishes and a machine may redirect it"). linkDocumentDefaults applies them to
-// the walk envelope (spec.LoadedProject): every document's `default:` is replaced by the effective
-// one, on the root project and on every mounted namespace. It runs in hostWalkProject, the walk
-// leg that BOTH core's own loads and every plugin's executor-driven load
-// (loaderkit.LoadUnifiedViaExecutor → HostBuild("loader-walk")) pass through, so a plugin reads
-// the resolved `cfg.Default` and keeps no precedence chain of its own. It runs on the ENVELOPE, not
-// on the materialized tree, because the materialized-tree cache keys on the envelope's content: a
-// changed local `default:` then re-keys the cache instead of being served the previous tree (the
-// same reason the embedded-defaults digest is stamped there).
-//
-// mergeDefaultStep is the generic merge D-DEF-3 names: it follows the value's shape — maps merge
-// per key, lists of named entries (every element a map with a `name`) merge per name, any other
-// value is replaced, and an explicit `null` clears what a less specific step supplied (D-DEF-5).
-// It names no kind, verb or capability word (D-CORE-2).
-//
-// expandEntryDefaults applies the entry default of a named-entry map (D-DEF-4) and, for a map the
-// schema marks with @covers, expands it over the declarations the map covers (D-DEF-6): a declared
-// name the map does not itself name becomes an entry carrying the default's fields alone. The
-// declared set comes from the composed stack (the `from:`/`image:` origin and the candies it
-// composes) and the marking comes from spec.FieldCovers, so the words stay in the schema
-// (D-CORE-2).
+// link_defaults.go — the merge steps of the defaults chain (D-DEF-3): one merge by the shape of a value, and
+// the entry default of a map (D-DEF-4, D-DEF-6). Only their tests call them.
 
 // defaultKey is the directive every document step of the chain is written under (D-DEF-1).
 const defaultKey = "default"

@@ -1,29 +1,6 @@
 package main
 
-// plugin_prescan.go — the EXTERNAL-deploy-substrate parse pre-scan.
-//
-// An external (out-of-tree) deploy provider's reserved word (e.g. `exampledeploy`)
-// is only registered in providerRegistry AFTER loadProjectPlugins builds + connects
-// the plugin — which happens only AFTER LoadConfig parses the project charly.yml.
-// But a `disposable: true` check bed (or any deploy) may use that word as its
-// SUBSTRATE discriminator (`check-foo: { exampledeploy: {…} }`), which the node-form
-// parser must recognize at LOAD time, before the provider connects. Chicken-and-egg.
-//
-// The fix (the lightweight declaration pre-scan): before the root entity nodes are
-// normalized (the walk's Boundary seam — loaderkit.Walk calls this at the root file AND
-// each namespace root, before that boundary's documents parse), cheaply read each
-// discovered candy's `plugin:` DECLARATION and register the DEPLOY words it declares
-// as recognized substrate discriminators. This needs only the WORD + its class — no
-// provider instance, no build, no connect (the real provider still connects later at
-// loadProjectPlugins and dispatches the actual Add). The parse hooks
-// (classifyDisc / isResourceDisc / validateCheckBeds) consult
-// recognizedDeploySubstrate, which is satisfied by EITHER a connected provider OR a
-// pre-scanned declaration.
-//
-// The scan is purely ADDITIVE and best-effort: it only widens the set of recognized
-// substrate words and never changes any existing classification, so a project with
-// no external deploy substrate is unaffected (the byte-gate skips every non-plugin
-// candy before any YAML parse).
+// plugin_prescan.go — the words that plugins declare, by class, known without starting a plugin.
 
 import (
 	"fmt"
@@ -66,13 +43,7 @@ var (
 	// Additive/best-effort: a project with no command plugins registers nothing, so the
 	// grammar is byte-for-byte unchanged. Shares declaredDeployMu (the one lock).
 	declaredExternalCommand = map[string]string{}
-	// declaredKind holds the external (out-of-tree) KIND words a project's candy plugin
-	// declarations name — learned by the SAME byte-gated prescan (F4). It lets the loader
-	// RECOGNIZE a `kind: <plugin-word>` discriminator at PARSE time (classifyDisc) before the
-	// serving plugin connects — the kind analogue of declaredDeploySubstrate. The serving
-	// plugin is connected by a depth-0 pre-pass (connectDeclaredKindPlugins) so
-	// the materialize dispatch (runPluginKind) can decode the body. Shares declaredDeployMu (the one
-	// lock); empty for a project with no external kind plugins.
+	// declaredKind holds the kind words that plugins declare. declaredDeployMu guards it.
 	declaredKind = map[string]bool{}
 	// declaredKindAttempted records each (kind word, boundary dir) pair the connect pass has
 	// already tried in this process, so a word that cannot connect from that dir is not retried at
@@ -87,10 +58,7 @@ var (
 // kindConnectAttempt is one (declared kind word, absolute boundary dir) the connect pass has tried.
 type kindConnectAttempt struct{ word, dir string }
 
-// recognizedStructuralKind reports whether `word` resolves to a CONNECTED provider that decodes a
-// STRUCTURAL entity (F5) — a plugin kind whose opLoad reply is a spec.Deploy member tree the host
-// folds into uf.Deploy. Precisely EXCLUDES FLAT plugin kinds and the tier-1 kinds (distro/builder/
-// init/target/agent/module/sidecar/package-group), which are registered providers but NOT structural.
+// recognizedStructuralKind reports whether a registered provider serves word as a kind with members.
 func recognizedStructuralKind(word string) bool {
 	prov, ok := providerRegistry.ResolveKind(word)
 	if !ok {
@@ -100,41 +68,23 @@ func recognizedStructuralKind(word string) bool {
 	return ok && sc.IsStructuralKind()
 }
 
-// isDeclaredExternalKind reports whether `word` is a pre-scan-DECLARED external plugin kind (an F4/F5
-// plugin candy's `kind:<word>` declaration) whose out-of-process provider may not be connected yet.
-// This set is external-only — a core kind is never declared via a plugin manifest.
+// isDeclaredExternalKind reports whether a plugin declares the kind word.
 func isDeclaredExternalKind(word string) bool {
 	declaredDeployMu.RLock()
 	defer declaredDeployMu.RUnlock()
 	return declaredKind[word]
 }
 
-// externalKindMayNestMembers reports whether a node whose discriminator is `word` may nest
-// sub-ENTITY (resource-member) children at PARSE time because `word` is an EXTERNAL STRUCTURAL plugin
-// kind (F5 authored-member input-threading). It admits ONLY a connected STRUCTURAL kind — a FLAT
-// plugin kind and every non-structural CORE kind (candy/distro/…) stay guarded (the loader parse's
-// resourceKindSet check covers the core DEPLOY kinds). During the depth-0 connect pre-pass a declared
-// external kind may not be connected yet (structural-ness unknown), so it is admitted THERE and the
-// definitive decision is deferred to runPluginKind once connected: a STRUCTURAL kind reconstructs the
-// authored members; a FLAT kind hard-errors on member children (never a silent drop). Mirrors
-// recognizedDeploySubstrate's "declared-before-connected" leniency.
+// externalKindMayNestMembers reports whether a node of the kind word may have members: a structural kind may,
+// and so may a declared kind whose provider is not registered.
 func externalKindMayNestMembers(word string) bool {
 	if recognizedStructuralKind(word) {
 		return true
 	}
-	// A DECLARED external kind may nest members whether or not its provider is connected
-	// yet — inside the connect pre-pass (provider not built), AND outside it when the
-	// provider FAILED to build/connect (a degraded environment: a fetched remote repo
-	// loaded in a minimal container with no Go toolchain). Both cases defer the
-	// member-nesting decision to the materialize dispatch, which decodes via the connected
-	// provider or gracefully warn-skips when it never connected. Gating this on
-	// inKindConnectPass would hard-error the member-nesting parse (node_parse.go) before
-	// the normalizer's graceful skip could run — the box.list.boxes-on-a-fetched-repo
-	// failure (a structural `examplestructkind` bed with a `local` member, plugin unbuilt).
 	return isDeclaredExternalKind(word)
 }
 
-// registerDeclaredKind records one declared external kind word (F4).
+// registerDeclaredKind records one kind word that a plugin declares.
 func registerDeclaredKind(word string) {
 	if word == "" {
 		return
@@ -155,10 +105,7 @@ func declaredKindConnectError(word string) error {
 	return declaredKindConnectErr[word]
 }
 
-// finalizeDeclaredKindConnections clears a retained cause only after the exact
-// declared word has registered. A later namespace boundary can legitimately
-// scan no matching plugin candy and make loadProjectPlugins return nil; that is
-// not a successful connection and must never erase the earlier causal error.
+// finalizeDeclaredKindConnections clears the kept error of each word that is registered now, and of no other.
 func finalizeDeclaredKindConnections(need map[string]struct{}) {
 	declaredDeployMu.Lock()
 	defer declaredDeployMu.Unlock()
@@ -203,10 +150,7 @@ func claimKindConnects(dir string, declared []string, connected func(string) boo
 	return need
 }
 
-// recognizedDeploySubstrate reports whether word names a deploy substrate the
-// loader may treat as an entity discriminator: EITHER a connected deploy provider
-// (built-in or already-loaded external) OR a pre-scanned declaration. The single
-// predicate the four parse hooks share (R3).
+// recognizedDeploySubstrate reports whether a deployment kind of this name is registered or declared.
 func recognizedDeploySubstrate(word string) bool {
 	if _, ok := providerRegistry.ResolveDeploy(word); ok {
 		return true
@@ -216,23 +160,7 @@ func recognizedDeploySubstrate(word string) bool {
 	return declaredDeploySubstrate[word]
 }
 
-// isExternalDeploySubstrate reports whether target names an EXTERNAL (out-of-process)
-// deploy substrate served over the E3b reverse channel. Two cases:
-//
-//   - A NON-kind word (e.g. exampledeploy, not in resourceKindSet) is external iff
-//     recognized — a connected provider OR a pre-scanned declaration.
-//   - A CUE-kind substrate word (pod/vm/kubernetes/local/kindcluster/kubevirt ∈ resourceKindSet) is
-//     external iff it has been MIGRATED to an external plugin (externalizedDeploySubstrates,
-//     F1) AND a plugin declaring it is recognized. A still-builtin substrate kind is NOT
-//     external — its in-proc DeployTargetProvider serves it. (The targetless deploy group
-//     is not in the set since the group-kind removal, Cutover C task 1.)
-//
-// A true result makes the bed runner treat the deploy like a kind:local deploy (no
-// image build, no config/start, deploy-del teardown). This classification is keyed on
-// the ROOT deploy node: a bed whose ROOT deploy node is a POD with NESTED target:local
-// children — its pod root is NOT externalized (returns false → normal image-build +
-// charly start), while each nested external child resolves to the external plugin
-// through its own per-child ResolveTarget dispatch, not this root classifier.
+// isExternalDeploySubstrate reports whether a plugin outside this binary serves the deployment kind.
 func isExternalDeploySubstrate(target string) bool {
 	if target == "" {
 		return false
@@ -243,12 +171,7 @@ func isExternalDeploySubstrate(target string) bool {
 	return recognizedDeploySubstrate(target)
 }
 
-// isDeclaredExternalVerb reports whether word was registered as an external verb a
-// plugin candy declares (registerExternalVerbsFromCandies, post-scan) — used by
-// opActsInBuildDeploy ONLY when the verb does NOT resolve in the registry (standalone
-// `charly box validate`, where external plugins are not connected). A CONNECTED verb
-// (builtin always, or an external connected via the build-time connect seam) is
-// classified by its provider type, not this map.
+// isDeclaredExternalVerb reports whether a plugin declares the verb word.
 func isDeclaredExternalVerb(word string) bool {
 	declaredDeployMu.RLock()
 	defer declaredDeployMu.RUnlock()
@@ -291,9 +214,7 @@ func declaredExternalCommandIdentities() map[string]string {
 	return out
 }
 
-// resolveImportedProject resolves one `import:` ref to the directory holding its manifest —
-// the local submodule checkout when the ref maps to one, else the fetched cache path. Var, not
-// func, so a test can substitute a local directory (mirroring resolveRemotePluginRepo).
+// resolveImportedProject returns the directory that holds the manifest of an `import:` ref. A test replaces it.
 var resolveImportedProject = func(name, ref, baseDir string) (string, error) {
 	// LOCAL FIRST, because the parse reads local first. An import whose repo is checked out as
 	// this project's box/<namespace> submodule is parsed FROM THAT CHECKOUT (the error path a
@@ -311,16 +232,6 @@ var resolveImportedProject = func(name, ref, baseDir string) (string, error) {
 	_, cachePath, err := coreCanonicalRef("@"+ref, baseDir)
 	return cachePath, err
 }
-
-// prescanRemotePluginManifests is the REMOTE-REF-AWARE leg of the parse-time prescan (the
-// candy de-submodule cutover, Phase 4): after the in-repo candy/ dirs are deleted, the plugin
-// manifests that declare external deploy/kind/command words live in the STANDALONE repos. The
-// project's root charly.yml require:/candy: lists pin them via @github.com/opencharly/... refs,
-// so this leg fetches each pinned repo (the same standalone fetch the runtime scan uses —
-// coreEnsureRepoDownloaded) and prescans the fetched candy/<name>/charly.yml
-// manifests, registering their declared words at parse time — restoring the pre-cutover
-// parse-time recognition that the in-repo discover walk provided. Best-effort: an unfetchable
-// ref or a non-plugin manifest is skipped, never fatal.
 
 // builtinOnlyInvocation reports whether the current invocation is a builtin command
 // that cannot need an external command/deploy word (version, help, settings, ssh).

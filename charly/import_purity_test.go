@@ -384,20 +384,6 @@ func TestZeroAliases_NoAliasFilesInCharlyCore(t *testing.T) {
 		len(found), strings.Join(found, "\n"))
 }
 
-// aliasFormTargetImportPaths are the imports this gate polices: github.com/opencharly/spec/spec
-// (the shared wire-TYPE vocabulary — Config/CalVer/RunMode/CredentialHealth/CheckEnv/…, the
-// surface an inline or a filename-evading form re-exports),
-// plus github.com/opencharly/spec/ops (the Op* TRANSPORT-PROTOCOL vocabulary) and
-// github.com/opencharly/spec/schema (the embedded CUE schema FS) — K5 W4 closes the W0-registered
-// IOU that carved those two out: `const OpRun = ops.OpRun` (provider.go, 258 call sites) and
-// `var schemaFS = sdkschema.FS` (cue_schema.go, 2 call sites) are the EXACT same re-export shape
-// TestNoAliasForms_ZeroPackageLevelReexports already catches for spec/spec, just spelled with
-// `const`/pointed at a sibling spec/* package — there was never a genuine wire-contract reason to
-// exempt them (both are plain intra-module renames, unlike the sdk Main/proto family, which
-// IS the real plugin-API wire contract and stays untouched by this gate). Both are now FULLY
-// repointed (0 remaining call sites, including the 4 files that needed a narrow, reviewed
-// team-lead fence exception to touch — see provider.go's comment). Narrowing by RESOLVED IMPORT
-// PATH (not the qualifier's local name) so a differently-aliased import can't dodge the gate.
 var aliasFormTargetImportPaths = []string{
 	"github.com/opencharly/spec/spec",
 	"github.com/opencharly/spec/ops",
@@ -414,7 +400,7 @@ var aliasFormTargetImportPaths = []string{
 // (`spec.F()`), a composite literal, or a closure, which are legitimate package-level bindings,
 // not re-export aliases. Grouped declarations (`const ( A = spec.X\n B = spec.Y )`) are walked
 // per-ValueSpec, so the RunModeLive/RunModeBox shape (grouped, not single-line) is caught too.
-// Test-file-local aliases (substrate_spec_aliases_test.go) stay allowed — they exist ONLY to let
+// Test-file-local aliases stay allowed — they exist ONLY to let
 // TestNoConcreteKindInKernel assert PRODUCTION code holds no concrete-kind type; a test fixture
 // binding is not a re-export residue.
 // aliasFormTargetQualifiers resolves astF's imports to the set of local qualifier names bound to

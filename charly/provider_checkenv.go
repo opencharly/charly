@@ -7,18 +7,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// spec.CheckEnv is the SERIALIZABLE subset of a *Runner that crosses the wire to an
-// out-of-process verb provider. A *Runner cannot be marshalled (it holds a live
-// DeployExecutor + closures), so a verb provider receives this snapshot as the
-// Operation.Env. It carries only what a marshallable verb needs; verbs that reach
-// host-side Runner internals (http/port-reachable/kill) stay in-process and are
-// never routed to an out-of-proc provider.
-//
-// CUE-sourced (K1-unblock W3 Unit B, spec/schema/checkresult.cue's #CheckEnv) — the SAME
-// generated shape sdk/checkverb.go's out-of-process decode, candy/plugin-check's
-// InvokeProvider-backed VerbResolver marshal, and this file's own InvokeProvider detached-
-// CheckContext construction (plugin_dispatch_reverse.go) all share — one CUE def + one
-// generated struct (R3/SDD). Every consumer reads spec.CheckEnv directly.
+// spec.CheckEnv is what a check verb is told about the deployment it checks.
 
 func runModeName(m spec.CheckRunMode) string {
 	switch m {
