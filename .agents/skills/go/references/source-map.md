@@ -24,7 +24,8 @@ plugin is documented in its own repository.
 | `plugin_start.go` | Starting it: a process with two sockets and nothing else of core's (D-PROTO-2), or the copy the binary carries (D-PROTO-3) |
 | `terminal_row.go` | The `run` row of a command: its terminal, its signals and its exit status |
 | `shared_result.go` | Work that several calls wait for: done once, and ended with the last of them |
-| `provider.go`, `provider_rows.go` | One call: its header, its deadline (D-PROTO-8), and the row of the method table it is |
+| `provider.go` | One key of a running plugin, and the methods the plugin lists for it (D-PROTO-5) |
+| `provider_rows.go` | One call of core to such a key: its header, its deadline (D-PROTO-8), and one case for each method core calls. `spec` defines the methods, in its `schema/method_table.cue` |
 
 ## The host service
 
@@ -32,11 +33,13 @@ plugin is documented in its own repository.
 |---|---|
 | `internal/hostsvc/` | The service every plugin reaches core through: it checks the envelope and hands each row on |
 | `plugin_host_service.go` | Core's answers to the rows, and the relay of an api's call to its owner (D-ROLE-3) |
-| `host_permit.go` | Whether the row permits it, by the permissions `spec` gives the row (D-ROLE-7) |
+| `host_permit.go` | Whether a request is permitted at all, by the permissions `spec` gives its row in `schema/method_table.cue` and `schema/store.cue` (D-ROLE-7). Whether a plugin of another owner may list the row in its candy is decided when the project loads, by `mayList` in `closure_words.go` |
 | `api_messages.go` | The messages of an api, held to the module of the plugin that owns it (D-API-1) |
 | `host_authorizer.go` | Who asks, and for which call of core (D-PROTO-12) |
 | `host_closure_row.go` | The `closure` row, and the walk over the declarations (D-PLUG-6) |
-| `host_secret_row.go` | The `secret` store of `get` (D-CAP-10, D-SEC-1) |
+| `host_secret_row.go` | The `secret` store of `get`: which secrets the caller may read, those its candy lists and those its plugin made (D-CAP-10, D-ROLE-7), and `driverOf`, the driver the local document selects for a subsystem, such as the secret driver (D-DRV-1) |
+| `host_secret_store.go` | The `secret` store of `put`, `delete` and `list`: which secrets the caller may store or delete, who may see their names, and the record of which plugin made each (D-ROLE-7, D-PROTO-20) |
+| `host_config_row.go` | The `config` store of `get`: the section of the local document that is the caller's own, with the defaults of its plugin's schema (D-STORE-2, D-SCH-10) |
 | `host_project.go` | The digest of the loaded project, which each call header names (D-LOAD-4) |
 
 ## Everything else

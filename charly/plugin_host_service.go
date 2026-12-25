@@ -72,6 +72,18 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnSecret: func(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error) {
 			return hostSecretRow(by(ctx), name, headerJSON)
 		},
+		OnPutSecret: func(ctx context.Context, name spec.Name, value spec.Base64, headerJSON []byte) (spec.Digest, error) {
+			return hostPutSecret(by(ctx), name, value, headerJSON)
+		},
+		OnListSecret: func(ctx context.Context, headerJSON []byte) ([]spec.Name, error) {
+			return hostListSecrets(by(ctx), headerJSON)
+		},
+		OnDeleteSecret: func(ctx context.Context, name spec.Name, headerJSON []byte) error {
+			return hostDeleteSecret(by(ctx), name, headerJSON)
+		},
+		OnConfig: func(ctx context.Context, headerJSON []byte) (spec.Opaque, error) {
+			return hostConfigRow(by(ctx), headerJSON)
+		},
 		Relay: func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 			return relayHostRow(by(ctx), row, key, payload, headerJSON)
 		},

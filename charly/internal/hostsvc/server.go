@@ -80,6 +80,14 @@ type Server struct {
 	ScopeFor func(ctx context.Context, row string, headerJSON []byte) *statestore.Scope
 	// OnSecret answers the `secret` store of `get` (D-SEC-1); a nil callback answers it `unavailable`.
 	OnSecret func(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error)
+	// OnPutSecret answers the `secret` store of `put` (D-ROLE-7); a nil callback answers it `unavailable`.
+	OnPutSecret func(ctx context.Context, name spec.Name, value spec.Base64, headerJSON []byte) (spec.Digest, error)
+	// OnListSecret and OnDeleteSecret answer the `secret` store of `list` and `delete` (D-PROTO-20); a nil callback
+	// answers it `unavailable`.
+	OnListSecret   func(ctx context.Context, headerJSON []byte) ([]spec.Name, error)
+	OnDeleteSecret func(ctx context.Context, name spec.Name, headerJSON []byte) error
+	// OnConfig gives the section of the local document that is the caller's own (D-STORE-2); a nil callback gives none.
+	OnConfig func(ctx context.Context, headerJSON []byte) (spec.Opaque, error)
 	// Relay answers a row a plugin sent for the key of another one (relay.go).
 	Relay Relay
 	// OnProject, OnClosure, OnLease, OnStep, OnReport and OnAudit answer the six host rows core owns
@@ -222,12 +230,20 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 		return nil, err
 	}
 	var key spec.StoreKeyWire
-	if json.Unmarshal(in.GetGet(), &key) == nil && key.Secret != "" {
+	if err := json.Unmarshal(in.GetGet(), &key); err != nil {
+		return nil, callerror.Errorf("invalid", "get: #StoreKey: %s", err)
+	}
+	if key.Secret != "" {
 		return s.getSecret(ctx, key.Secret, in.GetHeaderJson())
 	}
 	store, scope, err := s.state(ctx, "get", in.GetHeaderJson())
 	if err != nil {
 		return nil, err
+	}
+	if key.Config != nil && scope != nil && s.OnConfig != nil {
+		if scope.Config, err = s.OnConfig(ctx, in.GetHeaderJson()); err != nil {
+			return nil, callerror.Answer(err)
+		}
 	}
 	return store.ServeGet(scope, in)
 }
@@ -244,16 +260,87 @@ func (s *Server) getSecret(ctx context.Context, name spec.Name, headerJSON []byt
 	return &pb.GetOutput{Get: out}, err
 }
 
+func (s *Server) putSecret(ctx context.Context, name spec.Name, value spec.Base64, headerJSON []byte) (*pb.PutOutput, error) {
+	if s.OnPutSecret == nil {
+		return nil, callerror.Errorf("unavailable", "host serves no secret")
+	}
+	digest, err := s.OnPutSecret(ctx, name, value, headerJSON)
+	if err != nil {
+		return nil, callerror.Answer(err)
+	}
+	out, err := json.Marshal(spec.PutOutput{Digest: digest})
+	return &pb.PutOutput{Put: out}, err
+}
+
 // Put answers the `put` row: one store write, in the caller's scope.
 func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error) {
 	if err := checkRequest("put", in.GetHeaderJson(), in.GetPut()); err != nil {
 		return nil, err
+	}
+	var put spec.PutInputWire
+	if err := json.Unmarshal(in.GetPut(), &put); err != nil {
+		return nil, callerror.Errorf("invalid", "put: #PutInput: %s", err)
+	}
+	if name, named := put.Key.(string); named && put.Secret != "" {
+		return s.putSecret(ctx, spec.Name(name), put.Secret, in.GetHeaderJson())
 	}
 	store, scope, err := s.state(ctx, "put", in.GetHeaderJson())
 	if err != nil {
 		return nil, err
 	}
 	return store.ServePut(scope, in)
+}
+
+// List answers the `list` row (D-PROTO-20): the names of the entries of one store, in the caller's scope.
+func (s *Server) List(ctx context.Context, in *pb.ListInput) (*pb.ListOutput, error) {
+	if err := checkRequest("list", in.GetHeaderJson(), in.GetList()); err != nil {
+		return nil, err
+	}
+	var list spec.ListInput
+	if err := json.Unmarshal(in.GetList(), &list); err != nil {
+		return nil, callerror.Errorf("invalid", "list: #ListInput: %s", err)
+	}
+	if list.Store != "secret" {
+		store, scope, err := s.state(ctx, "list", in.GetHeaderJson())
+		if err != nil {
+			return nil, err
+		}
+		return store.ServeList(scope, in)
+	}
+	if s.OnListSecret == nil {
+		return nil, callerror.Errorf("unavailable", "host serves no secret")
+	}
+	names, err := s.OnListSecret(ctx, in.GetHeaderJson())
+	if err != nil {
+		return nil, callerror.Answer(err)
+	}
+	out, err := json.Marshal(spec.NameList{Name: names})
+	return &pb.ListOutput{List: out}, err
+}
+
+// Delete answers the `delete` row (D-PROTO-20): one entry of a store goes, in the caller's scope.
+func (s *Server) Delete(ctx context.Context, in *pb.DeleteInput) (*pb.DeleteOutput, error) {
+	if err := checkRequest("delete", in.GetHeaderJson(), in.GetDelete()); err != nil {
+		return nil, err
+	}
+	var entry spec.DeleteInputWire
+	if err := json.Unmarshal(in.GetDelete(), &entry); err != nil {
+		return nil, callerror.Errorf("invalid", "delete: #DeleteInput: %s", err)
+	}
+	if entry.Secret == "" {
+		store, scope, err := s.state(ctx, "delete", in.GetHeaderJson())
+		if err != nil {
+			return nil, err
+		}
+		return store.ServeDelete(scope, in)
+	}
+	if s.OnDeleteSecret == nil {
+		return nil, callerror.Errorf("unavailable", "host serves no secret")
+	}
+	if err := s.OnDeleteSecret(ctx, entry.Secret, in.GetHeaderJson()); err != nil {
+		return nil, callerror.Answer(err)
+	}
+	return &pb.DeleteOutput{Delete: []byte(`{}`)}, nil
 }
 
 // Commit answers the `commit` row: the transaction `put` cannot express, in the caller's scope.
