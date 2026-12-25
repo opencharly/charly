@@ -73,7 +73,7 @@ is a no-op; any generation exception requires RCA and a live schema spike. *Deta
 - What `charly` itself needs from the operating system belongs in the `packaging:` section of
   `packaging/charly.yml`. Repository maintenance is the `task:` nodes of
   `charly.yml`, run via `charly task <name>`. The binary of this tree has no `task`: run it with a released
-  `charly` that serves it.
+  `charly` that serves it; `charly --help` of a release lists what it serves.
 - A workflow that runs `go` on the fleet declares the fleet's `GOPROXY`. The fleet's egress
   cannot reach `proxy.golang.org`, so a host with a cold module cache fails the build with
   `403 Forbidden`; `ci.yml` declares `GOPROXY: https://goproxy.io,direct`,

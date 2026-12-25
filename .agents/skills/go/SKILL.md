@@ -55,7 +55,8 @@ Each worktree builds its own `bin/charly`, and nothing is installed on the host 
 `charly-dev` candy of the root `charly.yml` copies `bin/charly` into a guest.
 
 **What a build serves** is `version` and the commands of its built-in plugins; `bin/charly --help` lists them.
-`charly task`, and any other command a text names, runs with a released `charly` that serves it.
+`charly task`, and any other command a text names, runs with a released `charly` that serves it;
+`charly --help` of a release lists what it serves.
 
 #### Before every push
 

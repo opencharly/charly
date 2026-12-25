@@ -164,7 +164,7 @@ func TestLinkRefusesAnInstanceOfItself(t *testing.T) {
 		// p has the node that y names only while w has an answer.
 		{[]string{"w: " + pod("q.c.m"), "q: " + pod("p.n"), "p: " + pod("w", "n: "+pod("r")), "r: " + pod("web", "c: "+pod("f")),
 			"f: " + pod("web", "m: "+pod("web", "n: "+pod("web", "c: "+pod("web")), "only: "+pod("web"))), "y: " + pod("p.only"), "v: " + pod("q"), "u: " + pod("v")},
-			"no answer fits the `from:` of all these nodes (D-VAL-3): w (charly.yml:3), q (charly.yml:4), p (charly.yml:5)"},
+			"what the `from:` of these nodes names depends on itself (D-VAL-3): w (charly.yml:3), q (charly.yml:4), p (charly.yml:5)"},
 		{[]string{"s: " + pod("web", "n: {local: {description: d}}"), "q: " + pod("s", "n: "+pod("web")), "p: " + pod("q"), "p2: " + pod("p")},
 			"charly.yml:4: q.n is a pod, and takes from s.n (charly.yml:3), a local"},
 	} {
@@ -207,21 +207,74 @@ d: {pod: {description: d, from: c.x.y.y.x}}
 	}
 }
 
-// TestACircleIsNoOpenQuestion: a node that takes from one inside it is in a circle, and has an answer.
+// TestAllCirclesAreReported in any order of the document, and none that only an open question makes.
+func TestAllCirclesAreReported(t *testing.T) {
+	const lib = "base: {source: {url: 'https://example.com/x'}}\n"
+	const web = "web: {description: d, from: lib.base}\n"
+	a := "a: {pod: {description: d, from: a, x: {pod: {description: d, from: b}}}}\n"
+	b := "b: {pod: {description: d, from: b.x, x: {pod: {description: d, from: a}}}}\n"
+	for _, root := range []string{web + a + b, web + b + a} {
+		if _, _, err := linked(t, root, lib); err == nil || strings.Count(err.Error(), "the references form a circle: ") != 2 {
+			t.Errorf("not both circles: %v", err)
+		}
+	}
+	open := web + `
+w: {pod: {description: d, from: q.c.m}}
+q: {pod: {description: d, from: p.n}}
+p: {pod: {description: d, from: w, n: {pod: {description: d, from: r}}, x: {pod: {description: d, from: q.x}}, k: {pod: {description: d, from: b.y}}}}
+r: {pod: {description: d, from: web, c: {pod: {description: d, from: f}}}}
+f:
+  pod:
+    description: d
+    from: web
+    m: {pod: {description: d, from: web, n: {pod: {description: d, from: web, c: {pod: {description: d, from: web}}}}, x: {pod: {description: d, from: b.x.y}}}}
+a: {pod: {description: d, from: b}}
+b:
+  pod:
+    description: d
+    from: p
+    x: {pod: {description: d, from: b.x, y: {pod: {description: d, from: b.x}}}}
+    y: {pod: {description: d, from: web, x: {pod: {description: d, from: web}}, y: {pod: {description: d, from: web}}}}
+    k: {pod: {description: d, from: web}}
+`
+	if _, _, err := linked(t, open, lib); err == nil || !strings.Contains(err.Error(), "depends on itself") || strings.Contains(err.Error(), "circle: f.m.x ") {
+		t.Errorf("a false circle: %v", err)
+	}
+}
+
+// TestACircleMakesNoFalseKind: a node in an instance is still known by what it is made of.
+func TestACircleMakesNoFalseKind(t *testing.T) {
+	const root = `
+web: {description: d, from: lib.base}
+a: {pod: {description: d, from: web, c: {local: {description: d, cc: {description: d, from: lib.base}}}}}
+b: {pod: {description: d, from: a, c: {local: {description: d, cc: {description: e}}}}}
+r: {pod: {description: d, from: b.c.cc}}
+`
+	const lib = "base: {source: {url: 'https://example.com/x'}}\n"
+	if _, _, err := linked(t, root, lib); err != nil {
+		t.Errorf("%v", err)
+	}
+	if _, _, err := linked(t, root+"g: {pod: {description: d, from: g}}\n", lib); err == nil || strings.Contains(err.Error(), "is of the kind") {
+		t.Errorf("%v", err)
+	}
+}
+
+// TestACircleIsNoOpenQuestion: a node that takes from one inside it is reported as a circle, and not as a `from:`
+// without an answer.
 func TestACircleIsNoOpenQuestion(t *testing.T) {
 	const root = `
 web: {description: d, from: lib.base}
 a: {pod: {description: d, from: web, y: {pod: {description: d, from: a.y.y, y: {pod: {description: d, from: a}}, k: {pod: {description: d, from: web}}}}}}
 `
 	_, _, err := linked(t, root, "base: {source: {url: 'https://example.com/x'}}\n")
-	if err == nil || !strings.HasPrefix(err.Error(), "the references form a circle: a.y ") || strings.Contains(err.Error(), "no answer") {
+	if err == nil || !strings.HasPrefix(err.Error(), "the references form a circle: a.y ") || strings.Contains(err.Error(), "depends on itself") {
 		t.Errorf("%v", err)
 	}
 }
 
-// TestAnErrorHidesNoOther: a node in a circle has its other faults reported, and a circle stands beside nodes without
+// TestACircleHidesNoOtherFault: a node in a circle has its other faults reported, and a circle stands beside nodes without
 // an answer.
-func TestAnErrorHidesNoOther(t *testing.T) {
+func TestACircleHidesNoOtherFault(t *testing.T) {
 	const root = `
 web: {description: d, from: lib.base}
 w: {pod: {description: d, from: q.c.m}}
@@ -246,7 +299,7 @@ g: {pod: {description: d, from: h}}
 h: {pod: {description: d, from: g, step: [{check: c, command: x, on: {node: nowhere}}]}}
 `
 	_, _, err := linked(t, root, "base: {source: {url: 'https://example.com/x'}}\n")
-	for _, want := range []string{"no answer fits the `from:` of all these nodes (D-VAL-3): w ", "the references form a circle: g ", `h: "nowhere" names no node`} {
+	for _, want := range []string{"what the `from:` of these nodes names depends on itself (D-VAL-3): w ", "the references form a circle: g ", `h: "nowhere" names no node`} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%v\nwant %s", err, want)
 		}

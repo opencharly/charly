@@ -57,7 +57,11 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 	for _, candy := range slices.Backward(l.stacks[n]) {
 		add(field(candy.Body, "default"))
 	}
-	for _, step := range l.documentDefaults(n.Project) {
+	stands := n
+	for stands.Taken {
+		stands = stands.Parent
+	}
+	for _, step := range l.documentDefaults(stands.Project) {
 		add(step)
 	}
 	return steps

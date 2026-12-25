@@ -209,3 +209,18 @@ box: {pod: {description: d, from: b.c.tool}}
 		}
 	}
 }
+
+// TestATakenNodeStandsInTheProjectOfItsInstance: the document whose `default:` it takes is that one, and not the
+// document of its source.
+func TestATakenNodeStandsInTheProjectOfItsInstance(t *testing.T) {
+	const root = "default: {concurrency: 2}\nmine: {cluster: {description: d, from: lib.theirs}}\n"
+	const lib = "default: {concurrency: 3}\nbase: {source: {url: 'https://example.com/x'}}\nweb: {description: d, from: base}\n" +
+		"theirs: {cluster: {description: d, app: {pod: {description: d, from: web}}}}\n"
+	l, _, err := linked(t, root, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resolvedField(t, l, "mine.app", "concurrency"); got != "2" {
+		t.Errorf("concurrency of mine.app: %s, want 2", got)
+	}
+}

@@ -115,8 +115,8 @@ sudo pacman -Sy charly
 On arm64, replace `amd64` with `arm64` in the repository URLs. Each package comes in three
 variants — `charly` (the everyday set), `charly-full` (adds GPU udev rules and the preemption
 arbiter) and `charly-minimal` (doctor, clean, settings).
-[all install options →](https://opencharly.ai/start/install/) The packages hold the latest full
-release, and the commands on this page are those of that release. A binary built from this repository
+[all install options →](https://opencharly.ai/start/install/) The commands on this page
+are those of the packages. A binary built from this repository
 serves `version` and the commands of its built-in plugins; `charly --help` lists them.
 
 Check the install:
@@ -269,7 +269,7 @@ minimal-box:
             - '@github.com/opencharly/pod-sshd:v2026.272.0324'
 ```
 
-The core needs no special case for any of them, because **every word is a plugin**. The core loads plugins and routes
+The core needs no special case for any candy, because **every word is a plugin**. The core loads plugins and routes
 each word to whichever one claims it; there is no `pod` case in a switch statement anywhere in it.
 
 | Role | Examples |

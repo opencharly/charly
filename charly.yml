@@ -1357,7 +1357,7 @@ check-builder-vm:
         ram: 2G
         lifecycle: dev
         description: >-
-            Sole proof of the builder DEPLOY leg (runVenueBuilderStep → runVenueHomeArtifactBuilder) applying a built-in npm detection-builder candy to a venue, run INSIDE the disposable eval VM (off the user's workstation). Nests check-builder-local-app (composing check-builder-npm, a package.json declaring the tiny zero-dep is-number) under the vm node via kit.NestedExecutor: at deploy charly compiles the npm global prefix in the fedora.fedora-builder image HOST-SIDE (the host-engine builder leg over RunHostStep) and ships ~/.npm-global onto the GUEST venue; the nested member's marker check asserts ~/.npm-global/lib/node_modules/is-number in the GUEST home, never the user's. The builder image is pinned via the member's install_opts.builder_image (a kind:local template has no base-distro builder wiring).
+            Sole proof that a builder which charly picks by the files of a candy (npm, by its package.json) runs while a deployment is made. It runs INSIDE the disposable eval VM (off the user's workstation). Nests check-builder-local-app (composing check-builder-npm, a package.json declaring the tiny zero-dep is-number) under the vm node via kit.NestedExecutor: at deploy charly compiles the npm global prefix in the fedora.fedora-builder image HOST-SIDE (the host-engine builder leg over RunHostStep) and ships ~/.npm-global onto the GUEST venue; the nested member's marker check asserts ~/.npm-global/lib/node_modules/is-number in the GUEST home, never the user's. The builder image is pinned via the member's install_opts.builder_image (a kind:local template has no base-distro builder wiring).
         check-builder-member:
             local:
                 # NESTED under the vm node (tree position) → deploys INTO the eval VM guest via
@@ -2014,7 +2014,7 @@ check-builder-local-app:
         description: |-
             Minimal kind:local template for the check-builder-vm bed's nested member — composes the npm
             builder fixture candy check-builder-npm so the bed exercises the builder DEPLOY leg
-            (runVenueBuilderStep → runVenueHomeArtifactBuilder) inside the eval VM guest venue.
+            that runs while a deployment is made inside the eval VM guest venue.
         candy:
             - '@github.com/opencharly/layer-check-builder-npm:v2026.338.1045'
 check-feature-app:
@@ -2797,11 +2797,11 @@ ff:
 
 # =============================================================================
 # check-task-app + check-task — the witness for the `charly task`
-# surface (plugin-task: kind:task / subcommand:task / verb:task).
+# surface (plugin-task: the kind, the command and the verb `task`).
 #
 # A disposable kind:local deploy on host: local drives the FULL task path:
 #   - `subcommand:task` lists the declared task (it reads the host's
-#     loaded project and enumerates kind:task entities);
+#     loaded project and lists the `task:` nodes);
 #   - `verb:task` composes a declared task into the bed's own plan (a `task:` verb
 #     step).
 # Both run host-side; nothing is installed and no repo path is touched (the task
@@ -2896,13 +2896,13 @@ check-task:
         command:
           command: ${CHARLY_BIN} task list
           in_container: false
-      - check: the declared task runs through verb:task (kind:task load + the plan walk write the marker)
+      - check: the declared task runs through the verb `task` (its plan writes the marker)
         id: task-verb-runs
         task:
           task: check-task-smoke
         context:
           - runtime
-      - check: the declared PIN task's own plan walks end to end through verb:task (kind:task load + the git-submodules status walk)
+      - check: the declared PIN task's own plan walks end to end through the verb `task` (it reads the state of the git submodules)
         id: task-pins-verb-runs
         task:
           task: pins
@@ -3277,7 +3277,7 @@ check-kindcluster-workload:
             - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.347.1125'
         image: check-k8s-deploy-app
         description: >-
-            Bed for the deploy:kindcluster WORKLOAD leg + engine-aware image loading: a disposable kind cluster on podman with the locally-built check-k8s-deploy-app image loaded into the kind node (`kind load image-archive`, the podman path) and applied through the shared kubernetes generator (Kustomize). Proves the provider's workload preresolve (resolveWorkloadImage + materializeKustomize) and the engine-aware load + `kubectl apply -k` end to end; the kube: probes assert that the workload's Deployment object is there.
+            Bed for the deploy:kindcluster WORKLOAD leg + engine-aware image loading: a disposable kind cluster on podman with the locally-built check-k8s-deploy-app image loaded into the kind node (`kind load image-archive`, the podman path) and applied through the shared kubernetes generator (Kustomize). Proves that the workload's image is resolved and its manifests are written, and the engine-aware load + `kubectl apply -k` end to end; the kube: probes assert that the workload's Deployment object is there.
         plan:
             - check: the kindcluster-workload cluster exists on the podman engine
               id: kwl-cluster-exists
