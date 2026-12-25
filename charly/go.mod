@@ -16,7 +16,7 @@ require (
 	github.com/opencharly/plugin-secret v0.2026357.404
 	github.com/opencharly/plugin-skill v0.2026358.1520
 	github.com/opencharly/plugin-source v0.2026358.933
-	github.com/opencharly/sdk v0.2026359.2159
+	github.com/opencharly/sdk v0.2026359.2228
 	github.com/opencharly/spec v0.2026359.2058
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
