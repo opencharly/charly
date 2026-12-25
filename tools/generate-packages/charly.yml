@@ -5,9 +5,9 @@ generate-packages:
             plugin — the nFPM packaging engine that builds charly's own native packages
             (deb/rpm/archlinux) from the charly candy's `packaging:` section. The
             plugin itself lives in opencharly/plugin-generate-packages, and this candy holds
-            no code: it names the plugin and its command for this project. The distro-repo
-            workflows do NOT use it — they put a prebuilt plugin binary into
-            /usr/lib/charly/plugins/ and find it there without a project.
+            no code: it names the plugin and its command for this project. The workflows of
+            the package repositories do not use it: they run a released charly that has the
+            plugin beside it.
         plugin:
             providers:
                 - command:release-package

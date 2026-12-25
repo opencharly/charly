@@ -207,7 +207,8 @@ d: {pod: {description: d, from: c.x.y.y.x}}
 	}
 }
 
-// TestAllCirclesAreReported in any order of the document, and none that only an open question makes.
+// TestAllCirclesAreReported: every circle is reported, in whatever order the document writes the nodes. A node whose
+// `from:` has no answer is not reported as a circle.
 func TestAllCirclesAreReported(t *testing.T) {
 	const lib = "base: {source: {url: 'https://example.com/x'}}\n"
 	const web = "web: {description: d, from: lib.base}\n"
