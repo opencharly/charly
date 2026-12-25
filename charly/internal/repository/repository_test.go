@@ -8,6 +8,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/opencharly/sdk/storekit"
 )
 
 const repo = "example.org/o/plugin-x"
@@ -105,12 +108,12 @@ func (h host) want(r *Repositories, at, rev, content string) Files {
 func TestWhatTheStoreHasIsNotAskedForAgain(t *testing.T) {
 	h := newHost(t)
 	first := h.git(repo, "rev-parse", "HEAD")
-	h.git(repo, "tag", "v2026.1.1")
-	for _, at := range []string{"main", "v2026.1.1", first} {
+	h.git(repo, "tag", "v2026.001.0001")
+	for _, at := range []string{"main", "v2026.001.0001", first} {
 		h.want(h.run(false), at, first, "first")
 	}
 	h.gone()
-	for _, at := range []string{"main", "v2026.1.1", first} {
+	for _, at := range []string{"main", "v2026.001.0001", first} {
 		h.want(h.run(false), at, first, "first")
 	}
 	if err := os.RemoveAll(h.run(false).views); err != nil {
@@ -122,9 +125,9 @@ func TestWhatTheStoreHasIsNotAskedForAgain(t *testing.T) {
 func TestARefreshAsksAgain(t *testing.T) {
 	h := newHost(t)
 	first := h.git(repo, "rev-parse", "HEAD")
-	h.git(repo, "tag", "v2026.1.1")
+	h.git(repo, "tag", "v2026.001.0001")
 	h.want(h.run(false), "main", first, "first")
-	h.want(h.run(false), "v2026.1.1", first, "first")
+	h.want(h.run(false), "v2026.001.0001", first, "first")
 	second := h.commit(repo, "second")
 	h.want(h.run(false), "main", first, "first")
 
@@ -132,7 +135,7 @@ func TestARefreshAsksAgain(t *testing.T) {
 	if _, err := h.run(true).At(Reference{repo, "main"}); err == nil || !strings.Contains(err.Error(), repo+":main") {
 		t.Errorf("a host that does not answer a refresh: %v; want an error that names the repository", err)
 	}
-	h.want(h.run(true), "v2026.1.1", first, "first") // never asked for again
+	h.want(h.run(true), "v2026.001.0001", first, "first") // never asked for again
 	h.want(h.run(true), first, first, "first")
 	h.back()
 
@@ -148,25 +151,49 @@ func TestATagIsWhatTheDesignSays(t *testing.T) {
 	h := newHost(t)
 	first := h.git(repo, "rev-parse", "HEAD")
 	h.git(repo, "tag", "both")
-	h.git(repo, "tag", "--annotate", "--message", "m", "v2026.9.1")
+	h.git(repo, "tag", "--annotate", "--message", "m", "v2026.009.0001")
 	second := h.commit(repo, "second")
 	h.git(repo, "branch", "both")
-	h.git(repo, "tag", "v2026.10.1")
+	h.git(repo, "tag", "v2026.010.0001")
 	h.git(repo, "tag", "v1.0.0")
 	h.git(repo, "tag", "vault")
-	h.git(repo, "branch", "v2026.300.1")
+	h.git(repo, "branch", "v2026.300.0001")
 	r := h.run(false)
 	h.want(r, "both", first, "first")
-	h.want(r, "v2026.9.1", first, "first") // an annotated tag is the commit it names
+	h.want(r, "v2026.009.0001", first, "first") // an annotated tag is the commit it names
 	h.want(r, "latest", second, "second")
-	for _, at := range []string{"v2026.300.1", "none", "ma"} {
+	for _, at := range []string{"v2026.300.0001", "none", "ma"} {
 		if files, err := r.At(Reference{repo, at}); err == nil {
 			t.Errorf("%s is %+v, want an error", at, files)
 		}
 	}
-	h.git(repo, "tag", "--delete", "v2026.9.1", "v2026.10.1")
+	h.git(repo, "tag", "--delete", "v2026.009.0001", "v2026.010.0001")
 	if _, err := h.run(true).At(Reference{repo, "latest"}); err == nil {
 		t.Error("a repository without a release has a newest one")
+	}
+}
+
+// TestOnlyTheExactFormIsCalVer: a name that only resembles a CalVer tag is a tag or a branch like any other.
+func TestOnlyTheExactFormIsCalVer(t *testing.T) {
+	h := newHost(t)
+	first := h.git(repo, "rev-parse", "HEAD")
+	h.git(repo, "checkout", "--quiet", "-b", "v2026.45.830")
+	h.want(h.run(false), "v2026.45.830", first, "first")
+	second := h.commit(repo, "second")
+	h.want(h.run(true), "v2026.45.830", second, "second")
+}
+
+func TestTheEntryOfATagSaysWhenItWasAsked(t *testing.T) {
+	h := newHost(t)
+	r := h.run(false)
+	h.want(r, "main", h.git(repo, "rev-parse", "HEAD"), "first")
+	entry, ok, err := r.store.LookupEntry("tag " + repo + ":main")
+	if err != nil || !ok {
+		t.Fatalf("the entry of the tag: %t, %v", ok, err)
+	}
+	at, err := time.Parse(time.RFC3339, entry.Annotations[storekit.AnnotationCreated])
+	if err != nil || time.Since(at) > time.Hour {
+		t.Errorf("asked at %v, %v; want a moment ago", at, err)
 	}
 }
 

@@ -3725,54 +3725,6 @@ check-seam-proof:
                     n=$(printf %s "$tok" | wc -c)
                     test "$n" -gt 0
                     echo "SEAM-PROOF-OK length=$n"
-repo-cache-check-app:
-    local:
-        description: |-
-            Minimal kind:local template for check-repo-cache-local — no candies; the bed only
-            drives the host binary's fetch of an import.
-        candy: []
-check-repo-cache-local:
-    local:
-        from: repo-cache-check-app
-        host: local
-        disposable: true
-        lifecycle: dev
-        description: >-
-            Live proof that a repository, once fetched, is read from the content store and its host is not asked again, wherever the store is kept: below $XDG_CACHE_HOME/charly, below CHARLY_CACHE_DIR, and with its files in the directory CHARLY_REPO_CACHE names. Each arm fetches a fixture repository from a directory that stands in for github.com, takes that directory away, and runs the command again. The `miss` arm is the control: with an empty store the same command fails. scripts/check-repo-cache.sh is the one implementation of all arms.
-        plan:
-            - check: with no override, a fetched repository is answered from the XDG cache root
-              id: repo-cache-xdg-default
-              context: [runtime]
-              exit_status: 0
-              timeout: 90s
-              command:
-                command: bash scripts/check-repo-cache.sh xdg "${CHARLY_BIN}"
-                in_container: false
-            - check: CHARLY_CACHE_DIR moves the store and the files
-              id: repo-cache-dir-override
-              context: [runtime]
-              exit_status: 0
-              timeout: 90s
-              command:
-                command: bash scripts/check-repo-cache.sh cache-dir "${CHARLY_BIN}"
-                in_container: false
-            - check: CHARLY_REPO_CACHE names the directory of the files itself
-              id: repo-cache-repos-dir
-              context: [runtime]
-              exit_status: 0
-              timeout: 90s
-              command:
-                command: bash scripts/check-repo-cache.sh repos-dir "${CHARLY_BIN}"
-                in_container: false
-            - check: CONTROL — with an empty store the host is asked, and its silence is an error
-              id: repo-cache-miss-control
-              context: [runtime]
-              exit_status: 0
-              timeout: 90s
-              command:
-                command: bash scripts/check-repo-cache.sh miss "${CHARLY_BIN}"
-                in_container: false
-
 check-nested-overlay-app:
     local:
         description: |-

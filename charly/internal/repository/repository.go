@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/calver"
@@ -31,10 +32,16 @@ const (
 	hostsAtOnce = 8
 )
 
-var (
-	revForm    = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	calVerForm = regexp.MustCompile(`^v[0-9]{4}\.[0-9]{1,3}\.[0-9]{1,4}$`)
-)
+var revForm = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// isRelease says whether a tag has the CalVer form, which orders by its text.
+func isRelease(tag string) bool {
+	version, ok := strings.CutPrefix(tag, "v")
+	if ok {
+		_, ok = calver.ParseCalVer(version)
+	}
+	return ok
+}
 
 // Files is where the files of a repository stand, read-only, and the rev they are.
 type Files struct {
@@ -132,7 +139,7 @@ func (r *Repositories) resolve(ref Reference) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if ok && (!r.refresh || calVerForm.MatchString(ref.At)) {
+	if ok && (!r.refresh || isRelease(ref.At)) {
 		rev, err := r.store.ReadBlob(entry.Payload)
 		return string(rev), err
 	}
@@ -144,7 +151,10 @@ func (r *Repositories) resolve(ref Reference) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, err = r.store.PutEntry(storekit.Entry{Key: key, MediaType: mediaTypeRev, Payload: payload})
+	_, err = r.store.PutEntry(storekit.Entry{
+		Key: key, MediaType: mediaTypeRev, Payload: payload,
+		Annotations: map[string]string{storekit.AnnotationCreated: time.Now().UTC().Format(time.RFC3339)},
+	})
 	return rev, err
 }
 
@@ -154,7 +164,7 @@ func askHost(url, tag string) (string, error) {
 	switch {
 	case tag == newest:
 		names = []string{"refs/tags/v*"}
-	case calVerForm.MatchString(tag):
+	case isRelease(tag):
 		names = names[:1]
 	}
 	args := append(make([]string, 0, 2+2*len(names)), "ls-remote", url)
@@ -170,8 +180,8 @@ func askHost(url, tag string) (string, error) {
 	for line := range strings.Lines(out) {
 		commit, name, _ := strings.Cut(strings.TrimSpace(line), "\t")
 		commits[name] = commit
-		if t := strings.TrimPrefix(name, "refs/tags/"); calVerForm.MatchString(t) && (release == "" || calver.CompareCalVer(t, release) > 0) {
-			release = t
+		if t := strings.TrimPrefix(name, "refs/tags/"); isRelease(t) {
+			release = max(release, t)
 		}
 	}
 	if tag == newest {

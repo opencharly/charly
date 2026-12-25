@@ -390,7 +390,8 @@ _deploymentStepAlt: {
 	if _stepAlt.check != _|_ {check: {_stepAlt.check..., schema.#DeploymentPhase...}}
 }
 #DeploymentStep: or([for _, a in _deploymentStepAlt {a}])
-#LabelStep: or([for _, a in {if _stepAlt.check != _|_ {check: _stepAlt.check}, harness_check: _stepAlt.harness_check} {a}])
+_labelStepAlt: {for intent, a in _stepAlt if schema.#LabelStepAlt[intent] != _|_ {(intent): a}}
+#LabelStep: or([for _, a in _labelStepAlt {a}])
 
 _scopeDriver:   [DRIVERS]
 #DriverWord:     or(schema._driverWord) | or(_scopeDriver)
