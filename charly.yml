@@ -196,7 +196,7 @@ charly-dev:
             The in-development charly toolchain installed from LOCAL SOURCE — the on-PATH
             charly CLI baked from the repo-root `bin/charly` that `scripts/bootstrap-charly.sh`
             produces, plus the composed VM / encrypted-storage / console-relay stack. This
-            is the CHECK-BED variant of the `charly` candy: it exists so a disposable check
+            is the CHECK-BED variant of the candy `charly` of `layer-charly`: it exists so a disposable check
             bed always tests the code under development, and it is the ONLY candy that
             installs a local binary, with `copy: bin/charly`.
             General-use boxes compose `charly` (which installs the binary from the published
@@ -3575,7 +3575,7 @@ check-kind-host-vm:
 # charly-skill-shelf — the concept candy owning the charly CLI's own skills.
 #
 # WHY IT EXISTS: a `skill:` node's `owner:` must
-# name a CANDY. This repo's candies are the toolchain (`charly`, `charly-dev`) and fixtures, so a
+# name a CANDY. This repo's candies are the toolchain (`charly-dev`) and fixtures, so a
 # skill about the CLI's own surface has no natural candy owner; this shelf is that
 # owner, the same shape opencharly/sdk and opencharly/spec use (`*-skill-shelf`).
 #

@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"maps"
 	"os"
 	"os/exec"
@@ -11,6 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
+	"github.com/opencharly/spec/schemacompose"
 	"github.com/opencharly/spec/spec"
 	"go.yaml.in/yaml/v4"
 )
@@ -19,45 +20,81 @@ import (
 const rootCharlyYML = "../charly.yml"
 
 // TestThePackagingNodeIsWhatDesignAllows: the node `charly-packaging` stands alone in its document and holds its
-// description and its packaging, in the form of #Packaging (D-CANDY-11, D-VAL-23). The plain package exists, and
-// every plugin a variant names is one the binary has to carry, so none is shipped beside it (D-PLUG-11).
+// description and its packaging, as the contract's #Packaging has it (D-CANDY-11, D-VAL-23). Every format has what
+// core needs, the plain package exists, and no plugin is shipped beside the binary (D-PLUG-11).
 func TestThePackagingNodeIsWhatDesignAllows(t *testing.T) {
 	data, err := os.ReadFile("../packaging/charly.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var document map[string]map[string]any
+	var document map[string]any
 	if err := yaml.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	node := document["charly-packaging"]
-	if got := slices.Sorted(maps.Keys(document)); !slices.Equal(got, []string{"charly-packaging"}) {
-		t.Fatalf("the document holds %v", got)
-	}
-	if got := slices.Sorted(maps.Keys(node)); !slices.Equal(got, []string{"description", "packaging"}) {
-		t.Errorf("the node holds %v", got)
-	}
-	raw, err := json.Marshal(node["packaging"])
+	ctx := cuecontext.New()
+	contract, err := schemacompose.ServedText(ctx, `import "github.com/opencharly/spec/schema"
+
+#Document: close({"charly-packaging"!: close({description!: schema.#Text, packaging!: schema.#Packaging})})
+`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var packaging spec.Packaging
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&packaging); err != nil {
+	node := contract.LookupPath(cue.ParsePath("#Document")).Unify(ctx.Encode(document))
+	if err := node.Validate(cue.Concrete(true)); err != nil {
 		t.Fatal(err)
 	}
-	if got := slices.Sorted(slices.Values(packaging.Format)); !slices.Equal(got, []string{"deb", "pac", "rpm"}) {
+	var packaging spec.Packaging
+	if err := node.LookupPath(cue.ParsePath(`"charly-packaging".packaging`)).Decode(&packaging); err != nil {
+		t.Fatal(err)
+	}
+	formats := []string{"deb", "pac", "rpm"}
+	if got := slices.Sorted(slices.Values(packaging.Format)); !slices.Equal(got, formats) {
 		t.Errorf("the packages are built in %v", got)
 	}
-	if packaging.Variant[packaging.Name] == nil {
-		t.Errorf("no variant is the package %q", packaging.Name)
+	if got := slices.Sorted(maps.Keys(packaging.Depend)); !slices.Equal(got, formats) {
+		t.Errorf("what core needs is listed for %v", got)
 	}
-	for name, variant := range packaging.Variant {
-		if len(variant.Plugin) > 0 {
-			t.Errorf("variant %s ships %v beside the binary", name, variant.Plugin)
+	for format, names := range packaging.Depend {
+		if len(names) == 0 {
+			t.Errorf("format %s has nothing of what core needs", format)
 		}
 	}
+	if packaging.Name != "charly" || packaging.Variant["charly"] == nil {
+		t.Errorf("no variant is the plain package: the name is %q", packaging.Name)
+	}
+	for name, variant := range packaging.Variant {
+		if variant == nil || len(variant.Depend) == 0 || len(variant.Plugin) > 0 {
+			t.Errorf("variant %s is empty or ships plugins beside the binary: %+v", name, variant)
+		}
+	}
+}
+
+// TestCharlyDevInstallsTheBinaryOfThisTree: the candy the check deployments compose copies the binary that
+// scripts/bootstrap-charly.sh builds, so that they run the code of this tree.
+func TestCharlyDevInstallsTheBinaryOfThisTree(t *testing.T) {
+	data, err := os.ReadFile(rootCharlyYML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		CharlyDev struct {
+			Candy struct {
+				Plan []struct {
+					Copy string `yaml:"copy"`
+					To   string `yaml:"to"`
+				} `yaml:"plan"`
+			} `yaml:"candy"`
+		} `yaml:"charly-dev"`
+	}
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range document.CharlyDev.Candy.Plan {
+		if step.Copy == "bin/charly" && step.To == "/usr/bin/charly" {
+			return
+		}
+	}
+	t.Error("no step of charly-dev copies bin/charly to /usr/bin/charly")
 }
 
 // releaseWorkflow is the workflow that publishes a release.
