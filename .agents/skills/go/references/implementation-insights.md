@@ -26,11 +26,12 @@ says its rev, and an entry for each rev, which has its files. A branch such as `
 
 - **A plain run** reaches the network only for an entry the store does not have. A `main` that moved on its
   host stays unnoticed, and a repeated run works without a network.
-- **`--refresh`** asks for the rev of every tag again, and downloads only what moved. A CalVer tag never moves
+- **`--refresh`** asks again for the rev of every tag the run names, and downloads only what moved. A CalVer tag never moves
   (D-STORE-5), so it is not asked for again.
 - **A host that is asked and does not answer** is an error, with and without `--refresh`.
-- **Never write into the directory of a repository.** Its files are hard links into the store, so a write would
-  change the stored file, and they are read-only. When the directory is gone, charly makes it again from the store.
+- **Never write into the directory of a repository,** the one a document is read from and a plugin is built
+  from. Its files are hard links into the store, so a write would change the stored file, and they are read-only.
+  When the directory is gone, charly makes it again from the store.
 - **Code that needs several repositories** calls `repoSource.prepare` (`host_closure_row.go`) with all of them
   first, which gets them at the same time.
 
