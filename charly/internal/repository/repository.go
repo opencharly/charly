@@ -24,7 +24,6 @@ import (
 )
 
 const (
-	storeName      = "repository"
 	mediaTypeRev   = "application/vnd.opencharly.rev.v1"
 	mediaTypeFiles = "application/vnd.opencharly.repository.v1"
 	newest         = "latest"
@@ -65,7 +64,7 @@ type Repositories struct {
 
 // Open answers from the content store. With refresh, a tag that is no CalVer tag is asked for again.
 func Open(refresh bool) (*Repositories, error) {
-	store, err := storekit.OpenStore(storeName)
+	store, err := storekit.Open()
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +133,7 @@ func (r *Repositories) resolve(ref Reference) (string, error) {
 	if revForm.MatchString(ref.At) {
 		return ref.At, nil
 	}
-	key := "tag " + ref.Repo + ":" + ref.At
+	key := "repository/" + ref.Repo + ":" + ref.At
 	entry, ok, err := r.store.LookupEntry(key)
 	if err != nil {
 		return "", err
@@ -202,7 +201,7 @@ func askHost(url, tag string) (string, error) {
 
 // files is the stored tree of a rev.
 func (r *Repositories) files(repo, rev string) (string, error) {
-	key := "repository " + repo + "@" + rev
+	key := "repository/" + repo + "@" + rev
 	entry, ok, err := r.store.LookupEntry(key)
 	if err != nil {
 		return "", err

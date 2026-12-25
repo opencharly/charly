@@ -16,9 +16,6 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// loadStoreName names the store tree of the load results (D-STORE-3).
-const loadStoreName = "load"
-
 const mediaTypeLoad = "application/vnd.opencharly.load.v1+json"
 
 // loadVerdict is what the kinds said about a load none of them refuses.
@@ -74,9 +71,12 @@ func addFile(add func(...string), dir, name string) {
 	}
 }
 
+// verdictKey is the key of what the kinds said about a load.
+func verdictKey(digest spec.Digest) string { return "load/" + string(digest) }
+
 // recalled is the verdict the store holds for a load of this digest, nil when it holds none.
 func recalled(store *storekit.Store, digest spec.Digest) (*loadVerdict, error) {
-	entry, found, err := store.LookupEntry(string(digest))
+	entry, found, err := store.LookupEntry(verdictKey(digest))
 	if err != nil || !found {
 		return nil, err
 	}
@@ -101,6 +101,6 @@ func record(store *storekit.Store, digest spec.Digest, verdict loadVerdict) erro
 	if err != nil {
 		return err
 	}
-	_, err = store.PutEntry(storekit.Entry{Key: string(digest), MediaType: mediaTypeLoad, Payload: payload})
+	_, err = store.PutEntry(storekit.Entry{Key: verdictKey(digest), MediaType: mediaTypeLoad, Payload: payload})
 	return err
 }

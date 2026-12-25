@@ -39,12 +39,12 @@ func openHostStore() (*statestore.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return withContentStore(state, storekit.OpenStore), nil
+	content, err := storekit.Open()
+	return withContentStore(state, content, err), nil
 }
 
-// withContentStore attaches the content store. State and records are served also when it does not open.
-func withContentStore(state *statestore.Store, open func(string) (*storekit.Store, error)) *statestore.Store {
-	content, err := open(storekit.ImageStoreName)
+// withContentStore attaches the content store. State and records are served also when it did not open, with err.
+func withContentStore(state *statestore.Store, content *storekit.Store, err error) *statestore.Store {
 	if err != nil {
 		return state.WithContent(closedContentStore{fmt.Errorf("%w: %w", statestore.ErrContentUnavailable, err)})
 	}

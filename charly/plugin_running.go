@@ -92,7 +92,7 @@ func loadThis(ctx context.Context) (*loadedProject, error) {
 	recordProjectNodes(string(loaded.Digest), nodes)
 	recordDeploymentOwners(string(loaded.Digest), owners)
 	setActiveProjectDigest(string(loaded.Digest))
-	store, err := storekit.OpenStore(loadStoreName)
+	store, err := storekit.Open()
 	if err != nil {
 		return nil, err
 	}

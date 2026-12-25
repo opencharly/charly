@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -65,14 +64,7 @@ func TestStateIsServedWithoutAContentStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var asked []string
-	st := withContentStore(state, func(name string) (*storekit.Store, error) {
-		asked = append(asked, name)
-		return nil, errors.New("open /home/someone/cache: no space left")
-	})
-	if !slices.Equal(asked, []string{storekit.ImageStoreName}) {
-		t.Errorf("opened %v", asked)
-	}
+	st := withContentStore(state, nil, errors.New("open /home/someone/cache: no space left"))
 	key := spec.StateKey{Identity: "app", Name: "marker"}
 	if _, err := st.Put(key, spec.Opaque{"value": "kept"}); err != nil {
 		t.Fatal(err)
