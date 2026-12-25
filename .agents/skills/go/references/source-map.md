@@ -31,8 +31,10 @@ plugin is documented in its own repository.
 | File | Purpose |
 |---|---|
 | `internal/hostsvc/` | The service every plugin reaches core through: it checks the envelope and hands each row on |
-| `plugin_host_service.go` | Core's answers to the rows, and the relay of a request to the owner of its key (D-ROLE-3) |
-| `host_authorizer.go` | Which request a plugin may send (D-ROLE-7, D-PROTO-12) |
+| `plugin_host_service.go` | Core's answers to the rows, and the relay of an api's call to its owner (D-ROLE-3) |
+| `host_permit.go` | Whether the row permits it, by the permissions `spec` gives the row (D-ROLE-7) |
+| `api_messages.go` | The messages of an api, held to the module of the plugin that owns it (D-API-1) |
+| `host_authorizer.go` | Who asks, and for which call of core (D-PROTO-12) |
 | `host_closure_row.go` | The `closure` row, and the walk over the declarations (D-PLUG-6) |
 | `host_secret_row.go` | The `secret` store of `get` (D-CAP-10, D-SEC-1) |
 | `host_project.go` | The digest of the loaded project, which each call header names (D-LOAD-4) |
@@ -43,6 +45,7 @@ plugin is documented in its own repository.
 |---|---|
 | `readiness_config.go` | The bounds `spec/exec` takes for its waits, read once |
 | `internal/pluginsgen/` | The generator of the built-in plugins' files, run by `scripts/bootstrap-charly.sh` |
+| `internal/builtinwords/` | Compares the plugins the binary carries with those D-PLUG-11 names. `release-binary.yml` publishes a binary only when it finds no difference |
 
 ## The tests that hold the structure
 

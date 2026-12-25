@@ -12,6 +12,8 @@ package main
 import (
 	"maps"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -412,7 +414,7 @@ func TestCharlyDevCandyDeclared(t *testing.T) {
 const releaseWorkflow = "../.github/workflows/release-binary.yml"
 
 // TestTheReleaseIsTheBinaryAlone: a release publishes the binary of each architecture and the metadata its
-// packages are built from, and no plugin file, because the binary carries every built-in plugin (D-PLUG-11).
+// packages are built from, and no plugin file, because the binary carries its built-in plugins (D-CORE-4).
 // scripts/check-release.sh has run the binary alone before the upload, and the release is a pre-release.
 func TestTheReleaseIsTheBinaryAlone(t *testing.T) {
 	data, err := os.ReadFile(releaseWorkflow)
@@ -561,6 +563,74 @@ func TestReleaseWorkflowHasOneReleaseTrigger(t *testing.T) {
 	got := slices.Sorted(maps.Keys(wf.On))
 	if want := []string{"workflow_dispatch", "workflow_run"}; !slices.Equal(got, want) {
 		t.Errorf("release-binary.yml triggers on %v, want %v: one release trigger, the tag-on-merge completion", got, want)
+	}
+}
+
+// TestOnlyACompleteReleaseIsPublished (D-PLUG-11): one step of the workflow publishes, and only after the step before it
+// found no difference between the plugins of the binary and those DESIGN names. That step runs here as it is written,
+// with a `go` that answers as the comparison would.
+func TestOnlyACompleteReleaseIsPublished(t *testing.T) {
+	data, err := os.ReadFile(releaseWorkflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				If   string `yaml:"if"`
+				Uses string `yaml:"uses"`
+				Run  string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatal(err)
+	}
+	comparison, published := "", 0
+	for _, job := range wf.Jobs {
+		for _, step := range job.Steps {
+			if strings.Contains(step.Run, "COMPLETE=") {
+				if comparison != "" || published > 0 {
+					t.Error("the comparison is not the one step before the release that decides")
+				}
+				comparison = step.Run
+			}
+			if strings.Contains(step.Uses, "release") || strings.Contains(step.Run, "gh release create") || strings.Contains(step.Run, "gh release upload") {
+				published++
+				if step.If != "env.RELEASE_TAG != '' && env.COMPLETE == 'true'" {
+					t.Errorf("a release is published if %q", step.If)
+				}
+			}
+		}
+	}
+	if published != 1 || comparison == "" {
+		t.Fatalf("%d steps publish a release, want 1, after the comparison %q", published, comparison)
+	}
+	for name, c := range map[string]struct {
+		answers, decides string
+		ends             bool
+	}{
+		"no difference":          {"exit 0", "COMPLETE=true\n", false},
+		"a word is missing":      {"echo missing kind:pod", "", false},
+		"it cannot be told":      {"exit 1", "", true},
+		"it runs the comparison": {`case "$*" in *./internal/builtinwords*) exit 1;; esac`, "", true},
+	} {
+		dir := t.TempDir()
+		decided := filepath.Join(dir, "decided")
+		for file, text := range map[string]string{"bin/go": "#!/bin/sh\n" + c.answers + "\n", "charly/go.mod": "", "decided": ""} {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, file)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run := exec.Command("bash", "-e", "-c", comparison)
+		run.Dir, run.Env = dir, append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"), "GITHUB_ENV="+decided)
+		out, err := run.CombinedOutput()
+		if got, _ := os.ReadFile(decided); string(got) != c.decides || (err != nil) != c.ends {
+			t.Errorf("%s: it decided %q, %v: %s", name, got, err, out)
+		}
 	}
 }
 

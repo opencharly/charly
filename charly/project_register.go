@@ -154,7 +154,7 @@ func ownPlugins(p *project) ([]servingPlugin, error) {
 			if err != nil {
 				return nil, err
 			}
-			doc := pluginRepoDoc{Module: module, Keys: keys, APIs: apisOf(nodes[name]), Secrets: secretsOf(nodes[name])}
+			doc := pluginRepoDoc{Module: module, Keys: keys, APIs: listedUnder(nodes[name], "api"), Rows: listedUnder(nodes[name], "host"), Secrets: secretsOf(nodes[name])}
 			own = append(own, ownPlugin(filepath.Join(p.Dir, path.Dir(f.Name)), name, tree).stating(repo, doc))
 		}
 	}

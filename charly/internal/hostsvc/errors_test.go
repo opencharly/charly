@@ -63,8 +63,8 @@ func TestACallFailsWithItsError(t *testing.T) {
 			Relay:   func(context.Context, string, string, []byte, []byte) ([]byte, error) { return nil, c.fail },
 		}
 		for at, client := range map[string]pb.CharlyClient{"wire": overWire(t, s), "process": NewInProcClient(s)} {
-			_, own := client.Audit(t.Context(), &pb.AuditInput{Audit: []byte(anEvent)})
-			_, relayed := client.Resolve(t.Context(), &pb.ResolveInput{HeaderJson: []byte(`{"key":"kind:pod"}`)})
+			_, own := client.Audit(t.Context(), &pb.AuditInput{Audit: []byte(anEvent), HeaderJson: []byte(aHeader)})
+			_, relayed := client.Resolve(t.Context(), &pb.ResolveInput{HeaderJson: []byte(aHeader)})
 			for row, err := range map[string]error{"audit": own, "resolve": relayed} {
 				var got *callerror.Error
 				if status.Code(err) != c.code || !errors.As(callerror.Received(err, nil), &got) || !reflect.DeepEqual(got.Said, c.want) {

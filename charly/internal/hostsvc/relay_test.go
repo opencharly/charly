@@ -2,7 +2,6 @@ package hostsvc
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	pb "github.com/opencharly/spec/proto"
@@ -15,12 +14,12 @@ func TestRelayForwardsTheRowAndKey(t *testing.T) {
 		gotRow, gotKey, gotPayload = row, key, payload
 		return []byte(`{"value":{"ok":true}}`), nil
 	}}
-	hdr, _ := json.Marshal(map[string]string{"call_id": "c1", "key": "kind:init"})
+	hdr := []byte(aHeader)
 	out, err := s.Resolve(context.Background(), &pb.ResolveInput{Resolve: []byte(`{"identity":"kind:init","body":{}}`), HeaderJson: hdr})
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if gotRow != "resolve" || gotKey != "kind:init" || string(gotPayload) != `{"identity":"kind:init","body":{}}` {
+	if gotRow != "resolve" || gotKey != "kind:pod" || string(gotPayload) != `{"identity":"kind:init","body":{}}` {
 		t.Errorf("relay got row=%q key=%q payload=%q", gotRow, gotKey, gotPayload)
 	}
 	if string(out.GetResolve()) != `{"value":{"ok":true}}` {
@@ -40,7 +39,7 @@ func TestRelayRefusesMissingHeaderKey(t *testing.T) {
 
 func TestRelayAbsentIsAnError(t *testing.T) {
 	s := &Server{}
-	hdr, _ := json.Marshal(map[string]string{"key": "kind:init"})
+	hdr := []byte(aHeader)
 	if _, err := s.Resolve(context.Background(), &pb.ResolveInput{Resolve: []byte(`{}`), HeaderJson: hdr}); err == nil {
 		t.Fatal("a host with no relay answered a resolve request")
 	}

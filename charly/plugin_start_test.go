@@ -83,6 +83,7 @@ func (p *probePlugin) Resolve(ctx context.Context, in *pb.ResolveInput) (*pb.Res
 		}
 	}
 	host := "reached"
+	ctx = sdk.ContextWithCallHeader(ctx, in.GetHeaderJson())
 	executor, err := sdk.ExecutorForInvoke(ctx, "web")
 	if err == nil {
 		_, err = executor.Get(ctx, spec.StoreKeyWire{State: &spec.StateKey{Identity: "web", Name: "binding"}})

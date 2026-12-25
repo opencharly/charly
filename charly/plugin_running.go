@@ -164,6 +164,21 @@ func (r *runningPlugins) Close() {
 
 // startPlugin starts the plugin p, or takes the copy the binary carries.
 func startPlugin(ctx context.Context, p servingPlugin) (*pluginInstance, error) {
+	instance, err := startInstance(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	instance.api = apiMessagesOf(p, func(caller string, api spec.Key) (servingPlugin, error) {
+		project, err := thisProject()
+		if err != nil {
+			return servingPlugin{}, err
+		}
+		return project.serves(caller, api)
+	})
+	return instance, nil
+}
+
+func startInstance(ctx context.Context, p servingPlugin) (*pluginInstance, error) {
 	recordHostCaller(p)
 	if p.Dir == "" {
 		for _, b := range builtinPlugins {

@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
+	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
@@ -83,13 +85,14 @@ func TestCallIDsAreUnique(t *testing.T) {
 	}
 }
 
-// TestACallWithoutAProjectGrantsNothing — the digest of no document is on the wire, and core's own
-// record of the call still names no project, so a host row that needs one is refused.
-func TestACallWithoutAProjectGrantsNothing(t *testing.T) {
-	knowCaller(t, servingPlugin{Key: "plugin-web", Provide: []spec.Key{"kind:web"}})
+// TestAnAPINeedsNoProject (D-PLUG-5, D-ROLE-7): the candy of the caller lists it, and that is all it needs.
+func TestAnAPINeedsNoProject(t *testing.T) {
 	setActiveProjectDigest("")
-	if err := sendResolve(t, context.Background()).answer; err == nil || !strings.Contains(err.Error(), "carries no project") {
-		t.Fatalf("authorizeHostRow = %v, want it refused for want of a project", err)
+	for listed, code := range map[spec.Word]codes.Code{"build": codes.OK, "sign": codes.PermissionDenied} {
+		knowCaller(t, servingPlugin{Key: "plugin-web", Provide: []spec.Key{"kind:web"}, APIs: []spec.Word{listed}})
+		if err := sendResolve(t, t.Context()).answer; status.Code(callerror.Answer(err)) != code {
+			t.Errorf("a call of the api build by a plugin that lists %s: %v, want %s", listed, err, code)
+		}
 	}
 }
 

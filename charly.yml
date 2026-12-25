@@ -2048,13 +2048,8 @@ check-agent-local:
 # =================================================================
 check-commands-app:
     local:
-        description: Composes the plugins of the commands that check-commands-local runs and the binary does not carry.
-        candy:
-            - '@github.com/opencharly/plugin-clean/candy/plugin-clean:v2026.348.1117'
-            - '@github.com/opencharly/plugin-settings/candy/plugin-settings:v2026.341.1609'
-            - '@github.com/opencharly/plugin-authoring/candy/plugin-authoring:v2026.341.1558'
-            - '@github.com/opencharly/plugin-status/candy/plugin-status:v2026.347.1125'
-            - '@github.com/opencharly/plugin-substrate/candy/plugin-substrate:v2026.350.0625'
+        description: The empty template of check-commands-local. It brings no command.
+        candy: []
 check-commands-local:
     local:
         from: check-commands-app
@@ -2062,7 +2057,7 @@ check-commands-local:
         disposable: true
         lifecycle: dev
         description: >-
-            The binary of this tree cannot run this bed, because it has no `check`. It asks whether `settings`, `candy`, `clean`, `box`, `status` and `reap-orphans` work on the host. This tree's binary carries `box` and `candy`; the other four come from the plugins that check-commands-app composes. The steps that write do so in a scratch project.
+            The binary of this tree cannot run this bed, because it has no `check`. It asks whether `settings`, `candy`, `clean`, `box`, `status` and `reap-orphans` work on the host. This tree's binary carries `box` and `candy`, and none of the other four. The steps that write do so in a scratch project.
         plan:
             - check: command=charly settings list exits 0 and lists the resolved runtime-config keys (proving the settings command owns the get/set/list/reset/path grammar and its config)
               id: settings-list-runs

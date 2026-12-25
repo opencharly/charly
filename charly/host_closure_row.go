@@ -16,26 +16,21 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/refs"
 	"github.com/opencharly/spec/spec"
 	"go.yaml.in/yaml/v4"
 )
 
-// closureCallKey is the one key whose call may ask core for the plugin closure: the `box` command,
-// whose `validate` prints it (D-PLUG-6). Any other call is denied (D-PROTO-12).
-const closureCallKey = "subcommand:box"
-
 // hostClosureRow answers the host `closure` row: the plugin closure of the call's project as core
 // resolved it, one entry per plugin (#ClosureOutput, D-PLUG-6). The project is the one this process
 // loaded, never one the plugin names; a project that declares no plugin answers an empty list.
 func hostClosureRow(ctx context.Context, _ []byte, headerJSON []byte) ([]byte, error) {
-	rec, err := servedCall(ctx, "closure", headerJSON)
+	call, err := servedCall(ctx, "closure", headerJSON)
 	if err != nil {
 		return nil, err
 	}
-	if rec.Key != closureCallKey {
-		return nil, callerror.Errorf("denied", "closure: the call serves %s, not %s (D-PROTO-12)", rec.Key, closureCallKey)
+	if err := call.permit("closure", spec.MethodPermits["closure"], ""); err != nil {
+		return nil, err
 	}
 	project, err := projectOfCall("closure")
 	if err != nil {
@@ -269,6 +264,7 @@ type pluginRepoDoc struct {
 	Module  spec.Module
 	Keys    []spec.Key
 	APIs    []spec.Word                 // what its candy needs or uses under `api:` (D-CAP-5)
+	Rows    []spec.Word                 // and under `host:` (D-ROLE-7)
 	Secrets map[spec.Name]spec.HostPath // and under `secret:` (D-CAP-10)
 }
 
@@ -409,7 +405,8 @@ func (d *pluginRepoDoc) read(tree fs.FS, name, label string) ([]string, error) {
 				continue
 			}
 			d.Keys = append(d.Keys, provideOf(v)...)
-			d.APIs = append(d.APIs, apisOf(v)...)
+			d.APIs = append(d.APIs, listedUnder(v, "api")...)
+			d.Rows = append(d.Rows, listedUnder(v, "host")...)
 			for name, src := range secretsOf(v) {
 				if d.Secrets == nil {
 					d.Secrets = map[spec.Name]spec.HostPath{}
@@ -507,18 +504,18 @@ func namesOf(ns []spec.Name) []string {
 	return s
 }
 
-// apisOf are the apis a node needs or uses.
-func apisOf(n yaml.Node) []spec.Word {
-	var apis []spec.Word
+// listedUnder are the words a node needs or uses of a capability type.
+func listedUnder(n yaml.Node, capability string) []spec.Word {
+	var listed []spec.Word
 	m := manifestOf(n)
 	for _, written := range []map[string]yaml.Node{m.Need, m.Use} {
 		var words map[string]yaml.Node
-		if api, ok := written["api"]; !ok || api.Decode(&words) != nil {
+		if entry, ok := written[capability]; !ok || entry.Decode(&words) != nil {
 			continue
 		}
 		for _, word := range slices.Sorted(maps.Keys(words)) {
-			apis = append(apis, spec.Word(word))
+			listed = append(listed, spec.Word(word))
 		}
 	}
-	return apis
+	return listed
 }

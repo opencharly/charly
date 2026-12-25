@@ -26,6 +26,7 @@ const (
 	opCheck      = "check"
 	opTransition = "transition"
 	opRun        = "run"
+	opCall       = "call"
 )
 
 const (
@@ -60,6 +61,11 @@ func callHeader(key spec.Key, deadline time.Time) (spec.CallHeader, error) {
 // callProvider is a call core makes itself: of a method of a key, about the node identity where it is about one.
 // What the plugin asks of core for it is granted while the call lasts, and ends with it.
 func callProvider(ctx context.Context, prov provider, method string, identity spec.Ref, payload []byte) ([]byte, error) {
+	return callServing(ctx, nil, prov, method, identity, payload)
+}
+
+// callServing is callProvider for the call of an api, which has the permission of the call it serves (D-ROLE-7).
+func callServing(ctx context.Context, serves *hostCoreCall, prov provider, method string, identity spec.Ref, payload []byte) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -78,7 +84,7 @@ func callProvider(ctx context.Context, prov provider, method string, identity sp
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	recordCoreCall(string(header.CallID), hostCoreCall{
-		Key: string(prov.key), Project: currentProjectDigest(), Identity: string(identity), Context: ctx,
+		Key: string(prov.key), Method: method, Project: currentProjectDigest(), Identity: string(identity), Context: ctx, Serves: serves,
 	})
 	defer forgetCoreCall(string(header.CallID))
 	return callProviderRow(ctx, prov, method, payload, raw)
@@ -118,7 +124,7 @@ func invokeRowRaw(ctx context.Context, client pb.CharlyClient, row string, paylo
 		return invokeUnaryRow(func() (*pb.CheckOutput, error) {
 			return client.Check(ctx, &pb.CheckInput{Check: payload, HeaderJson: hdr})
 		}, (*pb.CheckOutput).GetErrorJson, (*pb.CheckOutput).GetCheck)
-	case "call":
+	case opCall:
 		return invokeUnaryRow(func() (*pb.CallOutput, error) { return client.Call(ctx, &pb.CallInput{Call: payload, HeaderJson: hdr}) }, (*pb.CallOutput).GetErrorJson, (*pb.CallOutput).GetCall)
 	case opTransition:
 		return invokeUnaryRow(func() (*pb.TransitionOutput, error) {

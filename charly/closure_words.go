@@ -37,12 +37,13 @@ type servingPlugin struct {
 	Provide []spec.Key
 	Words   []spec.Key
 	APIs    []spec.Word                 // it needs or uses
+	Rows    []spec.Word                 // of core it needs or uses
 	Secrets map[spec.Name]spec.HostPath // it needs or uses, with the host file its candy names
 }
 
 // stating is p with what the document of its repository repo states.
 func (p servingPlugin) stating(repo string, doc pluginRepoDoc) servingPlugin {
-	p.Module, p.Provide, p.Words, p.APIs, p.Secrets = doc.Module, doc.Keys, writtenKeys(repo, doc.Keys), doc.APIs, doc.Secrets
+	p.Module, p.Provide, p.Words, p.APIs, p.Rows, p.Secrets = doc.Module, doc.Keys, writtenKeys(repo, doc.Keys), doc.APIs, doc.Rows, doc.Secrets
 	return p
 }
 

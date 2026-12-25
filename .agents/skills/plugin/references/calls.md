@@ -12,10 +12,16 @@ a web address, it calls as any Go program does.
 | a record, content or a secret, to read or to keep | `get` and `put`, `host` rows |
 | the resolved project, or its plugins | `project` and `closure`, `host` rows |
 | something another plugin offers | that plugin's `api` key, which its own candy lists under `need:` or `use:` (D-CAP-5) |
-| a method of a node, such as building it | the key of the node's kind (D-ROLE-7) |
+| a method of a node, such as building it | the key of the node's kind, with the node and nothing core derives; a row that DESIGN permits only to a command is listed by its candy too, `need: {host: {build: {}}}` (D-ROLE-7). A core without a stage for the method answers `unavailable` |
 
 In the SDK these are the methods of `sdk.Executor`, which `sdk.ExecutorForInvoke` returns from the context of
-the call. Pass that context on: it says which call the request belongs to, and ends when the call ends.
+the call. Pass that context on: it says which call the request belongs to, and ends when the call ends. The methods
+`Resolve`, `Validate`, `Venue` and `Migrate` send fields that only core derives, so core answers them `invalid` for a
+node (D-ROLE-7).
+
+A message is held to its definition on both ways: the header of the call, the request of a row, and for an `api` the
+table in the module of the plugin that owns it. One that does not fit is answered `invalid` with the field, and nobody
+serves it (D-PROTO-6). An empty text in `exec`, for `run_as` or an argument, does not fit.
 
 A request DESIGN does not permit is answered `denied`. The permission is a line of the plugin's candy or a
 change to DESIGN, never another way to the same thing.

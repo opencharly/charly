@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/opencharly/sdk"
+	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
@@ -19,79 +20,101 @@ import (
 	"github.com/opencharly/charly/charly/internal/hostsvc"
 )
 
-// relayFakeClient answers the `resolve` row and records the header it received.
-type relayFakeClient struct {
+// apiOwner is the owner of an api. It keeps the header it got, and core's record of the call while it serves it.
+type apiOwner struct {
 	pb.CharlyClient
-	gotHeader []byte
-	deadline  time.Time
-	call      hostCoreCall // core's record of the call while it is served
+	header   spec.CallHeader
+	deadline time.Time
+	call     hostCoreCall
 }
 
-func (c *relayFakeClient) Resolve(ctx context.Context, in *pb.ResolveInput, _ ...grpc.CallOption) (*pb.ResolveOutput, error) {
-	c.gotHeader = in.GetHeaderJson()
-	c.deadline, _ = ctx.Deadline()
-	var header spec.CallHeader
-	if err := json.Unmarshal(c.gotHeader, &header); err != nil {
+func (o *apiOwner) Call(ctx context.Context, in *pb.CallInput, _ ...grpc.CallOption) (*pb.CallOutput, error) {
+	o.deadline, _ = ctx.Deadline()
+	if err := json.Unmarshal(in.GetHeaderJson(), &o.header); err != nil {
 		return nil, err
 	}
-	c.call, _ = hostCoreCallByID(string(header.CallID))
-	raw, _ := json.Marshal(map[string]any{"value": map[string]any{"ok": true}, "digest": "sha256:" + strings.Repeat("0", 64)})
-	return &pb.ResolveOutput{Resolve: raw}, nil
+	o.call, _ = hostCoreCallByID(string(o.header.CallID))
+	return &pb.CallOutput{Call: []byte(`{"reply":{"load":{}}}`)}, nil
 }
 
-// TestRelayHostRowAuthorizesAndForwards pins core's host relay end to end: the authorizer
-// runs on the caller's request, a permitted kind method of a node in the call's project is sent to
-// the key's owner as a call of its own, for which the owner may ask core in turn, and a denied request never reaches the owner.
-func TestRelayHostRowAuthorizesAndForwards(t *testing.T) {
-	fc := &relayFakeClient{}
-	web := inUse(t).named["web"]
-	running(t, web.Plugin.Key, fc, "kind:candy", "resolve")
-	payload, _ := json.Marshal(map[string]any{"identity": "web", "body": map[string]any{}, "reference": map[string]any{}})
-	header := []byte(`{"call_id":"c1","key":"kind:candy","project":"proj"}`)
-	ctx := withHostCaller(context.Background(), "plugin-record")
-	call, end := context.WithTimeout(t.Context(), time.Minute)
-	defer end()
-	recordCoreCall("c1", hostCoreCall{Key: "kind:candy", Project: "proj", Identity: "web", Context: call})
-	hostAuthMu.Lock()
-	hostCallerCaps["plugin-record"] = map[string]bool{"kind:candy": true}
-	hostAuthMu.Unlock()
-	t.Cleanup(func() {
-		hostAuthMu.Lock()
-		delete(hostCoreCalls, "c1")
-		delete(hostCallerCaps, "plugin-record")
-		hostAuthMu.Unlock()
-	})
-
-	if _, err := relayHostRow(ctx, "resolve", "kind:candy", payload, header); err == nil || !strings.Contains(err.Error(), "denied") {
-		t.Fatalf("denied request: err = %v, want denied", err)
-	}
-	if fc.gotHeader != nil {
-		t.Fatal("a denied request reached the owner")
-	}
-
-	recordProjectNodes("proj", map[string]bool{"web": true})
-	t.Cleanup(func() {
-		hostAuthMu.Lock()
-		delete(hostProjectNodes, "proj")
-		hostAuthMu.Unlock()
-	})
-
-	out, err := relayHostRow(ctx, "resolve", "kind:candy", payload, header)
+// TestTheCallOfAnAPIGoesToItsOwner as a call of its own (D-API-1, D-ROLE-3), when the caller lists the api.
+func TestTheCallOfAnAPIGoesToItsOwner(t *testing.T) {
+	const caller, serving = "github.com/opencharly/plugin-user@b0", "github.com/opencharly/plugin-build@b0"
+	build := builtinCommand("build")
+	build.Tree = oneDocument("build:\n  module: example.com/build\n  provide: {subcommand: {build: {}}, api: {image_load: {}}}\n")
+	project, err := builtinsAlone([]builtinPlugin{build, builtinCommand("user")})
 	if err != nil {
-		t.Fatalf("permitted relay: %v", err)
+		t.Fatal(err)
 	}
-	var got spec.ResolveOutput
-	if err := json.Unmarshal(out, &got); err != nil || got.Value["ok"] != true {
-		t.Fatalf("reply = %s err=%v, want the owner's value", out, err)
+	was := thisProject
+	thisProject = func() (*projectRegistry, error) { return project, nil }
+	t.Cleanup(func() { thisProject = was })
+	const key = spec.Key("api:image_load")
+	owner := &apiOwner{}
+	runs(t, serving, &pluginInstance{
+		client: owner, methods: map[spec.Key][]spec.Word{key: {opCall}},
+		api: apiMessagesOf(apiPlugin(serving, "build", `#ImageLoadApi: load: {request: {}, reply: {}}`, key), noProvider),
+	})
+	knowCaller(t, servingPlugin{Key: caller, Provide: []spec.Key{"subcommand:user"}, APIs: []spec.Word{"image_load"}})
+	served, end := context.WithTimeout(t.Context(), time.Minute)
+	defer end()
+	recordCoreCall("c1", hostCoreCall{Key: "subcommand:user", Method: opRun, Project: "proj", Context: served})
+	t.Cleanup(func() { forgetCoreCall("c1") })
+	ctx, header := withHostCaller(t.Context(), caller), []byte(`{"call_id":"c1","key":"api:image_load"}`)
+
+	out, err := relayHostRow(ctx, opCall, string(key), []byte(`{"request":{"load":{}}}`), header)
+	if err != nil || string(out) != `{"reply":{"load":{}}}` {
+		t.Fatalf("%s, %v", out, err)
 	}
-	if left := time.Until(fc.deadline); left <= 0 || left > time.Minute {
+	if left := time.Until(owner.deadline); left <= 0 || left > time.Minute {
 		t.Errorf("the owner has %s, want what is left of the call it is asked for", left)
 	}
-	if fc.call.Context.Err() == nil {
+	if owner.call.Context.Err() == nil {
 		t.Error("core's record of the call lasts longer than the call")
 	}
-	if fc.call.Key != "kind:candy" || fc.call.Identity != "web" || strings.Contains(string(fc.gotHeader), `"c1"`) {
-		t.Errorf("the owner serves %+v by the header %s, want a call of its own about web", fc.call, fc.gotHeader)
+	if owner.call.Key != string(key) || owner.header.CallID == "c1" || owner.call.Serves == nil || owner.call.Serves.Key != "subcommand:user" {
+		t.Errorf("the owner serves %+v by the header %+v, want a call of its own for that of the command", owner.call, owner.header)
+	}
+	if _, err := relayHostRow(ctx, opCall, "api:absent", []byte(`{"request":{"load":{}}}`), header); status.Code(callerror.Answer(err)) != codes.PermissionDenied {
+		t.Errorf("an api the caller does not list: %v", err)
+	}
+}
+
+// refusingOwner fails the test when a call reaches it.
+type refusingOwner struct {
+	pb.CharlyClient
+	t *testing.T
+}
+
+func (o refusingOwner) Resolve(context.Context, *pb.ResolveInput, ...grpc.CallOption) (*pb.ResolveOutput, error) {
+	o.t.Error("the request of a plugin reached the owner")
+	return nil, nil
+}
+
+// TestARequestAboutANodeNeverGoesOn (D-ROLE-7): it holds the node and nothing core derives, about a node of the kind
+// it names, and what the owner gets is not what the plugin wrote.
+func TestARequestAboutANodeNeverGoesOn(t *testing.T) {
+	web := inUse(t).named["web"]
+	running(t, web.Plugin.Key, refusingOwner{t: t}, "kind:candy", opResolve)
+	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:user"}}, "subcommand:user", "")
+	recordProjectNodes("permit", map[string]bool{"web": true})
+	t.Cleanup(func() { recordProjectNodes("permit", nil) })
+	for name, c := range map[string]struct {
+		row, key, request string
+		code              codes.Code
+		want              string
+	}{
+		"right":                           {opResolve, "kind:candy", `{"identity":"web"}`, codes.Unavailable, "no stage of core runs it"},
+		"with what core derives":          {opResolve, "kind:candy", `{"identity":"web","body":{}}`, codes.InvalidArgument, "callerRequest.resolve: body: field not allowed"},
+		"without a node":                  {opResolve, "kind:candy", `{}`, codes.InvalidArgument, "identity: field is required"},
+		"about no node":                   {opResolve, "kind:candy", `{"identity":"absent"}`, codes.PermissionDenied, "absent"},
+		"about a node of another kind":    {opResolve, "kind:pod", `{"identity":"web"}`, codes.PermissionDenied, "no node of the kind pod"},
+		"a row the command does not list": {opBuild, "kind:candy", `{"identity":"web","form":"image"}`, codes.PermissionDenied, "has no permission"},
+		"a row core alone calls":          {"bind", "kind:candy", `{"identity":"web"}`, codes.PermissionDenied, "core alone calls it"},
+	} {
+		if out, err := relayHostRow(ctx, c.row, c.key, []byte(c.request), header); status.Code(callerror.Answer(err)) != c.code || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %s, %v; want %s: %s", name, out, err, c.code, c.want)
+		}
 	}
 }
 
@@ -101,17 +124,17 @@ func TestRelayHostRowAuthorizesAndForwards(t *testing.T) {
 func TestHostCallScopeOwnsDeploymentKind(t *testing.T) {
 	t.Cleanup(func() {
 		hostAuthMu.Lock()
-		delete(hostCoreCalls, "c-state")
+		delete(hostCoreCalls, "55555555555555555555555555555555")
 		delete(hostCallerAPIs, "plugin-substrate")
 		delete(hostCallerCaps, "plugin-substrate")
 		delete(hostCallerAPIs, "plugin-other")
 		delete(hostCallerCaps, "plugin-other")
-		delete(hostDeploymentOwner, "scope-proj")
+		delete(hostDeploymentOwner, aProject)
 		hostAuthMu.Unlock()
 	})
-	recordDeploymentOwners("scope-proj", map[string]string{"app": "plugin-substrate"})
-	recordCoreCall("c-state", hostCoreCall{Key: "kind:pod", Project: "scope-proj", Identity: "app", Context: t.Context()})
-	callHeader := []byte(`{"call_id":"c-state","key":"kind:pod","project":"scope-proj"}`)
+	recordDeploymentOwners(aProject, map[string]string{"app": "plugin-substrate"})
+	recordCoreCall("55555555555555555555555555555555", hostCoreCall{Key: "kind:pod", Project: aProject, Identity: "app", Context: t.Context()})
+	callHeader := []byte(`{"call_id":"55555555555555555555555555555555","key":"kind:pod","project":"` + aProject + `","deadline":"60s","grace":"10s"}`)
 	knowCaller(t, servingPlugin{Key: "plugin-substrate", Provide: []spec.Key{"kind:pod"}})
 	// A plugin outside the first-party set may serve the same word, below its namespace (D-PLUG-7).
 	knowCaller(t, servingPlugin{Key: "plugin-other", Provide: []spec.Key{"kind:pod"}})
@@ -123,8 +146,8 @@ func TestHostCallScopeOwnsDeploymentKind(t *testing.T) {
 	newServer := func(caller string) *hostsvc.Server {
 		return &hostsvc.Server{
 			Store: func() (*statestore.Store, error) { return st, nil },
-			ScopeFor: func(ctx context.Context, headerJSON []byte) *statestore.Scope {
-				return hostCallScope(withHostCaller(ctx, caller), headerJSON)
+			ScopeFor: func(ctx context.Context, row string, headerJSON []byte) *statestore.Scope {
+				return hostCallScope(withHostCaller(ctx, caller), row, headerJSON)
 			},
 		}
 	}
@@ -162,14 +185,17 @@ func TestHostCallScopeOwnsDeploymentKind(t *testing.T) {
 	}
 }
 
+// aProject is the digest of a project these tests record.
+const aProject = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
 // scopeHost is the host service of one caller behind gRPC over an in-memory connection, whose ScopeFor is core's
 // hostCallScope, so the header on the wire is the only source of the call's identity (D-PROTO-12).
 func scopeHost(t *testing.T, st *statestore.Store, caller string) *sdk.Executor {
 	t.Helper()
 	return sdk.NewInProcExecutor(overSocket(t, &hostsvc.Server{
 		Store: func() (*statestore.Store, error) { return st, nil },
-		ScopeFor: func(ctx context.Context, headerJSON []byte) *statestore.Scope {
-			return hostCallScope(withHostCaller(ctx, caller), headerJSON)
+		ScopeFor: func(ctx context.Context, row string, headerJSON []byte) *statestore.Scope {
+			return hostCallScope(withHostCaller(ctx, caller), row, headerJSON)
 		},
 	}), "app")
 }
@@ -180,16 +206,16 @@ func scopeHost(t *testing.T, st *statestore.Store, caller string) *sdk.Executor 
 func TestHostStoreRowsOverHostSocketCarryCallHeader(t *testing.T) {
 	t.Cleanup(func() {
 		hostAuthMu.Lock()
-		delete(hostCoreCalls, "c-sock")
+		delete(hostCoreCalls, "66666666666666666666666666666666")
 		delete(hostCallerAPIs, "plugin-owner")
 		delete(hostCallerCaps, "plugin-owner")
 		delete(hostCallerAPIs, "plugin-other-sock")
 		delete(hostCallerCaps, "plugin-other-sock")
-		delete(hostDeploymentOwner, "sock-proj")
+		delete(hostDeploymentOwner, aProject)
 		hostAuthMu.Unlock()
 	})
-	recordDeploymentOwners("sock-proj", map[string]string{"app": "plugin-owner"})
-	recordCoreCall("c-sock", hostCoreCall{Key: "kind:pod", Project: "sock-proj", Identity: "app", Context: t.Context()})
+	recordDeploymentOwners(aProject, map[string]string{"app": "plugin-owner"})
+	recordCoreCall("66666666666666666666666666666666", hostCoreCall{Key: "kind:pod", Project: aProject, Identity: "app", Context: t.Context()})
 	knowCaller(t, servingPlugin{Key: "plugin-owner", Provide: []spec.Key{"kind:pod"}})
 	knowCaller(t, servingPlugin{Key: "plugin-other-sock", Provide: []spec.Key{"kind:vm"}})
 
@@ -199,7 +225,7 @@ func TestHostStoreRowsOverHostSocketCarryCallHeader(t *testing.T) {
 	}
 	owner, other := scopeHost(t, st, "plugin-owner"), scopeHost(t, st, "plugin-other-sock")
 	ctx := exec.ContextWithCallHeader(context.Background(), exec.CallHeader{
-		CallID: "c-sock", Key: "kind:pod", Project: "sock-proj",
+		CallID: "66666666666666666666666666666666", Key: "kind:pod", Project: aProject, Deadline: "60s", Grace: "10s",
 	})
 	key := spec.StateKey{Identity: "app", Name: "binding"}
 	value := spec.Opaque{"phase": "ready"}

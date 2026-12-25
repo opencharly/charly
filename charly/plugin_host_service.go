@@ -38,11 +38,11 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 	return &hostsvc.Server{
 		Venues: hostVenues(),
 		Store:  hostStateStore,
-		ExecCall: func(ctx context.Context, identity, owner string, headerJSON []byte) context.Context {
-			return hostExecCall(by(ctx), identity, owner, headerJSON)
+		ExecCall: func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.Ref, error) {
+			return hostExecCall(by(ctx), identity, headerJSON)
 		},
-		ScopeFor: func(ctx context.Context, headerJSON []byte) *statestore.Scope {
-			return hostCallScope(by(ctx), headerJSON)
+		ScopeFor: func(ctx context.Context, row string, headerJSON []byte) *statestore.Scope {
+			return hostCallScope(by(ctx), row, headerJSON)
 		},
 		OnSecret: func(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error) {
 			return hostSecretRow(by(ctx), name, headerJSON)
@@ -65,62 +65,38 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 	}
 }
 
-// relayHostRow forwards a row a plugin sent to its host service to the plugin that serves the key
-// (D-ROLE-3), as a call of its own: its header is new, and it ends no later than the caller's.
+// relayHostRow answers a row that a plugin sent for the key of another one (D-ROLE-3). The call of an api goes to its
+// owner, as a call of its own: its header is new, and it ends no later than the caller's. A request about a node never
+// goes on as the plugin wrote it, because core derives what the owner gets (D-ROLE-7). No stage of core does, so the
+// answer is `unavailable`.
 func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 	call, err := authorizeHostRow(ctx, row, key, headerJSON, payload)
 	if err != nil {
 		return nil, err
 	}
+	role, word, _ := strings.Cut(key, ":")
+	if role != string(ClassAPI) {
+		return nil, callerror.Errorf("unavailable", "%s %s: no stage of core runs it", row, key)
+	}
 	ctx, end := call.within(ctx)
 	defer end()
-	prov, err := relayTarget(ctx, hostCallerFrom(ctx), key, payload)
+	project, err := thisProject()
+	if err != nil {
+		return nil, err
+	}
+	owner, err := project.serves(call.Caller, spec.Key(key))
+	if err != nil {
+		return nil, callerror.Errorf("unmet", "%s %s", key, err)
+	}
+	prov, err := providerIn(ctx, owner, ClassAPI, word)
 	if err != nil {
 		return nil, fmt.Errorf("relay: %w", err)
 	}
-	var about struct {
-		Identity spec.Ref `json:"identity"`
-	}
-	if strings.HasPrefix(key, "kind:") {
-		if err := json.Unmarshal(payload, &about); err != nil {
-			return nil, err
-		}
-	}
-	return callProvider(ctx, prov, row, about.Identity, payload)
-}
-
-// relayTarget is what serves a key for a call of the plugin caller: a kind's method the plugin of the node
-// it names, any other key the plugin it resolves to for the caller (D-PLUG-8).
-func relayTarget(ctx context.Context, caller, key string, payload []byte) (provider, error) {
-	role, word, _ := strings.Cut(key, ":")
-	if role != string(ClassKind) {
-		project, err := thisProject()
-		if err != nil {
-			return provider{}, err
-		}
-		p, err := project.serves(caller, spec.Key(key))
-		if err != nil {
-			return provider{}, callerror.Errorf("unmet", "%s %s", key, err)
-		}
-		return providerIn(ctx, p, ProviderClass(role), word)
-	}
-	var request spec.NodeRequest
-	if err := json.Unmarshal(payload, &request); err != nil {
-		return provider{}, err
-	}
-	project, err := projectOfCall(key)
-	if err != nil {
-		return provider{}, err
-	}
-	n := project.named[request.Identity]
-	if n == nil || string(n.word()) != word {
-		return provider{}, callerror.Errorf("denied", "%s: %q is no such node of the call's project", key, request.Identity)
-	}
-	return providerIn(ctx, n.Plugin, ClassKind, n.Kind)
+	return callServing(ctx, &call, prov, row, "", payload)
 }
 
 // callProviderRow sends one row to the plugin that serves its key, with the header as it is. The request and the
-// answer are what the method table says, whoever wrote them (D-PROTO-6).
+// answer are what the method table says, and those of an api what its owner's module says, whoever wrote them (D-PROTO-6).
 func callProviderRow(ctx context.Context, prov provider, row string, payload, headerJSON []byte) ([]byte, error) {
 	what := row + " " + string(prov.key) + " of plugin " + prov.plugin
 	if !prov.serves(row) {
@@ -128,6 +104,13 @@ func callProviderRow(ctx context.Context, prov provider, row string, payload, he
 	}
 	if err := hostsvc.CheckInput(row, payload); err != nil {
 		return nil, fmt.Errorf("%s: its request: %w", what, err)
+	}
+	method := "" // of the api a call is for
+	if row == opCall {
+		var err error
+		if method, err = prov.api.check(prov.key, apiRequest, payload); err != nil {
+			return nil, fmt.Errorf("%s: its request: %w", what, err)
+		}
 	}
 	var node struct {
 		Identity spec.Ref `json:"identity"`
@@ -142,6 +125,11 @@ func callProviderRow(ctx context.Context, prov provider, row string, payload, he
 	}
 	if err := hostsvc.CheckOutput(row, raw); err != nil {
 		return nil, fmt.Errorf("%s: its answer: %w", what, err)
+	}
+	if row == opCall {
+		if err := prov.api.checkReply(prov.key, method, raw); err != nil {
+			return nil, fmt.Errorf("%s: its answer: %w", what, err)
+		}
 	}
 	return raw, nil
 }
@@ -169,7 +157,11 @@ func activeCharlyBinary() (string, error) {
 // hostReportRow answers the `report` host row: an event of the call a plugin serves goes to the invocation log
 // (D-PROTO-10).
 func hostReportRow(ctx context.Context, payload, headerJSON []byte) error {
-	if _, err := servedCall(ctx, "report", headerJSON); err != nil {
+	call, err := servedCall(ctx, "report", headerJSON)
+	if err != nil {
+		return err
+	}
+	if err := call.permit("report", spec.MethodPermits["report"], ""); err != nil {
 		return err
 	}
 	line, err := reportLine(payload)
@@ -210,6 +202,9 @@ func hostAuditRow(ctx context.Context, payload, headerJSON []byte) error {
 	if err != nil {
 		return err
 	}
+	if err := call.permit("audit", spec.MethodPermits["audit"], ""); err != nil {
+		return err
+	}
 	var in spec.AuditInput
 	if err := json.Unmarshal(payload, &in); err != nil {
 		return callerror.Errorf("invalid", "audit: %s", err)
@@ -241,6 +236,13 @@ func hostProjectRow(ctx context.Context, payload, headerJSON []byte) ([]byte, er
 	}
 	project, err := projectOfCall("project")
 	if err != nil {
+		return nil, err
+	}
+	if err := call.permit("project", spec.MethodPermits["project"], in.Identity); err != nil {
+		if project.named[in.Identity] == nil {
+			_, err = project.value(ctx, in.Identity) // it names the nearest one
+			return nil, callerror.Errorf("denied", "project: %s", err)
+		}
 		return nil, err
 	}
 	value, err := project.value(ctx, in.Identity)

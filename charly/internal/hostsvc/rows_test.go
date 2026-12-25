@@ -23,7 +23,7 @@ func TestClosureRowAnswersTheCallbackOrUnavailable(t *testing.T) {
 		t.Fatalf("a host with no OnClosure must answer the row unavailable: err=%v out=%v", err, out)
 	}
 	s.OnClosure = func(context.Context, []byte, []byte) ([]byte, error) { return []byte(`{"plugin":[]}`), nil }
-	out, err = s.Closure(context.Background(), &pb.ClosureInput{Closure: []byte(`{}`)})
+	out, err = s.Closure(context.Background(), &pb.ClosureInput{Closure: []byte(`{}`), HeaderJson: []byte(aHeader)})
 	if err != nil || string(out.GetClosure()) != `{"plugin":[]}` || len(out.GetErrorJson()) != 0 {
 		t.Fatalf("the callback's bytes must be the reply: err=%v out=%v", err, out)
 	}
@@ -36,7 +36,7 @@ func TestStepRowAnswersTheCallbackOrUnavailable(t *testing.T) {
 		t.Fatalf("a host with no OnStep must answer the row unavailable: err=%v out=%v", err, out)
 	}
 	s.OnStep = func(context.Context, []byte, []byte) ([]byte, error) { return []byte(`{"result":[]}`), nil }
-	out, err = s.Step(context.Background(), &pb.StepInput{Step: []byte(aStep)})
+	out, err = s.Step(context.Background(), &pb.StepInput{Step: []byte(aStep), HeaderJson: []byte(aHeader)})
 	if err != nil || string(out.GetStep()) != `{"result":[]}` || len(out.GetErrorJson()) != 0 {
 		t.Fatalf("the callback's bytes must be the reply: err=%v out=%v", err, out)
 	}
@@ -45,7 +45,7 @@ func TestStepRowAnswersTheCallbackOrUnavailable(t *testing.T) {
 func TestInProcClientServesTheClosureAndStepRows(t *testing.T) {
 	s := &Server{OnClosure: func(context.Context, []byte, []byte) ([]byte, error) { return []byte(`{"plugin":[]}`), nil }}
 	c := &inprocClient{srv: s}
-	if out, err := c.Closure(context.Background(), &pb.ClosureInput{Closure: []byte(`{}`)}); err != nil || string(out.GetClosure()) != `{"plugin":[]}` {
+	if out, err := c.Closure(context.Background(), &pb.ClosureInput{Closure: []byte(`{}`), HeaderJson: []byte(aHeader)}); err != nil || string(out.GetClosure()) != `{"plugin":[]}` {
 		t.Fatalf("the in-process client must reach the closure row: err=%v out=%v", err, out)
 	}
 	if out, err := c.Step(context.Background(), &pb.StepInput{}); status.Code(err) != codes.Unavailable {

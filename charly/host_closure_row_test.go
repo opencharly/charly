@@ -124,23 +124,6 @@ func TestClosureOfWalksTheImportsUnderTheirNamespace(t *testing.T) {
 	}
 }
 
-// TestHostClosureRowDeniesAnotherCall: only a call of `subcommand:box` may ask for the
-// closure; a core-issued call for any other key is denied (D-PROTO-12).
-func TestHostClosureRowDeniesAnotherCall(t *testing.T) {
-	recordCoreCall("call-closure-deny", hostCoreCall{Key: "subcommand:doctor", Project: "proj-deny", Identity: "", Context: t.Context()})
-	t.Cleanup(func() { forgetCoreCall("call-closure-deny") })
-	knowCaller(t, servingPlugin{Key: "doctor@v1", Provide: []spec.Key{"subcommand:doctor"}})
-	ctx := withHostCaller(t.Context(), "doctor@v1")
-	_, err := hostClosureRow(ctx, nil, []byte(`{"call_id":"call-closure-deny"}`))
-	if err == nil || !strings.Contains(err.Error(), "serves subcommand:doctor, not subcommand:box") {
-		t.Fatalf("err = %v", err)
-	}
-	_, err = hostClosureRow(ctx, nil, []byte(`{"call_id":"no-such-call"}`))
-	if err == nil || !strings.Contains(err.Error(), "not a core-issued call") {
-		t.Fatalf("unknown call: err = %v", err)
-	}
-}
-
 // TestProjectClosureOfAnEmptyProject: a real project that declares no plugin and writes no plugin
 // word answers an initialized empty list through the loader's word walk.
 func TestProjectClosureOfAnEmptyProject(t *testing.T) {

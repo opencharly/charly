@@ -3,53 +3,37 @@ package hostsvc
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 
 	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/spec"
 )
 
-// Relay forwards one unary row a plugin sent to its host service to the key's owner (D-ROLE-3:
-// core relays every request to the key's owner), once core permits it. The host service does not hold
-// the plugin registry itself: core implements Relay over its registry and its permission checks, and
-// the rows below forward through it.
+// Relay answers one unary row a plugin sent for the key of another one (D-ROLE-3). The host service does not hold the
+// plugin registry itself: core implements Relay over its registry and its permissions. It has the owner of an api
+// serve the call, and gives the owner of a node's kind only what core derived (D-ROLE-7).
 //
 // row is the method-table row name ("resolve", "validate", …, "call"), key the registry key the
 // request's call header names (<role>:<word>), and payload the row's own opaque bytes. The reply
-// is the owner's opaque bytes for that row; an error ends the call (answer).
+// is the row's opaque answer; an error ends the call (answer).
 type Relay func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error)
-
-// callKey reads the registry key from the request's call header (the #CallHeader JSON).
-func callKey(headerJSON []byte) (string, error) {
-	var h struct {
-		Key string `json:"key"`
-	}
-	if len(headerJSON) == 0 {
-		return "", errors.New("relay request carries no call header")
-	}
-	if err := json.Unmarshal(headerJSON, &h); err != nil {
-		return "", fmt.Errorf("decode call header: %w", err)
-	}
-	if h.Key == "" {
-		return "", errors.New("relay request's call header names no key")
-	}
-	return h.Key, nil
-}
 
 func (s *Server) relay(ctx context.Context, row string, headerJSON, payload []byte) ([]byte, error) {
 	if s.Relay == nil {
 		return nil, callerror.Errorf("unavailable", "%s: the host relays nothing", row)
 	}
-	key, err := callKey(headerJSON)
-	if err != nil {
-		return nil, callerror.Errorf("invalid", "%s", err)
+	if err := check("#CallHeader", headerJSON); err != nil {
+		return nil, err
 	}
-	reply, err := s.Relay(ctx, row, key, payload, headerJSON)
+	var header spec.CallHeader
+	if err := json.Unmarshal(headerJSON, &header); err != nil {
+		return nil, callerror.Errorf("invalid", "#CallHeader: %s", err)
+	}
+	reply, err := s.Relay(ctx, row, string(header.Key), payload, headerJSON)
 	return reply, callerror.Answer(err)
 }
 
-// Validate forwards the `validate` row to the key's owner.
+// Validate is the `validate` row, answered through Relay.
 func (s *Server) Validate(ctx context.Context, in *pb.ValidateInput) (*pb.ValidateOutput, error) {
 	out, err := s.relay(ctx, "validate", in.GetHeaderJson(), in.GetValidate())
 	if err != nil {
@@ -58,7 +42,7 @@ func (s *Server) Validate(ctx context.Context, in *pb.ValidateInput) (*pb.Valida
 	return &pb.ValidateOutput{Validate: out}, nil
 }
 
-// Resolve forwards the `resolve` row to the key's owner.
+// Resolve is the `resolve` row, answered through Relay.
 func (s *Server) Resolve(ctx context.Context, in *pb.ResolveInput) (*pb.ResolveOutput, error) {
 	out, err := s.relay(ctx, "resolve", in.GetHeaderJson(), in.GetResolve())
 	if err != nil {
@@ -67,7 +51,7 @@ func (s *Server) Resolve(ctx context.Context, in *pb.ResolveInput) (*pb.ResolveO
 	return &pb.ResolveOutput{Resolve: out}, nil
 }
 
-// Migrate forwards the `migrate` row to the key's owner.
+// Migrate is the `migrate` row, answered through Relay.
 func (s *Server) Migrate(ctx context.Context, in *pb.MigrateInput) (*pb.MigrateOutput, error) {
 	out, err := s.relay(ctx, "migrate", in.GetHeaderJson(), in.GetMigrate())
 	if err != nil {
@@ -76,7 +60,7 @@ func (s *Server) Migrate(ctx context.Context, in *pb.MigrateInput) (*pb.MigrateO
 	return &pb.MigrateOutput{Migrate: out}, nil
 }
 
-// Build forwards the `build` row to the key's owner.
+// Build is the `build` row, answered through Relay.
 func (s *Server) Build(ctx context.Context, in *pb.BuildInput) (*pb.BuildOutput, error) {
 	out, err := s.relay(ctx, "build", in.GetHeaderJson(), in.GetBuild())
 	if err != nil {
@@ -85,7 +69,7 @@ func (s *Server) Build(ctx context.Context, in *pb.BuildInput) (*pb.BuildOutput,
 	return &pb.BuildOutput{Build: out}, nil
 }
 
-// Transition forwards the `transition` row to the key's owner.
+// Transition is the `transition` row, answered through Relay.
 func (s *Server) Transition(ctx context.Context, in *pb.TransitionInput) (*pb.TransitionOutput, error) {
 	out, err := s.relay(ctx, "transition", in.GetHeaderJson(), in.GetTransition())
 	if err != nil {
@@ -94,7 +78,7 @@ func (s *Server) Transition(ctx context.Context, in *pb.TransitionInput) (*pb.Tr
 	return &pb.TransitionOutput{Transition: out}, nil
 }
 
-// Status forwards the `status` row to the key's owner.
+// Status is the `status` row, answered through Relay.
 func (s *Server) Status(ctx context.Context, in *pb.StatusInput) (*pb.StatusOutput, error) {
 	out, err := s.relay(ctx, "status", in.GetHeaderJson(), in.GetStatus())
 	if err != nil {
@@ -103,7 +87,7 @@ func (s *Server) Status(ctx context.Context, in *pb.StatusInput) (*pb.StatusOutp
 	return &pb.StatusOutput{Status: out}, nil
 }
 
-// Admit forwards the `admit` row to the key's owner.
+// Admit is the `admit` row, answered through Relay.
 func (s *Server) Admit(ctx context.Context, in *pb.AdmitInput) (*pb.AdmitOutput, error) {
 	out, err := s.relay(ctx, "admit", in.GetHeaderJson(), in.GetAdmit())
 	if err != nil {
@@ -112,7 +96,7 @@ func (s *Server) Admit(ctx context.Context, in *pb.AdmitInput) (*pb.AdmitOutput,
 	return &pb.AdmitOutput{Admit: out}, nil
 }
 
-// Activate forwards the `activate` row to the key's owner.
+// Activate is the `activate` row, answered through Relay.
 func (s *Server) Activate(ctx context.Context, in *pb.ActivateInput) (*pb.ActivateOutput, error) {
 	out, err := s.relay(ctx, "activate", in.GetHeaderJson(), in.GetActivate())
 	if err != nil {
@@ -121,7 +105,7 @@ func (s *Server) Activate(ctx context.Context, in *pb.ActivateInput) (*pb.Activa
 	return &pb.ActivateOutput{Activate: out}, nil
 }
 
-// Venue forwards the `venue` row to the key's owner.
+// Venue is the `venue` row, answered through Relay.
 func (s *Server) Venue(ctx context.Context, in *pb.VenueInput) (*pb.VenueOutput, error) {
 	out, err := s.relay(ctx, "venue", in.GetHeaderJson(), in.GetVenue())
 	if err != nil {
@@ -130,7 +114,7 @@ func (s *Server) Venue(ctx context.Context, in *pb.VenueInput) (*pb.VenueOutput,
 	return &pb.VenueOutput{Venue: out}, nil
 }
 
-// Grant forwards the `grant` row to the key's owner.
+// Grant is the `grant` row, answered through Relay.
 func (s *Server) Grant(ctx context.Context, in *pb.GrantInput) (*pb.GrantOutput, error) {
 	out, err := s.relay(ctx, "grant", in.GetHeaderJson(), in.GetGrant())
 	if err != nil {
@@ -139,7 +123,7 @@ func (s *Server) Grant(ctx context.Context, in *pb.GrantInput) (*pb.GrantOutput,
 	return &pb.GrantOutput{Grant: out}, nil
 }
 
-// Check forwards the `check` row to the key's owner.
+// Check is the `check` row, answered through Relay.
 func (s *Server) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutput, error) {
 	out, err := s.relay(ctx, "check", in.GetHeaderJson(), in.GetCheck())
 	if err != nil {
@@ -148,7 +132,7 @@ func (s *Server) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutput,
 	return &pb.CheckOutput{Check: out}, nil
 }
 
-// Bind forwards the `bind` row to the key's owner.
+// Bind is the `bind` row, answered through Relay.
 func (s *Server) Bind(ctx context.Context, in *pb.BindInput) (*pb.BindOutput, error) {
 	out, err := s.relay(ctx, "bind", in.GetHeaderJson(), in.GetBind())
 	if err != nil {
@@ -157,7 +141,7 @@ func (s *Server) Bind(ctx context.Context, in *pb.BindInput) (*pb.BindOutput, er
 	return &pb.BindOutput{Bind: out}, nil
 }
 
-// Unbind forwards the `unbind` row to the key's owner.
+// Unbind is the `unbind` row, answered through Relay.
 func (s *Server) Unbind(ctx context.Context, in *pb.UnbindInput) (*pb.UnbindOutput, error) {
 	out, err := s.relay(ctx, "unbind", in.GetHeaderJson(), in.GetUnbind())
 	if err != nil {
@@ -166,7 +150,7 @@ func (s *Server) Unbind(ctx context.Context, in *pb.UnbindInput) (*pb.UnbindOutp
 	return &pb.UnbindOutput{Unbind: out}, nil
 }
 
-// Call forwards the `call` row to the key's owner.
+// Call is the `call` row, answered through Relay.
 func (s *Server) Call(ctx context.Context, in *pb.CallInput) (*pb.CallOutput, error) {
 	out, err := s.relay(ctx, "call", in.GetHeaderJson(), in.GetCall())
 	if err != nil {
@@ -192,7 +176,7 @@ func (serve hostRow) answer(ctx context.Context, row string, payload, headerJSON
 	if serve == nil {
 		return nil, callerror.Errorf("unavailable", "the host does not serve the %s row", row)
 	}
-	if err := CheckInput(row, payload); err != nil {
+	if err := checkRequest(row, headerJSON, payload); err != nil {
 		return nil, err
 	}
 	out, err := serve(ctx, payload, headerJSON)

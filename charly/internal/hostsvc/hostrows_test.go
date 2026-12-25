@@ -25,15 +25,15 @@ func TestHostRowsAnsweredByCore(t *testing.T) {
 		OnReport: func(_ context.Context, payload, _ []byte) error { gotReport = len(payload) > 0; return nil },
 		OnAudit:  func(_ context.Context, payload, _ []byte) error { gotAudit = len(payload) > 0; return nil },
 	}
-	out, err := s.Project(context.Background(), &pb.ProjectInput{Project: []byte(`{"identity":"web"}`)})
+	out, err := s.Project(context.Background(), &pb.ProjectInput{Project: []byte(`{"identity":"web"}`), HeaderJson: []byte(aHeader)})
 	if err != nil || len(out.GetErrorJson()) != 0 || string(out.GetProject()) != `{"kind":"box","value":{}}` {
 		t.Fatalf("Project = %+v err=%v", out, err)
 	}
-	rep, err := s.Report(context.Background(), &pb.ReportInput{Report: []byte(`{"call_id":"00000000000000000000000000000000","activity":"build","message":"begun"}`)})
+	rep, err := s.Report(context.Background(), &pb.ReportInput{Report: []byte(`{"call_id":"00000000000000000000000000000000","activity":"build","message":"begun"}`), HeaderJson: []byte(aHeader)})
 	if err != nil || len(rep.GetErrorJson()) != 0 || string(rep.GetReport()) != `{}` || !gotReport {
 		t.Fatalf("Report = %+v err=%v called=%v", rep, err, gotReport)
 	}
-	aud, err := s.Audit(context.Background(), &pb.AuditInput{Audit: []byte(anEvent)})
+	aud, err := s.Audit(context.Background(), &pb.AuditInput{Audit: []byte(anEvent), HeaderJson: []byte(aHeader)})
 	if err != nil || len(aud.GetErrorJson()) != 0 || string(aud.GetAudit()) != `{}` || !gotAudit {
 		t.Fatalf("Audit = %+v err=%v called=%v", aud, err, gotAudit)
 	}
@@ -46,7 +46,7 @@ func TestHostRowsAnsweredByCore(t *testing.T) {
 		t.Error("an unwired report row must answer an #Error")
 	}
 	failing := &Server{OnAudit: func(context.Context, []byte, []byte) error { return errors.New("disk full") }}
-	if _, err := failing.Audit(context.Background(), &pb.AuditInput{Audit: []byte(anEvent)}); status.Code(err) != codes.Internal {
+	if _, err := failing.Audit(context.Background(), &pb.AuditInput{Audit: []byte(anEvent), HeaderJson: []byte(aHeader)}); status.Code(err) != codes.Internal {
 		t.Error("a failing audit append must answer an #Error")
 	}
 }
