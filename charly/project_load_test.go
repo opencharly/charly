@@ -261,6 +261,14 @@ func TestTheLocalDocumentSaysWhereAProjectPublishes(t *testing.T) {
 	}
 }
 
+// TestTheDefaultsOfTheLocalDocumentAreFinite: a value there that contains itself is an error that names the file.
+func TestTheDefaultsOfTheLocalDocumentAreFinite(t *testing.T) {
+	file := filepath.Join(writeTree(t, map[string]string{"local.yml": "default: &a {image_registry: *a}\n"}), "local.yml")
+	if _, err := localDefault(file, kindTable{}); err == nil || !strings.HasPrefix(err.Error(), file+": ") || !strings.Contains(err.Error(), "'a' value contains itself") {
+		t.Errorf("%v", err)
+	}
+}
+
 // TestEveryWordWithoutAPluginIsNamed: a word nothing serves is named where it stands, each one, and so is what is
 // wrong elsewhere. Of the node or document that writes it the incomplete schema says nothing (D-VAL-16).
 func TestEveryWordWithoutAPluginIsNamed(t *testing.T) {

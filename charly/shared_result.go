@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -9,9 +10,13 @@ import (
 // sharedWork makes each result once, for every call that asks for its key. A result, also one that is an error, is
 // kept. Work that is ended before it has one leaves nothing, and the next call begins it again.
 type sharedWork[K comparable, T any] struct {
-	mu    sync.Mutex
-	byKey map[K]*sharedResult[T]
+	mu     sync.Mutex
+	byKey  map[K]*sharedResult[T]
+	closed bool
 }
+
+// errClosed is what a call gets that asks for shared work after its end, or waits for it then.
+var errClosed = errors.New("charly is ending")
 
 // sharedResult is one result, or the work on it while done is open.
 type sharedResult[T any] struct {
@@ -24,10 +29,15 @@ type sharedResult[T any] struct {
 }
 
 // get is the result of key, which produce makes when nobody has. The work runs in a context with the values and the
-// deadline of the call that began it. It does not end with that call while another one waits; it ends with the last.
+// deadline of the call that began it, so it never has more time than that call (D-PROTO-8). When that call is
+// cancelled, the work goes on for the others that wait, and ends with the last of them.
 func (w *sharedWork[K, T]) get(ctx context.Context, key K, produce func(context.Context) (T, error)) (T, error) {
 	for {
 		r := w.join(ctx, key, produce)
+		if r == nil {
+			var none T
+			return none, errClosed
+		}
 		select {
 		case <-r.done:
 		case <-ctx.Done():
@@ -54,15 +64,13 @@ func (w *sharedWork[K, T]) get(ctx context.Context, key K, produce func(context.
 func (w *sharedWork[K, T]) join(ctx context.Context, key K, produce func(context.Context) (T, error)) *sharedResult[T] {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.closed {
+		return nil
+	}
 	r := w.byKey[key]
 	if r == nil {
-		r = &sharedResult[T]{done: make(chan struct{})}
-		var work context.Context
-		if deadline, bounded := ctx.Deadline(); bounded {
-			work, r.end = context.WithDeadline(context.WithoutCancel(ctx), deadline)
-		} else {
-			work, r.end = context.WithCancel(context.WithoutCancel(ctx))
-		}
+		work, end := withDeadlineOf(context.WithoutCancel(ctx), ctx)
+		r = &sharedResult[T]{done: make(chan struct{}), end: end}
 		if w.byKey == nil {
 			w.byKey = map[K]*sharedResult[T]{}
 		}
@@ -71,6 +79,14 @@ func (w *sharedWork[K, T]) join(ctx context.Context, key K, produce func(context
 	}
 	r.waiting++
 	return r
+}
+
+// withDeadlineOf is ctx with the deadline of another context, if that has one, and a way to end it.
+func withDeadlineOf(ctx, other context.Context) (context.Context, context.CancelFunc) {
+	if deadline, bounded := other.Deadline(); bounded {
+		return context.WithDeadline(ctx, deadline)
+	}
+	return context.WithCancel(ctx)
 }
 
 func (w *sharedWork[K, T]) make(ctx context.Context, key K, r *sharedResult[T], produce func(context.Context) (T, error)) {
@@ -95,11 +111,11 @@ func (w *sharedWork[K, T]) leave(r *sharedResult[T]) {
 	}
 }
 
-// close ends all work, waits for it, and gives the results there are. Nothing is kept.
+// close ends all work, waits for it, and gives the results there are. Nothing is kept and nothing begins again.
 func (w *sharedWork[K, T]) close() []T {
 	w.mu.Lock()
 	all := w.byKey
-	w.byKey = nil
+	w.byKey, w.closed = nil, true
 	w.mu.Unlock()
 	var results []T
 	for _, r := range all {

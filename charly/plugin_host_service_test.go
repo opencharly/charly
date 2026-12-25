@@ -87,6 +87,9 @@ func TestRelayHostRowAuthorizesAndForwards(t *testing.T) {
 	if left := time.Until(fc.deadline); left <= 0 || left > time.Minute {
 		t.Errorf("the owner has %s, want what is left of the call it is asked for", left)
 	}
+	if fc.call.Context.Err() == nil {
+		t.Error("core's record of the call lasts longer than the call")
+	}
 	if fc.call.Key != "kind:candy" || fc.call.Identity != "web" || strings.Contains(string(fc.gotHeader), `"c1"`) {
 		t.Errorf("the owner serves %+v by the header %s, want a call of its own about web", fc.call, fc.gotHeader)
 	}

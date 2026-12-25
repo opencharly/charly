@@ -60,6 +60,9 @@ func callHeader(key spec.Key, deadline time.Time) (spec.CallHeader, error) {
 // callProvider is a call core makes itself: of a method of a key, about the node identity where it is about one.
 // What the plugin asks of core for it is granted while the call lasts, and ends with it.
 func callProvider(ctx context.Context, prov provider, method string, identity spec.Ref, payload []byte) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	deadline, bounded := ctx.Deadline()
 	if !bounded {
 		deadline = time.Now().Add(openDeadline)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -124,9 +125,9 @@ func TestLinkRefusesAReferenceThatFails(t *testing.T) {
 func TestLinkRefusesAnInstanceOfItself(t *testing.T) {
 	const lib, web = "base: {source: {url: 'https://example.com/x'}}\n", "web: {description: d, from: lib.base}\n"
 	for want, root := range map[string]string{
-		"app.side app.side.side app.side": "app: {pod: {description: d, from: web, side: {pod: {description: d, from: app}}}}\n",
-		"a b a":                           "a: {pod: {description: d, from: b}}\nb: {pod: {description: d, from: a}}\n",
-		"a.x a.x.y b.y b.y.x a.x":         "a: {pod: {description: d, from: web, x: {pod: {description: d, from: b}}}}\nb: {pod: {description: d, from: web, y: {pod: {description: d, from: a}}}}\n",
+		"app app.side app": "app: {pod: {description: d, from: web, side: {pod: {description: d, from: app}}}}\n",
+		"a b a":            "a: {pod: {description: d, from: b}}\nb: {pod: {description: d, from: a}}\n",
+		"a a.x b b.y a":    "a: {pod: {description: d, from: web, x: {pod: {description: d, from: b}}}}\nb: {pod: {description: d, from: web, y: {pod: {description: d, from: a}}}}\n",
 	} {
 		_, _, err := linked(t, web+root, lib)
 		if err == nil {
@@ -136,6 +137,61 @@ func TestLinkRefusesAnInstanceOfItself(t *testing.T) {
 		circle, _ := strings.CutPrefix(err.Error(), "the references form a circle: ")
 		if got := regexp.MustCompile(` \([^)]*:\d+\)( ->)?`).ReplaceAllString(circle, ""); got != want {
 			t.Errorf("want the circle %q, got %v", want, err)
+		}
+	}
+}
+
+// TestAnInstanceTakesTheNodesOfItsSource (D-DEP-9), those that source takes from its own included, however the
+// nodes reach each other and in whatever order they are written.
+func TestAnInstanceTakesTheNodesOfItsSource(t *testing.T) {
+	const lib, web = "base: {source: {url: 'https://example.com/x'}}\n", "web: {description: d, from: lib.base}\n"
+	for _, c := range []struct {
+		nodes []string
+		want  map[string]string // a taken node and the one it stands in for
+	}{
+		{[]string{
+			"p: {pod: {description: d, from: s}}\n",
+			"s: {pod: {description: d, from: web, n: {pod: {description: d, from: q.a}}}}\n",
+			"q: {pod: {description: d, from: tt}}\n",
+			"tt: {pod: {description: d, from: web, a: {pod: {description: d, from: web, k: {pod: {description: d, from: web, concurrency: 5}}}}, b: {pod: {description: d, from: p}}}}\n",
+		}, map[string]string{"s.n.k": "q.a.k", "p.n.k": "s.n.k", "tt.b.n.k": "p.n.k", "q.a.k": "tt.a.k", "q.b.n.k": "tt.b.n.k"}},
+		{[]string{
+			"a: {pod: {description: d, from: web, c: {pod: {description: d, from: b.x}}, x: {pod: {description: d, from: web, k: {pod: {description: d, from: web, concurrency: 5}}}}}}\n",
+			"b: {pod: {description: d, from: a}}\n",
+		}, map[string]string{"a.c.k": "b.x.k", "b.c.k": "a.c.k", "b.x.k": "a.x.k"}},
+		{[]string{
+			"s: {pod: {description: d, from: s.x.y, x: {pod: {description: d, from: t, y: {pod: {description: d, from: web, k: {pod: {description: d, from: web, concurrency: 5}}}}}}}}\n",
+			"t: {pod: {description: d, from: web}}\n",
+		}, map[string]string{"s.k": "s.x.y.k"}},
+		{[]string{
+			"c: {pod: {description: d, from: b, x: {pod: {description: d, from: web}}}}\n",
+			"b: {pod: {description: d, from: a}}\n",
+			"a: {pod: {description: d, from: web, x: {pod: {description: d, from: web, k: {pod: {description: d, from: web, concurrency: 5}}}}}}\n",
+			"r: {pod: {description: d, from: c.x.k}}\n",
+		}, map[string]string{"c.x.k": "b.x.k", "b.x.k": "a.x.k", "r": "c.x.k"}},
+	} {
+		for range c.nodes {
+			c.nodes = append(c.nodes[1:], c.nodes[0])
+			backward := slices.Clone(c.nodes)
+			slices.Reverse(backward)
+			for _, nodes := range [][]string{c.nodes, backward} {
+				l, p, err := linked(t, web+strings.Join(nodes, ""), lib)
+				if err != nil {
+					t.Fatalf("%v\n%s", err, nodes)
+				}
+				got := map[string]string{}
+				for _, n := range l.all {
+					if _, ok := c.want[n.Identity]; !ok || n.Project != p {
+						continue
+					}
+					if got[n.Identity] = n.Origin.Identity; field(n.Resolved, "concurrency") == nil {
+						t.Errorf("%s has no concurrency", n.Identity)
+					}
+				}
+				if !maps.Equal(got, c.want) {
+					t.Errorf("got  %v\nwant %v\nof %s", got, c.want, nodes)
+				}
+			}
 		}
 	}
 }

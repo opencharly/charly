@@ -246,9 +246,8 @@ charly-dev:
             - '@github.com/opencharly/plugin-example-require/candy/plugin-example-require:v2026.347.0553'
         distro:
             debian:
-                # The package of charly depends on tailscale on Debian and Ubuntu, whose own
-                # archives do not have it, so the apt repository of tailscale is added here. On
-                # Arch and Fedora the package only names tailscale as optional.
+                # Debian and Ubuntu have no tailscale in their own archives, so the package of charly
+                # does not depend on it there. It comes from the apt repository of tailscale.
                 package:
                     - tailscale
                 repo:
@@ -3469,7 +3468,6 @@ check-pkg-uninstall:
                 # step's own log holds them. The outer teardown destroys the guest.
                 # `st=$?` PRESERVES the inner status (the step fails when the bed fails).
                 command: |
-                    set -o pipefail
                     st=0
                     ${CHARLY_BIN} --host charly-check-pkg-uninstall -C /home/arch/eval-project check run check-pkg-uninstall-inner 2>&1 || st=$?
                     ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ 2>/dev/null | tail -1); if [ -n "$D" ]; then echo "===INNER DIR: $D"; for f in "$D"*.log "$D"summary.yml; do [ -f "$f" ] && { echo "=== $f"; cat "$f"; }; done; else echo "(no inner .check dir in the guest)"; fi' 2>&1

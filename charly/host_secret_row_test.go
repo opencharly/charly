@@ -87,6 +87,13 @@ func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
 	if driver.asked != `{"name":"held"}` {
 		t.Errorf("the driver was asked %s", driver.asked)
 	}
+	over, endOver := context.WithCancel(t.Context())
+	endOver()
+	recordCoreCall("c-over", hostCoreCall{Key: "subcommand:ask", Context: over})
+	t.Cleanup(func() { forgetCoreCall("c-over") })
+	if value, err := hostSecretRow(ctx, "held", []byte(`{"call_id":"c-over"}`)); err == nil {
+		t.Errorf("the driver answers %q for a call that is over", value)
+	}
 	recordCoreCall("c-other", hostCoreCall{Key: "kind:pod", Context: t.Context()})
 	t.Cleanup(func() { forgetCoreCall("c-other") })
 	for _, call := range []string{"made-up", "c-other"} {

@@ -44,20 +44,24 @@ func replaceBuiltins(root, dir string, names []string) (map[string]string, error
 	}
 	defer func() { _ = os.RemoveAll(beside) }()
 	written := filepath.Join(beside, "new")
-	if err := os.Mkdir(written, 0o755); err != nil {
+	if err := errors.Join(os.Mkdir(written, 0o755), os.Chmod(written, 0o755)); err != nil { // whatever the umask
 		return nil, err
 	}
 	entries, err := writeBuiltins(root, written, names)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Rename(dir, filepath.Join(beside, "old")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	old := filepath.Join(beside, "old")
+	if err := os.Rename(dir, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	if len(names) == 0 {
 		return entries, nil
 	}
-	return entries, os.Rename(written, dir)
+	if err := os.Rename(written, dir); err != nil {
+		return nil, errors.Join(err, os.Rename(old, dir))
+	}
+	return entries, nil
 }
 
 // writeBuiltins writes to dir the files the binary carries of the built-in plugins named, from their

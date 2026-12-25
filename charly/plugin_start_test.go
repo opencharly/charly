@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -213,8 +214,8 @@ func TestAStoppedPluginIsGone(t *testing.T) {
 	}
 }
 
-// TestAnEndedCallLeavesNoCancelledStart: a plugin whose first caller is gone starts all the same, so a second call
-// gets what became of the start.
+// TestAnEndedCallLeavesNoCancelledStart: the start of a plugin ends with the last call that waits for it, and is no
+// result, so the next call starts the plugin again.
 func TestAnEndedCallLeavesNoCancelledStart(t *testing.T) {
 	r := &runningPlugins{}
 	p := servingPlugin{Key: "github.com/o/none@v1", Dir: t.TempDir()}
@@ -249,4 +250,51 @@ func TestAKindWithoutRulesIsNotAskedToValidate(t *testing.T) {
 	if err := askKind(t.Context(), p, opResolve, "probed", "web", spec.NodeInput{}, &spec.ResolveOutput{}); err == nil {
 		t.Error("a missing resolve is no error")
 	}
+}
+
+// TestNoPluginStartsAfterClose: a call that waits for a start when the program ends gets an error, and nothing is
+// started for it again.
+func TestNoPluginStartsAfterClose(t *testing.T) {
+	r := &runningPlugins{}
+	p := servingPlugin{Key: testModule + "@slow"}
+	began, starts, ended := make(chan struct{}), 0, false
+	got := make(chan error)
+	go func() {
+		_, err := r.instances.get(t.Context(), p.Key, func(ctx context.Context) (*pluginInstance, error) {
+			starts++
+			close(began)
+			<-ctx.Done()
+			ended = true
+			return nil, ctx.Err()
+		})
+		got <- err
+	}()
+	<-began
+	stopped := false
+	ready := &sharedResult[*pluginInstance]{done: make(chan struct{}), value: &pluginInstance{stop: func() { stopped = true }}, end: func() {}}
+	close(ready.done)
+	r.instances.mu.Lock()
+	r.instances.byKey["ready"] = ready
+	r.instances.mu.Unlock()
+	r.Close()
+	if !ended || !stopped {
+		t.Errorf("Close is over with the start ended: %v, the running plugin stopped: %v", ended, stopped)
+	}
+	if err := <-got; !errors.Is(err, errClosed) || starts != 1 {
+		t.Errorf("the call that waits gets %v, after %d starts", err, starts)
+	}
+	if _, err := r.run(t.Context(), p); err == nil || err.Error() != "plugin "+p.Key+": charly is ending" {
+		t.Errorf("a later call gets %v", err)
+	}
+}
+
+// TestABuiltInPluginHasTheSameTimeToBeReady as one of its own process, whatever the call allows.
+func TestABuiltInPluginHasTheSameTimeToBeReady(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		begin := time.Now()
+		_, err := startBuiltin(t.Context(), probeServing(), &probePlugin{mode: "silent"})
+		if took := time.Since(begin); err == nil || took != pluginReadyTimeout {
+			t.Errorf("%v after %s", err, took)
+		}
+	})
 }

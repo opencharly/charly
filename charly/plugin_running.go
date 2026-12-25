@@ -144,13 +144,14 @@ var plugins = &runningPlugins{}
 // run is the plugin p, started on the first call to it. Other calls to it wait.
 func (r *runningPlugins) run(ctx context.Context, p servingPlugin) (*pluginInstance, error) {
 	instance, err := r.instances.get(ctx, p.Key, func(ctx context.Context) (*pluginInstance, error) { return startPlugin(ctx, p) })
-	if err != nil && ctx.Err() != nil {
+	if errors.Is(err, errClosed) || err != nil && ctx.Err() != nil {
 		return nil, fmt.Errorf("plugin %s: %w", p.Key, err)
 	}
 	return instance, err
 }
 
-// Close ends the start of every plugin that is not ready, and stops every plugin process, all at once.
+// Close ends the start of every plugin that is not ready, and stops every plugin process, all at once. No plugin
+// starts after it.
 func (r *runningPlugins) Close() {
 	var stopping sync.WaitGroup
 	for _, p := range r.instances.close() {

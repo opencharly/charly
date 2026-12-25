@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/opencharly/spec/spec"
@@ -229,4 +230,37 @@ func forgetCaller(p servingPlugin) {
 	delete(hostCallerAPIs, p.Key)
 	delete(hostCallerSecrets, p.Key)
 	delete(hostCallerCaps, p.Key)
+}
+
+// TestWhatCoreDoesForARequestHasTheTimeOfBoth (D-PROTO-8): of the request, and of the call it is made for.
+func TestWhatCoreDoesForARequestHasTheTimeOfBoth(t *testing.T) {
+	for _, c := range []struct{ call, request, want time.Duration }{
+		{time.Hour, time.Second, time.Second}, {time.Second, time.Hour, time.Second},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			call, endCall := context.WithTimeout(t.Context(), c.call)
+			defer endCall()
+			request, endRequest := context.WithTimeout(withHostCaller(t.Context(), "demo@v1"), c.request)
+			defer endRequest()
+			ctx, end := hostCoreCall{Context: call}.within(request)
+			defer end()
+			deadline, _ := ctx.Deadline()
+			if left := time.Until(deadline); left != c.want || hostCallerFrom(ctx) != "demo@v1" {
+				t.Errorf("%s of a request in %s of a call are %s, for %s", c.request, c.call, left, hostCallerFrom(ctx))
+			}
+			<-ctx.Done()
+			synctest.Wait()
+			if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				t.Errorf("it ends with %v", ctx.Err())
+			}
+		})
+	}
+	request, cancel := context.WithCancel(t.Context())
+	ctx, end := hostCoreCall{Context: t.Context()}.within(request)
+	defer end()
+	cancel()
+	<-ctx.Done()
+	if !errors.Is(ctx.Err(), context.Canceled) {
+		t.Errorf("a cancelled request leaves %v", ctx.Err())
+	}
 }

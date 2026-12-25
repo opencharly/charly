@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 
@@ -152,11 +153,16 @@ func servedCall(ctx context.Context, row string, headerJSON []byte) (hostCoreCal
 // within is the context of what core does for a request, on ctx, that is made for this call: it ends with the
 // request, and with the call.
 func (c hostCoreCall) within(ctx context.Context) (context.Context, context.CancelFunc) {
-	bound, cancel := context.WithCancelCause(c.Context)
-	stop := context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })
+	bound, cancel := withDeadlineOf(c.Context, ctx)
+	stop := context.AfterFunc(ctx, func() {
+		// At the deadline of the request the context ends by itself, and says so.
+		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			cancel()
+		}
+	})
 	return withHostCaller(bound, hostCallerFrom(ctx)), func() {
 		stop()
-		cancel(nil)
+		cancel()
 	}
 }
 
