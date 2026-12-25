@@ -8,9 +8,8 @@ import (
 	"github.com/opencharly/spec/poll"
 )
 
-// The host/guest executors (spec/exec) resolve their wait bounds through
-// poll.ReadinessProvider. Point it at loadedReadiness so every executor reads the same resolved
-// bounds this process uses.
+// The executors of spec/exec take the bounds of their waits from poll.ReadinessProvider. No command of this
+// binary waits on one.
 func init() {
 	poll.ReadinessProvider = loadedReadiness
 }

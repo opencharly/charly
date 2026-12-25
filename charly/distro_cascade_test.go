@@ -7,27 +7,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestCascade_FormatFamilyLevel / TestCascade_UnionAndTopBase / TestCascade_MostSpecificRepoWins
-// / TestCascade_DeterministicRepoPerDistro / TestCascade_FedoraArchBareReach /
-// TestCascade_TopOnlyCandyInstallsEverywhere (+ their private debImg/pkgStep/fmtImg helpers)
-// relocated to candy/plugin-fleet (#55 decoupling, Batch A) — they asserted
-// deploykit.CompileSystemPackageSteps/CascadeTagChain directly, zero charly dep.
-
-// --- Parser routing --------------------------------------------------------
-//
-// TestCascade_BareDistroRoutesToTagSection / TestCascade_VersionedAndCompoundKeys /
-// TestCascade_ArchAurIsATagManager / TestCascade_TopPackagesNotFoldedAtParse (+ their
-// shared deriveCandy helper) relocated to candy/plugin-loader (#55 decoupling; Batch A executed
-// this move on Batch C's behalf per the cross-batch file-ownership matrix) — they exercised
-// loaderkit.ScanInlineCandy's own routing directly, zero charly dep.
-
-// --- Cascade resolution ---------------------------------------------------
-//
-// TestCascade_UnionAndTopBase / TestCascade_MostSpecificRepoWins /
-// TestCascade_DeterministicRepoPerDistro / TestCascade_FedoraArchBareReach /
-// TestCascade_TopOnlyCandyInstallsEverywhere relocated to candy/plugin-fleet (#55
-// decoupling, Batch A) — see the note at the top of this file.
-
 // --- distroTagChain -------------------------------------------------------
 
 func TestDistroTagChain(t *testing.T) {

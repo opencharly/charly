@@ -1,7 +1,6 @@
 package main
 
-// shell_schema_test.go — exercises the 2026-05 shell:-schema cutover
-// across the schema/IR/compiler/label-round-trip layers.
+// shell_schema_test.go — tests of the shell types of spec: YAML decode, reverse operations and JSON round trip.
 
 import (
 	"encoding/json"
@@ -117,10 +116,6 @@ func TestLabelShellSet_RoundTrip(t *testing.T) {
 		t.Errorf("fish: %+v", got.ByShell)
 	}
 }
-
-// TestExecutor_ResolveHome_Local / TestAppendShellPathLines_FishSyntax relocated to
-// candy/plugin-fleet (#55 decoupling, Batch A) — they asserted kit.ShellExecutor /
-// deploykit.AppendShellPathLines directly, zero charly dep.
 
 // TestShellConfig_PerShellOverride — parser splits per-shell sub-blocks
 // (bash/zsh/fish/sh) into ByShell while leaving the intrinsic Init

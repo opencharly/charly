@@ -98,7 +98,7 @@ func TestNoSubstrateWordSwitchInDeployConsult(t *testing.T) {
 		})
 	}
 	if len(violations) > 0 {
-		t.Fatalf("P9 word-switch gate violated — a deploy consult site branches on a concrete substrate kind word instead of reading node.Descent traits (nodeTraits/deployTraitDescent). Read the DECLARED #DeployTraits (venue/machine_venue/leaf_only/…) off the stamped descent; the trait table lives in candy/plugin-substrate:\n  %s", strings.Join(violations, "\n  "))
+		t.Fatalf("a file compares .Target with the word of a substrate; read the traits of node.Descent instead:\n  %s", strings.Join(violations, "\n  "))
 	}
 }
 

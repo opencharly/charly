@@ -3,8 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
-	"strings"
 	"testing"
 )
 
@@ -31,34 +29,9 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
-	// Go's build cache follows XDG_CACHE_HOME, which a test moves, and a build in an empty one compiles every
-	// dependency again.
-	if err := pinGoBuildCache(); err != nil {
-		_ = os.RemoveAll(configHomeDir)
-		fmt.Fprintf(os.Stderr, "TestMain: %v\n", err)
-		os.Exit(1)
-	}
-
 	// os.Exit runs no deferred calls, so the temp-dir cleanup must happen BEFORE it,
 	// around the captured m.Run() code — not via defer.
 	code := m.Run()
 	_ = os.RemoveAll(configHomeDir)
 	os.Exit(code)
-}
-
-// pinGoBuildCache sets GOCACHE to Go's own build cache, unless it is set. It runs before a test moves
-// XDG_CACHE_HOME, because `go env` answers for the environment of the moment.
-func pinGoBuildCache() error {
-	if os.Getenv("GOCACHE") != "" {
-		return nil
-	}
-	out, err := exec.Command("go", "env", "GOCACHE").Output()
-	if err != nil {
-		return fmt.Errorf("go env GOCACHE: %w", err)
-	}
-	dir := strings.TrimSpace(string(out))
-	if dir == "" {
-		return fmt.Errorf("go env GOCACHE printed no directory")
-	}
-	return os.Setenv("GOCACHE", dir)
 }

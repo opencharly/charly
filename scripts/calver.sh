@@ -15,7 +15,7 @@
 # identifies the MOMENT of a build, not its SOURCE, and that conflation is what
 # makes two builds of one commit disagree (e.g. `pacman` pkgver vs `charly version`)
 # and lets a stale binary falsely sort "newer" than a fresh one. The format
-# matches ComputeCalVerAt() in charly/version.go exactly — CANONICAL fixed-width:
+# matches ComputeCalVerAt() of opencharly/spec exactly — CANONICAL fixed-width:
 # YYYY = 4-digit year, DDD = 3-digit zero-padded day-of-year, HHMM = 4-digit
 # zero-padded hour*100 + minute, all UTC. Fixed-width so a plain alphanumeric
 # sort of CalVer strings is chronological.

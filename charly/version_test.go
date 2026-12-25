@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/opencharly/spec/calver"
+	"github.com/opencharly/spec/spec"
 )
 
 func TestCharlyVersion(t *testing.T) {
@@ -69,7 +70,7 @@ func TestComputeCalVerAt(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ComputeCalVerAt(tt.time)
+			got := spec.ComputeCalVerAt(tt.time)
 			if got != tt.expected {
 				t.Errorf("ComputeCalVerAt(%v) = %q, want %q", tt.time, got, tt.expected)
 			}
@@ -79,7 +80,7 @@ func TestComputeCalVerAt(t *testing.T) {
 
 func TestComputeCalVer(t *testing.T) {
 	// Just verify it returns something in the right format
-	version := ComputeCalVer()
+	version := spec.ComputeCalVer()
 	if version == "" {
 		t.Error("ComputeCalVer() returned empty string")
 	}

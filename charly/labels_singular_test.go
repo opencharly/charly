@@ -8,8 +8,6 @@ import (
 
 // TestLabelConstantsAreSingular pins every renamed label const to its singular
 // wire string. A regression to plural fails the suite — the contract guard.
-// (TestExtractMetadata_SingularLabels — the read-path half of this contract —
-// moved to sdk/deploykit/labels_singular_test.go with ExtractMetadata, K3-rem.)
 func TestLabelConstantsAreSingular(t *testing.T) {
 	pairs := []struct{ got, want string }{
 		{spec.LabelEndpoint, "ai.opencharly.endpoint"},

@@ -21,9 +21,8 @@ type CLI struct {
 	//   charly --host o.example.org status        # runs `charly status` on o.example.org
 	//   charly --host o vm list                   # alias lookup via `charly settings set hosts.o …`
 	//
-	// Commands marked LocalOnly (settings, version, ssh tunnel) are
-	// not re-execed — they always run on the local machine. See
-	// charly/host_exec.go for the exec dispatch.
+	// The commands settings, version and ssh always run on the local machine
+	// (host_exec.go).
 	Host             string   `name:"host" env:"CHARLY_HOST" help:"Remote host (alias or user@host[:port]) to run this command on via SSH"`
 	HostIdentityFile string   `name:"host-identity-file" env:"CHARLY_HOST_IDENTITY_FILE" help:"SSH identity file for --host" type:"path"`
 	HostOption       []string `name:"host-option" env:"CHARLY_HOST_OPTION" help:"OpenSSH option for --host (repeatable, KEY=VALUE)"`

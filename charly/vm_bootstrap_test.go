@@ -15,11 +15,7 @@ import (
 // guest's rootless `podman load` could not map namespaces). Every bootstrap tar
 // that round-trips a rootfs MUST carry --xattrs-include so security.* survives.
 //
-// The Go extract command's OWN check (bootstrapRootfsExtractTar) moved to
-// candy/plugin-vm/vm_bootstrap_engine_test.go (P8b-rest: the VM-bootstrap disk-build
-// engine moved into the plugin). This test keeps the create-side scan, which is
-// intrinsically core-side — it reads the build vocabulary
-// charly.yml of this directory, not anything that moved.
+// It scans the create side, in the build vocabulary charly.yml of this directory.
 func TestBootstrapTarsPreserveFileCaps(t *testing.T) {
 	// Every `tar … --xattrs` line in the bootstrap builders must also carry
 	// --xattrs-include (create side; defensive + symmetric with the plugin's

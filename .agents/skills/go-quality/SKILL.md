@@ -6,10 +6,10 @@ description: |-
 
 # go-quality — checking & fixing charly Go source for project-rulebook compliance (`AGENTS.md`)
 
-The `charly/` CLI is one large `package main` (~570 files, ~169K LOC). This skill is the
+The `charly/` CLI is one `package main`. This skill is the
 operational HOW for auditing it against the checkable subset of the project rulebook and driving the
 fixes. It owns the *tooling + method*; the rule definitions live in `/charly-internals:engineering-rules`
-(C4–C7) and `/charly-internals:root-cause-analyzer` (C1), the source map in `/charly-internals:go`, and landing in `/charly-internals:cutover-policy`
+(C4–C7) and `/charly-internals:root-cause-analyzer` (C1), the work on the Go source in `/charly-internals:go`, and landing in `/charly-internals:cutover-policy`
 + `/charly-internals:git-workflow`.
 
 ## When to load
@@ -84,6 +84,6 @@ when a `*.go` change is about to be committed.
 - `references/cold-read.md` — the reader tasks that prove this skill usable.
 - Cross-references: `/charly-internals:engineering-rules` (C4–C7, the WHAT),
   `/charly-internals:root-cause-analyzer` (C1), `/charly-internals:spike` (C2/RDD),
-  `/charly-internals:go` (the Go source map), `/charly-internals:guidance` (skill authoring),
+  `/charly-internals:go` (building and testing), `/charly-internals:guidance` (skill authoring),
   `/charly-internals:cutover-policy` + `/charly-internals:git-workflow` (landing),
   `/charly-check:check` (the C11 bed gate).

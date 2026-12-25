@@ -14,7 +14,7 @@ import (
 // working-tree `scripts/bootstrap-charly.sh` and a clean checkout build agree. The single
 // source of truth (charly_calver) is shared by scripts/bootstrap-charly.sh and the distro
 // repos' packaging workflows (the release tag's CalVer is the version they package);
-// this test guards the bash side that the Go CharlyVersion()/ComputeCalVerAt path
+// this test guards the bash side that the Go CharlyVersion() and spec.ComputeCalVerAt path
 // (version_test.go) cannot reach.
 //
 // It FAILS against the prior wall-clock fallback: that stamped `date -u` for a

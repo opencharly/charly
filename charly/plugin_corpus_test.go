@@ -2,17 +2,14 @@ package main
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// TestPluginCorpusIsSorted holds the corpus convention: the hand-maintained repo list is read as
-// a SET (corpusRepoList sorts it), so its order carries no meaning — keeping it sorted makes every
-// addition's placement deterministic and a duplicate visible. The file's header states the same
-// rule; this test is what keeps it true.
+// TestPluginCorpusIsSorted: the list is read as a set, so its order carries no meaning. Sorted, each addition has
+// one place.
 func TestPluginCorpusIsSorted(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("..", "..", "plugin_corpus.txt"))
+	b, err := os.ReadFile("plugin_corpus.txt")
 	if err != nil {
 		t.Fatalf("read the corpus: %v", err)
 	}

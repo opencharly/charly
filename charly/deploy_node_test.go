@@ -7,12 +7,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// deploy_node_test.go — tests for DeployNode tree walking and
-// dotted-path resolution. TestWalkPreOrder_RootThenChildren / TestWalkPostOrder_ChildrenThenRoot
-// / TestResolveNodePath_* / TestSortedChildKeys_Deterministic /
-// TestMergeDeployConfigsLocalCutoverFields / TestMergeDeployConfigsPreservesAllFields relocated
-// to candy/plugin-fleet (#55 decoupling, Batch A) — they asserted deploykit tree/merge
-// functions directly, zero charly dep.
+// deploy_node_test.go — tests for the tree of a DeployNode.
 
 // TestValidateDeploymentTree_AcceptsDottedIdentity: the deploy-identity grammar is
 // dot-LEGAL (spec#172, the unified-deploy-identity cutover). `.` joins the

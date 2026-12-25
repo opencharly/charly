@@ -49,4 +49,4 @@ the version correctly. See `/charly-check:check` Authoring Gotcha #5 and
 - `/charly-image:image` — build-mode family that stamps CalVer tags matching this version
 - `/charly-check:check` — declarative testing framework (Gotcha #5 covers the stdout rule)
 - `/charly-build:charly-mcp-cmd` — MCP server section explains why the stream choice matters for the capture pipeline
-- `/charly-internals:go` — `charly/version.go` CalVer computation; `main.go` `VersionCmd.Run` using `fmt.Println`
+- `/charly-internals:go` — `charly/version.go`, the stamp and `CharlyVersion`; `main.go` `VersionCmd.Run` using `fmt.Println`

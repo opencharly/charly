@@ -1,15 +1,5 @@
 package main
 
-// poll_probe_neverhang_test.go — TestRunner_PerProbeNeverHang + blockingExecutor and
-// TestRunner_ProbeNeverHang_HonorsAuthorTimeout relocated to sdk/kit's own test suite (#55
-// decoupling cone, Batch D — sdk/kit/runner_test.go): the load-robustness per-probe never-hang
-// regression and the ProbeNeverHang floor-vs-author-timeout calculation both assert
-// kit.Runner's OWN behavior, with zero real charly dispatch coupling once driven via
-// RunnerConfig{ProbeTimeout: ...} directly instead of a charly-constructed kit.Runner. The
-// readiness-floor-wiring assertion (newCheckRunner's construction sets ProbeTimeout from the
-// readiness table) moved to candy/plugin-check/plugin_runner_floor_test.go, since that
-// construction itself moved plugin-side in the #55 CHECK-ENGINE cone.
-
 import (
 	"testing"
 

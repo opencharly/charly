@@ -3,7 +3,7 @@ package main
 // The concat → package cutover's proof (TODO 2.5, D-SCH-2, DESIGN §10.3).
 //
 // charly composes the base document schema by IMPORT: `github.com/opencharly/spec/schema` as a
-// CUE module instance (cue_schema.go), beside the concatenated form (`schemaconcat.ConcatSchema`).
+// CUE module instance (cue_schema_test.go), beside the concatenated form (`schemaconcat.ConcatSchema`).
 // The two forms must be the SAME SCHEMA, and that is asserted here as VALUE EQUALITY — every top-level
 // field of one, by name, rendered and compared against the other's — rather than as "a corpus of
 // documents validated the same way".
@@ -147,7 +147,7 @@ func TestBaseSchemaParityDetectsAMissingFile(t *testing.T) {
 	t.Logf("the comparison reports %d difference(s) once %s is removed (first: %s)", len(diff), dropped, diff[0])
 }
 
-// TestSpecModuleOverlayIsAModule gates the shape cue_schema.go requires of the two embedded trees:
+// TestSpecModuleOverlayIsAModule gates the shape cue_schema_test.go requires of the two embedded trees:
 // the package source lands under <root>/schema/ and the module declaration at
 // <root>/cue.mod/module.cue, which is the ONLY path CUE's loader reads a module from.
 func TestSpecModuleOverlayIsAModule(t *testing.T) {

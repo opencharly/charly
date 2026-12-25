@@ -6,9 +6,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestCompileShellHookStepDefersHome relocated to candy/plugin-fleet (#55 decoupling, Batch
-// A) — it asserted deploykit.CompileShellHookStep directly, zero charly coupling.
-
 // D1: ResolveHome substitutes the token in every home-bearing field but leaves
 // OpStep cmd bodies alone (those shell-expand $HOME at runtime as the deploy
 // user, already correct on every venue). Idempotent.
@@ -44,11 +41,6 @@ func TestResolveHomeSubstitutesAcrossSteps(t *testing.T) {
 		t.Errorf("ResolveHome not idempotent: %q", sh.EnvVars["P"])
 	}
 }
-
-// TestPrepareReverseState_SkipsVenueExecForApkOnlyPlan retired here (S3b): prepareReverseState
-// moved to candy/plugin-fleet/deploy_target.go alongside the deploy-dispatch logic it
-// belonged to — see candy/plugin-fleet/deploy_target_test.go for
-// the ported test (same behavior, same guard).
 
 // The env.d-sourcing managed block (written to the DESTINATION user's home) and the
 // guest login-shell detection live in the out-of-process kit.WalkPlans finalizer

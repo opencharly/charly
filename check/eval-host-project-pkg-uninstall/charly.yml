@@ -22,7 +22,7 @@
 # ledger record is REFCOUNTED by DeployedBy, so two deploys of the SAME candy name
 # would leave the member's RemoveCandyDeployment with a non-zero refcount and skip
 # its reverse op entirely (the EXECUTE leg would silently not run). The member is
-# the pinned-charly fixture (its reverse op is the one under test); the root is a
+# the charly fixture (its reverse op is the one under test); the root is a
 # benign distinct candy whose own reverse op is never asserted.
 #
 # The RENDER/INSTALL assertions live on the inner bed ROOT's OWN plan because a
@@ -68,7 +68,7 @@ check-pkg-uninstall-fixture:
                       server: "https://opencharly.github.io/charly-arch/amd64/"
                       key: "https://opencharly.github.io/charly-arch/charly.gpg"
         plan:
-            - check: the pinned charly package is present on the Arch deploy venue
+            - check: the charly package is present on the Arch deploy venue
               id: pkg-uninstall-fixture-installed
               exit_status: 0
               context:
@@ -101,13 +101,12 @@ check-pkg-uninstall-inner:
             Not runnable today, because no charly has `check`. Inner local bed, for a run INSIDE the disposable eval-host-vm guest by the guest's own
             charly (`charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`).
             The root composes a benign fixture; its deploy-level member
-            (check-pkg-uninstall-member) composes the EXACT-VERSION-PINNED charly fixture, so
+            (check-pkg-uninstall-member) composes the charly fixture, so
             `cleanup-members` replays the member's recorded package-remove reverse op via
             `charly deploy del` ON THE GUEST — executing the rendered uninstall template inside
             the disposable guest. The two checks below are the RENDER proof (the persisted member
-            `uninstall_cmd` is the BARE pacman command, NOT the version-pinned spec — this FAILS
-            on the pre-#667 template) and the INSTALL proof (`pacman -Q charly` reports the exact
-            pinned version).
+            `uninstall_cmd` is the pacman command that removes charly) and the INSTALL proof (`pacman -Q charly` reports the
+            installed version).
         install_opts:
             allow_repo_changes: true
         add_candy:

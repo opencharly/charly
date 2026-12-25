@@ -6,11 +6,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestRemoveBySource / TestAllocateAutoPorts / TestResolveDeployPorts /
-// TestPodAwareEnvProvides* (4) relocated to candy/plugin-fleet (#55 decoupling, Batch A) —
-// they asserted deploykit.RemoveBySource/PodAwareEnvProvides or
-// kit.AllocateAutoPorts/ResolveDeployPorts/ParsePortMapping directly, zero charly dep.
-
 func TestPodAwareMCPProvides(t *testing.T) {
 	entries := []spec.MCPProvideEntry{
 		{Name: "jupyter", URL: "http://charly-combined:8888/mcp", Transport: "http", Source: "combined-image"},

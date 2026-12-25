@@ -1,6 +1,6 @@
-# The org's plugin corpus: one repository path per line, sorted. The generator reads this list
-# as a set (corpusRepoList sorts it), so the order carries no meaning — keeping it sorted makes
-# every addition's placement deterministic and is enforced by TestPluginCorpusIsSorted.
+# The org's plugin corpus: one repository path per line, sorted. The generator of the documentation
+# site (opencharly/plugin-docs) reads it as a set. TestPluginCorpusIsSorted holds the order, so each
+# addition has one place and a duplicate is visible.
 github.com/opencharly/plugin-addr
 github.com/opencharly/plugin-agent
 github.com/opencharly/plugin-agent-pi

@@ -44,11 +44,10 @@ func packagedInstall() bool {
 	return false
 }
 
-// devPluginDirWarned gates the one-time warning in warnSkippedFHSPlugins so a dev binary does
-// not spam the warning on every invocation.
+// devPluginDirWarned makes warnSkippedFHSPlugins warn once per process.
 var devPluginDirWarned sync.Once
 
-// warnSkippedFHSPlugins emits a one-time loud warning when the running binary is a dev/worktree
+// warnSkippedFHSPlugins warns when the running binary is a dev/worktree
 // build (not installed at the FHS location) but the installed package's plugin dir exists with
 // baked plugins. The dev binary deliberately does NOT load them — they were built against a
 // different charly version (issue #328) — and the warning makes that skip visible instead of

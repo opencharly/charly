@@ -102,7 +102,7 @@ func scanImportPurity(root string) (sdkViolations, otherViolations []string, err
 			}
 			if importPath == forbiddenSDKPrefix || strings.HasPrefix(importPath, forbiddenSDKPrefix+"/") {
 				sdkViolations = append(sdkViolations, fmt.Sprintf(
-					"%s:%d: forbidden import %q — the sdk mechanism kits (and the sdk root plugin-authoring package) are for PLUGINS, never the host; charly/ core imports spec/* + proto only",
+					"%s:%d: forbidden import %q — the sdk mechanism kits (and the sdk root plugin-authoring package) are for PLUGINS, never the host; charly/ core imports only sdk/storekit of the sdk",
 					path, line, importPath))
 				continue
 			}
@@ -259,7 +259,7 @@ func aliasFormTargetQualifiers(astF *ast.File) map[string]bool {
 	return qualifiers
 }
 
-// aliasFormViolationsInSpec inspects one type/var/const ValueSpec/TypeSpec for the re-export
+// aliasFormViolationInSpec inspects one type/var/const ValueSpec/TypeSpec for the re-export
 // alias shape (`type X = q.Y` / `var x = q.Y` / `const x = q.Y` where q is a target-package
 // qualifier). Returns the formatted violation string, or "" if spec isn't a violation.
 func aliasFormViolationInSpec(f string, fset *token.FileSet, tok token.Token, spec ast.Spec, qualifiers map[string]bool) string {

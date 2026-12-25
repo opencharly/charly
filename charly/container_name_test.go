@@ -6,10 +6,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// container_name_test.go — spec.ContainerName/spec.ContainerNameInstance regression coverage,
-// relocated from the deleted start_test.go (Cutover B unit 2: buildStartArgs/resolveEntrypointFromMeta
-// were dead code — zero non-test callers — and deleted with the rest of start_test.go; these two
-// cases test unrelated, still-live sdk/kit helpers and are preserved here).
+// container_name_test.go — the name of a container, from spec.ContainerName and spec.ContainerNameInstance.
 
 func TestContainerName(t *testing.T) {
 	tests := []struct {

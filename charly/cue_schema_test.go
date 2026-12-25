@@ -1,7 +1,6 @@
 package main
 
-// cue_schema.go — the document schema of the contract, compiled once. Only the tests of this package
-// use it.
+// cue_schema_test.go — the document schema of the contract, compiled once for the tests of this package.
 //
 // THE BASE IS COMPOSED BY IMPORT (D-SCH-2).
 // `github.com/opencharly/spec/schema` is ONE CUE package in the `github.com/opencharly/spec` CUE

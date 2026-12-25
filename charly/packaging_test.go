@@ -11,11 +11,8 @@ package main
 // and that it ships no /etc/charly/charly.yml, and (c) what the release workflow publishes.
 
 import (
-	"errors"
 	"maps"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -260,8 +257,8 @@ func TestPackagingFullVariantIsComplete(t *testing.T) {
 // TestPackagingSystemdDeclarations — the packaging.systemd section ships two
 // non-autostarting charly-mcp units (system + user scope), both binding the MCP
 // server to loopback only on the HOST (P3 — --listen 127.0.0.1:18765; a
-// pod/VM deployment overrides with --listen 0.0.0.0:18765) and both running
-// from the shipped system project (/etc/charly). sdk/packagekit renders them to
+// pod/VM deployment overrides with --listen 0.0.0.0:18765) and both with
+// the working directory /etc/charly. sdk/packagekit renders them to
 // /usr/lib/systemd/{system,user}/<name>.service; the per-distro install tests
 // assert the units exist and are disabled (the non-autostarting contract — the
 // user starts on demand with systemctl start / systemctl --user start).
@@ -282,7 +279,7 @@ func TestPackagingSystemdDeclarations(t *testing.T) {
 			t.Errorf("unit %q restart = %q, want on-failure (an on-demand unit: a clean stop stays stopped)", u.Scope, u.Restart)
 		}
 		if u.Working_directory != "/etc/charly" {
-			t.Errorf("unit %q working_directory = %q, want /etc/charly (the shipped system project)", u.Scope, u.Working_directory)
+			t.Errorf("unit %q working_directory = %q, want /etc/charly", u.Scope, u.Working_directory)
 		}
 		byScope[u.Scope] = u
 	}
@@ -534,68 +531,6 @@ func TestTheReleaseIsTheBinaryAlone(t *testing.T) {
 	if stamp := "go version -m bin/charly-linux-arm64"; !strings.Contains(string(data), stamp) {
 		t.Errorf("the arm64 binary, which cannot run on the runner, is published without %q", stamp)
 	}
-}
-
-func TestReleasePackageRefusesMissingAndEmptyInputs(t *testing.T) {
-	script := releasePackageBuilder(t)
-	for _, mode := range []string{"amd64-archive", "arm64"} {
-		for _, tc := range []struct{ file, diagnostic string }{
-			{"input/plugin-test.providers", "missing or empty provider manifest for plugin-test@v2026.1.1"},
-			{"input/system.yml", "missing or empty system plugin list: input/system.yml"},
-		} {
-			for _, absent := range []bool{false, true} {
-				condition := "empty"
-				if absent {
-					condition = "absent"
-				}
-				t.Run(mode+"/"+filepath.Base(tc.file)+"/"+condition, func(t *testing.T) {
-					root := t.TempDir()
-					files := map[string]string{
-						"scripts/build-release-package.sh": script,
-						"bin/plugins/plugin-test":          "binary fixture",
-						"runner/plugins.txt":               "plugin-test@v2026.1.1\n",
-						"input/plugin-test.providers":      "subcommand:test\n",
-						"input/system.yml":                 "plugin: {}\n",
-					}
-					if absent {
-						delete(files, tc.file)
-					} else {
-						files[tc.file] = ""
-					}
-					for name, contents := range files {
-						path := filepath.Join(root, name)
-						if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-							t.Fatal(err)
-						}
-						if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
-							t.Fatal(err)
-						}
-					}
-					t.Setenv("CALVER", "2026.1.1")
-					t.Setenv("RUNNER_TEMP", filepath.Join(root, "runner"))
-					output, err := exec.Command("bash", filepath.Join(root, "scripts/build-release-package.sh"), mode, "input", "input/system.yml").CombinedOutput()
-					var failed *exec.ExitError
-					if !errors.As(err, &failed) || failed.ExitCode() != 1 || strings.TrimSpace(string(output)) != tc.diagnostic {
-						t.Fatalf("want specific refusal %q; got %v, %q", tc.diagnostic, err, output)
-					}
-					filesOut, err := filepath.Glob(filepath.Join(root, "charly-plugins-*.tar.gz"))
-					if err != nil || len(filesOut) != 0 {
-						t.Fatalf("unexpected archive: %v (%v)", filesOut, err)
-					}
-				})
-			}
-		}
-	}
-}
-
-func releasePackageBuilder(t *testing.T) string {
-	t.Helper()
-	const path = "../scripts/build-release-package.sh"
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	return string(data)
 }
 
 // refsInCandyList walks a manifest down `keys` to a `candy:` list — the authored

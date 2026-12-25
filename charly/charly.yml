@@ -91,7 +91,7 @@ pacstrap:
                     # the runtime config into the rootfs so add_layer pac installs
                     # work in the guest. RuntimePacmanConf is RENDERED (Go) from the
                     # SAME extra_repo source as the install config — one repo list,
-                    # no install-vs-runtime drift (see renderRuntimePacmanConf).
+                    # no install-vs-runtime drift (see RenderRuntimePacmanConf of sdk/buildkit).
                     cat > /target/etc/pacman.conf <<'CHARLY_RUNTIME_PACMAN_CONF'
                     {{.RuntimePacmanConf}}
                     CHARLY_RUNTIME_PACMAN_CONF
