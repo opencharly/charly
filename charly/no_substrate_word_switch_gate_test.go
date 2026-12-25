@@ -34,9 +34,7 @@ func TestNoSubstrateWordSwitchInDeployConsult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The gate ALSO covers the sdk/deploykit lib (the deploy Mechanism), not
-	// just charly-core — the descent/traits de-branching spans both. A regrown
-	// node.Target word-switch in the deploy chain/tree there must trip this too.
+	// The gate reads sdk/deploykit, the mechanism of a deployment, as well as core.
 	// The sdk is a module of the build and not a directory of this tree, so its source is
 	// located through the build's own module resolution.
 	dkDir := sdkDeploykitSourceDir(t)

@@ -341,7 +341,7 @@ arch:
             #
             # That is wasted work in the first layer of every build AND two warnings in
             # every build log. `--needed` is the flag that makes a repeated install
-            # idempotent, and every other install path passes it too.
+            # idempotent, and the pac install body passes it too.
             install_cmd: pacman-key --init && pacman -Syu --noconfirm --needed
             package:
                 - curl
@@ -368,7 +368,7 @@ arch:
                         # needing libsubid.so.6 while the image's shadow provides .so.5),
                         # leaving a broken binary. `-u` upgrades the whole system first,
                         # matching the container bootstrap's `install_cmd: pacman -Syu`.
-                        # The Keys/Repos legs mirror the container cell below: a
+                        # The Keys/Repos legs are part of this one body: a
                         # candy's `distro: <pac-family>` repo entry (e.g. the charly
                         # candy's charly-arch repo) must be added to /etc/pacman.conf and
                         # its key imported on the HOST/VM venue too — without them the
@@ -580,7 +580,7 @@ cachyos:
             #    failed to execute correctly"). Nothing is lost: a CDI spec describes the
             #    HOST's devices, so one generated at build time would be wrong even if it
             #    succeeded.
-            #    It lives here rather than in candy/nvidia because a candy's plan: steps are
+            #    It lives here and not in the NVIDIA candy, because a candy's plan: steps are
             #    emitted AFTER its distro: packages (BuildDeployPlan phase 3 vs phase 1), so a
             #    mask written there arrives one transaction too late. The file is inert on an
             #    image that never installs nvidia-container-toolkit.
@@ -1314,7 +1314,7 @@ systemd-container:
         systemd_mode: true
         # SIGRTMIN+3 is systemd's `systemctl halt` — the clean shutdown.
         stop_signal: SIGRTMIN+3
-        # Inherit systemd:'s service_template (and any future field) instead of
+        # Inherit systemd:'s service_template (and every other field this entry leaves out) instead of
         # copy-pasting the unit stanza — the loader re-parses each entry in
         # isolation, so a document-level YAML alias cannot work.
         extends: systemd

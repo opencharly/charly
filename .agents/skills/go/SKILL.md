@@ -21,9 +21,9 @@ before the first build or test run of the binary under change.
    not under test (C10).
 3. **Run Go inside `charly/`**, which is the module. While you work, `go test ./...` and `go vet ./...`; before a push,
    the whole list of *Before every push*.
-4. **All logic lives in Go.** The ONE non-charly entrypoint is `scripts/bootstrap-charly.sh`;
-   repository maintenance is the `kind: task` entities in `charly.yml`, run via `charly task`.
-   Another script below `scripts/` stamps or checks a build and holds nothing charly does.
+4. **All logic lives in Go**, never in a script. `scripts/` holds `bootstrap-charly.sh`, which builds the
+   binary, `calver.sh`, which computes its version stamp, and checks. Repository maintenance is the
+   `kind: task` entities in `charly.yml`, run via `charly task`.
 5. **Core is a plugin host.** No per-kind branch, no kind-word switch, no per-kind map, no
    charly-side re-export alias: authored param types are referenced as `spec.X` directly, and
    the compiler is the field-parity check. A concrete-kind need creates a plugin
@@ -72,6 +72,8 @@ all of them again with `-race`, `gofmt` and `golangci-lint`, and the same for ea
 scripts/bootstrap-charly.sh                 # builds bin/charly
 node <the umbrella>/scripts/check-pins.mjs  # judges the commit of the repository it is run in: every pin at its newest release
 ```
+
+A change of what the binary does also owes a run of a disposable bed (C11, `/charly-check:check`).
 
 A pull request with a red `go` job is not merged, so a failure is found here or it costs a review round.
 

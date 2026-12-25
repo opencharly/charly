@@ -107,7 +107,7 @@ func TestParseCalVer(t *testing.T) {
 		{"2026.141.1530", true, 2026, 141, 1530},
 		{"2026.001.0000", true, 2026, 1, 0},
 		{"  2026.366.2359  ", true, 2026, 366, 2359}, // trimmed
-		{"4", false, 0, 0, 0},                        // legacy integer schema version
+		{"4", false, 0, 0, 0},                        // one number
 		{"", false, 0, 0, 0},
 		{"2026.141", false, 0, 0, 0},         // too few parts
 		{"2026.141.0015.30", false, 0, 0, 0}, // too many parts
@@ -116,7 +116,7 @@ func TestParseCalVer(t *testing.T) {
 		{"2026.367.0000", false, 0, 0, 0}, // day > 366
 		{"2026.141.2400", false, 0, 0, 0}, // hour > 23
 		{"1969.001.0000", false, 0, 0, 0}, // year < 1970
-		// EXTREMELY STRICT — non-canonical widths/forms are rejected (no back-compat):
+		// EXTREMELY STRICT — non-canonical widths/forms are rejected:
 		{"2026.45.0830", false, 0, 0, 0},  // day not 3-digit
 		{"2026.1.0000", false, 0, 0, 0},   // day not 3-digit
 		{"2026.001.830", false, 0, 0, 0},  // hhmm not 4-digit

@@ -26,8 +26,7 @@ func TestResolvedReadiness_PerAttemptHeavyForPollHeavy(t *testing.T) {
 	if got := rr.Wait("x", poll.PollHeavy).PerAttempt; got != rr.PerAttemptFor(poll.PollHeavy) {
 		t.Errorf("Wait(PollHeavy).PerAttempt = %s, want heavy %s", got, rr.PerAttemptFor(poll.PollHeavy))
 	}
-	// The heavy bound must be generously larger than the single-probe one — the
-	// whole point is to stop the 120s mid-pass guillotine.
+	// A heavy probe is a whole pass of many probes, so its bound must be larger than the one of a single probe.
 	if rr.PerAttemptFor(poll.PollHeavy) <= rr.PerAttemptFor(poll.PollLocal) {
 		t.Errorf("perAttemptHeavy (%s) must be > perAttempt (%s)", rr.PerAttemptFor(poll.PollHeavy), rr.PerAttemptFor(poll.PollLocal))
 	}

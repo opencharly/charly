@@ -212,24 +212,24 @@ func checkPlainNames(t *testing.T, what string, names ...string) {
 	}
 }
 
-// TestPackagingVariantsCoverWeldedPlugins: the variants of the package name the plugins of
+// TestPackagingVariantsCoverHostCommandPlugins: the variants of the package name the plugins of
 // scripts/host-command-plugins.txt, every one of them and no other.
-func TestPackagingVariantsCoverWeldedPlugins(t *testing.T) {
+func TestPackagingVariantsCoverHostCommandPlugins(t *testing.T) {
 	pkg := loadPackaging(t)
 
-	welded := readWeldedPlugins(t)
+	plugins := readHostCommandPlugins(t)
 	union := map[string]bool{}
 	for _, v := range pkg.Variant {
 		for _, p := range v.Plugin {
 			union[p] = true
-			if !welded[p] {
+			if !plugins[p] {
 				t.Errorf("variant plugin %q is not in scripts/host-command-plugins.txt", p)
 			}
 		}
 	}
-	for w := range welded {
+	for w := range plugins {
 		if !union[w] {
-			t.Errorf("welded plugin %q appears in no packaging variant", w)
+			t.Errorf("host command plugin %q appears in no packaging variant", w)
 		}
 	}
 }
@@ -246,9 +246,9 @@ func TestPackagingFullVariantIsComplete(t *testing.T) {
 	for _, p := range full.Plugin {
 		have[p] = true
 	}
-	for w := range readWeldedPlugins(t) {
+	for w := range readHostCommandPlugins(t) {
 		if !have[w] {
-			t.Errorf("full variant is missing welded plugin %q", w)
+			t.Errorf("full variant is missing host command plugin %q", w)
 		}
 	}
 }
@@ -258,9 +258,8 @@ func TestPackagingFullVariantIsComplete(t *testing.T) {
 // server to loopback only on the HOST (--listen 127.0.0.1:18765; a
 // pod/VM deployment overrides with --listen 0.0.0.0:18765) and both with
 // the working directory /etc/charly. sdk/packagekit renders them to
-// /usr/lib/systemd/{system,user}/<name>.service; the per-distro install tests
-// assert the units exist and are disabled (the non-autostarting contract — the
-// user starts on demand with systemctl start / systemctl --user start).
+// /usr/lib/systemd/{system,user}/<name>.service. Neither starts by itself: the
+// user starts one with systemctl start / systemctl --user start.
 func TestPackagingSystemdDeclarations(t *testing.T) {
 	pkg := loadPackaging(t)
 	if len(pkg.Systemd) != 2 {
@@ -297,12 +296,12 @@ func TestPackagingSystemdDeclarations(t *testing.T) {
 	}
 }
 
-// TestPackagingDropsSystemProject — there is no #PackagingConfig (no packaging.config
+// TestPackagingShipsNoSystemProject — there is no #PackagingConfig (no packaging.config
 // section), so the package config has no system project:
 // /etc/charly/charly.yml stays a
 // READ location only (loaderkit.DefaultSystemConfigPath), with NO package
 // artifact. This test fails when the field or a run-step of a plan ships it.
-func TestPackagingDropsSystemProject(t *testing.T) {
+func TestPackagingShipsNoSystemProject(t *testing.T) {
 	data, err := os.ReadFile(candyCharlyYML)
 	if err != nil {
 		t.Fatalf("read %s: %v", candyCharlyYML, err)
@@ -456,8 +455,8 @@ func TestCharlyDevCandyDeclared(t *testing.T) {
 	}
 }
 
-// readWeldedPlugins returns the names in scripts/host-command-plugins.txt.
-func readWeldedPlugins(t *testing.T) map[string]bool {
+// readHostCommandPlugins returns the names in scripts/host-command-plugins.txt.
+func readHostCommandPlugins(t *testing.T) map[string]bool {
 	t.Helper()
 	data, err := os.ReadFile(hostPlugins)
 	if err != nil {

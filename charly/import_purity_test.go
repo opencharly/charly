@@ -1,7 +1,7 @@
 package main
 
 // The import gate of core (D-MOD-1): core imports the standard library, spec, its own packages, the sdk packages
-// that DESIGN gives to the host, and the reviewed third-party modules. It holds no alias of a spec declaration
+// listed below, and the reviewed third-party modules. It holds no alias of a spec declaration
 // either: a caller names spec itself.
 
 import (
@@ -17,14 +17,10 @@ import (
 	"testing"
 )
 
-// allowedThirdPartyPrefixes is the reviewed, exact-module allowlist of non-
-// opencharly external dependencies charly/ (the plugin HOST) may import. Each
-// entry is a module-root; the import itself or any of its subpackages
-// (module/...) is allowed. Derived from the CURRENT charly/ import set — every
-// entry below is exercised by real production or test code, reviewed here, not
-// invented.
+// allowedThirdPartyPrefixes are the modules outside the organization that charly/, tests included, may
+// import: the root of a module, which stands for each of its packages too.
 var allowedThirdPartyPrefixes = []string{
-	"cuelang.org/go",             // CUE ingress-schema validation (cue_*.go)
+	"cuelang.org/go",             // the document schema, in tests (cue_*_test.go)
 	"github.com/alecthomas/kong", // the Kong CLI grammar (main.go, provider_command_external.go)
 	"golang.org/x/term",          // terminal-detection (main.go)
 	"google.golang.org/grpc",     // host service gRPC transport (internal/hostsvc)
@@ -36,23 +32,17 @@ var allowedThirdPartyPrefixes = []string{
 //     host and plugin shares (the proto/plugin-api wire contract lives at
 //     spec/proto, itself under this prefix).
 //   - github.com/opencharly/charly is THIS repo's own module tree.
-//   - github.com/opencharly/plugin-* is a STANDALONE plugin module
-//     (github.com/opencharly/plugin-<name>/candy/<name>): only the registration of a
-//     built-in plugin may import one, and core has none. The prefix is deliberately narrow (plugin- only):
-//     it cannot be a loophole for the sdk ban below.
 //
-// Core may also import the sdk packages of allowedSDKStorePrefix and allowedSDKHostPackages (DESIGN §3), and no other.
+// Core may also import the sdk packages of allowedSDKStorePrefix and allowedSDKHostPackages, and no other.
 var allowedOpencharlyPrefixes = []string{
 	"github.com/opencharly/spec",
 	"github.com/opencharly/charly",
-	"github.com/opencharly/plugin-",
 }
 
 // allowedSDKStorePrefix is the store of sdk, the one sdk package core uses.
 const allowedSDKStorePrefix = "github.com/opencharly/sdk/storekit"
 
-// allowedSDKHostPackages are the exact sdk packages DESIGN assigns to the host (DESIGN §3,
-// §4.6): the root package's in-proc executor for a built-in plugin (D-PROTO-3, D-CORE-4), and
+// allowedSDKHostPackages are the exact sdk packages that core may import beside the store: the root package's in-proc executor for a built-in plugin (D-PROTO-3, D-CORE-4), and
 // auditkit, the one audit writer the `audit` host row appends through (D-AUDIT-1). Core imports
 // neither: it calls no plugin. Exact paths,
 // never a prefix: a new sdk import in core is a reviewed decision.
@@ -96,7 +86,7 @@ func scanImportPurity(root string) (sdkViolations, otherViolations []string, err
 			if isStdlibImport(importPath) {
 				continue
 			}
-			// The store (D-CORE-1, D-SDK-1) and the packages of allowedSDKHostPackages are the sdk of core.
+			// The store and the packages of allowedSDKHostPackages are the sdk of core.
 			if hasAllowedPrefix(importPath, []string{allowedSDKStorePrefix}) || slices.Contains(allowedSDKHostPackages, importPath) {
 				continue
 			}
@@ -170,7 +160,7 @@ func TestImportPurity_StoreIsTheOnlySDKMechanismTheWalkPermits(t *testing.T) {
 		return false
 	}
 	if flagged(store) || flagged(sub) {
-		t.Fatalf("the walk rejected sdk/storekit — D-CORE-1's store instance cannot be built in core:\n%s", strings.Join(sdkViolations, "\n"))
+		t.Fatalf("the walk rejected sdk/storekit, the store that core uses:\n%s", strings.Join(sdkViolations, "\n"))
 	}
 	for _, want := range []string{near, kit} {
 		if !flagged(want) {

@@ -6,9 +6,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestDeployNode_LifecycleAloneDoesNotAuthorize verifies the
-// long-standing anti-derivation invariant: lifecycle: dev does NOT
-// imply disposable: true.
+// TestDeployNode_LifecycleAloneDoesNotAuthorize: no `lifecycle:` implies `disposable: true`.
 func TestDeployNode_LifecycleAloneDoesNotAuthorize(t *testing.T) {
 	for _, tier := range []string{"scratch", "dev", "test", "qa", "staging", "prod"} {
 		node := spec.DeployNode{Lifecycle: tier}
@@ -18,8 +16,7 @@ func TestDeployNode_LifecycleAloneDoesNotAuthorize(t *testing.T) {
 	}
 }
 
-// TestDeployNode_EphemeralImpliesDisposable verifies the load-
-// bearing exception: ephemeral: ... DOES imply disposable: true.
+// TestDeployNode_EphemeralImpliesDisposable: `ephemeral:` implies `disposable: true`.
 func TestDeployNode_EphemeralImpliesDisposable(t *testing.T) {
 	tests := []struct {
 		name string

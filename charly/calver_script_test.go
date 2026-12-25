@@ -9,11 +9,11 @@ import (
 )
 
 // TestCalverScriptDeterministic locks the build-time version-stamp invariant:
-// scripts/calver.sh derives the CalVer ONLY from the HEAD commit date, so EVERY
-// binary built from one commit reports the IDENTICAL `charly version` — a dirty
+// scripts/calver.sh derives the CalVer ONLY from the HEAD commit date, so every
+// build that takes its stamp from it reports, for one commit, the IDENTICAL `charly version` — a dirty
 // working-tree `scripts/bootstrap-charly.sh` and a clean checkout build agree. The single
-// source of truth (charly_calver) is shared by scripts/bootstrap-charly.sh and the distro
-// repos' packaging workflows (the release tag's CalVer is the version they package);
+// source of truth (charly_calver) is shared by scripts/bootstrap-charly.sh and the manual
+// dispatch of release-binary.yml;
 // this test guards the bash side that the Go CharlyVersion() and spec.ComputeCalVerAt path
 // (version_test.go) cannot reach.
 //

@@ -2,8 +2,8 @@ package main
 
 // BuildCalVer is the CalVer build identity of THIS binary, injected at compile
 // time via `-ldflags "-X main.BuildCalVer=<calver>"` (see scripts/bootstrap-charly.sh,
-// which derives it from the git commit date through scripts/calver.sh — the
-// same value the distro repos' packaging workflows stamp as the release version).
+// which derives it from the git commit date through scripts/calver.sh; a
+// release gets the CalVer of its tag).
 // Empty for an unstamped build (`go build` / `go test` without the ldflag).
 //
 // `charly version` prints it and never the clock: two different binaries must never claim the same version, and

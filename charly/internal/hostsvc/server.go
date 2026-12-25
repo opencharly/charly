@@ -72,7 +72,7 @@ type Server struct {
 
 	// Venues is the identity → live venue executor registry the `exec` row resolves against.
 	Venues *Venues
-	// Store serve `get`, `put` and `commit`; ScopeFor derives the caller's state scope from the
+	// Store serves `get`, `put` and `commit`; ScopeFor derives the caller's state scope from the
 	// request's call header. A nil scope denies (D-PROTO-12).
 	Store *statestore.Store
 	// ExecAllowed authorizes a caller to run an `exec` on identity through the venue owner

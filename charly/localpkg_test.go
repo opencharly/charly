@@ -4,13 +4,9 @@ import (
 	"testing"
 )
 
-// TestCompileLocalPkgStep / TestBuildDeployPlanLocalPkgOrdering live in
-// candy/plugin-fleet — they assert
-// deploykit.CompileLocalPkgStep/BuildDeployPlan directly, zero charly dep.
-
-// TestLocalPkgDef_RoundTripFromBuildYML: pac, rpm and deb each have a complete local_pkg, also for the distros
+// TestLocalPkgIsCompleteForEachFormat: pac, rpm and deb each have a complete local_pkg, also for the distros
 // that inherit them.
-func TestLocalPkgDef_RoundTripFromBuildYML(t *testing.T) {
+func TestLocalPkgIsCompleteForEachFormat(t *testing.T) {
 	dc, _ := buildVocabulary(t)
 	check := func(distro, format string) {
 		d := dc.ResolveDistro([]string{distro})

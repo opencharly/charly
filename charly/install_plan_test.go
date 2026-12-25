@@ -122,8 +122,7 @@ func TestBuilderStepScopeByBuilder(t *testing.T) {
 
 // TestBuilderStepReverse proves BuilderStep.Reverse() is a PURE getter of PreResolvedReverse: the per-builder reverse-op DERIVATION is
 // kit.BuilderReverse of sdk (the build pre-pass invokes it via ops.OpReverse and stashes the result here), so
-// Reverse() must NOT recompute — it echoes the stashed ops with no registry/RPC. The derivation
-// itself is tested in sdk.
+// Reverse() must NOT recompute — it echoes the stashed ops with no registry/RPC.
 func TestBuilderStepReverse(t *testing.T) {
 	want := []spec.ReverseOp{{Kind: spec.ReverseOpPixiEnvRemove, Targets: []string{"default"}, Scope: spec.ScopeUser, Extra: map[string]string{"layer": "pre-commit"}}}
 	s := &spec.BuilderStep{

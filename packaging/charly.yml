@@ -107,7 +107,7 @@ charly:
             section: admin
             variant:
                 charly:
-                    description: The ten everyday welded command plugins.
+                    description: The everyday command plugins.
                     plugin:
                         - plugin-secrets
                         - plugin-feature
@@ -120,7 +120,7 @@ charly:
                         - plugin-review
                         - plugin-pipeline
                 full:
-                    description: All twelve welded command plugins.
+                    description: All the command plugins.
                     plugin:
                         - plugin-secrets
                         - plugin-udev

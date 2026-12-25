@@ -7,7 +7,7 @@ import (
 )
 
 // ResolveHome substitutes the token in every home-bearing field but leaves
-// OpStep cmd bodies alone (those shell-expand $HOME at runtime as the deploy
+// the command of a RunStep alone (it shell-expands $HOME at runtime as the deploy
 // user, which is right on every venue). Idempotent.
 func TestResolveHomeSubstitutesAcrossSteps(t *testing.T) {
 	plan := &spec.InstallPlan{Steps: []spec.InstallStep{
@@ -41,9 +41,3 @@ func TestResolveHomeSubstitutesAcrossSteps(t *testing.T) {
 		t.Errorf("ResolveHome not idempotent: %q", sh.EnvVars["P"])
 	}
 }
-
-// The env.d-sourcing managed block (written to the DESTINATION user's home) and the
-// guest login-shell detection live in the out-of-process kit.WalkPlans finalizer
-// (kit.ensureVenueManagedBlock + kit.DetectShellFromPath). Their unit tests are not here;
-// kit's render_test + the check-arch-vm bed cover them
-// (env.d sourced from the guest home on a live VM deploy).

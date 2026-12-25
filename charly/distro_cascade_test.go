@@ -84,9 +84,9 @@ func TestExpandPackageInheritance(t *testing.T) {
 	}
 }
 
-// TestRejectLegacyTopLevelFormatAndDistroKeys: a package format or a distro is recognized as a key that does not
+// TestFormatAndDistroKeysAreRecognized: a package format or a distro is recognized as a key that does not
 // belong at the root of a candy.
-func TestRejectLegacyTopLevelFormatAndDistroKeys(t *testing.T) {
+func TestFormatAndDistroKeysAreRecognized(t *testing.T) {
 	dc, _ := buildVocabulary(t)
 	cases := []struct {
 		key  string

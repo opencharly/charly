@@ -16,11 +16,7 @@ import (
 // It scans the create side, in the build vocabulary charly.yml of this directory.
 func TestBootstrapTarsPreserveFileCaps(t *testing.T) {
 	// Every `tar … --xattrs` line in the bootstrap builders must also carry
-	// --xattrs-include (create side; defensive + symmetric with the plugin's
-	// extract-side check). A generic scan so any future bootstrap tar is caught too.
-	// charly.yml is the build vocabulary beside this test, not the one of the
-	// repo root. The tar lines live in its builder install
-	// templates (""" strings), scannable as plain text.
+	// --xattrs-include. The scan reads each line of charly.yml, so it finds the tar of every builder.
 	data, err := os.ReadFile("charly.yml")
 	if err != nil {
 		t.Fatalf("reading charly.yml: %v", err)

@@ -310,9 +310,9 @@ func TestPacInstallUpgradeSemantics(t *testing.T) {
 	}
 }
 
-// TestRunVenueBuilderStepRoutesHomeBuilders_LoaderShape: npm, pixi and cargo each have a host install, which is
+// TestHomeBuildersHaveAHostInstall: npm, pixi and cargo each have a host install, which is
 // what sends them to the builder of home artifacts.
-func TestRunVenueBuilderStepRoutesHomeBuilders_LoaderShape(t *testing.T) {
+func TestHomeBuildersHaveAHostInstall(t *testing.T) {
 	_, bc := buildVocabulary(t)
 	for _, b := range []string{"npm", "pixi", "cargo"} {
 		def := bc[b]

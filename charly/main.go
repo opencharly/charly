@@ -12,7 +12,7 @@ import (
 
 // CLI defines the command-line interface structure
 type CLI struct {
-	// Plugins are the commands of the plugins beside the binary.
+	// Plugins are the commands of the programs in the plugin directories (plugin_loader.go).
 	kong.Plugins
 
 	// Host enables "run this command on a remote machine" semantics.
