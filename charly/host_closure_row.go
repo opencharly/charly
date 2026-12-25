@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"iter"
 	"maps"
 	"os"
 	"path"
@@ -153,15 +154,18 @@ func rootDeclarations(scopes []*projectScope) []pendingDeclaration {
 	return roots
 }
 
-// referencesOf lists what the declarations name. One that is no reference is left to the walk, which says so.
-func referencesOf(ds []pendingDeclaration) []repository.Reference {
-	var refs []repository.Reference
-	for _, d := range ds {
-		if repo, at, err := parseReference(d.ref); err == nil {
-			refs = append(refs, repository.Reference{Repo: repo, At: at})
+// prepare gets the repositories of several references at the same time. What is no reference is left to the
+// caller that reads it, which says so.
+func (s repoSource) prepare(refs iter.Seq[spec.RepositoryRef]) {
+	var named []repository.Reference
+	for ref := range refs {
+		if repo, at, err := parseReference(ref); err == nil {
+			named = append(named, repository.Reference{Repo: repo, At: at})
 		}
 	}
-	return refs
+	if s.Prepare != nil && len(named) != 0 {
+		s.Prepare(named)
+	}
 }
 
 // declarationWalk walks the root project's own `plugin:`, each import's under its namespace, and, recursively, each plugin's own repository
@@ -174,9 +178,13 @@ func declarationWalk(scopes []*projectScope, src repoSource) ([]declaration, err
 	read := map[string]string{} // `repo:tag or rev` to the key it resolved to
 	var expand func(ds []pendingDeclaration) error
 	expand = func(ds []pendingDeclaration) error {
-		if src.Prepare != nil {
-			src.Prepare(referencesOf(ds))
-		}
+		src.prepare(func(yield func(spec.RepositoryRef) bool) {
+			for _, d := range ds {
+				if !yield(d.ref) {
+					return
+				}
+			}
+		})
 		for _, d := range ds {
 			repo, at, err := parseReference(d.ref)
 			if err != nil {

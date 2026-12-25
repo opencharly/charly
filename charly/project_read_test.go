@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/opencharly/charly/charly/internal/repository"
 )
 
 // writeTree writes the files of a tree below a new directory.
@@ -52,7 +54,7 @@ func TestReadProjectsReadsEveryDocumentAndImport(t *testing.T) {
 		"stray/charly.yml":             "nothing: 1\n",
 		"near/charly.yml":              "near: {description: d}\n",
 	})
-	p, err := readProjects(app, fetching(map[string][2]string{"github.com/o/lib:v1": {lib, "github.com/o/lib@r"}, "github.com/o/lib:main": {lib, "github.com/o/lib@r"}}))
+	p, err := readProjects(app, repoSource{}, fetching(map[string][2]string{"github.com/o/lib:v1": {lib, "github.com/o/lib@r"}, "github.com/o/lib:main": {lib, "github.com/o/lib@r"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +70,34 @@ func TestReadProjectsReadsEveryDocumentAndImport(t *testing.T) {
 	}
 	if near := p.Imports["near"]; near.Key != filepath.Join(app, "near") || len(near.Files) != 1 {
 		t.Errorf("near = %+v", near)
+	}
+}
+
+// TestTheImportsOfAProjectArePreparedTogether: a project names all its repositories at once, before one is read.
+func TestTheImportsOfAProjectArePreparedTogether(t *testing.T) {
+	lib := writeTree(t, map[string]string{"charly.yml": "repo: o/lib\n"})
+	app := writeTree(t, map[string]string{
+		"charly.yml":      "repo: o/app\nimport:\n  a: '@github.com/o/a:v1'\n  b: '@github.com/o/b:main'\n  near: {path: near}\n",
+		"near/charly.yml": "near: {description: d}\n",
+	})
+	var said []string
+	src := repoSource{Prepare: func(refs []repository.Reference) {
+		names := make([]string, 0, len(refs))
+		for _, ref := range refs {
+			names = append(names, ref.Repo+":"+ref.At)
+		}
+		slices.Sort(names)
+		said = append(said, "prepare "+strings.Join(names, " "))
+	}}
+	if _, err := readProjects(app, src, func(repo, at string) (string, string, error) {
+		said = append(said, "read "+repo+":"+at)
+		return lib, repo + "@r", nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"prepare github.com/o/a:v1 github.com/o/b:main", "read github.com/o/a:v1", "read github.com/o/b:main"}
+	if !slices.Equal(said, want) {
+		t.Errorf("asked = %q, want %q", said, want)
 	}
 }
 
@@ -132,7 +162,7 @@ func TestReadProjectsRefuses(t *testing.T) {
 		"discover:\n- {path: candy, recursive: true}": "line 2: discover: ",
 		"discover: [../other]":                        `discover "../other": not a path below the repository`,
 	} {
-		_, err := readProjects(writeTree(t, map[string]string{"charly.yml": body + "\n"}), fetch)
+		_, err := readProjects(writeTree(t, map[string]string{"charly.yml": body + "\n"}), repoSource{}, fetch)
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "charly.yml") && !strings.Contains(want, "discover \"") {
 			t.Errorf("%s: want %q, got %v", body, want, err)
 		}

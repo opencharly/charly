@@ -74,13 +74,14 @@ func fetchProject(repo, at string) (dir, key string, err error) {
 
 // projectReader reads the projects of one load. A project is read once, whatever names it.
 type projectReader struct {
+	src   repoSource
 	fetch projectFetch
 	known map[string]*project
 }
 
 // readProjects reads the project in dir and every project its imports reach (the stage Read).
-func readProjects(dir string, fetch projectFetch) (*project, error) {
-	reader := &projectReader{fetch: fetch, known: map[string]*project{}}
+func readProjects(dir string, src repoSource, fetch projectFetch) (*project, error) {
+	reader := &projectReader{src: src, fetch: fetch, known: map[string]*project{}}
 	root, err := realDir(dir)
 	if err != nil {
 		return nil, err
@@ -97,6 +98,13 @@ func (r *projectReader) read(dir, key string, fetched bool) (*project, error) {
 	if err := p.readFiles(os.DirFS(dir)); err != nil {
 		return nil, fmt.Errorf("%s: %w", key, err)
 	}
+	r.src.prepare(func(yield func(spec.RepositoryRef) bool) {
+		for _, e := range p.Head.Import { // a directory has no reference
+			if !yield(e.Ref) {
+				return
+			}
+		}
+	})
 	var errs []error
 	for _, namespace := range slices.Sorted(maps.Keys(p.Head.Import)) {
 		imported, err := r.importOf(p, p.Head.Import[namespace], fetched)
