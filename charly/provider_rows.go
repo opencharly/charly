@@ -142,6 +142,14 @@ func invokeRowRaw(ctx context.Context, client pb.CharlyClient, row string, paylo
 		return invokeUnaryRow(func() (*pb.WriteOutput, error) {
 			return client.Write(ctx, &pb.WriteInput{Write: payload, HeaderJson: hdr})
 		}, (*pb.WriteOutput).GetErrorJson, (*pb.WriteOutput).GetWrite)
+	case "enumerate":
+		return invokeUnaryRow(func() (*pb.EnumerateOutput, error) {
+			return client.Enumerate(ctx, &pb.EnumerateInput{Enumerate: payload, HeaderJson: hdr})
+		}, (*pb.EnumerateOutput).GetErrorJson, (*pb.EnumerateOutput).GetEnumerate)
+	case "erase":
+		return invokeUnaryRow(func() (*pb.EraseOutput, error) {
+			return client.Erase(ctx, &pb.EraseInput{Erase: payload, HeaderJson: hdr})
+		}, (*pb.EraseOutput).GetErrorJson, (*pb.EraseOutput).GetErase)
 	case "admit":
 		return invokeUnaryRow(func() (*pb.AdmitOutput, error) {
 			return client.Admit(ctx, &pb.AdmitInput{Admit: payload, HeaderJson: hdr})
