@@ -5,8 +5,19 @@ go 1.27.5
 require (
 	cuelang.org/go v0.18.0
 	github.com/alecthomas/kong v1.17.0
-	github.com/opencharly/sdk v0.2026359.820
-	github.com/opencharly/spec v0.2026359.639
+	github.com/opencharly/plugin-box v0.2026357.408
+	github.com/opencharly/plugin-builder v0.2026357.348
+	github.com/opencharly/plugin-candy v0.2026357.517
+	github.com/opencharly/plugin-command v0.2026357.441
+	github.com/opencharly/plugin-doc v0.2026357.418
+	github.com/opencharly/plugin-hook v0.2026357.408
+	github.com/opencharly/plugin-init v0.2026357.356
+	github.com/opencharly/plugin-os v0.2026357.411
+	github.com/opencharly/plugin-secret v0.2026357.404
+	github.com/opencharly/plugin-skill v0.2026358.1520
+	github.com/opencharly/plugin-source v0.2026358.933
+	github.com/opencharly/sdk v0.2026359.906
+	github.com/opencharly/spec v0.2026359.920
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0

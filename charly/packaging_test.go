@@ -5,14 +5,15 @@ package main
 // metadata: `charly release-package` (sdk/packagekit) reads ONLY it, and the
 // per-distro package repos pass it to the plugin as --candy. There are no pkg/*
 // PKGBUILD/spec/control files; this file asserts (a) the section parses into the
-// spec.Packaging type with every entry a plain package name, and its variants name the
-// plugins of scripts/host-command-plugins.txt, (b) the systemd: unit
+// spec.Packaging type with every entry a plain package name, (b) the systemd: unit
 // section the package ships (the systemd-started charly MCP server's units)
 // and that it ships no /etc/charly/charly.yml, and (c) what the release workflow publishes.
 
 import (
 	"maps"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -25,7 +26,6 @@ import (
 
 const (
 	candyCharlyYML = "../packaging/charly.yml"
-	hostPlugins    = "../scripts/host-command-plugins.txt"
 	// charly-dev is declared in the PROJECT manifest, not a candy dir: its
 	// `copy: bin/charly` must resolve against the repo root, and a candy takes its
 	// declaring file's directory as SourceDir.
@@ -96,8 +96,8 @@ func TestPackagingSectionWellFormed(t *testing.T) {
 }
 
 // TestPackagingFormatsAreTheBuiltOnes — the formats: map names exactly the formats
-// sdk/packagekit builds (archlinux, deb, rpm) and msix, which nothing builds: no
-// entry for another format may join them.
+// sdk/packagekit builds (archlinux, deb, rpm) and msix, which it does not build: an entry
+// for any other format is metadata nothing builds.
 func TestPackagingFormatsAreTheBuiltOnes(t *testing.T) {
 	pkg := loadPackaging(t)
 	got := slices.Sorted(maps.Keys(pkg.Formats))
@@ -151,7 +151,7 @@ func TestPackagingDeclaresTheContainerdEngineStack(t *testing.T) {
 // TestPackagingDeclaresTheKindClusterTool — the kind (Kubernetes-in-Docker) tool
 // is a hard dependency on archlinux (where the `kind` package exists in extra) +
 // its containerd engine prerequisite, and a `suggest` on rpm/deb where
-// no native package exists (kind-integration: the `kindcluster` deploy substrate).
+// no native package exists.
 func TestPackagingDeclaresTheKindClusterTool(t *testing.T) {
 	pkg := loadPackaging(t)
 
@@ -212,47 +212,6 @@ func checkPlainNames(t *testing.T, what string, names ...string) {
 	}
 }
 
-// TestPackagingVariantsCoverHostCommandPlugins: the variants of the package name the plugins of
-// scripts/host-command-plugins.txt, every one of them and no other.
-func TestPackagingVariantsCoverHostCommandPlugins(t *testing.T) {
-	pkg := loadPackaging(t)
-
-	plugins := readHostCommandPlugins(t)
-	union := map[string]bool{}
-	for _, v := range pkg.Variant {
-		for _, p := range v.Plugin {
-			union[p] = true
-			if !plugins[p] {
-				t.Errorf("variant plugin %q is not in scripts/host-command-plugins.txt", p)
-			}
-		}
-	}
-	for w := range plugins {
-		if !union[w] {
-			t.Errorf("host command plugin %q appears in no packaging variant", w)
-		}
-	}
-}
-
-// TestPackagingFullVariantIsComplete: the variant `full` names every one of them itself.
-func TestPackagingFullVariantIsComplete(t *testing.T) {
-	pkg := loadPackaging(t)
-
-	full, ok := pkg.Variant["full"]
-	if !ok {
-		t.Fatal("no `full` variant")
-	}
-	have := map[string]bool{}
-	for _, p := range full.Plugin {
-		have[p] = true
-	}
-	for w := range readHostCommandPlugins(t) {
-		if !have[w] {
-			t.Errorf("full variant is missing host command plugin %q", w)
-		}
-	}
-}
-
 // TestPackagingSystemdDeclarations — the packaging.systemd section ships two
 // non-autostarting charly-mcp units (system + user scope), both binding the MCP
 // server to loopback only on the HOST (--listen 127.0.0.1:18765; a
@@ -274,15 +233,15 @@ func TestPackagingSystemdDeclarations(t *testing.T) {
 			t.Errorf("unit %q exec %q does not bind 127.0.0.1:18765 (the host loopback default)", u.Scope, u.Exec)
 		}
 		if u.Restart != "on-failure" {
-			t.Errorf("unit %q restart = %q, want on-failure (an on-demand unit: a clean stop stays stopped)", u.Scope, u.Restart)
+			t.Errorf("unit %q restart = %q, want on-failure", u.Scope, u.Restart)
 		}
 		if u.Working_directory != "/etc/charly" {
-			t.Errorf("unit %q working_directory = %q, want /etc/charly", u.Scope, u.Working_directory)
+			t.Errorf("unit %q working_directory = %q, want /etc/charly (the directory of the system project)", u.Scope, u.Working_directory)
 		}
 		byScope[u.Scope] = u
 	}
 	if byScope["system"] == nil {
-		t.Error("no system-scope unit (rendered to /usr/lib/systemd/system/charly-mcp.service)")
+		t.Fatal("no system-scope unit (rendered to /usr/lib/systemd/system/charly-mcp.service)")
 	}
 	if byScope["user"] == nil {
 		t.Error("no user-scope unit (rendered to /usr/lib/systemd/user/charly-mcp.service)")
@@ -296,19 +255,15 @@ func TestPackagingSystemdDeclarations(t *testing.T) {
 	}
 }
 
-// TestPackagingShipsNoSystemProject — there is no #PackagingConfig (no packaging.config
-// section), so the package config has no system project:
-// /etc/charly/charly.yml stays a
-// READ location only (loaderkit.DefaultSystemConfigPath), with NO package
-// artifact. This test fails when the field or a run-step of a plan ships it.
+// TestPackagingShipsNoSystemProject: the package ships no system configuration. charly reads
+// /etc/charly/charly.yml when the keeper wrote one, so neither a packaging field nor a step of the plan may
+// put a file there.
 func TestPackagingShipsNoSystemProject(t *testing.T) {
 	data, err := os.ReadFile(candyCharlyYML)
 	if err != nil {
 		t.Fatalf("read %s: %v", candyCharlyYML, err)
 	}
-	// Parse generically: the test fails on EITHER surface — a
-	// `packaging.config:` field OR a plan run-step that ships the
-	// file. A typed struct would not see such a field, so use the raw tree.
+	// The raw tree shows a `packaging.config:` field, which a typed struct would leave out.
 	var doc map[string]any
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		t.Fatalf("parse %s: %v", candyCharlyYML, err)
@@ -319,7 +274,7 @@ func TestPackagingShipsNoSystemProject(t *testing.T) {
 	}
 	if pkg, ok := body["packaging"].(map[string]any); ok {
 		if _, declared := pkg["config"]; declared {
-			t.Error("packaging.config is declared — the package must NOT ship /etc/charly/charly.yml")
+			t.Error("packaging.config is declared; the package must NOT ship /etc/charly/charly.yml")
 		}
 	}
 	if plan, ok := body["plan"].([]any); ok {
@@ -327,7 +282,7 @@ func TestPackagingShipsNoSystemProject(t *testing.T) {
 			sm, _ := st.(map[string]any)
 			cmd, _ := sm["command"].(string)
 			if strings.Contains(cmd, "/etc/charly/charly.yml") {
-				t.Errorf("packaging plan step %v ships /etc/charly/charly.yml, which is a read location only", sm["run"])
+				t.Errorf("packaging plan step %v ships /etc/charly/charly.yml; that path is only read", sm["run"])
 			}
 		}
 	}
@@ -347,8 +302,8 @@ func optdepNames(f *spec.PackagingFormat) []string {
 }
 
 // TestDistroRepoInstallDeclared — the charly candy's `distro:` section must
-// declare the charly package + a signed repo entry for every distro
-// that has a package repository (debian, ubuntu, fedora, arch). The
+// declare the charly package + a signed repo entry for every distro the
+// release workflow publishes (debian, ubuntu, fedora, arch). The
 // distro repo install is the canonical binary source for box compositions
 // (there is no baked `copy: bin/charly` step); a box composing the candy without these entries would have no
 // charly binary.
@@ -394,10 +349,10 @@ func TestDistroRepoInstallDeclared(t *testing.T) {
 
 // TestCharlyDevCandyDeclared — the candy split contract: `charly` installs from the
 // published per-distro package repos (no copy step), and `charly-dev` is the
-// local-source install for charly check beds ONLY (the sole `copy:
+// local-source install for charly check beds ONLY (the only `copy:
 // bin/charly` step, resolved relative to the REPO ROOT — charly-dev is declared in
-// charly.yml, and a candy's SourceDir is its declaring file's dir). A copy step in
-// `charly` would break every remote-fetched `charly` candy, because bin/charly is gitignored.
+// charly.yml, and a candy's SourceDir is its declaring file's dir). A copy step in `charly`
+// would install a file its published candy does not have, because bin/charly is gitignored.
 func TestCharlyDevCandyDeclared(t *testing.T) {
 	dev, err := os.ReadFile(rootCharlyYML)
 	if err != nil {
@@ -455,35 +410,12 @@ func TestCharlyDevCandyDeclared(t *testing.T) {
 	}
 }
 
-// readHostCommandPlugins returns the names in scripts/host-command-plugins.txt.
-func readHostCommandPlugins(t *testing.T) map[string]bool {
-	t.Helper()
-	data, err := os.ReadFile(hostPlugins)
-	if err != nil {
-		t.Fatalf("read %s: %v", hostPlugins, err)
-	}
-	out := map[string]bool{}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		name, ref, ok := strings.Cut(line, "@")
-		if !ok || name == "" || ref == "" {
-			t.Errorf("%s: %q is not `<name>@<tag>`", hostPlugins, line)
-			continue
-		}
-		out[name] = true
-	}
-	return out
-}
-
 // releaseWorkflow is the workflow that publishes a release.
 const releaseWorkflow = "../.github/workflows/release-binary.yml"
 
 // TestTheReleaseIsTheBinaryAlone: a release publishes the binary of each architecture and the metadata its
-// packages are built from, and no plugin file (D-PLUG-11). The release stays a pre-release
-// while a command of the latest one is missing from it.
+// packages are built from, and no plugin file, because the binary carries its built-in plugins (D-CORE-4).
+// scripts/check-release.sh has run the binary alone before the upload, and the release is a pre-release.
 func TestTheReleaseIsTheBinaryAlone(t *testing.T) {
 	data, err := os.ReadFile(releaseWorkflow)
 	if err != nil {
@@ -492,6 +424,8 @@ func TestTheReleaseIsTheBinaryAlone(t *testing.T) {
 	var workflow struct {
 		Jobs map[string]struct {
 			Steps []struct {
+				If   string `yaml:"if"`
+				Run  string `yaml:"run"`
 				Uses string `yaml:"uses"`
 				With struct {
 					Files      string `yaml:"files"`
@@ -504,12 +438,18 @@ func TestTheReleaseIsTheBinaryAlone(t *testing.T) {
 	if err := yaml.Unmarshal(data, &workflow); err != nil {
 		t.Fatal(err)
 	}
-	published := false
+	checked, published := false, false
 	for _, step := range workflow.Jobs["build"].Steps {
+		if strings.TrimSpace(step.Run) == "bash scripts/check-release.sh bin/charly-linux-amd64" && step.If == "env.SKIP != 'true'" {
+			checked = true
+		}
 		if !strings.HasPrefix(step.Uses, "softprops/action-gh-release@") {
 			continue
 		}
 		published = true
+		if !checked {
+			t.Error("the release is published before its binary is checked")
+		}
 		if !step.With.Prerelease || step.With.MakeLatest != "false" {
 			t.Error("the release becomes the latest one")
 		}
@@ -578,8 +518,8 @@ func refsInCandyList(t *testing.T, manifest string, keys ...string) map[string]s
 }
 
 // TestPackagingPluginPinsMatchTheProjectManifest: the packaged `charly` candy (packaging/charly.yml) and the
-// `charly-dev` candy the check beds build (charly.yml) pin a plugin at the same tag: charly-dev has every plugin of charly, and more. A tag that differs in
-// one of them would ship an old release beside a tree that names the new one.
+// `charly-dev` candy the check beds build (charly.yml) ship the same plugins at the same tags. With a tag
+// that differs, the package would ship another release than the one the check beds prove.
 func TestPackagingPluginPinsMatchTheProjectManifest(t *testing.T) {
 	project := refsInCandyList(t, rootCharlyYML, "charly-dev", "candy", "candy")
 	pkg := refsInCandyList(t, candyCharlyYML, "charly", "candy", "candy")
@@ -594,12 +534,12 @@ func TestPackagingPluginPinsMatchTheProjectManifest(t *testing.T) {
 	for _, repo := range repos {
 		projectTag, ok := project[repo]
 		if !ok {
-			t.Errorf("%s pins %s at %s, but %s does not pin it at all — the packaged layer would vendor a plugin the project closure never builds",
+			t.Errorf("%s pins %s at %s, but %s does not pin it: the package would ship a plugin no check bed has",
 				candyCharlyYML, repo, pkg[repo], rootCharlyYML)
 			continue
 		}
 		if projectTag != pkg[repo] {
-			t.Errorf("%s pins %s at %s while %s pins it at %s — the two manifests drifted; bump BOTH manifests in one change",
+			t.Errorf("%s pins %s at %s while %s pins it at %s — the package would ship another release than the one the check beds prove; move both in one change",
 				candyCharlyYML, repo, pkg[repo], rootCharlyYML, projectTag)
 		}
 	}
@@ -608,7 +548,7 @@ func TestPackagingPluginPinsMatchTheProjectManifest(t *testing.T) {
 // TestReleaseWorkflowHasOneReleaseTrigger: the release workflow starts on the tag-on-merge
 // completion and on a manual dispatch only. tag-on-merge creates every tag with the org App,
 // whose tag push would fire `push: tags` as well, so a `push` trigger would start a second
-// build of the same merge, by a path with no "already released" check.
+// build of the same merge, which does not ask whether the tag is released.
 func TestReleaseWorkflowHasOneReleaseTrigger(t *testing.T) {
 	data, err := os.ReadFile(releaseWorkflow)
 	if err != nil {
@@ -623,6 +563,74 @@ func TestReleaseWorkflowHasOneReleaseTrigger(t *testing.T) {
 	got := slices.Sorted(maps.Keys(wf.On))
 	if want := []string{"workflow_dispatch", "workflow_run"}; !slices.Equal(got, want) {
 		t.Errorf("release-binary.yml triggers on %v, want %v: one release trigger, the tag-on-merge completion", got, want)
+	}
+}
+
+// TestOnlyACompleteReleaseIsPublished (D-PLUG-11): one step of the workflow publishes, and only after the step before it
+// found no difference between the plugins of the binary and those DESIGN names. That step runs here as it is written,
+// with a `go` that answers as the comparison would.
+func TestOnlyACompleteReleaseIsPublished(t *testing.T) {
+	data, err := os.ReadFile(releaseWorkflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				If   string `yaml:"if"`
+				Uses string `yaml:"uses"`
+				Run  string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatal(err)
+	}
+	comparison, published := "", 0
+	for _, job := range wf.Jobs {
+		for _, step := range job.Steps {
+			if strings.Contains(step.Run, "COMPLETE=") {
+				if comparison != "" || published > 0 {
+					t.Error("the comparison is not the one step before the release that decides")
+				}
+				comparison = step.Run
+			}
+			if strings.Contains(step.Uses, "release") || strings.Contains(step.Run, "gh release create") || strings.Contains(step.Run, "gh release upload") {
+				published++
+				if step.If != "env.RELEASE_TAG != '' && env.COMPLETE == 'true'" {
+					t.Errorf("a release is published if %q", step.If)
+				}
+			}
+		}
+	}
+	if published != 1 || comparison == "" {
+		t.Fatalf("%d steps publish a release, want 1, after the comparison %q", published, comparison)
+	}
+	for name, c := range map[string]struct {
+		answers, decides string
+		ends             bool
+	}{
+		"no difference":          {"exit 0", "COMPLETE=true\n", false},
+		"a word is missing":      {"echo missing kind:pod", "", false},
+		"it cannot be told":      {"exit 1", "", true},
+		"it runs the comparison": {`case "$*" in *./internal/builtinwords*) exit 1;; esac`, "", true},
+	} {
+		dir := t.TempDir()
+		decided := filepath.Join(dir, "decided")
+		for file, text := range map[string]string{"bin/go": "#!/bin/sh\n" + c.answers + "\n", "charly/go.mod": "", "decided": ""} {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, file)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run := exec.Command("bash", "-e", "-c", comparison)
+		run.Dir, run.Env = dir, append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"), "GITHUB_ENV="+decided)
+		out, err := run.CombinedOutput()
+		if got, _ := os.ReadFile(decided); string(got) != c.decides || (err != nil) != c.ends {
+			t.Errorf("%s: it decided %q, %v: %s", name, got, err, out)
+		}
 	}
 }
 

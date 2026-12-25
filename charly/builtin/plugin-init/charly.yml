@@ -1,0 +1,8 @@
+repo: opencharly/plugin-init
+
+plugin-init:
+    description: |-
+        The kind `init`: the init system that runs the services of a container or of a machine.
+    module: github.com/opencharly/plugin-init
+    provide:
+        kind: {init: {}}

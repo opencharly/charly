@@ -1,14 +1,12 @@
 package main
 
-// read_refs.go — the fetch of a remote project for `--repo`, on spec/refs and spec/proc.
+// read_refs.go fetches what the Read stage names: a repository at a tag or a rev.
 
 import (
-	"fmt"
 	"os"
 
 	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/refs"
-	"github.com/opencharly/spec/spec"
 )
 
 // coreEnsureRepoDownloaded fetches repoPath@version through the spec refs layer and returns the
@@ -30,22 +28,12 @@ func coreEnsureRepoDownloaded(repoPath, version string) (string, error) {
 	return refs.DownloadRepo(repoPath, version)
 }
 
-// coreResolveProjectRepo turns a `--repo` spec ("owner/repo", "owner/repo@ref", a host-qualified
-// repo) into a local cache path the caller can chdir into.
-func coreResolveProjectRepo(repoSpec string) (string, error) {
-	if repoSpec == "" {
-		return "", fmt.Errorf("empty --repo spec")
-	}
-	repoPath, version := spec.NormalizeRepoSpec(repoSpec)
+// repoOverrideRootFor answers whether repoPath is served from a local CHARLY_REPO_OVERRIDE tree, and
+// which one (D-REF-9). An empty repoPath, a plugin with no remote repository, matches no override. A
+// malformed entry or a target that is no directory is an error: the override was set on purpose.
+func repoOverrideRootFor(repoPath string) (string, bool, error) {
 	if repoPath == "" {
-		return "", fmt.Errorf("invalid --repo spec %q", repoSpec)
+		return "", false, nil
 	}
-	if version == "" {
-		branch, err := gitClient().DefaultBranch(refs.RepoGitURL(repoPath))
-		if err != nil {
-			return "", fmt.Errorf("resolving default branch for %s: %w", repoPath, err)
-		}
-		version = branch
-	}
-	return coreEnsureRepoDownloaded(repoPath, version)
+	return proc.RepoOverrideDir(repoPath, os.Getenv(proc.RepoOverrideEnv))
 }

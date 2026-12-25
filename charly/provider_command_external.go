@@ -1,105 +1,108 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
 	"reflect"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/alecthomas/kong"
-
-	"github.com/opencharly/spec/transport"
+	"github.com/opencharly/spec/spec"
 )
 
-// externalCommand is a command that a program of a plugin directory runs.
-type externalCommand struct {
-	word   string // the word of the command
-	holder any    // the Kong grammar of the command: its arguments as they are
-	field  string // the name of the holder's one field (Kong needs exported fields)
+// pluginCommand is a command a plugin of the project serves: its word as it is typed, the grammar that takes
+// its arguments, and the plugin the word resolves to.
+type pluginCommand struct {
+	commandServing
+	word   string
+	holder any // *struct{ <Word> *struct{ Args []string } }
 }
 
-// collectExternalCommands builds the grammar of every command in commandPrograms, by word. Kong cannot call such
-// a command, so main calls runExternalCommand after the parse, with the entry of the table.
-func collectExternalCommands() (grammar kong.Plugins, table map[string]externalCommand) {
-	table = map[string]externalCommand{}
-	for _, word := range slices.Sorted(maps.Keys(commandPrograms)) {
-		c := newExternalCommand(word)
+// pluginCommands is the grammar of every command a user can type in the project, and each command by its
+// word. The plugin parses its own arguments, so everything after the word is its own, `--help` too, and an
+// option of charly itself stands before the word. No plugin is started for the grammar.
+func pluginCommands(project *projectRegistry) (kong.Plugins, map[string]pluginCommand) {
+	served := project.commands()
+	grammar, commands := make(kong.Plugins, 0, len(served)), map[string]pluginCommand{}
+	for _, word := range slices.Sorted(maps.Keys(served)) {
+		c := pluginCommand{commandServing: served[word], word: word, holder: commandHolder(word)}
+		commands[word] = c
 		grammar = append(grammar, c.holder)
-		table[word] = c
 	}
-	return grammar, table
+	return grammar, commands
 }
 
-// commandPathKey cuts the trailing " <args>" off the path that Kong renders: "box <args>" gives
-// "box".
-func commandPathKey(kongCommand string) string {
-	return strings.TrimSuffix(kongCommand, " <args>")
+func commandHolder(word string) any {
+	arguments := reflect.StructOf([]reflect.StructField{{
+		Name: "Args", Type: reflect.TypeFor[[]string](),
+		Tag: `arg:"" optional:"" help:"the arguments of the command"`,
+	}})
+	return reflect.New(reflect.StructOf([]reflect.StructField{{
+		Name: exportedCommandField(word), Type: reflect.PointerTo(arguments),
+		Tag: reflect.StructTag(fmt.Sprintf(`cmd:"" passthrough:"" name:%q help:%q`, word, word+", a command of a plugin")),
+	}})).Interface()
 }
 
-// newExternalCommand builds the Kong grammar of one command. The program of the command parses the arguments.
-func newExternalCommand(word string) externalCommand {
-	field := exportedCommandField(word)
-	bodyType := reflect.StructOf([]reflect.StructField{
-		{
-			Name: "Args",
-			Type: reflect.TypeOf([]string{}),
-			Tag:  `arg:"" optional:"" passthrough:"" help:"arguments forwarded to the command plugin"`,
-		},
-	})
-	holderType := reflect.StructOf([]reflect.StructField{
-		{
-			Name: field,
-			Type: reflect.PointerTo(bodyType),
-			Tag:  reflect.StructTag(fmt.Sprintf(`cmd:"" name:%q help:%q`, word, word+" (out-of-process command plugin)")),
-		},
-	})
-	return externalCommand{word: word, holder: reflect.New(holderType).Interface(), field: field}
-}
-
-// runExternalCommand replaces this process with the command's program, so the program has the terminal.
-// It returns only when the program cannot be started.
-func runExternalCommand(c externalCommand) error {
-	argv, env := externalCommandExecPlan(c)
-	return fmt.Errorf("command %q: exec %s: %w", c.word, argv[0], syscall.Exec(argv[0], argv, env))
-}
-
-// externalCommandExecPlan returns what runExternalCommand starts: the program with its arguments, and its
-// environment. A test can call it, because it starts nothing.
-func externalCommandExecPlan(c externalCommand) (argv, env []string) {
-	return append([]string{commandPrograms[c.word]}, externalCommandArgs(c)...), commandExecEnv(c.word)
-}
-
-// externalCommandArgs reads the arguments that Kong put into the holder.
-func externalCommandArgs(c externalCommand) []string {
-	body := reflect.ValueOf(c.holder).Elem().FieldByName(c.field)
-	if body.IsNil() {
+// args are the arguments the command line gave the command.
+func (c pluginCommand) args() []string {
+	written := reflect.ValueOf(c.holder).Elem().Field(0)
+	if written.IsNil() {
 		return nil
 	}
-	return body.Elem().FieldByName("Args").Interface().([]string)
+	return written.Elem().Field(0).Interface().([]string)
 }
 
-// commandExecEnv is the environment of a command's program: this process's own without the socket variables of
-// D-PROTO-2, and with CHARLY_BIN naming this executable, so the program calls back to the same charly.
-func commandExecEnv(word string) []string {
-	pluginSock := transport.PluginSocketEnv + "="
-	hostSock := transport.HostSocketEnv + "="
-	src := os.Environ()
-	env := make([]string, 0, len(src)+1)
-	for _, e := range src {
-		if strings.HasPrefix(e, pluginSock) || strings.HasPrefix(e, hostSock) ||
-			strings.HasPrefix(e, "CHARLY_BIN=") || strings.HasPrefix(e, "CHARLY_COMMAND_WORD=") {
-			continue
-		}
-		env = append(env, e)
+// typedCommand is the command of a plugin the parsed command line names, if it names one.
+func typedCommand(parsed string, commands map[string]pluginCommand) (pluginCommand, bool) {
+	word, _, _ := strings.Cut(parsed, " ")
+	c, ok := commands[word]
+	return c, ok
+}
+
+// dispatchCommand runs a command on the plugin that serves it, which reaches core through its host service
+// wherever it runs. The project is loaded first, because the call names it. A project that does not load
+// does not stop the command: the rows that need the project say why it did not load, and a command that
+// repairs a project has to run in it.
+func dispatchCommand(c pluginCommand) error {
+	if c.Err != nil {
+		return fmt.Errorf("command %q %w", c.word, c.Err)
 	}
-	if exe, err := os.Executable(); err == nil {
-		env = append(env, "CHARLY_BIN="+exe)
+	_, _ = thisLoad()
+	ctx := context.Background()
+	prov, err := providerIn(ctx, c.Plugin, ClassCommand, c.word)
+	if err != nil {
+		return fmt.Errorf("command %q: %w", c.word, err)
 	}
-	env = append(env, "CHARLY_COMMAND_WORD="+word)
-	return env
+	params, err := commandRunParams(c)
+	if err != nil {
+		return err
+	}
+	if _, err := callProvider(ctx, prov, opRun, "", params); err != nil {
+		return fmt.Errorf("command %q: %w", c.word, err)
+	}
+	return nil
+}
+
+// commandRunParams is the #RunInput of a command: its arguments, the directory it runs in and the root of the
+// project that is in. The plugin runs elsewhere, so it knows neither by itself (D-PROTO-16).
+func commandRunParams(c pluginCommand) ([]byte, error) {
+	directory, err := os.Getwd()
+	if err != nil {
+		return nil, fmt.Errorf("command %q: %w", c.word, err)
+	}
+	root, err := projectRoot(directory)
+	if err != nil {
+		return nil, fmt.Errorf("command %q: %w", c.word, err)
+	}
+	return json.Marshal(spec.RunInput{
+		Config:    spec.Opaque{"args": append([]string{}, c.args()...)}, // without arguments an empty list, never null
+		Directory: spec.Directory(directory),
+		Repo_root: spec.Directory(root),
+	})
 }
 
 // exportedCommandField makes an exported (capitalized, alnum-only) Go field name from a

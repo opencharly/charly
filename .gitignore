@@ -8,12 +8,6 @@
 *.so
 *.dylib
 
-# Built standalone tools/<name> binaries (`go build ./tools/<name>` with no -o produces a
-# binary named after the dir) — never committed.
-tools/golden-compile/golden-compile
-tools/golden-cloudinit/golden-cloudinit
-tools/ledger-validate/ledger-validate
-
 # Test binary, built with `go test -c`
 *.test
 
@@ -26,7 +20,8 @@ profile.cov
 # Dependency directories (remove the comment below to include it)
 # vendor/
 
-# go.work is committed. `go list -m all` writes a go.work.sum, which no build needs.
+# go.work is committed, and `charly` is its one member, so charly/go.sum holds every hash and the workspace has no
+# checksum file of its own.
 /go.work.sum
 
 # env files and GPG-encrypted secrets
@@ -59,6 +54,8 @@ scratchpad/
 image/
 bin/
 charly/charly
+# What pluginsgen writes before it takes the place of charly/builtin
+/charly/builtin-*/
 output/
 dist/
 
@@ -112,9 +109,6 @@ pytorch_model*.bin
 *.ckpt
 *.onnx
 *.h5
-
-# scratch project golden-compile writes its fixtures into
-.parity/
 
 # Session worktrees. Rule U2 of the umbrella's `AGENTS.md` puts them under
 # `<umbrella>/.worktrees/<slug>/<repo>/`. One made inside this repository must not make its tree dirty.

@@ -1,8 +1,14 @@
 package main
 
-// The import gate of core (D-MOD-1): core imports the standard library, spec, its own packages, the sdk packages
-// listed below, and the reviewed third-party modules. It holds no alias of a spec declaration
-// either: a caller names spec itself.
+// The import gate and the gate of aliases hold charly/ to the kernel/plugin boundary law of AGENTS.md: they judge what
+// every file of it imports. charly/ is the plugin HOST — it loads plugins, dispatches to
+// plugins, and brokers the wire; of sdk it imports the store and the packages a host needs, and it must carry no
+// re-export alias file OR re-export alias FORM: a filename glob cannot see a re-export
+// hiding in an innocuously-named file, or an inline `type X = spec.Y`/`var x = spec.Y`/
+// `const x = spec.Y` top-level declaration anywhere in charly/.
+// TestNoAliasForms_ZeroPackageLevelReexports below matches the SHAPE, not the filename.
+//
+// An import outside the lists below fails with its file and line.
 
 import (
 	"fmt"
@@ -17,46 +23,68 @@ import (
 	"testing"
 )
 
-// allowedThirdPartyPrefixes are the modules outside the organization that charly/, tests included, may
-// import: the root of a module, which stands for each of its packages too.
+// allowedThirdPartyPrefixes is the reviewed, exact-module allowlist of non-
+// opencharly external dependencies charly/ (the plugin HOST) may import. Each
+// entry is a module-root; the import itself or any of its subpackages
+// (module/...) is allowed. Every
+// entry below is exercised by real production or test code.
 var allowedThirdPartyPrefixes = []string{
-	"cuelang.org/go",             // the document schema, in tests (cue_*_test.go)
-	"github.com/alecthomas/kong", // the Kong CLI grammar (main.go, provider_command_external.go)
-	"golang.org/x/term",          // terminal-detection (main.go)
-	"google.golang.org/grpc",     // host service gRPC transport (internal/hostsvc)
-	"go.yaml.in/yaml/v4",         // YAML decoding (tests)
+	"cuelang.org/go",             // the schemas a document is judged by
+	"github.com/alecthomas/kong", // the command line
+	"golang.org/x/term",          // whether a stream is a terminal, and its size
+	"google.golang.org/grpc",     // the calls between core and a plugin (D-PROTO-1)
+	"go.yaml.in/yaml/v4",         // the documents, as nodes with their lines
 }
 
-// allowedOpencharlyPrefixes is the reviewed opencharly-module allowlist.
-//   - github.com/opencharly/spec is the wire-type + Op-vocabulary contract every
-//     host and plugin shares (the proto/plugin-api wire contract lives at
-//     spec/proto, itself under this prefix).
-//   - github.com/opencharly/charly is THIS repo's own module tree.
+// allowedOpencharlyPrefixes are the modules of the org core may import whole: spec, the contract of every host and
+// plugin, and core itself. Of sdk, which core is built on (D-MOD-1), it may import the store
+// (allowedSDKStorePrefix) and the packages of allowedSDKHostPackages; the rest is what a plugin is built with.
 //
-// Core may also import the sdk packages of allowedSDKStorePrefix and allowedSDKHostPackages, and no other.
+// An import of another sdk package passes only in a file residualSDKImportSites names. A named file that does not
+// import its package fails.
 var allowedOpencharlyPrefixes = []string{
 	"github.com/opencharly/spec",
 	"github.com/opencharly/charly",
 }
 
-// allowedSDKStorePrefix is the store of sdk, the one sdk package core uses.
+// allowedSDKStorePrefix is the store of the sdk (D-LAW-3, D-STORE-3), which imports the standard library and
+// `spec/lock` alone.
 const allowedSDKStorePrefix = "github.com/opencharly/sdk/storekit"
 
-// allowedSDKHostPackages are the exact sdk packages that core may import beside the store: the root package's in-proc executor for a built-in plugin (D-PROTO-3, D-CORE-4), and
-// auditkit, the one audit writer the `audit` host row appends through (D-AUDIT-1). Core imports
-// neither: it calls no plugin. Exact paths,
+// allowedSDKHostPackages are the exact sdk packages the host may use: the root package's in-proc executor
+// for a built-in plugin (D-PROTO-3, D-CORE-4), and
+// auditkit, the one audit writer the `audit` host row appends through (D-AUDIT-1). Exact paths,
 // never a prefix: a new sdk import in core is a reviewed decision.
 var allowedSDKHostPackages = []string{
 	"github.com/opencharly/sdk",
 	"github.com/opencharly/sdk/auditkit",
 }
 
-// forbiddenSDKPrefix is the sdk module. A finding about it has a text of its own.
+// residualSDKImportSites names each file of core, by its path below charly/, that imports another sdk package: the
+// package, where it is used, and what would make the import unnecessary.
+//
+// Core uses the build cache of the sdk to build a plugin from source.
+var residualSDKImportSites = map[string]struct {
+	Kit   string
+	Sites []string
+	Exit  string
+}{
+	"plugin_running.go": {
+		Kit:   "github.com/opencharly/sdk/buildcache",
+		Sites: []string{"pluginBinary, which builds a plugin whose source is on this host"},
+		Exit:  "a build cache outside the sdk, whose baking of plugins into an image is the only other user of this one",
+	},
+}
+
+// forbiddenSDKPrefix names the ONE forbidden opencharly module — checked
+// explicitly (ahead of the generic allowlist test) so a violation's failure
+// message calls out the sdk import by name, rather than folding into the
+// generic "not on the allowlist" message.
 const forbiddenSDKPrefix = "github.com/opencharly/sdk"
 
-// scanImportPurity is the gate's ONE walk: it returns every sdk-mechanism
-// violation and every non-allowlist violation under root. It takes a root so a
-// fixture can drive exactly the predicate the real tree is judged by.
+// scanImportPurity returns every import below root that core may not have: those of the sdk, and all others that are
+// neither the standard library, a reviewed package nor the org's own allowed ones. It takes a root, so that a
+// fixture is judged by the same rule as the real tree.
 func scanImportPurity(root string) (sdkViolations, otherViolations []string, err error) {
 	walkErr := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -86,17 +114,17 @@ func scanImportPurity(root string) (sdkViolations, otherViolations []string, err
 			if isStdlibImport(importPath) {
 				continue
 			}
-			// The store and the packages of allowedSDKHostPackages are the sdk of core.
+			// The files of residualSDKImportSites are reported here too, and the test sorts them out.
 			if hasAllowedPrefix(importPath, []string{allowedSDKStorePrefix}) || slices.Contains(allowedSDKHostPackages, importPath) {
 				continue
 			}
 			if importPath == forbiddenSDKPrefix || strings.HasPrefix(importPath, forbiddenSDKPrefix+"/") {
 				sdkViolations = append(sdkViolations, fmt.Sprintf(
-					"%s:%d: forbidden import %q — the sdk mechanism kits (and the sdk root plugin-authoring package) are for PLUGINS, never the host; charly/ core imports of the sdk only sdk/storekit and the packages of allowedSDKHostPackages",
+					"%s:%d: forbidden import %q — of the sdk, core imports the store, its root package and auditkit; the rest is what a plugin is built with",
 					path, line, importPath))
 				continue
 			}
-			if hasAllowedPrefix(importPath, allowedOpencharlyPrefixes) || hasAllowedPrefix(importPath, allowedThirdPartyPrefixes) || isStandalonePluginModule(importPath) {
+			if hasAllowedPrefix(importPath, allowedOpencharlyPrefixes) || hasAllowedPrefix(importPath, allowedThirdPartyPrefixes) || isPluginRegistration(path, importPath) {
 				continue
 			}
 			otherViolations = append(otherViolations, fmt.Sprintf(
@@ -108,8 +136,6 @@ func scanImportPurity(root string) (sdkViolations, otherViolations []string, err
 	return sdkViolations, otherViolations, walkErr
 }
 
-// TestImportPurity_HostImportsOnlySpecAndVettedThirdParty judges the imports of every .go file in
-// charly/, tests included.
 func TestImportPurity_HostImportsOnlySpecAndVettedThirdParty(t *testing.T) {
 	sdkViolations, otherViolations, err := scanImportPurity(".")
 	if err != nil {
@@ -119,9 +145,40 @@ func TestImportPurity_HostImportsOnlySpecAndVettedThirdParty(t *testing.T) {
 	sort.Strings(sdkViolations)
 	sort.Strings(otherViolations)
 
-	if len(sdkViolations) > 0 {
-		t.Errorf("IMPORT-PURITY gate: %d github.com/opencharly/sdk import(s) in charly/ core:\n%s",
-			len(sdkViolations), strings.Join(sdkViolations, "\n"))
+	// A file named in residualSDKImportSites may import the package its row declares: that is reported as debt and
+	// does not fail. Any other sdk import fails.
+	untracked := make([]string, 0, len(sdkViolations))
+	var tracked []string
+	for _, v := range sdkViolations {
+		if declaredByInventory(v) {
+			tracked = append(tracked, v)
+			continue
+		}
+		untracked = append(untracked, v)
+	}
+
+	if len(untracked) > 0 {
+		t.Errorf("IMPORT-PURITY gate: %d UNDECLARED github.com/opencharly/sdk import(s) in charly/ core — a residual call site must be declared in residualSDKImportSites with a named exit:\n%s",
+			len(untracked), strings.Join(untracked, "\n"))
+	}
+	// EVERY declared row must actually be HIT by this walk — otherwise the inventory has drifted
+	// from the tree in the direction that matters most: a row kept alive by nothing, while the
+	// declared permission is the only thing keeping a real import out of the failure list. With the
+	// permission explicit, this assertion is what makes the two directions symmetric.
+	hit := map[string]bool{}
+	for _, v := range tracked {
+		if p, _, ok := strings.Cut(v, ":"); ok {
+			hit[p] = true
+		}
+	}
+	for file := range residualSDKImportSites {
+		if !hit[file] {
+			t.Errorf("IMPORT-PURITY inventory: residualSDKImportSites declares %q, but the walk found no github.com/opencharly/sdk import there — the row is doing nothing (remove it, or the file it names was missed)", file)
+		}
+	}
+	if len(tracked) > 0 {
+		t.Logf("IMPORT-PURITY debt (tracked, with named exits): %d residual sdk import(s):\n%s",
+			len(tracked), strings.Join(tracked, "\n"))
 	}
 	if len(otherViolations) > 0 {
 		t.Errorf("IMPORT-PURITY gate: %d import(s) outside the reviewed allowlist:\n%s",
@@ -131,8 +188,8 @@ func TestImportPurity_HostImportsOnlySpecAndVettedThirdParty(t *testing.T) {
 
 // TestImportPurity_StoreIsTheOnlySDKMechanismTheWalkPermits drives the gate's OWN walk over a
 // fixture tree: sdk/storekit and its subpackages pass, sdk/storekitfoo (a different module path,
-// not a subpackage) and every other sdk kit are reported. Without the gate's store branch
-// the fixture's store.go is reported, and this test fails.
+// not a subpackage) and every other sdk kit are reported. Removing the gate's store branch leaves
+// the fixture's store.go flagged, so this test fails with it.
 func TestImportPurity_StoreIsTheOnlySDKMechanismTheWalkPermits(t *testing.T) {
 	root := t.TempDir()
 	write := func(name, imp string) string {
@@ -160,13 +217,77 @@ func TestImportPurity_StoreIsTheOnlySDKMechanismTheWalkPermits(t *testing.T) {
 		return false
 	}
 	if flagged(store) || flagged(sub) {
-		t.Fatalf("the walk rejected sdk/storekit, the store that core uses:\n%s", strings.Join(sdkViolations, "\n"))
+		t.Fatalf("the walk rejected sdk/storekit — the store (D-STORE-3) cannot be built in core:\n%s", strings.Join(sdkViolations, "\n"))
 	}
 	for _, want := range []string{near, kit} {
 		if !flagged(want) {
 			t.Fatalf("the walk permitted %s — the store exception is a subpackage prefix, not a word", want)
 		}
 	}
+}
+
+// TestOnlyTheRegistrationImportsAPlugin: the generated registration may import a built-in plugin, and no other
+// file of core may.
+func TestOnlyTheRegistrationImportsAPlugin(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"plugins_generated.go", "other.go"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("package fixture\n\nimport _ \"github.com/opencharly/plugin-lamp\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, others, err := scanImportPurity(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(others) != 1 || !strings.HasPrefix(others[0], filepath.Join(root, "other.go")+":3:") {
+		t.Errorf("violations = %v, want the one of other.go", others)
+	}
+}
+
+// TestResidualSDKImports_DeclaredAndStillLive keeps the debt honest in BOTH directions, which is
+// the whole point of tracking it mechanically rather than citing it in prose:
+//   - every declared entry must name a kit, at least one call site, and a NAMED EXIT (an entry
+//     without an exit is a boundary-law violation wearing a tracker's clothes);
+//   - every declared file must ACTUALLY import the kit it declares — a stale entry describes
+//     another tree;
+//   - an entry for a file that does not exist is the same defect.
+//
+// It does not decide whether the debt is acceptable.
+func TestResidualSDKImports_DeclaredAndStillLive(t *testing.T) {
+	if len(residualSDKImportSites) == 0 {
+		return // no debt: nothing to check
+	}
+	for file, entry := range residualSDKImportSites {
+		if entry.Kit == "" {
+			t.Errorf("residualSDKImportSites[%q]: no kit named", file)
+		}
+		if len(entry.Sites) == 0 {
+			t.Errorf("residualSDKImportSites[%q]: no call site named — an inventory row must say WHICH site carries the import", file)
+		}
+		if entry.Exit == "" {
+			t.Errorf("residualSDKImportSites[%q]: no exit named — an entry without an exit is a boundary-law violation", file)
+		}
+
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Errorf("residualSDKImportSites[%q]: declared file is not readable — a stale inventory row: %v", file, err)
+			continue
+		}
+		if !strings.Contains(string(data), `"`+entry.Kit+`"`) {
+			t.Errorf("residualSDKImportSites[%q]: declares kit %q but that file does NOT import it — the debt is PAID for this entry; remove the row", file, entry.Kit)
+		}
+	}
+}
+
+// declaredByInventory reports whether a violation string (formatted "<relpath>:<line>: … "<import>" …") is of a
+// file and a package that a row of the residual inventory declares.
+func declaredByInventory(violation string) bool {
+	path, _, ok := strings.Cut(violation, ":")
+	if !ok {
+		return false
+	}
+	row, declared := residualSDKImportSites[path]
+	return declared && strings.Contains(violation, `"`+row.Kit+`"`)
 }
 
 // isStdlibImport reports whether importPath is a standard-library import: its
@@ -178,13 +299,9 @@ func isStdlibImport(importPath string) bool {
 	return !strings.Contains(first, ".")
 }
 
-// isStandalonePluginModule reports whether importPath is a STANDALONE plugin
-// module, github.com/opencharly/plugin-<name>/candy/<name>. The shape is precise
-// (kind-prefixed repo + /candy/ subpath) so it cannot be a loophole for the
-// sdk ban or an unvetted third-party module.
-func isStandalonePluginModule(importPath string) bool {
-	return strings.HasPrefix(importPath, "github.com/opencharly/plugin-") &&
-		strings.Contains(importPath, "/candy/")
+// isPluginRegistration: only the generated registration of the built-in plugins imports one (D-MOD-1).
+func isPluginRegistration(file, importPath string) bool {
+	return filepath.Base(file) == "plugins_generated.go" && strings.HasPrefix(importPath, "github.com/opencharly/plugin-")
 }
 
 // hasAllowedPrefix reports whether importPath equals one of prefixes, or is a
@@ -198,7 +315,8 @@ func hasAllowedPrefix(importPath string, prefixes []string) bool {
 	return false
 }
 
-// TestZeroAliases_NoAliasFilesInCharlyCore: no file of aliases stands in charly/.
+// TestZeroAliases_NoAliasFilesInCharlyCore refuses a charly/*_aliases.go or *_alias.go. A file that exports the
+// names of another package again hides that its caller belongs into that package.
 func TestZeroAliases_NoAliasFilesInCharlyCore(t *testing.T) {
 	var found []string
 	for _, pattern := range []string{"*_aliases.go", "*_alias.go"} {
@@ -216,11 +334,19 @@ func TestZeroAliases_NoAliasFilesInCharlyCore(t *testing.T) {
 		len(found), strings.Join(found, "\n"))
 }
 
+// aliasFormTargetImportPaths are the packages of spec whose names core uses as they are: the wire types, the
+// method names and the embedded schema. The gate goes by the resolved import path, so an import under another
+// name is judged too.
 var aliasFormTargetImportPaths = []string{
 	"github.com/opencharly/spec/spec",
 	"github.com/opencharly/spec/ops",
 	"github.com/opencharly/spec/schema",
 }
+
+// TestNoAliasForms_ZeroPackageLevelReexports is the FORM-based half of the ZERO-ALIASES gate:
+// TestZeroAliases_NoAliasFilesInCharlyCore catches a re-export file by its name; this one parses every non-test
+// file and fails on a top-level type, var or const whose value is exactly a name of one of those packages. A call,
+// a composite literal and a closure are bindings, not aliases. A grouped declaration is judged name by name.
 
 // aliasFormTargetQualifiers resolves astF's imports to the set of local qualifier names bound to
 // any of aliasFormTargetImportPaths, so the gate follows a renamed import (`import myspec
@@ -272,29 +398,50 @@ func aliasFormViolationInSpec(f string, fset *token.FileSet, tok token.Token, sp
 		pos := fset.Position(s.Pos())
 		return fmt.Sprintf("%s:%d: type %s = %s.%s", f, pos.Line, s.Name.Name, x.Name, sel.Sel.Name)
 	case *ast.ValueSpec:
-		if len(s.Names) != 1 || len(s.Values) != 1 {
-			return "" // multi-name/multi-value specs are never a bare re-export shape
+		var found []string
+		for i, value := range s.Values {
+			sel, ok := value.(*ast.SelectorExpr)
+			if !ok || i >= len(s.Names) {
+				continue // a call, composite literal, or closure — a legitimate binding
+			}
+			if x, ok := sel.X.(*ast.Ident); ok && qualifiers[x.Name] {
+				found = append(found, fmt.Sprintf("%s:%d: %s %s = %s.%s", f, fset.Position(s.Names[i].Pos()).Line, tok, s.Names[i].Name, x.Name, sel.Sel.Name))
+			}
 		}
-		sel, ok := s.Values[0].(*ast.SelectorExpr)
-		if !ok {
-			return "" // a call, composite literal, or closure — a legitimate binding
-		}
-		x, ok := sel.X.(*ast.Ident)
-		if !ok || !qualifiers[x.Name] {
-			return ""
-		}
-		pos := fset.Position(s.Pos())
-		kw := "var"
-		if tok == token.CONST {
-			kw = "const"
-		}
-		return fmt.Sprintf("%s:%d: %s %s = %s.%s", f, pos.Line, kw, s.Names[0].Name, x.Name, sel.Sel.Name)
+		return strings.Join(found, "\n")
 	}
 	return ""
 }
 
-// TestNoAliasForms_ZeroPackageLevelReexports: no top-level `type X = spec.Y`, `var x = spec.Y` or `const x = spec.Y`
-// stands in a file of charly/. A call, a composite literal and a closure are bindings of their own and may.
+// TestTheAliasGateSeesEachName: of a declaration with several names, each one is judged.
+func TestTheAliasGateSeesEachName(t *testing.T) {
+	const src = "package p\n\nimport \"github.com/opencharly/spec/spec\"\n\nvar a, b, c = 1, spec.X, spec.Y\n\ntype T = spec.T\n"
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "f.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 2)
+	for i := range got {
+		d := f.Decls[i+1].(*ast.GenDecl)
+		got[i] = aliasFormViolationInSpec("f.go", fset, d.Tok, d.Specs[0], aliasFormTargetQualifiers(f))
+	}
+	if want := "f.go:5: var b = spec.X\nf.go:5: var c = spec.Y\nf.go:7: type T = spec.T"; strings.Join(got, "\n") != want {
+		t.Errorf("%q", got)
+	}
+}
+
+// TestAnInventoryRowDeclaresOnePackage: another package of the sdk in the same file is not declared by it.
+func TestAnInventoryRowDeclaresOnePackage(t *testing.T) {
+	for file, row := range residualSDKImportSites {
+		for kit, want := range map[string]bool{row.Kit: true, forbiddenSDKPrefix + "/kit": false} {
+			if got := declaredByInventory(fmt.Sprintf("%s:9: forbidden import %q", file, kit)); got != want {
+				t.Errorf("%s of %s is declared: %v", kit, file, got)
+			}
+		}
+	}
+}
+
 func TestNoAliasForms_ZeroPackageLevelReexports(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {

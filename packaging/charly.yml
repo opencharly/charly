@@ -35,10 +35,8 @@ charly:
             - '@github.com/opencharly/plugin-example-structkind/candy/plugin-example-structkind:v2026.347.0552'
         distro:
             debian:
-                # tailscale is a mandatory charly dep but is NOT in Debian main, so the
-                # .deb (packaging.formats.deb) omits it; the charly candy supplies it for
-                # deb-family via the tailscale apt repo. arch/fedora get tailscale from
-                # their native package's deps instead, so it is deb-family-scoped here.
+                # Debian and Ubuntu have no tailscale in their own archives. It comes from the apt
+                # repository of tailscale.
                 package:
                     - charly
                     - tailscale
@@ -107,7 +105,7 @@ charly:
             section: admin
             variant:
                 charly:
-                    description: The everyday command plugins.
+                    description: The everyday command plugins, beside the binary.
                     plugin:
                         - plugin-secrets
                         - plugin-feature
@@ -120,7 +118,7 @@ charly:
                         - plugin-review
                         - plugin-pipeline
                 full:
-                    description: All the command plugins.
+                    description: The everyday command plugins with `udev` and `preempt`, beside the binary.
                     plugin:
                         - plugin-secrets
                         - plugin-udev
@@ -167,7 +165,7 @@ charly:
                     - buildkit
                     # the kind (Kubernetes-in-Docker) local-cluster tool (Arch
                     # extra) + the containerd runtime its rootless nerdctl provider
-                    # needs (kind-integration: the `kindcluster` deploy substrate).
+                    # needs, for the `kindcluster` deployments.
                     - kind
                     - containerd
                     - libisoburn
@@ -299,7 +297,7 @@ charly:
                         - tesseract-ocr
                         - tesseract-ocr-eng
                 msix: {}
-                    # charly has no Windows binary (core uses syscall.Exec), so no .msix is built.
+                    # charly has no Windows binary, because core starts plugins over Unix sockets, so no .msix is built.
                     # The entry gives the plugin's msix path metadata to parse.
             # systemd — non-autostarting systemd units shipped in the package
             # (system + user scope). Installed but NEVER enabled: nothing starts at
@@ -327,10 +325,9 @@ charly:
                   restart: on-failure
                   working_directory: /etc/charly
         plan:
-            # The package does NOT ship /etc/charly/charly.yml, which is a READ
-            # location only (loaderkit.DefaultSystemConfigPath). The
-            # charly-mcp systemd units keep WorkingDirectory=/etc/charly, which is
-            # empty unless the user puts a project there.
+            # The package does NOT ship /etc/charly/charly.yml. The charly-mcp
+            # systemd units run in /etc/charly, which is empty unless the user
+            # puts a project there.
             - check: the charly binary resolves on the deployment's PATH
               exit_status: 0
               command: command -v charly

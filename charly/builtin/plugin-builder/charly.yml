@@ -1,0 +1,8 @@
+repo: opencharly/plugin-builder
+
+plugin-builder:
+    description: |-
+        The kind `builder`: what fills a root filesystem, or builds the packages of a package manager for a box.
+    module: github.com/opencharly/plugin-builder
+    provide:
+        kind: {builder: {}}

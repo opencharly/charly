@@ -1,0 +1,7 @@
+repo: opencharly/plugin-os
+
+plugin-os:
+    description: 'The kind `os`: an operating system, and what charly has to know to build and run something on it.'
+    module: github.com/opencharly/plugin-os
+    provide:
+        kind: {os: {}}

@@ -1,0 +1,9 @@
+repo: opencharly/plugin-source
+
+plugin-source:
+    description: |-
+        The kind `source`: an external image or disk that a box, a deployment or a volume starts from.
+        Validation also compares it with the nodes that start from it and with the boxes of the load.
+    module: github.com/opencharly/plugin-source
+    provide:
+        kind: {source: {}}

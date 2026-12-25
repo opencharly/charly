@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# check-release.sh <binary>: a release may be published only if its binary works alone.
+#
+# It runs `box validate` as the gate and a new user do: with no other program on PATH, no network, no
+# configuration and no `plugin:` in the project, so that only the built-in plugins serve its words
+# (D-PLUG-11). The project below uses each of them. Then each broken copy has to be refused, with what
+# is wrong in it: a check that lets everything pass is no check.
+set -euo pipefail
+
+binary=$(realpath -- "${1:?usage: check-release.sh <binary>}")
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work/none"
+
+charly() {
+  local project=$1; shift
+  (cd "$project" && env -i HOME="$work/home" TMPDIR="$work" PATH="$work/none" \
+    HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 "$binary" "$@") 2>&1
+}
+
+# project <directory>: a project that is right.
+project() {
+  mkdir -p "$1/.agents/skills/shop"
+  printf -- '---\nname: shop\ndescription: How the shop is run.\n---\n\n# Shop\n' >"$1/.agents/skills/shop/SKILL.md"
+  printf '#!/bin/sh\nexit 0\n' >"$1/guard.sh"
+  cat >"$1/charly.yml" <<'YML'
+repo: example/shop
+arch:
+  os:
+    description: Arch Linux.
+    family: arch
+    package_manager: pacman
+    init: {container: supervisord, system: systemd}
+supervisord:
+  init: {description: The service manager of a container., format: supervisord}
+systemd:
+  init: {description: The service manager of a machine., format: systemd}
+arch-image:
+  source:
+    description: The image a box starts from.
+    oci: quay.io/archlinux/archlinux
+    os: arch
+tools:
+  description: A tool, and the check that it is there.
+  package: [jq]
+  use:
+    secret: {shop-token: {}}
+  step:
+    - check: jq answers
+      command: jq --version
+      stdout: {contains: jq}
+web:
+  description: A box with the tool.
+  from: arch-image
+  require: [tools]
+packages:
+  builder: {description: Builds the npm packages of a box., manager: {npm: web}}
+shop:
+  skill: {description: How the shop is run., location: .agents/skills/shop/SKILL.md, family: core, owner: tools}
+guard:
+  hook: {description: Looks at a command before it runs., location: guard.sh, event: pre_tool_use, matcher: Bash}
+site:
+  doc: {description: The pages of the shop., projection: [landing]}
+YML
+}
+
+# refused <what is wrong> <sed expression that makes it wrong> <the text the error has to hold>
+refused() {
+  local broken
+  broken=$(mktemp -d "$work/broken.XXXXXX")
+  project "$broken"
+  sed -i "$2" "$broken/charly.yml"
+  if cmp -s "$broken/charly.yml" "$work/right/charly.yml"; then
+    echo "::error::the project did not change for: $1" >&2
+    exit 1
+  fi
+  if out=$(charly "$broken" box validate); then
+    echo "::error::box validate accepts a project that is wrong: $1" >&2
+    exit 1
+  fi
+  if ! grep -qF -- "$3" <<<"$out"; then
+    printf '%s\n' "$out" "::error::box validate refuses it for another reason than: $1" >&2
+    exit 1
+  fi
+  echo "refused: $1"
+}
+
+project "$work/right"
+charly "$work/right" --help >"$work/help" || { cat "$work/help"; exit 1; }
+charly "$work/right" box --help >"$work/help" || { cat "$work/help"; exit 1; }
+if ! out=$(charly "$work/right" box validate); then
+  printf '%s\n' "$out" "::error::box validate refuses a project that is right" >&2
+  exit 1
+fi
+echo "accepted: a project that is right"
+
+line() { awk -v text="$1" 'index($0, text) {print "charly.yml:" NR; exit}' "$work/right/charly.yml"; }
+refused 'a field no candy has' 's/package: \[jq\]/pakcage: [jq]/' "$(line 'package: [jq]')"
+refused 'a check with a wrong value' 's/command: jq --version/command: {command: jq}/' "$(line 'command: jq')"
+refused 'a word nobody serves' 's/command: jq --version/comand: jq --version/' "$(line 'command: jq')"
+refused 'a box that starts from nothing' 's/from: arch-image/from: arch-imag/' "$(line 'from: arch-image')"
+refused 'an os with an unknown field' 's/family: arch$/famly: arch/' "$(line 'family: arch')"
+refused 'a builder of a box that does not exist' 's/{npm: web}/{npm: wab}/' "$(line '{npm: web}')"
+refused 'a secret with a wrong field' 's/{shop-token: {}}/{shop-token: {value: x}}/' "$(line 'shop-token')"
+refused 'a hook on an event that does not exist' 's/pre_tool_use/PreToolUse/' "$(line 'pre_tool_use')"
+refused 'a page that does not exist' 's/\[landing\]/[nothing]/' "$(line '[landing]')"
+refused 'a skill whose file is not there' 's#shop/SKILL.md#other/SKILL.md#' 'there is no file at its location .agents/skills/other/SKILL.md'
+
+# The result of a load is kept (D-LOAD-4). Without one of its files it is another load.
+rm "$work/right/.agents/skills/shop/SKILL.md"
+if out=$(charly "$work/right" box validate) || ! grep -qF 'there is no file at its location' <<<"$out"; then
+  printf '%s\n' "$out" "::error::box validate accepts a project whose skill file was deleted after it passed" >&2
+  exit 1
+fi
+echo "refused: a skill whose file was deleted after the project passed"

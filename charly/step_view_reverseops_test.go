@@ -6,13 +6,11 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestStepToView_CapturesReverseOps proves the Fork-A capture: stepToView computes each
-// step's host-side Reverse() into InstallStepView.ReverseOps, so an out-of-process plugin
-// that EXECUTES a plugin-renderable step itself can ECHO them for record-and-replay teardown
-// (the Reverse() rule stays ONCE in package main). The deploy-time-stateful kinds carry
+// TestStepToView_CapturesReverseOps proves that spec.StepToView writes the reverse operations of each step into
+// InstallStepView.ReverseOps, so a plugin that runs the step can return them for the teardown. The deploy-time-stateful kinds carry
 // faithful ops once the host has captured their state (EnvFile/PriorEnabled) before
-// projecting — exercised here by setting those fields, the same way
-// candy/plugin-fleet's prepareReverseState does on the live venue (S3b).
+// projecting — exercised here by setting those fields, as
+// prepareReverseState of plugin-fleet does on the live venue.
 func TestStepToView_CapturesReverseOps(t *testing.T) {
 	t.Run("file step → rm-file-system", func(t *testing.T) {
 		v := spec.StepToView(&spec.FileStep{Dest: "/etc/marker", File: spec.File{Copy: "/tmp/src"}, CandyName: "x"})
@@ -27,7 +25,7 @@ func TestStepToView_CapturesReverseOps(t *testing.T) {
 
 	t.Run("shell-hook with EnvFile → remove-envd-file", func(t *testing.T) {
 		// EnvFile is set by the host (prepareReverseState) BEFORE projecting; without it
-		// ShellHook.Reverse() is nil (the deploy-time-state dependency Fork A captures).
+		// ShellHook.Reverse() is nil (it depends on the state of the host).
 		v := spec.StepToView(&spec.ShellHookStep{CandyName: "mycandy", EnvFile: "/home/u/.config/charly/env.d/mycandy.env"})
 		if len(v.ReverseOps) != 1 || v.ReverseOps[0].Kind != spec.ReverseOpRemoveEnvdFile {
 			t.Fatalf("ShellHook view ReverseOps = %+v, want one remove-envd-file", v.ReverseOps)

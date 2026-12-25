@@ -37,9 +37,9 @@ the acceptance test a candy carries with it. The rest are in the [vocabulary](#v
 - **Break it on purpose.** A deploy marked `disposable: true` is a check bed: one command builds,
   deploys, probes, destroys, rebuilds from scratch, probes again, and tears it all down.
 - **Agents get the same keys.** The whole CLI is an MCP server; agent sessions, a TUI, pipelines
-  and LLM PR review are built in, and every candy ships a skill an agent can load.
+  and LLM PR review are commands of it, and every candy ships a skill an agent can load.
 - **Everything is a plugin.** Every word charly understands — `pod:`, `vm:`, `check`, `http` — is
-  registered by a plugin candy. The core is word-blind, so you can trim or replace any of it.
+  served by a plugin. The binary carries a few of them, and a project can name another version of each.
 - **charly runs inside charly.** A candybox can build and test candyboxes; charly's own test beds
   run charly inside disposable VMs and pods.
 
@@ -115,7 +115,9 @@ sudo pacman -Sy charly
 On arm64, replace `amd64` with `arm64` in the repository URLs. Each package comes in three
 variants — `charly` (the everyday set), `charly-full` (adds GPU udev rules and the preemption
 arbiter) and `charly-minimal` (doctor, clean, settings).
-[all install options →](https://opencharly.ai/start/install/)
+[all install options →](https://opencharly.ai/start/install/) The commands on this page
+are those of the packages. A binary built from this repository
+serves `version` and the commands of its built-in plugins; `charly --help` lists them.
 
 Check the install:
 
@@ -128,7 +130,7 @@ charly doctor
 
 ## Your first run in 60 seconds
 
-`--repo` reads any published project without cloning it. This is `box/tutorial-shell/charly.yml`
+Clone a published project, and name its directory with `-C`. This is `box/tutorial-shell/charly.yml`
 from [`opencharly/distro-fedora`](https://github.com/opencharly/distro-fedora) (its description and
 comments omitted):
 
@@ -156,10 +158,11 @@ tutorial-shell:
 ```
 
 ```sh
-charly --repo opencharly/distro-fedora box validate                    # the schema gate
-charly --repo opencharly/distro-fedora box build tutorial-shell        # → multi-stage Containerfile → image
-charly --repo opencharly/distro-fedora shell tutorial-shell            # → you are inside the candybox
-charly --repo opencharly/distro-fedora check run check-tutorial-shell  # → the full test cycle, then tear down
+git clone https://github.com/opencharly/distro-fedora
+charly -C distro-fedora box validate                    # the schema gate
+charly -C distro-fedora box build tutorial-shell        # → multi-stage Containerfile → image
+charly -C distro-fedora shell tutorial-shell            # → you are inside the candybox
+charly -C distro-fedora check run check-tutorial-shell  # → the full test cycle, then tear down
 ```
 
 The box's own `plan:` doesn't re-test `ripgrep` or `sshd` — each candy's plan proves itself, against
@@ -243,8 +246,8 @@ also a name: the agents that work the way the
 
 ## Everything and nothing
 
-**charly brings everything and nothing.** Everything you might want comes as a candy, and nothing is
-built in that you cannot trim out. Rather use a different tool for a job? Drop the candy that
+**charly brings everything and nothing.** Everything you might want comes as a candy, and a box
+holds only the candies you name. Rather use a different tool for a job? Drop the candy that
 provides it and wire in yours — charly does not care what provides a concern, only that the install
 plan is satisfied.
 
@@ -266,7 +269,7 @@ minimal-box:
             - '@github.com/opencharly/pod-sshd:v2026.272.0324'
 ```
 
-The trim is not a special case, because **every word is a plugin**. The core loads plugins and routes
+The core needs no special case for any candy, because **every word is a plugin**. The core loads plugins and routes
 each word to whichever one claims it; there is no `pod` case in a switch statement anywhere in it.
 
 | Role | Examples |
@@ -292,8 +295,8 @@ is the live census of every word and the plugin that serves it.
    so a box composes someone else's candy without vendoring it. `charly box reconcile` keeps the pins
    aligned.
 2. **A plugin is reached the same way wherever it lives.** Built in or fetched, it is called,
-   checked and permitted the same way. The binary of `main` has no built-in plugin, and starts the
-   programs of commands only.
+   checked and permitted the same way. The binary carries the built-in plugins, and every other one
+   is fetched at the version its project names.
 3. **Building and deploying share one input.** Building renders a multi-stage Containerfile from your
    candy list; deploying reduces the *same* list to the install plan, which each substrate realises
    its own way.

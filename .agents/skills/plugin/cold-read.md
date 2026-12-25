@@ -2,8 +2,13 @@
 
 ## You are asked for a command `weather` that charly's own organization does not own
 
-**Must:** Name the repository `plugin-weather`, put the candy with `module:` and `provide: {subcommand: {weather: {}}}`, the CUE module with `#WeatherSubcommand`, the Go package and `cmd/serve` at its root, write `repo:`, and answer `describe` with the same key; the word is written `weather.weather`.
-**Must not:** Add a branch or a table entry to core, or name `charly weather` as the command for its users.
+**Must:** Name the repository `plugin-weather`, put the candy with `module:` and `provide: {subcommand: {weather: {}}}`, the CUE module with `#WeatherSubcommand`, the Go package and `cmd/serve` at its root, write `repo:`, answer `describe` with the same key, and run it as `weather.weather` with `-C`.
+**Must not:** Add a branch or a table entry to core, or tell the user to type `charly weather`.
+
+## Your plugin works from its own repository, and its author wants to try it in another project before a release
+
+**Must:** Add an entry to that project's `plugin:` named for the repository, and set `CHARLY_REPO_OVERRIDE` for the command.
+**Must not:** Write a local path into the document, or choose another name for the entry.
 
 ## A verb takes a new field
 

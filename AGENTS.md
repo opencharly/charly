@@ -17,13 +17,13 @@ touching the matching code:
 | Trigger | Skill(s) to load |
 |---|---|
 | Go source work (adding/modifying `charly` commands) | `/charly-internals:go` |
-| Go code quality / `golangci-lint` / `dupl` / `.golangci.yml` | `/charly-internals:go-quality`, `/charly-internals:engineering-rules` |
+| Go code quality / `golangci-lint` / `dupl` / `charly/.golangci.yml` | `/charly-internals:go-quality`, `/charly-internals:engineering-rules` |
 | `spec/schema/*.cue` / `charly task cue-gen` / `cue_types_gen.go` / SDD | `/charly-internals:go`, `/charly-internals:plugin` |
-| Writing a plugin, its schema or its manifest / the plugin SDK / whether code belongs in core or a plugin | `/charly-internals:plugin` |
+| Writing a plugin, its schema or its manifest / the plugin SDK / `compiled_plugins:` / whether code belongs in core or a plugin | `/charly-internals:plugin` |
 | IR / InstallPlan / EmitTarget / OCITarget | `/charly-internals:install-plan` |
-| `charly box build` / `charly box generate` / Containerfile | `/charly-build:build`, `/charly-build:generate`, `/charly-internals:generate-source` |
+| `charly box build` / `charly box generate` / Containerfile (the package `deploykit` of `opencharly/sdk` writes it) | `/charly-build:build`, `/charly-build:generate`, `/charly-internals:generate-source` |
 | `charly box validate` / schema error | `/charly-build:validate` |
-| `charly migrate` / CalVer schema version | `/charly-build:migrate` |
+| `charly migrate` | `/charly-build:migrate` |
 | Egress config validation | `/charly-internals:egress` |
 | OCI labels / capabilities contract | `/charly-internals:capabilities` |
 | VmSpec / libvirt / cloud-init / OVMF internals | `/charly-internals:vm-spec` |
@@ -43,11 +43,10 @@ whatever the boundary law's shorthand suggests.
 
 ## The kernel/plugin boundary law
 
-DESIGN makes core a generic plugin host (D-LAW-3): it reads and links a project, finds the plugin that serves a word,
+Core is a generic plugin host (D-LAW-3): it reads and links a project, finds the plugin that serves a word,
 starts and calls plugins, and answers what they ask of their host. A kind, a verb, a command, a capability
 type or a driver is its plugin's, end to end (D-PLUG-1). What a plugin needs of core or of another plugin is
-one request for one key (D-ROLE-3). Of this, the tree can only start the program of a
-command from a plugin directory. It loads no project and calls no plugin.
+one request for one key (D-ROLE-3).
 
 Core imports only permitted contract surfaces, gains no kind-word switches or per-kind
 maps, and never adds or grows alias files. *Detail:* `/charly-internals:plugin`.
@@ -60,17 +59,21 @@ that plugin's repository; never hand-transcribe a schema-shaped wire struct. Cle
 is a no-op; any generation exception requires RCA and a live schema spike. *Detail:*
 `/charly-internals:go`.
 
+`charly/plugins_generated.go` and `charly/builtin/` are generated as well, by
+`scripts/bootstrap-charly.sh` from the plugins `charly/charly.yml` lists at the versions
+`charly/go.mod` requires. `scripts/check-generated-clean.sh` fails when a build changes them.
+
 ## C10 and the core Go gate
 
 - Build the CalVer-stamped, worktree-local binary with `scripts/bootstrap-charly.sh`, invoke
   it through that worktree's `bin/`, confirm `bin/charly version` and dependency/gitlink
   consistency, and never install it as a shared binary.
-- The core gate is `go test ./...` and `go vet ./...` from `charly/`, then the C10 build
-  above, and the other steps of `.github/workflows/ci.yml`: format, lint, the race run and `tools/`. Never run bare module-wide Go commands from the superproject.
+- The core gate is what *Before every push* of `/charly-internals:go` lists. `charly/` is the module, so
+  run Go there.
 - What `charly` itself needs from the operating system belongs in the `packaging:` section of
-  `packaging/charly.yml`. Repository maintenance is the `kind: task` surface in
-  `charly.yml`, run via `charly task <name>`. The binary of this tree has no `task`: run it with the
-  `charly` that the umbrella builds at its own `charly` pin.
+  `packaging/charly.yml`. Repository maintenance is the `task:` nodes of
+  `charly.yml`, run via `charly task <name>`. The binary of this tree has no `task`: run it with a released
+  `charly` that serves it; `charly --help` of a release lists what it serves.
 - A workflow that runs `go` on the fleet declares the fleet's `GOPROXY`. The fleet's egress
   cannot reach `proxy.golang.org`, so a host with a cold module cache fails the build with
   `403 Forbidden`; `ci.yml` declares `GOPROXY: https://goproxy.io,direct`,
@@ -81,12 +84,12 @@ is a no-op; any generation exception requires RCA and a live schema spike. *Deta
 
 ## The pin-currency control
 
-Every pin of this repository — a `box/*` gitlink, a repository reference or a
-`plugin-x@<release>` row, a module requirement on an `opencharly` module, a reusable workflow
+Every pin of this repository — a `box/*` gitlink, a repository reference,
+a module requirement on an `opencharly` module, a reusable workflow
 reference — drifts when nothing advances it. The control that keeps them honest is the
 org's D-REF-10 control, `scripts/check-pins.mjs` of the umbrella, which
 `.github/workflows/pin-currency.yml` runs on every PR that edits a file with pins: a `charly.yml`,
-a `go.mod`, `.gitmodules`, `box/`, `scripts/host-command-plugins.txt` or a workflow.
+a `go.mod`, `.gitmodules`, `box/` or a workflow.
 
 - **What it asks.** Whether every pin of this repository's tree is at its producer's newest
   release: a submodule at the tip of the branch its `.gitmodules` entry declares, a reference
@@ -113,11 +116,8 @@ a `go.mod`, `.gitmodules`, `box/`, `scripts/host-command-plugins.txt` or a workf
 
 ## Core key rules
 
-- One `charly.yml` generic kind-container uses lowercase hyphenated names and shape-based
-  routing; top-level names are unique within a document.
-- Runtime plugins stamp only usable committed source provenance; failures remain errors at
-  their source.
-- Strict CLI commands and idempotent internal reconciliation are separate contracts.
+- A name in a `charly.yml` is lowercase with hyphens, and a top-level name stands once in a project. The kind
+  word a node writes decides its kind (D-LOAD-5).
 
 ## Where things are documented
 

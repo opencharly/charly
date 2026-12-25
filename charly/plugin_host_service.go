@@ -1,0 +1,253 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/opencharly/sdk/auditkit"
+	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
+	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/statestore"
+
+	"github.com/opencharly/charly/charly/internal/hostsvc"
+)
+
+var (
+	hostVenuesOnce sync.Once
+	hostVenuesInst *hostsvc.Venues
+)
+
+// hostVenues is the process-wide identity → live venue executor registry.
+func hostVenues() *hostsvc.Venues {
+	hostVenuesOnce.Do(func() { hostVenuesInst = hostsvc.NewVenues() })
+	return hostVenuesInst
+}
+
+// hostStateStore is the store of the deployments' state, below the state root, opened at the first request for it.
+var hostStateStore = sync.OnceValues(statestore.OpenDefault)
+
+// coreHostServerFor is the host service of one plugin. Core knows by it who calls (D-PROTO-12).
+func coreHostServerFor(caller string) *hostsvc.Server {
+	by := func(ctx context.Context) context.Context { return withHostCaller(ctx, caller) }
+	return &hostsvc.Server{
+		Venues: hostVenues(),
+		Store:  hostStateStore,
+		ExecCall: func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.Ref, error) {
+			return hostExecCall(by(ctx), identity, headerJSON)
+		},
+		ScopeFor: func(ctx context.Context, row string, headerJSON []byte) *statestore.Scope {
+			return hostCallScope(by(ctx), row, headerJSON)
+		},
+		OnSecret: func(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error) {
+			return hostSecretRow(by(ctx), name, headerJSON)
+		},
+		Relay: func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
+			return relayHostRow(by(ctx), row, key, payload, headerJSON)
+		},
+		OnProject: func(ctx context.Context, payload, headerJSON []byte) ([]byte, error) {
+			return hostProjectRow(by(ctx), payload, headerJSON)
+		},
+		OnClosure: func(ctx context.Context, payload, headerJSON []byte) ([]byte, error) {
+			return hostClosureRow(by(ctx), payload, headerJSON)
+		},
+		OnReport: func(ctx context.Context, payload, headerJSON []byte) error {
+			return hostReportRow(by(ctx), payload, headerJSON)
+		},
+		OnAudit: func(ctx context.Context, payload, headerJSON []byte) error {
+			return hostAuditRow(by(ctx), payload, headerJSON)
+		},
+	}
+}
+
+// relayHostRow answers a row that a plugin sent for the key of another one (D-ROLE-3). The call of an api goes to its
+// owner, as a call of its own: its header is new, and it ends no later than the caller's. A request about a node never
+// goes on as the plugin wrote it, because core derives what the owner gets (D-ROLE-7). No stage of core does, so the
+// answer is `unavailable`.
+func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
+	call, err := authorizeHostRow(ctx, row, key, headerJSON, payload)
+	if err != nil {
+		return nil, err
+	}
+	role, word, _ := strings.Cut(key, ":")
+	if role != string(ClassAPI) {
+		return nil, callerror.Errorf("unavailable", "%s %s: no stage of core runs it", row, key)
+	}
+	ctx, end := call.within(ctx)
+	defer end()
+	project, err := thisProject()
+	if err != nil {
+		return nil, err
+	}
+	owner, err := project.serves(call.Caller, spec.Key(key))
+	if err != nil {
+		return nil, callerror.Errorf("unmet", "%s %s", key, err)
+	}
+	prov, err := providerIn(ctx, owner, ClassAPI, word)
+	if err != nil {
+		return nil, fmt.Errorf("relay: %w", err)
+	}
+	return callServing(ctx, &call, prov, row, "", payload)
+}
+
+// callProviderRow sends one row to the plugin that serves its key, with the header as it is. The request and the
+// answer are what the method table says, and those of an api what its owner's module says, whoever wrote them (D-PROTO-6).
+func callProviderRow(ctx context.Context, prov provider, row string, payload, headerJSON []byte) ([]byte, error) {
+	what := row + " " + string(prov.key) + " of plugin " + prov.plugin
+	if !prov.serves(row) {
+		return nil, fmt.Errorf("%s: the plugin serves no such method", what)
+	}
+	if err := hostsvc.CheckInput(row, payload); err != nil {
+		return nil, fmt.Errorf("%s: its request: %w", what, err)
+	}
+	method := "" // of the api a call is for
+	if row == opCall {
+		var err error
+		if method, err = prov.api.check(prov.key, apiRequest, payload); err != nil {
+			return nil, fmt.Errorf("%s: its request: %w", what, err)
+		}
+	}
+	var node struct {
+		Identity spec.Ref `json:"identity"`
+	}
+	_ = json.Unmarshal(payload, &node) // the payload of most rows names no node
+	raw, err := invokeRowRaw(prov.callContext(ctx, node.Identity), prov.client, row, payload, headerJSON)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	if row == opRun { // its answer is the exit status, which runTerminalRow has read from the stream
+		return nil, nil
+	}
+	if err := hostsvc.CheckOutput(row, raw); err != nil {
+		return nil, fmt.Errorf("%s: its answer: %w", what, err)
+	}
+	if row == opCall {
+		if err := prov.api.checkReply(prov.key, method, raw); err != nil {
+			return nil, fmt.Errorf("%s: its answer: %w", what, err)
+		}
+	}
+	return raw, nil
+}
+
+// activeCharlyBinary returns the path of the running charly executable (regular file, absolute).
+func activeCharlyBinary() (string, error) {
+	path, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("resolve active Charly executable: %w", err)
+	}
+	path, err = filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve active Charly executable path: %w", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("stat active Charly executable %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("active Charly executable %s is not a regular file", path)
+	}
+	return path, nil
+}
+
+// hostReportRow answers the `report` host row: an event of the call a plugin serves goes to the invocation log
+// (D-PROTO-10).
+func hostReportRow(ctx context.Context, payload, headerJSON []byte) error {
+	call, err := servedCall(ctx, "report", headerJSON)
+	if err != nil {
+		return err
+	}
+	if err := call.permit("report", spec.MethodPermits["report"], ""); err != nil {
+		return err
+	}
+	line, err := reportLine(payload)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(invocationLog{}, line)
+	return err
+}
+
+// reportLine is an event as the invocation log shows it: the node it is about, the activity, how far it is, and
+// the message.
+func reportLine(payload []byte) (string, error) {
+	var e spec.Event
+	if err := climodel.DecodeGeneratedJSON("#Event", payload, &e); err != nil {
+		return "", callerror.Errorf("invalid", "report: %s", err)
+	}
+	line := string(e.Activity)
+	if e.Identity != "" {
+		line = string(e.Identity) + ": " + line
+	}
+	var done struct {
+		Progress *float64 `json:"progress"`
+	}
+	if err := json.Unmarshal(payload, &done); err != nil {
+		return "", err
+	}
+	if done.Progress != nil {
+		line += fmt.Sprintf(" %.0f%%", *done.Progress*100)
+	}
+	return line + ": " + string(e.Message), nil
+}
+
+// hostAuditRow answers the `audit` host row: it appends one record to the audit log below the state root
+// (D-AUDIT-1), under the call id of the call the plugin serves.
+func hostAuditRow(ctx context.Context, payload, headerJSON []byte) error {
+	call, err := servedCall(ctx, "audit", headerJSON)
+	if err != nil {
+		return err
+	}
+	if err := call.permit("audit", spec.MethodPermits["audit"], ""); err != nil {
+		return err
+	}
+	var in spec.AuditInput
+	if err := json.Unmarshal(payload, &in); err != nil {
+		return callerror.Errorf("invalid", "audit: %s", err)
+	}
+	app, err := auditkit.OpenDefault()
+	if err != nil {
+		return fmt.Errorf("audit: open the audit log: %w", err)
+	}
+	return app.Append(call.ID, in.Event)
+}
+
+// hostProjectRow answers the `project` host row: the resolved value of a node of the call's project, for the
+// plugin that serves the call (D-PROTO-12). A call made while the project is being validated has none yet, and one
+// made while a node is being resolved gets none: the request of `resolve` carries the values of the nodes it
+// references, and nodes that waited for each other's would never have one.
+func hostProjectRow(ctx context.Context, payload, headerJSON []byte) ([]byte, error) {
+	call, err := servedCall(ctx, "project", headerJSON)
+	if err != nil {
+		return nil, err
+	}
+	if whileResolving(call.Context) {
+		return nil, callerror.Errorf("unmet", "project: a node is being resolved, and the request of `resolve` holds the values it may use")
+	}
+	ctx, end := call.within(ctx)
+	defer end()
+	var in spec.ProjectInput
+	if err := json.Unmarshal(payload, &in); err != nil {
+		return nil, callerror.Errorf("invalid", "project: %s", err)
+	}
+	project, err := projectOfCall("project")
+	if err != nil {
+		return nil, err
+	}
+	if err := call.permit("project", spec.MethodPermits["project"], in.Identity); err != nil {
+		if project.named[in.Identity] == nil {
+			_, err = project.value(ctx, in.Identity) // it names the nearest one
+			return nil, callerror.Errorf("denied", "project: %s", err)
+		}
+		return nil, err
+	}
+	value, err := project.value(ctx, in.Identity)
+	if err != nil {
+		return nil, fmt.Errorf("project: %w", err)
+	}
+	return json.Marshal(value)
+}

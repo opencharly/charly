@@ -1,19 +1,24 @@
-# Build the CalVer-stamped `charly` binary for amd64 and arm64 and attach it to the GitHub release
-# of the newest v<CalVer> tag.
+# Build the CalVer-stamped `charly` binary for amd64 and arm64, check it, and attach it to the GitHub release
+# of the newest v<CalVer> tag when it carries every built-in plugin.
 #
 # ONE RELEASE TRIGGER: the tag-on-merge completion (workflow_run). tag-on-merge creates every tag
 # with the org App, so the tag's push would fire `push: tags` too; this workflow does not listen to
 # it, so one merge starts one release build. A manual dispatch builds and checks a branch and
 # uploads nothing. TestReleaseWorkflowHasOneReleaseTrigger holds the trigger set.
 #
-# THE BINARY IS THE RELEASE: no plugin file is published beside it. `charly-candy-charly.yml` is
+# THE BINARY IS THE RELEASE: it carries the plugins of `compiled_plugins:` in charly/charly.yml and the record of
+# what each was built from (D-CORE-4), so no plugin file is published beside it. scripts/check-release.sh
+# runs the binary alone before anything is uploaded. `charly-candy-charly.yml` is
 # packaging/charly.yml, which the package repositories read for their metadata.
 #
-# A RELEASE IS A PRE-RELEASE while the binary lacks a command that the latest release has: whoever
-# follows the latest release then keeps every command, and only who names the version gets it.
+# A RELEASE CARRIES EVERY BUILT-IN PLUGIN AND NO OTHER (D-PLUG-11): charly/internal/builtinwords compares the plugins
+# of the binary with those the newest DESIGN names. While they differ, the run builds and checks the binary, prints
+# each difference and publishes nothing.
 #
-# Pure Go cross-compilation (CGO_ENABLED=0). `-s -w` leaves out the symbol table and DWARF, about
-# half of the compressed size; stack traces and `go version -m` read other tables. The stamp is the
+# EVERY RELEASE IS A PRE-RELEASE: only who names the version gets it.
+#
+# Pure Go cross-compilation (CGO_ENABLED=0). `-s -w` leaves out the symbol table and
+# DWARF; stack traces and `go version -m` read other tables. The stamp is the
 # RELEASE TAG's CalVer, because the package repositories assert that `charly version` is the version
 # they packaged; the commit's date can differ from its tag by a minute.
 name: release-binary
@@ -56,19 +61,14 @@ jobs:
     concurrency:
       group: release-binary-${{ needs.tag.outputs.tag || github.run_id }}
       cancel-in-progress: false
-    # The org's self-hosted fleet (label `opencharly`) runs this instead of a GitHub-hosted
-    # runner, whose queue can stall a release build indefinitely: a hosted run sat `queued`
-    # for >15 min and never started (charly#806). This workflow fires on a `workflow_run`
-    # or a manual dispatch, NOT on a pull request, so its consequence is a STALLED release build —
-    # not a red PR check. The
-    # hosted runner remains the fallback.
+    # The org's own runners build the release, because a job for a GitHub-hosted runner can wait in the queue
+    # without end. Where the org variable is not set, a hosted runner does it.
     runs-on: ${{ vars.CI_RUNNER_LABEL || 'ubuntu-latest' }}
     # THE FLEET'S EGRESS REFUSES proxy.golang.org's SIGNED REDIRECT. Go's COMMA
     # GOPROXY list advances past an entry only on HTTP 404/410 — every other status
     # is terminal — so the default `https://proxy.golang.org,direct` aborts on the
     # refusal and `direct` is never tried. The PIPE form falls through on ANY error
-    # and hands the module to its own VCS, github.com. This is the mechanism image-build.yml carries, applied
-    # to the release path (C4); the measurement is in the PR body.
+    # and hands the module to its own VCS, github.com. `image-build.yml` of `opencharly/.github` does the same.
     env:
       GOPROXY: https://proxy.golang.org|direct
       # gh reads the release list with this token; without it every gh call fails.
@@ -78,22 +78,6 @@ jobs:
         with:
           submodules: recursive
           fetch-depth: 0
-      # The toolchain is DECLARED here, not inherited from the runner image. Every
-      # build step below runs `go`, and the fleet's image ships WITHOUT Go by
-      # design (opencharly/distro-ubuntu's `github-runner-ubuntu` candy: "Go is
-      # deliberately NOT here: every workflow that needs it uses actions/setup-go,
-      # which downloads the pinned toolchain"). A runner image that does not carry
-      # Go turns the whole workflow into `go: command not found` (exit 127). The Go version is
-      # the one the module being built declares.
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: charly/go.mod
-          cache-dependency-path: charly/go.sum
-          # The runner's module cache is persistent, so setup-go's restore extracts a
-          # saved archive over files that already exist and tar aborts ("Cannot open:
-          # File exists"). The persistent cache already serves modules; a cold runner
-          # fetches from the declared GOPROXY.
-          cache: false
       - name: Resolve the release tag + CalVer (tag-on-merge completion, or manual dispatch)
         env:
           RUN_TAG: ${{ needs.tag.outputs.tag }}
@@ -102,7 +86,7 @@ jobs:
             # The tag-on-merge completion names the tag. Build it when it has no release.
             TAG="$RUN_TAG"
             if err=$(gh release view "$TAG" 2>&1 >/dev/null); then
-              echo "Tag $TAG is already released — skipping."
+              echo "Tag $TAG is released: nothing to do."
               echo "SKIP=true" >> "$GITHUB_ENV"
             # Only gh's "release not found" means unreleased. Any other failure stops
             # the run: reading it as unreleased re-uploads a published release, whose
@@ -119,6 +103,22 @@ jobs:
             echo "RELEASE_TAG=" >> "$GITHUB_ENV"
             echo "CALVER=$(bash scripts/calver.sh)" >> "$GITHUB_ENV"
           fi
+      # The toolchain is DECLARED here, not inherited from the runner image. Every
+      # build step below runs `go`, and the fleet's image ships WITHOUT Go by
+      # design (opencharly/distro-ubuntu's `github-runner-ubuntu` candy: "Go is
+      # deliberately NOT here: every workflow that needs it uses actions/setup-go,
+      # which downloads the pinned toolchain"). A runner image that does not carry
+      # Go turns the whole workflow into `go: command not found` (exit 127). The Go version is
+      # the one the module being built declares, so the tag is checked out first.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: charly/go.mod
+          cache-dependency-path: charly/go.sum
+          # The runner's module cache is persistent, so setup-go's restore extracts a
+          # saved archive over files that exist there and tar aborts ("Cannot open:
+          # File exists"). The persistent cache serves modules; a cold runner fetches
+          # from the declared GOPROXY.
+          cache: false
       - name: Build the binary for each architecture
         if: env.SKIP != 'true'
         run: |
@@ -127,6 +127,30 @@ jobs:
             GOWORK=off GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -buildvcs=false \
               -ldflags "-s -w -X main.BuildCalVer=${CALVER}" -o "../bin/charly-linux-$arch" .
           done
+      - name: Check the binary alone, as the gate and a new user run it
+        if: env.SKIP != 'true'
+        run: bash scripts/check-release.sh bin/charly-linux-amd64
+      - name: Fetch the design, which names the built-in words
+        if: env.SKIP != 'true'
+        uses: actions/checkout@v5
+        with:
+          repository: opencharly/opencharly
+          path: .design
+          sparse-checkout: |
+            /DESIGN.md
+            /DESIGN.cue
+          sparse-checkout-cone-mode: false
+      - name: Compare the plugins of the binary with those of a release
+        if: env.SKIP != 'true'
+        run: |
+          set -euo pipefail
+          differences=$(cd charly && GOWORK=off go run ./internal/builtinwords -design ../.design -builtin builtin)
+          if [ -n "$differences" ]; then
+            printf '%s\n' "$differences"
+            echo "::notice::not published: $(wc -l <<<"$differences") differences from the plugins of a release (D-PLUG-11)"
+          else
+            echo "COMPLETE=true" >> "$GITHUB_ENV"
+          fi
       - name: Stage the charly candy's charly.yml (the packaging source)
         if: env.SKIP != 'true'
         run: cp packaging/charly.yml charly-candy-charly.yml
@@ -139,27 +163,31 @@ jobs:
           # the embedded build info instead of a runtime `version` call — the
           # -ldflags "-X main.BuildCalVer=…" build setting is recorded in the
           # binary's module build info and read back by `go version -m`.
-          go version -m bin/charly-linux-arm64 | grep -q "main.BuildCalVer=${CALVER}"
+          info=$(go version -m bin/charly-linux-arm64)
+          grep -q "main.BuildCalVer=${CALVER}" <<<"$info"
       - name: Verify the built binaries are stripped (no symbol table / DWARF)
         if: env.SKIP != 'true'
         run: |
           # Coverage for the -ldflags "-s -w" build flags above: fail if any
-          # produced binary still carries a symbol table or DWARF. Without the
+          # produced binary carries a symbol table or DWARF. Without the
           # flags `file` reports ", with debug_info, not stripped" and
           # `readelf -S` lists .debug_* sections, so this step goes red — the
           # stripping is proven, not assumed.
           fail=0
           for b in bin/charly-linux-amd64 bin/charly-linux-arm64; do
-            if file "$b" | grep -q 'not stripped'; then
+            kind=$(file "$b")
+            sections=$(readelf -S "$b")
+            if grep -q 'not stripped' <<<"$kind"; then
               echo "::error file=$b::$b is not stripped (symbol table present)"; fail=1
             fi
-            if readelf -S "$b" 2>/dev/null | grep -q '\.debug_'; then
+            if grep -q '\.debug_' <<<"$sections"; then
               echo "::error file=$b::$b carries DWARF (.debug_* sections)"; fail=1
             fi
           done
           if [ "$fail" -ne 0 ]; then exit 1; fi
           echo "All release binaries are stripped (no symbol table, no DWARF)."
-      - if: env.RELEASE_TAG != ''
+      - name: Publish the release
+        if: env.RELEASE_TAG != '' && env.COMPLETE == 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}

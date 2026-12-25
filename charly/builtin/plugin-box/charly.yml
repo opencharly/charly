@@ -1,0 +1,27 @@
+repo: opencharly/plugin-box
+
+plugin-box:
+    description: |-
+        The `box` command: writes the files of a new project, candy or box, and checks a project and
+        the plugins it uses.
+    module: github.com/opencharly/plugin-box
+    provide:
+        subcommand: {box: {}}
+    step:
+        - check: the box command names the subcommands it serves
+          command: charly box --help
+          stdout: {matches: '(?s)\bnew\b.*\bvalidate\b'}
+
+new-skill:
+    skill:
+        description: Starting a project, a candy or a box with `charly box new`.
+        location: .agents/skills/new/SKILL.md
+        family: build
+        owner: plugin-box
+validate-skill:
+    skill:
+        description: Checking a project and the plugins it uses with `charly box validate`.
+        location: .agents/skills/validate/SKILL.md
+        family: build
+        owner: plugin-box
+        trigger: ["`charly box validate` / schema error"]

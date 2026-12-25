@@ -3,10 +3,9 @@
 # The `check-local-vm` deployment of charly.yml copies THIS file into the guest at /home/arch/eval-project, and
 # the committed tree of charly to /home/arch/charly-src. The four closure candies (check-local-layer, examplestep-deploy-consumer,
 # plugin-example-step, plugin-deploy-local) are pinned below by @github ref, and the guest resolves them itself, as it
-# does the sdk and spec modules. Then `charly --host charly-check-local-vm check run check-local` runs; the guest's
+# does the sdk and spec modules. Then `charly --host charly-check-local-vm -C /home/arch/eval-project check run check-local` runs; the guest's
 # alias is named after the DEPLOY check-local-vm, not after the entity eval-host-vm. The guest's charly
-# (add_candy:[charly-dev] → copy: bin/charly) finds THIS project via CHARLY_PROJECT_DIR (set in the guest's
-# /etc/environment) and runs the check-local bed below against its OWN `host: local` venue, so all /etc and /tmp
+# (add_candy:[charly-dev] → copy: bin/charly) runs the check-local bed below against its OWN `host: local` venue, so all /etc and /tmp
 # markers are in the disposable guest and none on the user's workstation.
 #
 # PRUNED: only deploy:local and examplestep build in the guest (2 out-of-tree Go plugins), and there is no `import:` of

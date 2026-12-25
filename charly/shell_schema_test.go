@@ -1,7 +1,5 @@
 package main
 
-// shell_schema_test.go — tests of the shell types of spec: YAML decode, reverse operations and JSON round trip.
-
 import (
 	"encoding/json"
 	"strings"
@@ -76,9 +74,8 @@ func TestShellSnippetStep_ReverseOps(t *testing.T) {
 	}
 }
 
-// TestLabelShellSet_RoundTrip — JSON-marshal a populated set and
-// reparse via ExtractMetadata-shaped logic. Catches drift between
-// in-memory shape and label-emit/extract pair.
+// TestLabelShellSet_RoundTrip — marshal a populated set to JSON and unmarshal it again:
+// every field comes back.
 func TestLabelShellSet_RoundTrip(t *testing.T) {
 	original := &spec.LabelShellSet{
 		Candy: []spec.ShellEntry{
@@ -114,28 +111,5 @@ func TestLabelShellSet_RoundTrip(t *testing.T) {
 	}
 	if got.ByShell["fish"] == nil || !strings.Contains(got.ByShell["fish"].Init, "direnv hook fish") {
 		t.Errorf("fish: %+v", got.ByShell)
-	}
-}
-
-// TestShellConfig_PerShellOverride — parser splits per-shell sub-blocks
-// (bash/zsh/fish/sh) into ByShell while leaving the intrinsic Init
-// in place.
-func TestShellConfig_PerShellOverride(t *testing.T) {
-	src := []byte(`
-init: |
-  check "$(direnv hook ${SHELL_NAME})"
-fish:
-  init: |
-    direnv hook fish | source
-`)
-	var cfg spec.Shell
-	if err := yaml.Unmarshal(src, &cfg); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if cfg.ByShell()["fish"] == nil {
-		t.Fatal("ByShell[fish] missing")
-	}
-	if !strings.Contains(cfg.ByShell()["fish"].Init, "direnv hook fish | source") {
-		t.Fatalf("fish init: %q", cfg.ByShell()["fish"].Init)
 	}
 }

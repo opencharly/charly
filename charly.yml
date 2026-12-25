@@ -7,13 +7,9 @@ import:
     - debian: '@github.com/opencharly/distro-debian:v2026.342.1614'
     - fedora: '@github.com/opencharly/distro-fedora:v2026.350.2347'
     - ubuntu: '@github.com/opencharly/distro-ubuntu:v2026.347.0801'
-    # The `vm:` substrate. check-sidecar-pod declares a deploy-level VM member
-    # (`from: eval-vm`) and BringUpMembers dispatches `deploy add` for it, so the
-    # project that hosts the bed must compose plugin-deploy-vm or the member
-    # deploy refuses with "the vm deploy substrate is not available in this
-    # project". Imports walk in recursively, so this composes the substrate for
-    # the umbrella too. The release reads a VM's ssh port from its deployment's
-    # recorded `ssh` publication (D-PUB-3).
+    # The `vm:` deployments. check-sidecar-pod has a VM member (`from: eval-vm`), and
+    # plugin-deploy-vm deploys it. The plugin reads the ssh port of a VM from the `ssh`
+    # publication of its deployment (D-PUB-3).
     - vmdeploy: '@github.com/opencharly/plugin-deploy-vm:v2026.348.0512'
     # The VM stack the charly-dev candy composes, named `pod-virtualization.virtualization`.
     - pod-virtualization: '@github.com/opencharly/pod-virtualization:v2026.347.0548'
@@ -134,9 +130,7 @@ eval-vm:
 # check-local composes — deploy:local + examplestep — in-guest), the installed charly
 # (add_candy:[charly-dev] on the bed), the pruned check-local project delivered (the sdk + spec
 # contract modules resolve from the module proxy at the pinned require versions)
-# by the bed's plan, and CHARLY_PROJECT_DIR in /etc/environment so the guest charly
-# finds the delivered project (`charly --host` strips -C; ssh is non-interactive, so
-# pam_env/UsePAM delivers /etc/environment — NOT ~/.bashrc). Each bed sets its own
+# by the bed's plan, which names it to the guest charly with `-C` (D-PROTO-16). Each bed sets its own
 # `ram:`, and gets its own domain charly-<bed> (keyed by the DEPLOY, not this entity) + per-domain disk
 # overlay + host ssh port, so it is collision-free with every other eval VM bed by construction.
 eval-host-vm:
@@ -166,13 +160,8 @@ eval-host-vm:
                 # the runtime, which needs a container engine in the guest.
                 - podman
             runcmd:
-                # The outer bed delivers the pruned project to this path; the guest
-                # charly resolves it via CHARLY_PROJECT_DIR (`charly --host` strips -C, and
-                # `ssh host cmd` is non-interactive so /etc/environment — pam_env/UsePAM —
-                # is the ONLY channel that reaches it).
-                # The directory exists from first boot: every guest charly run resolves it.
+                # The beds deliver the pruned project to this path.
                 - "install -d -o arch -g arch /home/arch/eval-project"
-                - "echo 'CHARLY_PROJECT_DIR=/home/arch/eval-project' >> /etc/environment"
 # The Arch Cloud VM of check-charly-vm, without port forwards or k3s. The `copy: bin/charly` step of charly-dev
 # puts charly into it, so the VM itself carries no opencharly layers.
 charly-vm:
@@ -253,10 +242,8 @@ charly-dev:
             - '@github.com/opencharly/plugin-example-require/candy/plugin-example-require:v2026.347.0553'
         distro:
             debian:
-                # tailscale is a mandatory charly dep but is NOT in Debian main, so the
-                # .deb (packaging.formats.deb) omits it; the charly candy supplies it for
-                # deb-family via the tailscale apt repo. arch/fedora get tailscale from
-                # their native package's deps instead, so it is deb-family-scoped here.
+                # Debian and Ubuntu have no tailscale in their own archives. It comes from the apt
+                # repository of tailscale.
                 package:
                     - tailscale
                 repo:
@@ -387,10 +374,10 @@ codex:
 # =============================================================================
 # The check beds — disposable deployments.
 # =============================================================================
-# Each entry is a disposable deployment. `charly check run <name>` runs one, and **the binary of this tree has no
-# `check`**, so it runs none of them. The texts in this file say what a run asks and what it proves, with a charly
-# that serves the commands that its steps call. The sequence is build → check
-# box → deploy → check live → fresh update → tear down.
+# Each entry is a disposable deployment. `charly check run <name>` runs one. **The binary of this tree runs none of
+# them**: it has no `check`, and it does not read this file, whose `import:` and `discover:` have another form. The
+# texts in this file say what a run asks and what it proves, with a released charly that serves the commands that its
+# steps call. The sequence is build → check box → deploy → check live → fresh update → tear down.
 #
 # A whole-roster run is declared by a `check-roster` entity (plugin-check):
 # it enumerates the disposable beds (namespace-qualified), runs them at the entity's
@@ -1009,8 +996,8 @@ check-k8s-deploy-app:
 # =============================================================================
 check-k8s-deploy:
     # MEMBER 1 (name-sorts first) — the k3s control plane. bringUpMembers does vm
-    # create + deploy add (k3s-server over SSH); K3sPostProvision merges the
-    # kubeconfig to context vm-check-k8s-deploy (this member's own per-deploy
+    # create + deploy add (k3s-server over SSH); then the
+    # kubeconfig is merged to context vm-check-k8s-deploy (this member's own per-deploy
     # domain identity). The kube: assertion checks live HERE (this
     # member has a real SSH venue; the kube: verb dispatches host-side regardless,
     # and check-live runs them only after BOTH members are up).
@@ -1298,14 +1285,14 @@ check-pod-overlay:
                 command: rg --version
                 in_container: true
 # check-local-vm — GUEST-AS-HOST: the OUTER vm bed, which a host runs. The INNER bed is `check-local`, a top-level
-# host:local deploy in the pruned guest project (check/eval-host-project/). This bed boots eval-host-vm, welds
-# charly-dev into the guest (add_candy:[charly-dev]), copies the pruned project into it and runs
-# `charly --host charly-check-local-vm check run check-local`. The GUEST's charly applies check-local-layer to its OWN
-# `host: local` venue via the guest ShellExecutor (a nested member would have the NestedExecutor), so every /etc and
-# /tmp side effect stays in the disposable guest. The delivery and the `charly --host` steps run HOST-SIDE
-# (in_container: false); the guest finds the project via CHARLY_PROJECT_DIR (/etc/environment, pam_env). The guest
-# builds the 2 out-of-tree plugins that check-local composes (deploy:local + examplestep), and gets the sdk and spec
-# modules from the module proxy over its own network. A LONG bed: run it from a persistent session.
+# host:local deploy in the pruned guest project (check/eval-host-project/). This bed boots eval-host-vm, installs
+# charly-dev in the guest (add_candy:[charly-dev]), copies the pruned project into it and runs `charly --host
+# charly-check-local-vm -C /home/arch/eval-project check run check-local`. The GUEST's charly applies
+# check-local-layer to its OWN `host: local` venue via the guest ShellExecutor (a nested member would have the
+# NestedExecutor), so every /etc and /tmp side effect stays in the disposable guest. The delivery and the `charly
+# --host` steps run HOST-SIDE (in_container: false). The guest builds the 2 out-of-tree plugins that check-local
+# composes (deploy:local + examplestep), and gets the sdk and spec modules from the module proxy over its own
+# network. A LONG bed: run it from a persistent session.
 check-local-vm:
     vm:
         from: eval-host-vm
@@ -1315,7 +1302,7 @@ check-local-vm:
         ram: 2G
         lifecycle: dev
         description: >-
-            The binary of this tree cannot run this bed, because it has no `check`. It asks whether a local deployment works with a guest as its host. The plan boots eval-host-vm, puts the project check/eval-host-project/charly.yml into it, and calls `charly --host charly-check-local-vm check run check-local`. The guest's charly then has to resolve the pinned candies and plugins, and to apply them to the guest only.
+            The binary of this tree cannot run this bed, because it has no `check`. It asks whether a local deployment works with a guest as its host. The plan boots eval-host-vm, puts the project check/eval-host-project/charly.yml into it, and calls `charly --host charly-check-local-vm -C /home/arch/eval-project check run check-local`. The guest's charly then has to resolve the pinned candies and plugins, and to apply them to the guest only.
         add_candy:
             # The charly-dev candy (copy: bin/charly — the local-source install, charly check
             # beds only) so the guest has `charly` on PATH — the
@@ -1341,7 +1328,7 @@ check-local-vm:
                     ssh charly-check-local-vm 'mkdir -p /home/arch/charly-src'
                     git archive HEAD | ssh charly-check-local-vm 'tar -x -C /home/arch/charly-src'
                     ssh charly-check-local-vm "echo CHARLY_REPO_OVERRIDE=github.com/opencharly/charly=/home/arch/charly-src | sudo tee -a /etc/environment >/dev/null"
-            - check: run check-local host:local INSIDE the guest via `charly --host` — the guest charly resolves the delivered project via CHARLY_PROJECT_DIR and applies check-local-layer to its OWN host:local (guest ShellExecutor), building the 2 out-of-tree plugins in-guest; exit 0 proves the kind:local path end-to-end off the user's workstation
+            - check: run check-local host:local INSIDE the guest via `charly --host` — the guest charly runs in the delivered project (`-C`) and applies check-local-layer to its OWN host:local (guest ShellExecutor), building the 2 out-of-tree plugins in-guest; exit 0 proves the kind:local path end-to-end off the user's workstation
               id: guest-as-host-check-local
               context:
                 - runtime
@@ -1352,15 +1339,14 @@ check-local-vm:
               exit_status: 0
               command:
                 in_container: false
-                command: ${CHARLY_BIN} --host charly-check-local-vm check run check-local
+                command: ${CHARLY_BIN} --host charly-check-local-vm -C /home/arch/eval-project check run check-local
 # =============================================================================
-# check-builder-vm — the bed of the builder DEPLOY leg (runVenueBuilderStep → runVenueHomeArtifactBuilder), inside the
-# disposable eval VM. check-builder-local-app (composing check-builder-npm, a package.json that declares the tiny
-# is-number) is NESTED under a `vm: {from: eval-vm}` node, without `host:`, so it deploys INTO the guest via
-# kit.NestedExecutor. The npm global prefix compiles in the fedora.fedora-builder image HOST-SIDE and goes to
-# ~/.npm-global of the GUEST, where the marker check looks for is-number, so the user's home stays untouched.
-# The bed shares the DISK BASE of eval-vm with check-group, but has its OWN domain, disk overlay and host ssh port,
-# so both can run at the same time.
+# check-builder-vm — the bed of a builder that runs while a deployment is made, inside the disposable eval VM.
+# check-builder-local-app (composing check-builder-npm, a package.json that declares the tiny is-number) is NESTED
+# under a `vm: {from: eval-vm}` node, without `host:`, so it deploys INTO the guest via kit.NestedExecutor. The npm
+# global prefix compiles in the fedora.fedora-builder image HOST-SIDE and goes to ~/.npm-global of the GUEST, where
+# the marker check looks for is-number, so the user's home stays untouched. The bed shares the DISK BASE of eval-vm
+# with check-group, but has its OWN domain, disk overlay and host ssh port, so both can run at the same time.
 # =============================================================================
 check-builder-vm:
     vm:
@@ -1371,7 +1357,7 @@ check-builder-vm:
         ram: 2G
         lifecycle: dev
         description: >-
-            Sole proof of the builder DEPLOY leg (runVenueBuilderStep → runVenueHomeArtifactBuilder) applying a built-in npm detection-builder candy to a venue, run INSIDE the disposable eval VM (off the user's workstation). Nests check-builder-local-app (composing check-builder-npm, a package.json declaring the tiny zero-dep is-number) under the vm node via kit.NestedExecutor: at deploy charly compiles the npm global prefix in the fedora.fedora-builder image HOST-SIDE (the host-engine builder leg over RunHostStep) and ships ~/.npm-global onto the GUEST venue; the nested member's marker check asserts ~/.npm-global/lib/node_modules/is-number in the GUEST home, never the user's. The builder image is pinned via the member's install_opts.builder_image (a kind:local template has no base-distro builder wiring).
+            Sole proof that a builder which charly picks by the files of a candy (npm, by its package.json) runs while a deployment is made. It runs INSIDE the disposable eval VM (off the user's workstation). Nests check-builder-local-app (composing check-builder-npm, a package.json declaring the tiny zero-dep is-number) under the vm node via kit.NestedExecutor: at deploy charly compiles the npm global prefix in the fedora.fedora-builder image HOST-SIDE (the host-engine builder leg over RunHostStep) and ships ~/.npm-global onto the GUEST venue; the nested member's marker check asserts ~/.npm-global/lib/node_modules/is-number in the GUEST home, never the user's. The builder image is pinned via the member's install_opts.builder_image (a kind:local template has no base-distro builder wiring).
         check-builder-member:
             local:
                 # NESTED under the vm node (tree position) → deploys INTO the eval VM guest via
@@ -1382,7 +1368,7 @@ check-builder-vm:
                     builder_image: fedora.fedora-builder
                     allow_root_tasks: true
                 plan:
-                    - check: the npm builder deployed the is-number artifact into ~/.npm-global INSIDE the eval VM guest (proves the builder DEPLOY leg runVenueBuilderStep → runVenueHomeArtifactBuilder applied a detection-builder candy end-to-end to a nested guest venue)
+                    - check: the npm builder deployed the is-number artifact into ~/.npm-global INSIDE the eval VM guest (proves that a builder compiles on the host and copies its result into a nested guest)
                       id: builder-artifact-present-in-guest
                       context:
                         - runtime
@@ -2021,15 +2007,14 @@ scaffolding-selftest:
 # =================================================================
 # check-builder-local-app — the kind:local template for the check-builder-vm bed's
 # nested member. Composes check-builder-npm (the minimal npm builder fixture) so the
-# bed exercises the builder DEPLOY leg (runVenueBuilderStep) INSIDE the eval VM guest
-# venue (kit.NestedExecutor).
+# bed runs that builder for a deployment inside the eval VM guest.
 # =================================================================
 check-builder-local-app:
     local:
         description: |-
             Minimal kind:local template for the check-builder-vm bed's nested member — composes the npm
             builder fixture candy check-builder-npm so the bed exercises the builder DEPLOY leg
-            (runVenueBuilderStep → runVenueHomeArtifactBuilder) inside the eval VM guest venue.
+            that runs while a deployment is made inside the eval VM guest venue.
         candy:
             - '@github.com/opencharly/layer-check-builder-npm:v2026.338.1045'
 check-feature-app:
@@ -2063,8 +2048,7 @@ check-agent-local:
 # =================================================================
 check-commands-app:
     local:
-        description: |-
-            The empty template of check-commands-local. The plugin directories have to bring the commands that it calls.
+        description: The empty template of check-commands-local. It brings no command.
         candy: []
 check-commands-local:
     local:
@@ -2073,7 +2057,7 @@ check-commands-local:
         disposable: true
         lifecycle: dev
         description: >-
-            The binary of this tree cannot run this bed, because it has no `check`. It asks whether `settings`, `candy`, `clean`, `box`, `status` and `reap-orphans` work on the host. This tree's binary has none of them by itself. The steps that write do so in a scratch project.
+            The binary of this tree cannot run this bed, because it has no `check`. It asks whether `settings`, `candy`, `clean`, `box`, `status` and `reap-orphans` work on the host. This tree's binary carries `box` and `candy`, and none of the other four. The steps that write do so in a scratch project.
         plan:
             - check: command=charly settings list exits 0 and lists the resolved runtime-config keys (proving the settings command owns the get/set/list/reset/path grammar and its config)
               id: settings-list-runs
@@ -2165,7 +2149,7 @@ check-commands-local:
               command:
                 command: ${CHARLY_BIN} clean --deep --dry-run
                 in_container: false
-            - check: charly box new + candy + box + validate + generate render a valid box Containerfile in a scratch project, proving the box command plugin (plugin-box) dispatches its NESTED verbs end-to-end host-side — new via the sdk/kit scaffold engine, validate via the plugin's own validate ENGINE over the HostBuild("validate-project") resolved-project envelope, generate via InvokeProvider to the build-generate word then build-resolve
+            - check: "`charly box new`, `candy add-rpm`, `box validate` and `box generate` make a Containerfile in a scratch project"
               id: box-new-validate-generate
               exit_status: 0
               context:
@@ -2248,8 +2232,8 @@ check-commands-local:
                 command: ${CHARLY_BIN} reap-orphans
                 in_container: false
 # =================================================================
-# check-migrate-local — the witness for the document that `charly migrate` emits. Core serves no `migrate` and has no
-# loader, so the binary of this tree does not serve this bed. What it asks: a committed fixture (charly/testdata/migrate-stages-pipeline)
+# check-migrate-local — the witness for the document that `charly migrate` emits. The binary of this tree has no `check`
+# and no `migrate`, so it does not run this bed. What it asks: a committed fixture (charly/testdata/migrate-stages-pipeline)
 # with a `kind: pipeline` in the `stages:` grammar (`stages:`, a lifted-verb `kind:`, `concurrency: {lanes: N}`) is copied to
 # a temp dir, migrated, and then loaded by `charly box validate`.
 #
@@ -2263,7 +2247,7 @@ check-commands-local:
 # The negative control is step 1: the `stages:` grammar is refused, naming BOTH keys, `stages` and `concurrency`.
 # Without it a fixture that loads as it is would make every later assertion vacuous.
 # Does NOT prove: that a REAL pipeline executes (no venue is deployed — the lane arm's
-# runtime is plugin-lobster's, witnessed by its own beds), nor which plugin-pipeline tag a
+# runtime is plugin-pipeline's, witnessed by its own beds), nor which plugin-pipeline tag a
 # consumer should pin (the fixture's own pin is fixture DATA at a fixed tag).
 # =================================================================
 check-migrate-app:
@@ -2287,7 +2271,7 @@ check-migrate-local:
         disposable: true
         lifecycle: dev
         description: >-
-            The binary of this tree cannot run this bed, because it has no `check`, `migrate` or loader. It asks whether the migrated document loads. Step 1 is the negative control: the pipeline with `stages:` and `concurrency:` must be refused, with `stages: field not allowed` and `concurrency: field not allowed`. Step 2 migrates a copy of the fixture, checks its shape and loads it. Step 3 does so with a pod deployment whose box declares a mount point.
+            The binary of this tree cannot run this bed, because it has no `check` and no `migrate`. It asks whether the migrated document loads. Step 1 is the negative control: the pipeline with `stages:` and `concurrency:` must be refused, with `stages: field not allowed` and `concurrency: field not allowed`. Step 2 migrates a copy of the fixture, checks its shape and loads it. Step 3 does so with a pod deployment whose box declares a mount point.
         plan:
             - check: the committed fixture's pipeline with `stages:` and `concurrency:` is refused, naming both keys (the negative control)
               id: stages-grammar-is-refused
@@ -2427,8 +2411,7 @@ check-preflight-local:
 # =============================================================================
 # `charly box load` — the container-venue image-delivery verb.
 # The fixture box is a pod that serves its own nested podman API socket; the bed
-# delivers a host image into THAT store and proves it is there and nowhere
-# else.
+# delivers a host image into THAT store and proves it is there.
 # =============================================================================
 check-boxload-app:
     candy:
@@ -2707,7 +2690,7 @@ check-stage-race:
         description: >-
             CASE 3 (negative control): check-stage without its `stage:` fields. The bed root asserts the marker from the host, dialling the writer member's VM, and the member race-writer writes it. The bed asks that nothing holds the assert back until the marker is there, so the assert FAILS and the write passes. The twin with the fields, check-stage, passes: `stage:` makes the difference.
         plan:
-            - check: member B asserts the marker from the HOST over the writer member's resolved identity — without `stage:`, nothing holds it back until the marker is there, so it FAILS
+            - check: the bed root asserts the marker from the HOST over the writer member's resolved identity — without `stage:`, nothing holds it back until the marker is there, so it FAILS
               id: race-b-asserts
               command:
                 in_container: false
@@ -2742,58 +2725,12 @@ docs:
         hand_authored: [start, ideas, work, build]
 
 # =============================================================================
-# kind:task entities — the repository's own maintenance surface, run via
+# The `task:` nodes — the repository's own maintenance surface, run via
 # `charly task <name>`. A task is a declared plan using the SAME #Step/#Op grammar a
 # candy's plan: uses. The ONE non-charly entrypoint is
 # `scripts/bootstrap-charly.sh` — the build that PRODUCES the binary cannot itself
 # be a charly task.
 # =============================================================================
-
-mods-tidy:
-  task:
-    description: Adopt the shared sdk/spec pins in every in-repo module that carries them, then tidy (keeps go.mod AND go.sum in step)
-    dir: .
-    plan:
-      - run: adopt the shared pins and tidy every lockstep module
-        command: |
-          set -e
-          core=charly/go.mod
-          want_sdk=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/sdk[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
-          want_spec=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/spec[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
-          [ -n "$want_sdk" ] || { echo "mods-tidy: no sdk pin found in $core" >&2; exit 1; }
-          [ -n "$want_spec" ] || { echo "mods-tidy: no spec pin found in $core" >&2; exit 1; }
-          echo "shared pins: sdk=$want_sdk spec=$want_spec"
-          n=0; fail=0
-          for d in tools/*/; do
-            [ -f "$d/go.mod" ] || continue
-            grep -qE 'github\.com/opencharly/(sdk|spec)' "$d/go.mod" || continue
-            if ( cd "$d" \
-                 && GOWORK=off GOFLAGS=-mod=mod go mod edit \
-                      -require="github.com/opencharly/sdk@$want_sdk" \
-                      -require="github.com/opencharly/spec@$want_spec" \
-                 && GOWORK=off GOFLAGS=-mod=mod go mod tidy ); then
-              n=$((n+1))
-            else
-              echo "TIDY FAILED: $d" >&2; fail=1
-            fi
-          done
-          echo "aligned and tidied $n modules"
-          exit $fail
-        context: [deploy]
-      - check: every lockstep module carries the shared pins
-        command: |
-          set -e
-          core=charly/go.mod
-          want_sdk=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/sdk[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
-          want_spec=$(sed -n 's/^[[:space:]]*github\.com\/opencharly\/spec[[:space:]][[:space:]]*\(v[^[:space:]]*\).*/\1/p' "$core" | head -1)
-          for d in tools/*/; do
-            [ -f "$d/go.mod" ] || continue
-            grep -qE 'github\.com/opencharly/(sdk|spec)' "$d/go.mod" || continue
-            grep -q "github.com/opencharly/sdk $want_sdk" "$d/go.mod" || { echo "$d on stale sdk pin" >&2; exit 1; }
-            grep -q "github.com/opencharly/spec $want_spec" "$d/go.mod" || { echo "$d on stale spec pin" >&2; exit 1; }
-          done
-          echo "all lockstep modules on sdk=$want_sdk spec=$want_spec"
-        context: [runtime]
 
 # =============================================================================
 # pins — the pin operation over THIS repo's own box/* gitlinks.
@@ -2816,28 +2753,24 @@ mods-tidy:
 # =============================================================================
 pins:
   task:
-    description: The pin operation over this repo's own box/* gitlinks (mode via param) — MODE=ff fast-forwards EVERY pin this repo declares and does not commit, MODE=currency asks whether every pin is at the tip of the branch its intent names (a pin the change MOVED and is behind FAILS; a behind pin it did not move is REPORTED), and its Message IS the answer
+    description: The pin operation over this repo's own box/* gitlinks (mode via param) — MODE=ff fast-forwards EVERY pin this repo declares and does not commit, MODE=currency asks whether every pin is at the tip of the branch its intent names (a behind pin FAILS), and its Message IS the answer
     dir: .
     params:
       MODE:
         description: status|ff|verify|currency (the git-submodules mode) — ff fast-forwards EVERY pin this repo declares and does not commit
         default: verify
-      CHANGED_SINCE:
-        description: a commit (the PR base, or the commit a change started from); in currency mode a pin whose gitlink is unchanged since it is REPORTED when behind, and only a pin the change MOVED fails — unset, every behind pin fails
-        default: ""
     plan:
       - run: run git-submodules in the selected mode
         git-submodules:
           mode: "${MODE}"
-          changed_since: "${CHANGED_SINCE}"
         context: [runtime]
 
 # ff — the named entry point for the advance half: a thin wrapper that SELECTS
 # the mode of the ONE definition above, so the pin operation exists exactly once.
 #
 # WHAT IT DOES, in the words a reader needs BEFORE running it: it fast-forwards
-# EVERY pin this repo declares — this repo's own `box/*` gitlinks, which are all the
-# pins it has (there is no `pin_map`, so there is no edge) — to the tip the remote
+# EVERY pin this repo declares — this repo's own `box/*` gitlinks; there is no `pin_map`,
+# so there is no edge — to the tip the remote
 # serves for the ref each path's own `.gitmodules` entry names, NEVER a PR branch.
 # It is not a report: a path that HAS a checkout is ROLLED in that checkout and
 # every advance is STAGED in this repo's index, while a path with NO checkout is
@@ -2859,11 +2792,11 @@ ff:
 
 # =============================================================================
 # check-task-app + check-task — the witness for the `charly task`
-# surface (plugin-task: kind:task / subcommand:task / verb:task).
+# surface (plugin-task: the kind, the command and the verb `task`).
 #
 # A disposable kind:local deploy on host: local drives the FULL task path:
 #   - `subcommand:task` lists the declared task (it reads the host's
-#     loaded project and enumerates kind:task entities);
+#     loaded project and lists the `task:` nodes);
 #   - `verb:task` composes a declared task into the bed's own plan (a `task:` verb
 #     step).
 # Both run host-side; nothing is installed and no repo path is touched (the task
@@ -2945,7 +2878,6 @@ check-task:
         id: task-list-declared
         stdout:
           - contains: check-task-smoke
-          - contains: mods-tidy
           # Each string below can only be printed by the task entity that carries it, so
           # the bed goes RED if that entity is missing.
           - contains: MODE=currency asks whether every pin is at the tip of the branch its intent names
@@ -2959,13 +2891,13 @@ check-task:
         command:
           command: ${CHARLY_BIN} task list
           in_container: false
-      - check: the declared task runs through verb:task (kind:task load + the plan walk write the marker)
+      - check: the declared task runs through the verb `task` (its plan writes the marker)
         id: task-verb-runs
         task:
           task: check-task-smoke
         context:
           - runtime
-      - check: the declared PIN task's own plan walks end to end through verb:task (kind:task load + the git-submodules status walk)
+      - check: the declared PIN task's own plan walks end to end through the verb `task` (it reads the state of the git submodules)
         id: task-pins-verb-runs
         task:
           task: pins
@@ -3047,7 +2979,7 @@ check-task:
                   - check: c
                     command: "true"
             YAML
-            CHARLY_PROJECT_DIR="$d" ${CHARLY_BIN} task cycle-a
+            ${CHARLY_BIN} -C "$d" task cycle-a
             rc=$?; rm -rf "$d"; exit $rc
           in_container: false
       - check: piped stdin reaches a task's steps as TASK_STDIN and as the TASK_STDIN_FILE path — both ALWAYS defined in non-TTY mode, both carrying the piped bytes
@@ -3326,8 +3258,8 @@ check-kindcluster-nerdctl:
 # the engine-aware path (`kind load image-archive` — `kind load docker-image` is
 # broken on podman) and applied through the SHARED kubernetes generator
 # (the kindcluster cluster-policy surface is projected onto a #Kubernetes body),
-# then probed with the `kube:` verb. Proves the provider's workload preresolve
-# (resolveWorkloadImage + materializeKustomize), the engine-aware load, and
+# then probed with the `kube:` verb. Proves that the workload's image is resolved and its
+# manifests are written, the engine-aware load, and
 # `kubectl apply -k` end to end. disposable: true authorizes destroy+rebuild.
 # =============================================================================
 check-kindcluster-workload:
@@ -3340,7 +3272,7 @@ check-kindcluster-workload:
             - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.347.1125'
         image: check-k8s-deploy-app
         description: >-
-            Bed for the deploy:kindcluster WORKLOAD leg + engine-aware image loading: a disposable kind cluster on podman with the locally-built check-k8s-deploy-app image loaded into the kind node (`kind load image-archive`, the podman path) and applied through the shared kubernetes generator (Kustomize). Proves the provider's workload preresolve (resolveWorkloadImage + materializeKustomize) and the engine-aware load + `kubectl apply -k` end to end; the kube: probes assert that the workload's Deployment object is there.
+            Bed for the deploy:kindcluster WORKLOAD leg + engine-aware image loading: a disposable kind cluster on podman with the locally-built check-k8s-deploy-app image loaded into the kind node (`kind load image-archive`, the podman path) and applied through the shared kubernetes generator (Kustomize). Proves that the workload's image is resolved and its manifests are written, and the engine-aware load + `kubectl apply -k` end to end; the kube: probes assert that the workload's Deployment object is there.
         plan:
             - check: the kindcluster-workload cluster exists on the podman engine
               id: kwl-cluster-exists
@@ -3387,9 +3319,8 @@ check-kindcluster-workload:
                 - contains: "check-kindcluster-workload"
 
 # =============================================================================
-# check-kindcluster-lock — regression witness for a deadlock on the
-# LEDGER LOCK, exercising the PRODUCTION propagation path (withLedgerLockHeld threaded
-# into deploykit.TearDownMembers) end to end.
+# check-kindcluster-lock — asks that a member's `deploy del` inherits the LEDGER LOCK
+# of the root's `deploy del`, end to end.
 #
 # Shape: an external-in-place kindcluster ROOT with a deploy-level kindcluster
 # MEMBER. No image anywhere — kindcluster is external-in-place (venue "none"), so
@@ -3408,7 +3339,7 @@ check-kindcluster-lock:
         add_candy:
             - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.347.1125'
         description: >-
-            Regression bed for the ledger lock: a disposable kindcluster ROOT (external-in-place) with a deploy-level kindcluster MEMBER. Teardown runs the root's `deploy del`, which holds the ledger lock and forks the member's `deploy del`, which would wait for that lock if it did not inherit it. A teardown that completes proves that it does.
+            The bed of the ledger lock: a disposable kindcluster ROOT (external-in-place) with a deploy-level kindcluster MEMBER. Teardown runs the root's `deploy del`, which holds the ledger lock and forks the member's `deploy del`, which would wait for that lock if it did not inherit it. A teardown that completes proves that it does.
         plan:
             - check: the kindcluster-lock cluster exists on the podman engine
               id: kl-cluster-exists
@@ -3421,8 +3352,7 @@ check-kindcluster-lock:
     # Deploy-level member: teardown forks this member's own `deploy del`,
     # which has to inherit the ledger lock. Root and member reference the SAME shared
     # `check-kindcluster-cluster` template;
-    # the kind cluster NAME derives from the deploy name (plugin-kube
-    # kindClusterName(p.Name)), so the two clusters stay distinct without a per-bed
+    # the kind cluster NAME derives from the deploy name, so the two clusters stay distinct without a per-bed
     # template. The member's plan check is authored HERE (mirror check-group-member):
     # a composed candy's plan never reaches a deploy-scope check runner for a
     # non-image deploy, so a check authored only on the template would never run.
@@ -3469,7 +3399,7 @@ check-kindcluster-lock:
 # never on the user's host. The outer bed destroys the guest
 # (`vm destroy`) and never runs `deploy del` on the user's host.
 #
-# The outer bed welds NO charly-dev: the VM deploy substrate's PrepareVenue
+# The outer bed installs NO charly-dev: the VM deploy substrate's PrepareVenue
 # (EnsureCharlyInGuest) and `charly --host` (ReexecOverSSH →
 # EnsureCharlyInDeployVenue) both auto-deliver the active controller binary to a
 # versioned /tmp path in the guest, so /usr/bin stays free and the
@@ -3485,7 +3415,7 @@ check-pkg-uninstall:
         ram: 4G
         lifecycle: dev
         description: >-
-            The witness of the package-remove render and the declared-minus-installed subtraction, run INSIDE the disposable eval-host-vm guest. Boots the guest, delivers the pruned check/eval-host-project-pkg-uninstall project, then runs `charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`: the GUEST's charly runs the inner local bed, whose deploy-level member composes a candy installing charly from the published charly-arch repo. At bring-up-members the member's SystemPackagesStep emits ReverseOpPackageRemove and the production path (plugin-fleet recordDeploy → buildkit.RenderTemplate) records `pacman -Rs --noconfirm charly` into the ledger's `uninstall_cmd`; at cleanup-members `deploy del <member>` replays it ON THE GUEST. The inner bed's root plan asserts (1) the RENDER — the recorded uninstall_cmd is exactly `pacman -Rs --noconfirm charly` — and (2) the INSTALL — `pacman -Q charly` reports it installed, while `curl`, which the guest base provides, is never recorded for removal. Every side effect is confined to the disposable guest; the outer bed's cleanup is `vm destroy`.
+            The witness of the package-remove render and the declared-minus-installed subtraction, run INSIDE the disposable eval-host-vm guest. Boots the guest, delivers the pruned check/eval-host-project-pkg-uninstall project, then runs `charly --host charly-check-pkg-uninstall -C /home/arch/eval-project check run check-pkg-uninstall-inner`: the GUEST's charly runs the inner local bed, whose deploy-level member composes a candy installing charly from the published charly-arch repo. At bring-up-members the member's SystemPackagesStep emits ReverseOpPackageRemove and the production path (recordDeploy of plugin-fleet → buildkit.RenderTemplate) records `pacman -Rs --noconfirm charly` into the ledger's `uninstall_cmd`; at cleanup-members `deploy del <member>` replays it ON THE GUEST. The inner bed's root plan asserts (1) the RENDER — the recorded uninstall_cmd is exactly `pacman -Rs --noconfirm charly` — and (2) the INSTALL — `pacman -Q charly` reports it installed, while `curl`, which the guest base provides, is never recorded for removal. Every side effect is confined to the disposable guest; the outer bed's cleanup is `vm destroy`.
         plan:
             - check: deliver the pruned guest project into the guest project dir (host-side scp over the managed charly-check-pkg-uninstall ssh alias — the domain is named after this DEPLOY, not the eval-host-vm entity)
               id: guest-project-delivered
@@ -3507,10 +3437,9 @@ check-pkg-uninstall:
                     ssh charly-check-pkg-uninstall 'tar -C /home/arch/charly-src -xzf /tmp/charly-src.tgz && rm -f /tmp/charly-src.tgz && ls /home/arch/charly-src'
                     # The GUEST must carry the override itself: the resolve that follows a check instance's
                     # packaging node runs in the venue's own charly, and an export on the controller does
-                    # not cross ssh. /etc/environment is the channel by which pam_env delivers
-                    # CHARLY_PROJECT_DIR, so this variable goes there too.
+                    # not cross ssh. pam_env delivers what /etc/environment sets.
                     ssh charly-check-pkg-uninstall 'grep -q "^CHARLY_REPO_OVERRIDE=" /etc/environment || echo "CHARLY_REPO_OVERRIDE=github.com/opencharly/charly=/home/arch/charly-src" | sudo tee -a /etc/environment' 
-            - check: run the inner local bed INSIDE the guest via `charly --host` — the guest charly resolves the delivered project via CHARLY_PROJECT_DIR, applies the charly fixture member to its OWN host:local, asserts RENDER + INSTALL, then replays the rendered uninstall at cleanup-members; exit 0 proves the production render+execute end-to-end off the user's workstation
+            - check: run the inner local bed INSIDE the guest via `charly --host` — the guest charly runs in the delivered project (`-C`), applies the charly fixture member to its OWN host:local, asserts RENDER + INSTALL, then replays the rendered uninstall at cleanup-members; exit 0 proves the production render+execute end-to-end off the user's workstation
               id: guest-as-host-check-pkg-uninstall
               context:
                 - runtime
@@ -3521,17 +3450,15 @@ check-pkg-uninstall:
               exit_status: 0
               command:
                 in_container: false
-                # The inner run's OWN record is the evidence when it fails: tee its stderr, then
-                # copy the guest's inner .check log and summary while the guest is alive, so
-                # this step's own log holds them when it fails.
+                # The inner run's OWN record is the evidence when it fails: its output, then the
+                # guest's inner .check log and summary, read while the guest is alive, so this
+                # step's own log holds them. The outer teardown destroys the guest.
                 # `st=$?` PRESERVES the inner status (the step fails when the bed fails).
                 command: |
-                    set -o pipefail
-                    LOG=/tmp/pkg-uninstall-inner-leg.log
                     st=0
-                    ${CHARLY_BIN} --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner 2>&1 | tee -a "$LOG" || st=$?
-                    ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ 2>/dev/null | tail -1); if [ -n "$D" ]; then echo "===INNER DIR: $D"; for f in "$D"*.log "$D"summary.yml; do [ -f "$f" ] && { echo "=== $f"; cat "$f"; }; done; else echo "(no inner .check dir in the guest)"; fi' >> "$LOG" 2>&1
-                    echo "===inner exit status: $st" >> "$LOG"
+                    ${CHARLY_BIN} --host charly-check-pkg-uninstall -C /home/arch/eval-project check run check-pkg-uninstall-inner 2>&1 || st=$?
+                    ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ 2>/dev/null | tail -1); if [ -n "$D" ]; then echo "===INNER DIR: $D"; for f in "$D"*.log "$D"summary.yml; do [ -f "$f" ] && { echo "=== $f"; cat "$f"; }; done; else echo "(no inner .check dir in the guest)"; fi' 2>&1
+                    echo "===inner exit status: $st"
                     exit $st
             - check: harvest the guest-side evidence (rendered uninstall_cmd + inner check-live log + pacman.log) into the retained run log — the GUEST's records are the RENDER/EXECUTE proof, and the guest is destroyed by the outer teardown
               id: guest-evidence-harvested
@@ -3557,8 +3484,6 @@ check-pkg-uninstall:
                       ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ | tail -1); cat "$D"check-live.log'
                       echo "===== inner summary.yml (ok:) ====="
                       ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ | tail -1); grep -E "^(bed|ok|total_seconds):|^  - name:|    ok:" "$D"summary.yml'
-                      echo "===== inner run's own log (the whole inner invocation, stdout+stderr) ====="
-                      ssh charly-check-pkg-uninstall 'tail -c 20000 /tmp/pkg-uninstall-inner-leg.log 2>/dev/null || echo "(no inner leg log in the guest)"'
                       echo "===== inner cleanup.log ====="
                       ssh charly-check-pkg-uninstall 'D=$(ls -d /home/arch/eval-project/.check/check-pkg-uninstall-inner/*/ | tail -1); cat "$D"cleanup.log'
                       echo "===== guest pacman.log (INSTALL then REMOVE EXECUTION) ====="
@@ -3710,15 +3635,15 @@ go-quality-skill:
         family: internals
         owner: charly-skill-shelf
         triggers:
-            - "Go code-quality / AGENTS.md-compliance audit / `golangci-lint` / `dupl` / duplication or dead-code check / `.golangci.yml`"
+            - "Go code-quality / AGENTS.md-compliance audit / `golangci-lint` / `dupl` / duplication or dead-code check / `charly/.golangci.yml`"
 plugin-skill:
     skill:
         name: plugin
         family: internals
         owner: charly-skill-shelf
         triggers:
-            - "Writing a plugin (a candy with `module:` and `provide:`), its CUE schema or its manifest / whether code belongs in core, `sdk`, `spec` or a plugin / the plugin SDK (`github.com/opencharly/sdk`)"
-            - "Editing `spec/schema/*.cue` / `charly task cue-gen` / `cue exp gengotypes` / generated `cue_types_gen.go` / Schema Driven Design (SDD) / a schema spike"
+            - "Writing or changing a plugin: its candy (`module:`, `provide:`, `need:`, `use:`), its server on the plugin SDK (`github.com/opencharly/sdk`), its CUE module (`schema/*.cue`, `cue.mod/`) and the Go types generated from it / `compiled_plugins:`"
+            - "Deciding whether code belongs in core, `sdk`, `spec` or a plugin"
 
 seam-proof-candy:
     candy:
@@ -3804,7 +3729,7 @@ repo-cache-check-app:
     local:
         description: |-
             Minimal kind:local template for check-repo-cache-local — no candies; the bed only
-            drives the host binary's --repo resolver.
+            drives the host binary's fetch of an import.
         candy: []
 check-repo-cache-local:
     local:
@@ -3813,7 +3738,7 @@ check-repo-cache-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Sole live proof that the --repo resolver reads the ONE cache root, and that each of the three ways of naming it points at the same store: a seeded immutable entry (a fresh root each arm) resolves under $XDG_CACHE_HOME/charly/repos/<repo>@<ref>, under CHARLY_CACHE_DIR/repos/<repo>@<ref>, and through the CHARLY_REPO_CACHE override (which names the repos directory itself). The fixture repo exists nowhere, and every arm runs with every github.com clone rewritten to a missing local path, so a PASS can only mean the seeded entry answered — a cache miss fails on the spot and does not reach the network. The `miss` arm is the control that proves the rewrite is in force: an empty root must attempt that clone and fail. Each arm drives the ONE implementation in scripts/check-repo-cache.sh; only the root it seeds and the variable that names it differ, so a failure names the root.
+            Sole live proof that the fetch of an imported repository reads the ONE cache root, and that each of the three ways of naming it points at the same store: a seeded immutable entry (a fresh root each arm) resolves under $XDG_CACHE_HOME/charly/repos/<repo>@<ref>, under CHARLY_CACHE_DIR/repos/<repo>@<ref>, and through the CHARLY_REPO_CACHE override (which names the repos directory itself). The fixture repo exists nowhere, and every arm runs with every github.com clone rewritten to a missing local path, so a PASS can only mean the seeded entry answered — a cache miss fails on the spot and does not reach the network. The `miss` arm is the control that proves the rewrite is in force: an empty root must attempt that clone and fail. Each arm drives the ONE implementation in scripts/check-repo-cache.sh; only the root it seeds and the variable that names it differ, so a failure names the root.
         plan:
             - check: with no root override, the seeded entry resolves under the XDG cache root
               id: repo-cache-xdg-default

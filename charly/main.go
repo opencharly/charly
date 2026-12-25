@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
 	"github.com/alecthomas/kong"
+	"github.com/opencharly/spec/exitcode"
 	"github.com/opencharly/spec/hostenv"
 	"github.com/opencharly/spec/proc"
 	"golang.org/x/term"
@@ -12,32 +14,10 @@ import (
 
 // CLI defines the command-line interface structure
 type CLI struct {
-	// Plugins are the commands of the programs in the plugin directories (plugin_loader.go).
+	// Plugins are the commands of the plugins of the project, and of the built-in plugins.
 	kong.Plugins
 
-	// Host enables "run this command on a remote machine" semantics.
-	// When set, charly re-execs itself over SSH on the target host:
-	//
-	//   charly --host o.example.org status        # runs `charly status` on o.example.org
-	//   charly --host o vm list                   # alias lookup via `charly settings set hosts.o …`
-	//
-	// The commands settings, version and ssh always run on the local machine
-	// (host_exec.go).
-	Host             string   `name:"host" env:"CHARLY_HOST" help:"Remote host (alias or user@host[:port]) to run this command on via SSH"`
-	HostIdentityFile string   `name:"host-identity-file" env:"CHARLY_HOST_IDENTITY_FILE" help:"SSH identity file for --host" type:"path"`
-	HostOption       []string `name:"host-option" env:"CHARLY_HOST_OPTION" help:"OpenSSH option for --host (repeatable, KEY=VALUE)"`
-
-	// Dir is the project directory. main() changes to it before it runs a command,
-	// so the program of a command plugin starts there. Default is the process cwd.
-	Dir string `short:"C" name:"dir" env:"CHARLY_PROJECT_DIR" help:"Project directory containing charly.yml (default: cwd)" type:"path"`
-
-	// Repo points charly at a remote git repo as the project source instead
-	// of cwd / --dir. Spec is OWNER/REPO[@REF] (auto-prefixed with
-	// github.com/) or HOST/OWNER/REPO[@REF]. The literal "default" expands
-	// to opencharly/charly. main() resolves this to a local cache path
-	// (the cache root's repos/...) and changes to it, as for --dir. Mutually
-	// exclusive with --dir.
-	Repo string `name:"repo" env:"CHARLY_PROJECT_REPO" placeholder:"OWNER/REPO[@REF]" help:"Read charly.yml from a remote git repo (e.g. opencharly/charly). Use 'default' for opencharly/charly."`
+	coreOptions `embed:""`
 
 	CliModel CliModelCmd `cmd:"" name:"__cli-model" hidden:"" help:"internal: emit the CLI command tree as JSON (spec.CLIModel) for the out-of-process MCP bridge"`
 
@@ -59,11 +39,36 @@ func (c *VersionCmd) Run() error {
 	return nil
 }
 
-func main() {
-	// On SIGTERM, SIGINT and SIGHUP the commands that charly runs are stopped.
+// reapPlugins stops every plugin process this process started. It may run more than once.
+func reapPlugins() {
+	plugins.Close()
+}
+
+func main() { os.Exit(run()) }
+
+// run is the program, and gives its exit code. Every plugin process is stopped however it ends: by the hook for
+// a signal, by the defer for a return or a panic, and by exit where the command line itself ends the program,
+// which skips the defer. When the process is killed its sockets close, and a plugin ends with them.
+func run() int {
+	exit := func(code int) {
+		reapPlugins()
+		os.Exit(code)
+	}
+	defer reapPlugins()
+
+	// First of all, because plugins start before the command does: SIGTERM, SIGINT and SIGHUP stop every plugin
+	// process and remove the temporary files this process registered.
+	proc.RegisterShutdownHook(reapPlugins)
 	proc.InstallSignalHandler()
 
-	// Load the .env of the current directory before the flags are read.
+	// Everything below runs as if charly had been started in the directory `-C` names. Where it does not
+	// exist, `--host` can still send the command to the machine that has it.
+	dir, unreachable := commandDirectory(os.Args[1:])
+	if unreachable == nil {
+		unreachable = os.Chdir(dir)
+	}
+
+	// Load project .env into process environment before any config resolution.
 	// Real env vars take precedence over .env values.
 	if dir, err := os.Getwd(); err == nil {
 		if err := hostenv.LoadProcessDotenv(dir); err != nil {
@@ -71,17 +76,25 @@ func main() {
 		}
 	}
 
-	// The top-level commands of the plugin directories enter the grammar before it is parsed. Such a command
-	// runs as the program of its plugin.
-	discoverCommandPrograms()
 	var cli CLI
-	var commands map[string]externalCommand
-	cli.Plugins, commands = collectExternalCommands()
+	// The plugins of the project bring its commands, so it is read before the command line is parsed. When it
+	// cannot be read, only the commands of the built-in plugins are there.
+	registered, unread := thisProject()
+	if unread != nil {
+		fmt.Fprintf(os.Stderr, "charly: only the built-in commands are here, because the project cannot be read: %v\n", unread)
+		if registered, unread = builtinsAlone(builtinPlugins); unread != nil {
+			fmt.Fprintf(os.Stderr, "charly: %v\n", unread)
+			return 1
+		}
+	}
+	var commands map[string]pluginCommand
+	cli.Plugins, commands = pluginCommands(registered)
 
 	ctx := kong.Parse(&cli,
 		kong.Name("charly"),
 		kong.Description("OpenCharly — The hive coding tool for you and your agents."),
 		kong.UsageOnError(),
+		kong.Exit(exit),
 	)
 
 	// After the parse, so that help and a bad flag are answered here, and before the command touches this host.
@@ -89,40 +102,33 @@ func main() {
 		controllerBin, err := activeCharlyBinary()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "charly: --host %q: resolve active controller: %v\n", cli.Host, err)
-			os.Exit(2)
+			return 2
 		}
 		wantTTY := term.IsTerminal(int(os.Stdin.Fd()))
-		os.Exit(hostenv.ReexecOverSSH(cli.Host, cli.HostIdentityFile, cli.HostOption, controllerBin, CharlyVersion(), wantTTY))
+		return hostenv.ReexecOverSSH(cli.Host, cli.HostIdentityFile, cli.HostOption, controllerBin, CharlyVersion(), wantTTY)
 	}
 
-	// --repo names the directory of a remote project, so it and --dir exclude each other.
-	if cli.Repo != "" {
-		if cli.Dir != "" {
-			fmt.Fprintln(os.Stderr, "charly: --repo and --dir are mutually exclusive")
-			os.Exit(1)
-		}
-		path, err := coreResolveProjectRepo(cli.Repo)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "charly: cannot resolve --repo %q: %v\n", cli.Repo, err)
-			os.Exit(1)
-		}
-		cli.Dir = path
-	}
-	if cli.Dir != "" {
-		if err := os.Chdir(cli.Dir); err != nil {
-			fmt.Fprintf(os.Stderr, "charly: cannot chdir to --dir %q: %v\n", cli.Dir, err)
-			os.Exit(1)
-		}
+	if unreachable != nil {
+		fmt.Fprintf(os.Stderr, "charly: %v\n", unreachable)
+		return 1
 	}
 
 	// Remove the temporary files that a killed charly left behind (spec proc SweepStaleTemps).
 	proc.SweepStaleTemps()
 
 	var err error
-	if c, ok := commands[commandPathKey(ctx.Command())]; ok {
-		err = runExternalCommand(c)
+	if command, ok := typedCommand(ctx.Command(), commands); ok {
+		err = dispatchCommand(command)
 	} else {
 		err = ctx.Run()
 	}
+	// A command says its exit status by an *exitcode.ExitCodeError. Any other error ends charly with 1.
+	if err != nil {
+		if ece, ok := errors.AsType[*exitcode.ExitCodeError](err); ok && ece.Code != 0 {
+			fmt.Fprintln(os.Stderr, err)
+			return ece.Code
+		}
+	}
 	ctx.FatalIfErrorf(err)
+	return 0
 }
