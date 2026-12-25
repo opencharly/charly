@@ -1,7 +1,6 @@
 # Pruned GUEST PROJECT for the check-local guest-as-host bed (eval-host-vm).
 #
-# The superproject `check-local` bed (a top-level `vm: {from: eval-host-vm}` deploy)
-# rsyncs THIS file into the guest at /home/arch/eval-project — and THIS FILE ALONE. The
+# The `check-local-vm` deployment of charly.yml copies THIS file into the guest at /home/arch/eval-project, and nothing else of this project. The
 # four closure candies (check-local-layer, examplestep-deploy-consumer,
 # plugin-example-step, plugin-deploy-local) are pinned below by @github ref and resolved
 # by the guest itself, the way the sdk + spec contract modules already were. Then runs `charly --host charly-check-local-vm check run
@@ -34,8 +33,8 @@ check-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Guest-run proof of the kind:local layer-application path via ShellExecutor,
-            executed INSIDE the disposable eval-host-vm guest (driven from
+            Not runnable today, because no charly has `check`. It asks whether a local
+            deployment works INSIDE the disposable eval-host-vm guest (driven from
             the user's host by `charly --host`). Applies check-local-layer to the guest's
             own `host: local`, dropping /etc/check-local-marker in the GUEST, then runs host-side
             command/file probes plus charly status --json asserting kind:local + source:ledger.

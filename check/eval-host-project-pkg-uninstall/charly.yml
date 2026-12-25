@@ -98,7 +98,7 @@ check-pkg-uninstall-inner:
         disposable: true
         lifecycle: dev
         description: >-
-            Inner local bed, run INSIDE the disposable eval-host-vm guest by the guest's own
+            Not runnable today, because no charly has `check`. Inner local bed, for a run INSIDE the disposable eval-host-vm guest by the guest's own
             charly (`charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`).
             The root composes a benign fixture; its deploy-level member
             (check-pkg-uninstall-member) composes the EXACT-VERSION-PINNED charly fixture, so
