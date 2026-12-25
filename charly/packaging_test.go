@@ -96,8 +96,8 @@ func TestPackagingSectionWellFormed(t *testing.T) {
 }
 
 // TestPackagingFormatsAreTheBuiltOnes — the formats: map names exactly the formats
-// sdk/packagekit builds (archlinux, deb, rpm) plus the deferred msix entry: an entry
-// for any other format is metadata nothing builds.
+// sdk/packagekit builds (archlinux, deb, rpm) and msix, which nothing builds: no
+// entry for another format may join them.
 func TestPackagingFormatsAreTheBuiltOnes(t *testing.T) {
 	pkg := loadPackaging(t)
 	got := slices.Sorted(maps.Keys(pkg.Formats))
@@ -301,14 +301,14 @@ func TestPackagingSystemdDeclarations(t *testing.T) {
 // section), so the package config has no system project:
 // /etc/charly/charly.yml stays a
 // READ location only (loaderkit.DefaultSystemConfigPath), with NO package
-// artifact. This test fails when EITHER the field or a run-step of a plan brings it back.
+// artifact. This test fails when the field or a run-step of a plan ships it.
 func TestPackagingDropsSystemProject(t *testing.T) {
 	data, err := os.ReadFile(candyCharlyYML)
 	if err != nil {
 		t.Fatalf("read %s: %v", candyCharlyYML, err)
 	}
-	// Parse generically: a reverted deletion must fail on EITHER surface — a
-	// re-declared `packaging.config:` field OR a plan run-step that re-ships the
+	// Parse generically: the test fails on EITHER surface — a
+	// `packaging.config:` field OR a plan run-step that ships the
 	// file. A typed struct would not see such a field, so use the raw tree.
 	var doc map[string]any
 	if err := yaml.Unmarshal(data, &doc); err != nil {
@@ -320,7 +320,7 @@ func TestPackagingDropsSystemProject(t *testing.T) {
 	}
 	if pkg, ok := body["packaging"].(map[string]any); ok {
 		if _, declared := pkg["config"]; declared {
-			t.Error("packaging.config is declared; spec#183 dropped it — the package must NOT ship /etc/charly/charly.yml")
+			t.Error("packaging.config is declared — the package must NOT ship /etc/charly/charly.yml")
 		}
 	}
 	if plan, ok := body["plan"].([]any); ok {
@@ -328,7 +328,7 @@ func TestPackagingDropsSystemProject(t *testing.T) {
 			sm, _ := st.(map[string]any)
 			cmd, _ := sm["command"].(string)
 			if strings.Contains(cmd, "/etc/charly/charly.yml") {
-				t.Errorf("packaging plan step %v ships /etc/charly/charly.yml; spec#183 dropped the system project from the package config (the path is a read location only)", sm["run"])
+				t.Errorf("packaging plan step %v ships /etc/charly/charly.yml, which is a read location only", sm["run"])
 			}
 		}
 	}
@@ -352,7 +352,7 @@ func optdepNames(f *spec.PackagingFormat) []string {
 // that has a package repository (debian, ubuntu, fedora, arch). The
 // distro repo install is the canonical binary source for box compositions
 // (there is no baked `copy: bin/charly` step); a box composing the candy without these entries would have no
-// charly binary. Fails without the distro-repo change.
+// charly binary.
 func TestDistroRepoInstallDeclared(t *testing.T) {
 	data, err := os.ReadFile(candyCharlyYML)
 	if err != nil {
@@ -395,12 +395,10 @@ func TestDistroRepoInstallDeclared(t *testing.T) {
 
 // TestCharlyDevCandyDeclared — the candy split contract: `charly` installs from the
 // published per-distro package repos (no copy step), and `charly-dev` is the
-// local-source install for charly check beds ONLY (the sole surviving `copy:
+// local-source install for charly check beds ONLY (the sole `copy:
 // bin/charly` step, resolved relative to the REPO ROOT — charly-dev is declared in
-// charly.yml, and a candy's SourceDir is its declaring file's dir). A regress here (e.g.
-// the copy step leaking back into `charly`, or charly-dev losing its copy step)
-// would silently reintroduce the stale-binary install that broke every
-// remote-fetched `charly` candy (bin/charly is gitignored).
+// charly.yml, and a candy's SourceDir is its declaring file's dir). A copy step in
+// `charly` would break every remote-fetched `charly` candy, because bin/charly is gitignored.
 func TestCharlyDevCandyDeclared(t *testing.T) {
 	dev, err := os.ReadFile(rootCharlyYML)
 	if err != nil {

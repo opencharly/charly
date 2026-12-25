@@ -92,10 +92,8 @@ charly:
         # The `packaging:` section is the native-package metadata source for
         # `charly release-package` (sdk/packagekit): the per-distro package repos
         # (charly-arch/fedora/ubuntu/debian) download this candy's
-        # charly.yml from the release and pass it to the plugin as --candy. The deps
-        # were transcribed from the three legacy pkg/* files (arch PKGBUILD, fedora
-        # spec, debian control), removed with the nFPM cutover; the section is now the
-        # single source — charly/packaging_test.go asserts it parses and every entry
+        # charly.yml from the release and pass it to the plugin as --candy. The section is the
+        # single source of the deps — charly/packaging_test.go asserts it parses and every entry
         # is a plain package name. The charly binary is installed from the published
         # per-distro package repos (charly-{arch,fedora,ubuntu,debian})
         # via the distro: repo: + package: entries above — the same repos the
@@ -301,16 +299,15 @@ charly:
                         - tesseract-ocr
                         - tesseract-ocr-eng
                 msix: {}
-                    # Deferred: charly has no Windows binary (core uses syscall.Exec —
-                    # Linux-only), so no .msix can be built. Kept so the plugin's msix
-                    # format path has a metadata entry to parse.
+                    # charly has no Windows binary (core uses syscall.Exec), so no .msix is built.
+                    # The entry gives the plugin's msix path metadata to parse.
             # systemd — non-autostarting systemd units shipped in the package
             # (system + user scope). Installed but NEVER enabled: nothing starts at
             # boot; the user starts on demand (systemctl start charly-mcp /
             # systemctl --user start charly-mcp). Rendered to
             # /usr/lib/systemd/{system,user}/<name>.service by sdk/packagekit; only
             # deb/rpm/archlinux formats carry them (msix has no systemd). On the
-            # HOST the server binds loopback only (P3) — --listen 0.0.0.0:18765 is
+            # HOST the server binds loopback only — --listen 0.0.0.0:18765 is
             # the explicit opt-in, normal inside a pod/VM deployment.
             systemd:
                 - name: charly-mcp
@@ -330,13 +327,10 @@ charly:
                   restart: on-failure
                   working_directory: /etc/charly
         plan:
-            # The package intentionally does NOT ship /etc/charly/charly.yml.
-            # spec#183 DELETED #PackagingConfig (the retired packaging.config section)
-            # under the keeper directive to fully drop the system project from the
-            # package config: /etc/charly/charly.yml stays a READ location only
-            # (loaderkit.DefaultSystemConfigPath), with no package artifact. The
+            # The package does NOT ship /etc/charly/charly.yml, which is a READ
+            # location only (loaderkit.DefaultSystemConfigPath). The
             # charly-mcp systemd units keep WorkingDirectory=/etc/charly, which is
-            # simply empty until a project is placed there.
+            # empty unless the user puts a project there.
             - check: the charly binary resolves on the deployment's PATH
               exit_status: 0
               command: command -v charly

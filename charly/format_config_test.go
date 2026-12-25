@@ -247,7 +247,7 @@ func TestPacHostCellHandlesRepos(t *testing.T) {
 		}
 	}
 	// The container venue must wrap the SAME body with the cacheMounts RUN prefix
-	// (R3 — never a second copy).
+	// (never a second copy).
 	containerTmpl := spec.FormatPhaseTemplate(fd, spec.PhaseInstall, spec.VenueContainerBuilder)
 	if !strings.Contains(containerTmpl, "RUN {{cacheMounts .CacheMounts}} \\\n") {
 		t.Errorf("pac container venue missing the RUN cacheMounts wrapper; got:\n%s", containerTmpl)

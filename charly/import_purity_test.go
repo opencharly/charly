@@ -102,7 +102,7 @@ func scanImportPurity(root string) (sdkViolations, otherViolations []string, err
 			}
 			if importPath == forbiddenSDKPrefix || strings.HasPrefix(importPath, forbiddenSDKPrefix+"/") {
 				sdkViolations = append(sdkViolations, fmt.Sprintf(
-					"%s:%d: forbidden import %q — the sdk mechanism kits (and the sdk root plugin-authoring package) are for PLUGINS, never the host; charly/ core imports only sdk/storekit of the sdk",
+					"%s:%d: forbidden import %q — the sdk mechanism kits (and the sdk root plugin-authoring package) are for PLUGINS, never the host; charly/ core imports of the sdk only sdk/storekit and the packages of allowedSDKHostPackages",
 					path, line, importPath))
 				continue
 			}

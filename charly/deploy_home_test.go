@@ -6,7 +6,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// D1: ResolveHome substitutes the token in every home-bearing field but leaves
+// ResolveHome substitutes the token in every home-bearing field but leaves
 // OpStep cmd bodies alone (those shell-expand $HOME at runtime as the deploy
 // user, which is right on every venue). Idempotent.
 func TestResolveHomeSubstitutesAcrossSteps(t *testing.T) {

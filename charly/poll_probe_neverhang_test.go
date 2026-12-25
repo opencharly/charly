@@ -33,7 +33,7 @@ func TestResolvedReadiness_PerAttemptHeavyForPollHeavy(t *testing.T) {
 	}
 }
 
-// TestReadinessConfig_PerAttemptHeavyOrdering guards the new ordering invariant:
+// TestReadinessConfig_PerAttemptHeavyOrdering guards the ordering invariant:
 // per_attempt <= per_attempt_heavy <= absolute_cap.
 func TestReadinessConfig_PerAttemptHeavyOrdering(t *testing.T) {
 	t.Run("valid passes", func(t *testing.T) {

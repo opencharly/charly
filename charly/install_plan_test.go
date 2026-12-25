@@ -120,8 +120,7 @@ func TestBuilderStepScopeByBuilder(t *testing.T) {
 	}
 }
 
-// TestBuilderStepReverse proves BuilderStep.Reverse() is a PURE getter of PreResolvedReverse
-// (the externalization invariant): the per-builder reverse-op DERIVATION is
+// TestBuilderStepReverse proves BuilderStep.Reverse() is a PURE getter of PreResolvedReverse: the per-builder reverse-op DERIVATION is
 // kit.BuilderReverse of sdk (the build pre-pass invokes it via ops.OpReverse and stashes the result here), so
 // Reverse() must NOT recompute — it echoes the stashed ops with no registry/RPC. The derivation
 // itself is tested in sdk.
@@ -139,7 +138,7 @@ func TestBuilderStepReverse(t *testing.T) {
 	}
 
 	// A step with NO pre-resolved reverse (a custom candy builder, or a direct compile with no
-	// pre-pass) returns nil — Reverse() never derives from RawStageContext anymore.
+	// pre-pass) returns nil — Reverse() never derives from RawStageContext.
 	bare := &spec.BuilderStep{Builder: "aur", RawStageContext: map[string]any{"packages": []string{"x"}}}
 	if got := bare.Reverse(); got != nil {
 		t.Fatalf("Reverse() with no PreResolvedReverse = %+v, want nil (no in-proc derivation)", got)

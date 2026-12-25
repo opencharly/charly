@@ -33,11 +33,6 @@ profile.cov
 .env
 .secrets
 
-# Migration rollback backups (`charly migrate` writes <file>.bak.<unix-ts>
-# before rewriting a config; per-run, per-machine — not version-controlled)
-*.bak
-*.bak.*
-
 # Editor/IDE
 # .idea/
 # .vscode/
@@ -73,9 +68,6 @@ dist/
 .containerignore
 .dockerignore
 
-# Legacy `charly benchmark` cache (pre-2026-04).
-.benchmark/
-
 # `charly check` artifacts under <project>/.check/<recipe>/. Broadly
 # gitignored — the same pattern as per-user memory/plans: lives
 # IN the project tree so Syncthing-style file replication carries the
@@ -108,10 +100,6 @@ dist/
 # GitHub App / bot private keys (local, never committed)
 *.pem
 
-# Containerfile regression snapshot (ephemeral; used during the charly deploy
-# refactor to verify byte-identical output after IR lift)
-/.regression-snapshot/
-/.regression-snapshot-checksums.txt
 
 # ML model weights and training state (reproducible from notebooks)
 *.safetensors
@@ -129,8 +117,7 @@ pytorch_model*.bin
 .parity/
 
 # Session worktrees. A subrepo's own rulebook puts them under `<repo>/.worktrees/`, and
-# the umbrella's Part II #2 puts them under `<umbrella>/.worktrees/<slug>/<repo>/`. Both
+# rule U2 of the umbrella's `AGENTS.md` puts them under `<umbrella>/.worktrees/<slug>/<repo>/`. Both
 # are sanctioned, so the directory must be invisible to `git status` from either side --
-# an untracked `.worktrees/` made `charly task verify` fail with "charly: dirty working
-# tree" on 2026-11-18, and the tree was clean by every other measure.
+# an untracked `.worktrees/` makes the tree dirty.
 .worktrees/

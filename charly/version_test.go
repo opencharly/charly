@@ -201,7 +201,7 @@ func TestCalVerLess(t *testing.T) {
 	}{
 		{"2026.112.0522", "2026.114.1558", true},  // earlier day
 		{"2026.114.1558", "2026.114.2207", true},  // same day, earlier time
-		{"2026.141.1326", "2026.141.1530", true},  // drop-kdbx < calver-schema (HEAD)
+		{"2026.141.1326", "2026.141.1530", true},  // same day, earlier time
 		{"2026.141.1530", "2026.141.1530", false}, // equal is not less
 		{"2026.141.1530", "2026.141.1326", false}, // reverse
 		{"2025.366.2359", "2026.001.0000", true},  // year boundary

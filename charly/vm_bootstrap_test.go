@@ -6,13 +6,11 @@ import (
 	"testing"
 )
 
-// TestBootstrapTarsPreserveFileCaps guards the file-capability fix: GNU tar's
+// TestBootstrapTarsPreserveFileCaps guards file capabilities: GNU tar's
 // --xattrs default-EXCLUDES the security.* namespace on extract, which silently
 // drops file capabilities (security.capability). A bootstrap rootfs that loses
 // the cap_setuid on /usr/bin/newuidmap (and cap_setgid on newgidmap) leaves
-// rootless podman broken in the guest — the exact failure that hung the nested
-// pod-in-VM deploy (host `podman save | ssh podman load` stalled because the
-// guest's rootless `podman load` could not map namespaces). Every bootstrap tar
+// rootless podman broken in the guest: its `podman load` cannot map namespaces. Every bootstrap tar
 // that round-trips a rootfs MUST carry --xattrs-include so security.* survives.
 //
 // It scans the create side, in the build vocabulary charly.yml of this directory.

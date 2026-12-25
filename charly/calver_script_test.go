@@ -17,10 +17,8 @@ import (
 // this test guards the bash side that the Go CharlyVersion() and spec.ComputeCalVerAt path
 // (version_test.go) cannot reach.
 //
-// It FAILS against the prior wall-clock fallback: that stamped `date -u` for a
-// dirty tree, so a dirty build disagreed with a clean clone of the same commit
-// and a stale binary could falsely sort "newer". The dirty-tree assertion below
-// reproduces exactly that case.
+// A stamp from the clock fails it: a dirty build would then disagree with a clean clone of the
+// same commit, and a stale binary could sort above a fresh one. The dirty-tree assertion below is that case.
 func TestCalverScriptDeterministic(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
@@ -75,17 +73,16 @@ func TestCalverScriptDeterministic(t *testing.T) {
 		t.Fatalf("clean tree: charly_calver = %q, want %q", got, want)
 	}
 	// Dirty the tree by MODIFYING A TRACKED file — an unstaged tracked change,
-	// exactly the shape of a dev `scripts/bootstrap-charly.sh` over edited charly/*.go that the old
-	// wall-clock branch detected (`git diff --quiet` → false) and stamped with the
-	// clock. The deterministic rule keeps the HEAD commit date. (An *untracked*
-	// file would NOT trip the old `git diff`, so it is not a valid guard input.)
+	// exactly the shape of a dev `scripts/bootstrap-charly.sh` over edited charly/*.go, which
+	// `git diff --quiet` detects. The version is the HEAD commit's date all the same. (`git diff` does
+	// not see an *untracked* file, so that is not a valid guard input.)
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("modified\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := calver(); got != want {
-		t.Fatalf("dirty (modified-tracked) tree: charly_calver = %q, want %q — a dirty build must NOT wall-clock (the regression this guards)", got, want)
+		t.Fatalf("dirty (modified-tracked) tree: charly_calver = %q, want %q — a dirty build must NOT take the clock", got, want)
 	}
-	// Stage the modification — `git diff --cached --quiet` → false; still HEAD date.
+	// Stage the modification — `git diff --cached --quiet` → false; the HEAD date all the same.
 	runGit(nil, "add", "a.txt")
 	if got := calver(); got != want {
 		t.Fatalf("staged tree: charly_calver = %q, want %q", got, want)

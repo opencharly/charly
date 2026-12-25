@@ -1,25 +1,18 @@
 # Pruned GUEST PROJECT for the check-local guest-as-host bed (eval-host-vm).
 #
-# The `check-local-vm` deployment of charly.yml copies THIS file into the guest at /home/arch/eval-project, and nothing else of this project. The
-# four closure candies (check-local-layer, examplestep-deploy-consumer,
-# plugin-example-step, plugin-deploy-local) are pinned below by @github ref and resolved
-# by the guest itself, the way the sdk + spec contract modules already were. Then runs `charly --host charly-check-local-vm check run
-# check-local` (the guest's domain/alias is named after the DEPLOY check-local-vm, not the
-# eval-host-vm entity — P33). The guest's charly (add_candy:[charly-dev] → copy: bin/charly) resolves
-# THIS project via CHARLY_PROJECT_DIR (set in the guest's /etc/environment) and runs the
-# check-local bed below against its OWN `host: local` venue — the guest ShellExecutor
-# path — so the kind:local layer-application coverage is preserved OFF
-# the user's workstation (all /etc + /tmp markers land in the disposable guest).
+# The `check-local-vm` deployment of charly.yml copies THIS file into the guest at /home/arch/eval-project, and
+# the committed tree of charly to /home/arch/charly-src. The four closure candies (check-local-layer, examplestep-deploy-consumer,
+# plugin-example-step, plugin-deploy-local) are pinned below by @github ref, and the guest resolves them itself, as it
+# does the sdk and spec modules. Then `charly --host charly-check-local-vm check run check-local` runs; the guest's
+# alias is named after the DEPLOY check-local-vm, not after the entity eval-host-vm. The guest's charly
+# (add_candy:[charly-dev] → copy: bin/charly) finds THIS project via CHARLY_PROJECT_DIR (set in the guest's
+# /etc/environment) and runs the check-local bed below against its OWN `host: local` venue, so all /etc and /tmp
+# markers are in the disposable guest and none on the user's workstation.
 #
-# PRUNED: only deploy:local + examplestep build in-guest (2 out-of-tree Go plugins whose
-# go.mods resolve the sdk + spec contract modules from the module proxy at the pinned
-# require versions), never the full superproject plugin deploy (which OOM'd a 3.8G
-# guest). No `import:` of the distro submodules — check-local-app is a kind:local template
-# with no base image, so no distro closure is needed.
+# PRUNED: only deploy:local and examplestep build in the guest (2 out-of-tree Go plugins), and there is no `import:` of
+# the distro repositories, because check-local-app is a kind:local template with no base image.
 #
-# NOT discovered by the superproject — `check/` is not on its `discover:` path. The candy
-# closure is pinned in this file, so there is no lockstep with a superproject directory
-# list to keep any more — that coupling is what the pins remove.
+# NOT discovered by the project of this repository: `check/` is not on its `discover:` path.
 check-local-app:
     local:
         description: |-
@@ -33,7 +26,7 @@ check-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Not runnable: no charly has `check`. It asks whether a local
+            The binary of this tree cannot run this bed, because it has no `check`. It asks whether a local
             deployment works INSIDE the disposable eval-host-vm guest (driven from
             the user's host by `charly --host`). Applies check-local-layer to the guest's
             own `host: local`, dropping /etc/check-local-marker in the GUEST, then runs host-side
@@ -41,12 +34,11 @@ check-local:
             ALSO the witness for the STEP DEPLOY-EXECUTE leg of external plugin execution:
             add_candy composes examplestep-deploy-consumer (a DEPLOY-context `run: plugin:
             examplestep` step) + plugin-example-step (the out-of-tree examplestep verb, built
-            in-guest from the proxy-resolved sdk contract module), so at local deploy charly lowers the run-step
-            to an ExternalPluginStep and Invokes the plugin's OpExecute over the E3b
+            in the guest), so at local deploy charly lowers the run-step
+            to an ExternalPluginStep and Invokes the plugin's OpExecute over the
             ExecutorService reverse channel — the plugin writes /tmp/charly-examplestep/
             examplestep-deploy/{applied,probe} on the GUEST venue and returns a plugin-script
-            reverse op the host records; teardown (charly deploy del) replays it so the markers
-            are gone. Every side effect is confined to the disposable guest.
+            reverse op the host records; teardown (charly deploy del) replays it, which removes the markers. Every side effect is confined to the disposable guest.
         add_candy:
             - '@github.com/opencharly/plugin-example-step/candy/plugin-example-step:v2026.342.1708'
             - '@github.com/opencharly/layer-examplestep-deploy-consumer:v2026.338.1029'

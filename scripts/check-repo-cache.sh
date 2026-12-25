@@ -7,14 +7,14 @@
 #
 #   the XDG default            $XDG_CACHE_HOME/charly/repos/<repo>@<ref>
 #   CHARLY_CACHE_DIR           <dir>/repos/<repo>@<ref>
-#   CHARLY_REPO_CACHE          the repos directory ITSELF (the kept override)
+#   CHARLY_REPO_CACHE          the repos directory ITSELF
 #
 # Every arm seeds ONE immutable entry in a fresh root and asserts the resolver
 # resolves it WITHOUT a clone. The fixture repo does not exist anywhere, so a
 # PASS can only mean the seeded entry answered — and to make that claim
 # deterministic the whole bed runs with every `https://github.com/` clone URL
-# rewritten to a missing local path, so a cache miss fails immediately instead of
-# reaching the network (and instead of hanging on a credential prompt). The
+# rewritten to a missing local path, so a cache miss fails immediately and does not
+# reach the network or hang on a credential prompt. The
 # `miss` arm proves the rewrite is in force: an EMPTY root must fail with the
 # missing-remote error.
 #
@@ -22,15 +22,15 @@
 #
 #   xdg        the seeded entry under the XDG cache root
 #   cache-dir  the same entry reached through CHARLY_CACHE_DIR
-#   legacy     the same entry reached through CHARLY_REPO_CACHE
+#   repos-dir  the same entry reached through CHARLY_REPO_CACHE
 #   miss       CONTROL: an empty root attempts the clone and fails offline
 #
 # The binary is an ARGUMENT, not an environment variable: a check step's command text
 # has `${...}` expanded by the runner before the shell sees it, so a bare env var would
-# be empty inside this script (measured: exit 1, "CHARLY_BIN must name the charly binary").
+# be empty inside this script.
 set -eu
 
-arm=${1:?usage: check-repo-cache.sh <xdg|cache-dir|legacy|miss> <charly-binary>}
+arm=${1:?usage: check-repo-cache.sh <xdg|cache-dir|repos-dir|miss> <charly-binary>}
 bin=${2:?usage: check-repo-cache.sh <arm> <charly-binary>}
 
 tmp=$(mktemp -d)
@@ -82,11 +82,11 @@ cache-dir)
     seed "$tmp/repos"
     resolve "CHARLY_CACHE_DIR" XDG_CACHE_HOME= CHARLY_CACHE_DIR="$tmp"
     ;;
-legacy)
-    seed "$tmp/legacy"
+repos-dir)
+    seed "$tmp/repos-dir"
     mkdir -p "$tmp/empty-cache"
     resolve "CHARLY_REPO_CACHE" XDG_CACHE_HOME="$tmp/empty-cache" CHARLY_CACHE_DIR= \
-        CHARLY_REPO_CACHE="$tmp/legacy"
+        CHARLY_REPO_CACHE="$tmp/repos-dir"
     ;;
 miss)
     mkdir -p "$tmp/empty"
