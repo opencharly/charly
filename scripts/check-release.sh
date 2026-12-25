@@ -3,8 +3,8 @@
 #
 # It runs `box validate` as the gate and a new user do: with no other program on PATH, no network, no
 # configuration and no `plugin:` in the project, so that only the built-in plugins serve its words
-# (D-PLUG-11). The project below uses each of them. Then each broken copy has to be refused, with the
-# line that is wrong: a check that lets everything pass is no check.
+# (D-PLUG-11). The project below uses each of them. Then each broken copy has to be refused, with what
+# is wrong in it: a check that lets everything pass is no check.
 set -euo pipefail
 
 binary=$(realpath -- "${1:?usage: check-release.sh <binary>}")

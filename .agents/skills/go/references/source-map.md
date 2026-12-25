@@ -52,6 +52,7 @@ plugin is documented in its own repository.
 | Test | Holds |
 |---|---|
 | `import_purity_test.go` | Core imports `spec`, the listed packages of `sdk` and vetted third-party modules (D-MOD-1), and re-exports nothing (D-LAW-1) |
-| `no_concrete_kind_gate_test.go`, `no_substrate_word_switch_gate_test.go` | No code names a kind or branches on one (D-CORE-2) |
+| `no_concrete_kind_gate_test.go`, `no_kind_switch_in_kernel_test.go`, `no_substrate_word_switch_gate_test.go` | No code names a kind or branches on one (D-CORE-2) |
 | `no_provider_ref_map_gate_test.go` | No code says which plugin serves a word |
+| `sdk_pin_parity_test.go`, `plugin_import_hygiene_test.go`, `workspace_test.go` | One version of `sdk` for core and its built-in plugins, no unused requirement of one, and one lock file |
 | `internal/pluginsgen` `TestPluginsGenReproducible` | The generated files are the generator's output |

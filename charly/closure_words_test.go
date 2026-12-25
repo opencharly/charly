@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -321,6 +323,18 @@ func TestManifestStatesModuleAndKeys(t *testing.T) {
 		if err != nil || len(decls) != 1 || decls[0].Module != c.module {
 			t.Errorf("%s: a declaration = %+v, %v", name, decls, err)
 		}
+	}
+}
+
+// TestOnlyThePluginSpeaksForItself: what another node of its repository provides, needs or reads gives the plugin no
+// word and no permission (D-PROTO-5, D-ROLE-7).
+func TestOnlyThePluginSpeaksForItself(t *testing.T) {
+	const helper = "%s:\n  provide: {type: {endpoint: {}}}\n  need: {api: {push: {}}, host: {build: {}}}\n  use: {secret: {token: {src: /run/token}}}\n"
+	doc, err := readRepoDocument(oneDocument(fmt.Sprintf(helper, "a-helper")+
+		"box:\n  module: example.com/box\n  provide: {subcommand: {box: {}}}\n  need: {api: {sign: {}}, host: {exec: {}}}\n"+fmt.Sprintf(helper, "z-helper")), "box")
+	want := pluginRepoDoc{Dir: ".", Module: "example.com/box", Keys: []spec.Key{"subcommand:box"}, APIs: []spec.Word{"sign"}, Rows: []spec.Word{"exec"}}
+	if err != nil || !reflect.DeepEqual(doc, want) {
+		t.Errorf("%+v, %v; want %+v", doc, err, want)
 	}
 }
 

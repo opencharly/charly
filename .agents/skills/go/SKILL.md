@@ -22,7 +22,7 @@ before the first build or test run of the binary under change.
 3. **Run Go inside `charly/`**, which is the module. While you work, `go test ./...` and `go vet ./...`; before a push,
    the whole list of *Before every push*.
 4. **All logic lives in Go**, never in a script. `scripts/` holds `bootstrap-charly.sh`, which builds the
-   binary, `calver.sh`, which computes its version stamp, and checks. Repository maintenance is the
+   binary, `calver.sh`, which computes its version stamp, and checks with their data. Repository maintenance is the
    `task:` nodes of `charly.yml`, run via `charly task`.
 5. **Core is a plugin host.** No per-kind branch, no kind-word switch, no per-kind map, no
    charly-side re-export alias: authored param types are referenced as `spec.X` directly, and

@@ -404,6 +404,14 @@ func (d *pluginRepoDoc) read(tree fs.FS, name, label string) ([]string, error) {
 				}
 				continue
 			}
+			m := manifestOf(v).Module
+			if m == "" {
+				continue
+			}
+			if d.Module != "" && d.Module != m {
+				return nil, fmt.Errorf("%s: node %q names the module %s and another node names %s, and a repository holds one plugin", at, k, m, d.Module)
+			}
+			d.Module, d.Dir = m, path.Dir(name)
 			d.Keys = append(d.Keys, provideOf(v)...)
 			d.APIs = append(d.APIs, listedUnder(v, "api")...)
 			d.Rows = append(d.Rows, listedUnder(v, "host")...)
@@ -412,13 +420,6 @@ func (d *pluginRepoDoc) read(tree fs.FS, name, label string) ([]string, error) {
 					d.Secrets = map[spec.Name]spec.HostPath{}
 				}
 				d.Secrets[name] = src
-			}
-			m := manifestOf(v).Module
-			if m != "" && d.Module != "" && d.Module != m {
-				return nil, fmt.Errorf("%s: node %q names the module %s and another node names %s, and a repository holds one plugin", at, k, m, d.Module)
-			}
-			if m != "" {
-				d.Module, d.Dir = m, path.Dir(name)
 			}
 		}
 	}

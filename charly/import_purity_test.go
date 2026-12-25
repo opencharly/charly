@@ -30,9 +30,9 @@ import (
 // entry below is exercised by real production or test code.
 var allowedThirdPartyPrefixes = []string{
 	"cuelang.org/go",             // the schemas a document is judged by
-	"github.com/alecthomas/kong", // the Kong CLI grammar (main.go)
-	"golang.org/x/term",          // terminal-detection (main.go)
-	"google.golang.org/grpc",     // host service gRPC transport (internal/hostsvc, plugin_host_service.go)
+	"github.com/alecthomas/kong", // the command line
+	"golang.org/x/term",          // whether a stream is a terminal, and its size
+	"google.golang.org/grpc",     // the calls between core and a plugin (D-PROTO-1)
 	"go.yaml.in/yaml/v4",         // the documents, as nodes with their lines
 }
 
