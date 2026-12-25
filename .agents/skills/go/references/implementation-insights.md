@@ -13,19 +13,26 @@ document walks `*yaml.Node` trees and marshals the root once at the end.
 
 ### A flag of `charly` is read before the project
 
-The commands of a project are part of the grammar, and the project is the one `-C` names. So
-`earlyOptions` (`charly/command_line.go`) parses the options of `charly` itself first, with everything
-from the first word of the command left alone: `-C` or `--refresh` after a command is an option of that
-command. `main` then changes to the directory, opens the project there and parses the whole line.
+The commands of a project are part of the grammar, and the project is the one `-C` names. So `earlyOptions`
+(`charly/command_line.go`) parses the options of `charly` itself first and stops at the first word of the
+command. An option of `charly` therefore stands before the command: `charly -C ~/shop --refresh box validate`.
+After it, the same option belongs to the command. `main` then changes to the directory, opens the project
+there and parses the whole line.
 
 ### A repository is asked for once
 
-`internal/repository` keeps two entries in the content store: a tag and the rev it is, and a rev and its files
-(D-STORE-3, D-STORE-5). A run reaches the network only for an entry the store does not have. `--refresh` asks
-again for every tag the run names, except a CalVer tag, and a host that does not answer is then an error. The
-directory a plugin is built from is a view: read-only hard links into the store, which charly makes again when
-they are gone. Code that needs several repositories names them all to `prepare` first, which gets them at the
-same time.
+`internal/repository` keeps every repository in the content store (D-STORE-3), with an entry for each tag, which
+says its rev, and an entry for each rev, which has its files. A branch such as `main` is a tag too (D-REF-11).
+
+- **A plain run** reaches the network only for an entry the store does not have. A `main` that moved on its
+  host stays unnoticed, and a repeated run works without a network.
+- **`--refresh`** asks for the rev of every tag again, and downloads only what moved. A CalVer tag never moves
+  (D-STORE-5), so it is not asked for again.
+- **A host that is asked and does not answer** is an error, with and without `--refresh`.
+- **Never write into the directory of a repository.** Its files are hard links into the store, so a write would
+  change the stored file, and they are read-only. When the directory is gone, charly makes it again from the store.
+- **Code that needs several repositories** calls `repoSource.prepare` (`host_closure_row.go`) with all of them
+  first, which gets them at the same time.
 
 ### A command is found without loading the project
 
