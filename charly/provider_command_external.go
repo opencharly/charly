@@ -14,23 +14,27 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// pluginCommand is a command a plugin of the project serves: its word as it is typed, the grammar that takes
-// its arguments, and the plugin the word resolves to.
+// pluginCommand is a command a plugin of the project serves: its word, the grammar that takes its arguments,
+// and the plugin the word resolves to.
 type pluginCommand struct {
 	commandServing
 	word   string
 	holder any // *struct{ <Word> *struct{ Args []string } }
 }
 
+// typedName is the name a person types for the command of a word: a word is snake_case (D-NAME-2), and the
+// command line writes each `_` of it `-`, as `release-package` for `release_package`.
+func typedName(word string) string { return strings.ReplaceAll(word, "_", "-") }
+
 // pluginCommands is the grammar of every command a user can type in the project, and each command by its
-// word. The plugin parses its own arguments, so everything after the word is its own, `--help` too, and an
+// typed name. The plugin parses its own arguments, so everything after the word is its own, `--help` too, and an
 // option of charly itself stands before the word. No plugin is started for the grammar.
 func pluginCommands(project *projectRegistry) (kong.Plugins, map[string]pluginCommand) {
 	served := project.commands()
 	grammar, commands := make(kong.Plugins, 0, len(served)), map[string]pluginCommand{}
 	for _, word := range slices.Sorted(maps.Keys(served)) {
 		c := pluginCommand{commandServing: served[word], word: word, holder: commandHolder(word)}
-		commands[word] = c
+		commands[typedName(word)] = c
 		grammar = append(grammar, c.holder)
 	}
 	return grammar, commands
@@ -43,7 +47,7 @@ func commandHolder(word string) any {
 	}})
 	return reflect.New(reflect.StructOf([]reflect.StructField{{
 		Name: exportedCommandField(word), Type: reflect.PointerTo(arguments),
-		Tag: reflect.StructTag(fmt.Sprintf(`cmd:"" passthrough:"" name:%q help:%q`, word, word+", a command of a plugin")),
+		Tag: reflect.StructTag(fmt.Sprintf(`cmd:"" passthrough:"" name:%q help:%q`, typedName(word), typedName(word)+", a command of a plugin")),
 	}})).Interface()
 }
 
@@ -58,8 +62,8 @@ func (c pluginCommand) args() []string {
 
 // typedCommand is the command of a plugin the parsed command line names, if it names one.
 func typedCommand(parsed string, commands map[string]pluginCommand) (pluginCommand, bool) {
-	word, _, _ := strings.Cut(parsed, " ")
-	c, ok := commands[word]
+	name, _, _ := strings.Cut(parsed, " ")
+	c, ok := commands[name]
 	return c, ok
 }
 
@@ -69,20 +73,20 @@ func typedCommand(parsed string, commands map[string]pluginCommand) (pluginComma
 // repairs a project has to run in it.
 func dispatchCommand(c pluginCommand) error {
 	if c.Err != nil {
-		return fmt.Errorf("command %q %w", c.word, c.Err)
+		return fmt.Errorf("command %q %w", typedName(c.word), c.Err)
 	}
 	_, _ = thisLoad()
 	ctx := context.Background()
 	prov, err := providerIn(ctx, c.Plugin, ClassCommand, c.word)
 	if err != nil {
-		return fmt.Errorf("command %q: %w", c.word, err)
+		return fmt.Errorf("command %q: %w", typedName(c.word), err)
 	}
 	params, err := commandRunParams(c)
 	if err != nil {
 		return err
 	}
 	if _, err := callProvider(ctx, prov, opRun, "", params); err != nil {
-		return fmt.Errorf("command %q: %w", c.word, err)
+		return fmt.Errorf("command %q: %w", typedName(c.word), err)
 	}
 	return nil
 }
@@ -92,11 +96,11 @@ func dispatchCommand(c pluginCommand) error {
 func commandRunParams(c pluginCommand) ([]byte, error) {
 	directory, err := os.Getwd()
 	if err != nil {
-		return nil, fmt.Errorf("command %q: %w", c.word, err)
+		return nil, fmt.Errorf("command %q: %w", typedName(c.word), err)
 	}
 	root, err := projectRoot(directory)
 	if err != nil {
-		return nil, fmt.Errorf("command %q: %w", c.word, err)
+		return nil, fmt.Errorf("command %q: %w", typedName(c.word), err)
 	}
 	return json.Marshal(spec.RunInput{
 		Config:    spec.Opaque{"args": append([]string{}, c.args()...)}, // without arguments an empty list, never null
