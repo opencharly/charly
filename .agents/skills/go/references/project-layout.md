@@ -1,36 +1,31 @@
-# The repository and what a build makes
+# Project layout, module and build artifacts
+
+## The repository tree
 
 ```
-bin/charly                    built by scripts/bootstrap-charly.sh, not committed
-charly/                       the Go module
-charly/charly.yml             the build vocabulary, for tests and tools/golden-compile
-charly.yml                    candies, VMs, check deployments and the maintenance tasks
-packaging/charly.yml          the package of charly itself
-check/                        check deployments
-box/<distro>/                 submodules, each the repository distro-<distro>
-scripts/                      the build script, the version stamp and checks
-tools/                        Go modules of their own, and the candy generate-packages
-PROGRAM/                      records of a finished program of work
-templates/                    the header of the supervisord configuration
+project/
+├── bin/charly                     # Built by `scripts/bootstrap-charly.sh` (gitignored)
+├── charly/                        # Go module (Kong CLI, go-containerregistry)
+│   ├── charly.yml                 # The plugins a build puts into the binary
+│   └── builtin/                   # Generated: what the binary carries of each of them
+├── .build/                        # Generated Containerfiles (gitignored)
+├── charly.yml                     # Image definitions + the kind:task maintenance surface
+├── scripts/bootstrap-charly.sh    # The ONE non-charly entrypoint (builds bin/charly)
+├── go.work                        # The workspace with its one member, charly/
+├── packaging/charly.yml           # What the package of each distribution is built from
+├── box/<distro>/                  # Git submodules, each the repository distro-<distro>
+├── check/                         # Projects the checks use
+└── templates/                     # supervisord.header.conf (init.supervisord.header_file)
 ```
 
-- **`sdk` and `spec` are not submodules.** They come from the Go module proxy at the version in `charly/go.mod`,
-  without `replace`. The Go version is the `go` line of the same file.
-- **Core imports `spec`, and of `sdk` only what `charly/import_purity_test.go` lists.**
+The contract modules (`github.com/opencharly/sdk`, `github.com/opencharly/spec`) are NOT
+submodules: they resolve from the module proxy at the pinned require version in every `go.mod`.
+Clone with `--recurse-submodules`, or run `git submodule update --init` after a plain clone.
 
-## The build vocabulary
+## The Go module
 
-`charly/charly.yml` holds how to build: distributions, builders and init systems. It is not part of the binary.
-Tests and `tools/golden-compile` read it.
-
-**An install cell sets up the repositories of a section even when the section names no package.** Such a section
-installs nothing and refreshes the package lists: `pacman -Sy --noconfirm` for `pac`, `apt-get update` for `deb`,
-nothing for `rpm`. An empty `pacman -Syu` would upgrade the whole system.
-`TestPackageInstallRenderWithPackagesIsUnchanged` compares the cells that have packages with
-`charly/testdata/package_install_render.golden`. Rewrite that file with `-update-package-install-golden`, and only
-for a change you mean.
-
-## Intermediate images
-
-`charly box build` makes intermediate images that hold the layers several boxes share. An existing one is used
-again without a build, so a new `bin/charly` may not reach a box; `SKILL.md`, "When it goes wrong", says what to do then.
+- `charly/go.mod` states the Go version and the module path.
+- `github.com/opencharly/spec` holds the contract and `github.com/opencharly/sdk` what a plugin is built with. Both
+  are required at their newest release, with no `replace`.
+- Core imports only the permitted contract surfaces (the boundary law in `AGENTS.md`), which
+  `charly/import_purity_test.go` holds.

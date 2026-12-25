@@ -22,6 +22,11 @@ done
 
 mkdir -p bin
 
+# The wiring of the built-in plugins comes before the build that needs it. GOWORK=off: the generator needs no
+# workspace.
+echo "bootstrap-charly: generating the wiring of the built-in plugins"
+(cd charly && GOWORK=off go run ./internal/pluginsgen -root ..)
+
 # The stamp is the HEAD commit's UTC date, from the shared scripts/calver.sh: the same commit gives the
 # same version. -buildvcs=false: nothing reads the VCS stamp, and Go's VCS-status walk breaks in a linked
 # worktree outside the main repository. The binary replaces bin/charly only when its build has succeeded.
@@ -33,6 +38,13 @@ CALVER="$(bash scripts/calver.sh)"
 # A build in the workspace can write a go.work.sum when the module cache is cold. No build needs it, and
 # TestWorkspaceHasOneMemberAndNoSumFile fails while it exists.
 rm -f go.work.sum
+
+# The generated files follow from charly.yml and the pins of go.mod, so a build that changes one shows that
+# this checkout contradicts itself. Exit 2: a source export has no git history to compare with.
+guard=0
+bash scripts/check-generated-clean.sh || guard=$?
+[ "$guard" = 0 ] || [ "$guard" = 2 ] || exit "$guard"
+
 mv bin/.charly.next bin/charly
 echo "bootstrap-charly: built ./bin/charly ($CALVER)"
 

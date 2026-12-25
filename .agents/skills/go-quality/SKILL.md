@@ -6,7 +6,7 @@ description: |-
 
 # go-quality — checking & fixing charly Go source for project-rulebook compliance (`AGENTS.md`)
 
-The `charly/` module has two packages, `main` and `internal/hostsvc`. This skill is the
+The `charly/` module has three packages: `main`, `internal/hostsvc` and `internal/pluginsgen`. This skill is the
 operational HOW for auditing it against the checkable subset of the project rulebook and driving the
 fixes. It owns the *tooling + method*. The rules are defined in `/charly-internals:engineering-rules`
 (C4–C7) and `/charly-internals:root-cause-analyzer` (C1). Work on the Go source is in `/charly-internals:go`, and

@@ -12,31 +12,17 @@ import (
 	"testing"
 )
 
-// TestNoSubstrateWordSwitchInDeployConsult: no production file of core or of sdk/deploykit compares a `.Target`
-// with the word of a substrate. How a substrate behaves stands in the traits of node.Descent, and a comparison
-// with its word would leave out every other one. A file named validate* may read the word, to check that it is a
-// known kind.
+// TestNoSubstrateWordSwitchInDeployConsult: no code compares a `.Target` with the word of a deployment kind. How a
+// kind behaves is what its plugin declares, read off the node (D-CORE-2). No file is exempt.
 func TestNoSubstrateWordSwitchInDeployConsult(t *testing.T) {
 	substrateWords := map[string]bool{
 		"pod": true, "vm": true, "local": true, "kubernetes": true, "kindcluster": true, "kubevirt": true,
 	}
-	allowPrefix := []string{"validate"}
-	allowed := func(f string) bool {
-		for _, p := range allowPrefix {
-			if strings.HasPrefix(f, p) {
-				return true
-			}
-		}
-		return false
-	}
-
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The gate reads sdk/deploykit, the mechanism of a deployment, as well as core.
-	// The sdk is a module of the build and not a directory of this tree, so its source is
-	// located through the build's own module resolution.
+	// The deploy code of the sdk is held to the same rule. It is found through the module this build resolves.
 	dkDir := sdkDeploykitSourceDir(t)
 	dkFiles, err := filepath.Glob(filepath.Join(dkDir, "*.go"))
 	if err != nil {
@@ -49,7 +35,7 @@ func TestNoSubstrateWordSwitchInDeployConsult(t *testing.T) {
 	fset := token.NewFileSet()
 	var violations []string
 	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") || allowed(filepath.Base(f)) {
+		if strings.HasSuffix(f, "_test.go") {
 			continue
 		}
 		src, err := os.ReadFile(f)
@@ -93,15 +79,12 @@ func TestNoSubstrateWordSwitchInDeployConsult(t *testing.T) {
 		})
 	}
 	if len(violations) > 0 {
-		t.Fatalf("a file compares .Target with the word of a substrate; read the traits of node.Descent instead:\n  %s", strings.Join(violations, "\n  "))
+		t.Fatalf("code branches on the word of a deployment kind; read what its plugin declares instead (D-CORE-2):\n  %s", strings.Join(violations, "\n  "))
 	}
 }
 
-// sdkDeploykitSourceDir locates the deploykit package of the sdk contract module
-// this build resolves — the module cache dir for the pinned proxy version, or a
-// local directory when go.mod replaces the module (go list -m reports the
-// effective dir in both cases). A gate that scans nothing must not pass: every failure
-// path here is a t.Fatal.
+// sdkDeploykitSourceDir is the directory of the deploykit package of the sdk this build resolves. It fails the test
+// when there is none, so that the gate never passes on nothing.
 func sdkDeploykitSourceDir(t *testing.T) string {
 	t.Helper()
 	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/opencharly/sdk").Output()

@@ -1,0 +1,54 @@
+package hostsvc
+
+import (
+	"context"
+	"testing"
+
+	pb "github.com/opencharly/spec/proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// aStep is a #StepInput.
+const aStep = `{"node":"web","step":[]}`
+
+// The `closure` and `step` rows (D-PROTO-12) are rows core owns: a host that serves one answers
+// with the callback's bytes, and a host that does not answers `unavailable`, like every row that
+// has no callback.
+
+func TestClosureRowAnswersTheCallbackOrUnavailable(t *testing.T) {
+	var s Server
+	out, err := s.Closure(context.Background(), &pb.ClosureInput{})
+	if status.Code(err) != codes.Unavailable {
+		t.Fatalf("a host with no OnClosure must answer the row unavailable: err=%v out=%v", err, out)
+	}
+	s.OnClosure = func(context.Context, []byte, []byte) ([]byte, error) { return []byte(`{"plugin":[]}`), nil }
+	out, err = s.Closure(context.Background(), &pb.ClosureInput{Closure: []byte(`{}`)})
+	if err != nil || string(out.GetClosure()) != `{"plugin":[]}` || len(out.GetErrorJson()) != 0 {
+		t.Fatalf("the callback's bytes must be the reply: err=%v out=%v", err, out)
+	}
+}
+
+func TestStepRowAnswersTheCallbackOrUnavailable(t *testing.T) {
+	var s Server
+	out, err := s.Step(context.Background(), &pb.StepInput{})
+	if status.Code(err) != codes.Unavailable {
+		t.Fatalf("a host with no OnStep must answer the row unavailable: err=%v out=%v", err, out)
+	}
+	s.OnStep = func(context.Context, []byte, []byte) ([]byte, error) { return []byte(`{"result":[]}`), nil }
+	out, err = s.Step(context.Background(), &pb.StepInput{Step: []byte(aStep)})
+	if err != nil || string(out.GetStep()) != `{"result":[]}` || len(out.GetErrorJson()) != 0 {
+		t.Fatalf("the callback's bytes must be the reply: err=%v out=%v", err, out)
+	}
+}
+
+func TestInProcClientServesTheClosureAndStepRows(t *testing.T) {
+	s := &Server{OnClosure: func(context.Context, []byte, []byte) ([]byte, error) { return []byte(`{"plugin":[]}`), nil }}
+	c := &inprocClient{srv: s}
+	if out, err := c.Closure(context.Background(), &pb.ClosureInput{Closure: []byte(`{}`)}); err != nil || string(out.GetClosure()) != `{"plugin":[]}` {
+		t.Fatalf("the in-process client must reach the closure row: err=%v out=%v", err, out)
+	}
+	if out, err := c.Step(context.Background(), &pb.StepInput{}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("the in-process client must reach the step row, unserved: err=%v out=%v", err, out)
+	}
+}

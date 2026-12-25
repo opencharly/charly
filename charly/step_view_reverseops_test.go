@@ -11,8 +11,8 @@ import (
 // that EXECUTES a plugin-renderable step itself can ECHO them for record-and-replay teardown
 // (the Reverse() rule stays ONCE in package main). The deploy-time-stateful kinds carry
 // faithful ops once the host has captured their state (EnvFile/PriorEnabled) before
-// projecting — exercised here by setting those fields, the same way
-// candy/plugin-fleet's prepareReverseState does on the live venue (S3b).
+// projecting — exercised here by setting those fields, as
+// prepareReverseState of plugin-fleet does on the live venue.
 func TestStepToView_CapturesReverseOps(t *testing.T) {
 	t.Run("file step → rm-file-system", func(t *testing.T) {
 		v := spec.StepToView(&spec.FileStep{Dest: "/etc/marker", File: spec.File{Copy: "/tmp/src"}, CandyName: "x"})

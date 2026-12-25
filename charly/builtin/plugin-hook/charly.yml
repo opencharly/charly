@@ -1,0 +1,8 @@
+repo: opencharly/plugin-hook
+
+plugin-hook:
+    description: |-
+        The kind `hook`: a script that a repository gives the harnesses to run on an event.
+    module: github.com/opencharly/plugin-hook
+    provide:
+        kind: {hook: {}}

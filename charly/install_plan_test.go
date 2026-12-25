@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/opencharly/spec/spec"
@@ -132,7 +133,7 @@ func TestBuilderStepReverse(t *testing.T) {
 		PreResolvedReverse: want,
 	}
 	ops := s.Reverse()
-	if len(ops) != 1 || ops[0].Kind != spec.ReverseOpPixiEnvRemove || ops[0].Scope != spec.ScopeUser {
+	if !reflect.DeepEqual(ops, want) {
 		t.Fatalf("Reverse() = %+v, want the stashed PreResolvedReverse verbatim", ops)
 	}
 
@@ -197,13 +198,13 @@ func TestPathIsSystemScoped(t *testing.T) {
 	}
 	for path, want := range tests {
 		if got := spec.PathIsSystemScoped(path); got != want {
-			t.Errorf("pathIsSystemScoped(%q) = %v, want %v", path, got, want)
+			t.Errorf("spec.PathIsSystemScoped(%q) = %v, want %v", path, got, want)
 		}
 	}
 }
 
 func TestServicePackagedStepReverse(t *testing.T) {
-	// With enable + overrides + priorEnabled → all three ops.
+	// A unit that is enabled, and was before, is disabled and enabled again.
 	s := &spec.ServicePackagedStep{
 		Unit:         "postgresql.service",
 		TargetScope:  spec.ScopeSystem,

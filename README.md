@@ -37,7 +37,7 @@ the acceptance test a candy carries with it. The rest are in the [vocabulary](#v
 - **Break it on purpose.** A deploy marked `disposable: true` is a check bed: one command builds,
   deploys, probes, destroys, rebuilds from scratch, probes again, and tears it all down.
 - **Agents get the same keys.** The whole CLI is an MCP server; agent sessions, a TUI, pipelines
-  and LLM PR review are built in, and every candy ships a skill an agent can load.
+  and LLM PR review are commands of it, and every candy ships a skill an agent can load.
 - **Everything is a plugin.** Every word charly understands — `pod:`, `vm:`, `check`, `http` — is
   registered by a plugin candy. The core is word-blind, so you can trim or replace any of it.
 - **charly runs inside charly.** A candybox can build and test candyboxes; charly's own test beds
@@ -115,7 +115,8 @@ sudo pacman -Sy charly
 On arm64, replace `amd64` with `arm64` in the repository URLs. Each package comes in three
 variants — `charly` (the everyday set), `charly-full` (adds GPU udev rules and the preemption
 arbiter) and `charly-minimal` (doctor, clean, settings).
-[all install options →](https://opencharly.ai/start/install/)
+[all install options →](https://opencharly.ai/start/install/) The packages hold the latest release, and
+this page describes it.
 
 Check the install:
 
@@ -292,8 +293,8 @@ is the live census of every word and the plugin that serves it.
    so a box composes someone else's candy without vendoring it. `charly box reconcile` keeps the pins
    aligned.
 2. **A plugin is reached the same way wherever it lives.** Built in or fetched, it is called,
-   checked and permitted the same way. The binary of `main` has no built-in plugin, and starts the
-   programs of commands only.
+   checked and permitted the same way. The binary carries the built-in plugins, and every other one
+   is fetched at the version its project names.
 3. **Building and deploying share one input.** Building renders a multi-stage Containerfile from your
    candy list; deploying reduces the *same* list to the install plan, which each substrate realises
    its own way.

@@ -16,7 +16,7 @@
 # WHY THERE IS NO SCHEDULE. The umbrella's strict pin gate is the org-wide detector of a drift
 # that happened with no PR at all, and a daily red job here would be a second detector of
 # something no change in this repo caused — exactly what teaches readers to ignore this one. The
-# pull_request trigger answers the owner while the change is still open, which is what this
+# pull_request trigger answers the owner while the change is open, which is what this
 # workflow is for.
 #
 # WHY fetch-depth: 0 IS LOAD-BEARING. The control asks which files the change edits
@@ -31,15 +31,13 @@ on:
       - '**/go.mod'
       - '.gitmodules'
       - 'box/**'
-      - 'scripts/host-command-plugins.txt'
       - '.github/workflows/**'
 
 permissions:
   contents: read
 
-# A newer push to the same PR supersedes the older check. The fleet is sixteen fixed slots
-# (four hosts, four listeners each) shared by every repository; a superseded pin check is pure
-# duplicate work and holds a slot that a PR's real checks are queued behind.
+# A push cancels the check that runs for an older head of the same ref: its result is not the gate of the newest
+# one, and it holds a runner slot that every repository shares.
 concurrency:
   group: pin-currency-${{ github.ref }}
   cancel-in-progress: true

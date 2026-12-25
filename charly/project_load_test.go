@@ -1,0 +1,472 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/opencharly/sdk/storekit"
+	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/spec"
+)
+
+// askedKinds answers for every kind of a load and records what each node was asked with.
+type askedKinds struct {
+	order    []string
+	validate map[string]spec.ValidateInput
+	resolve  map[string]spec.NodeInput
+	say      map[string][]spec.Diagnostic
+}
+
+func (a *askedKinds) call(_ context.Context, _ servingPlugin, method, _ string, identity spec.Ref, in, out any) error {
+	a.order = append(a.order, method+" "+string(identity))
+	data, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	switch out := out.(type) {
+	case *spec.ValidateOutput:
+		var got spec.ValidateInput
+		err = json.Unmarshal(data, &got)
+		a.validate[string(identity)], out.Diagnostic = got, a.say[string(identity)]
+	case *spec.ResolveOutput:
+		var got spec.NodeInput
+		err = json.Unmarshal(data, &got)
+		a.resolve[string(identity)] = got
+		out.Value, out.Digest = spec.Opaque{"resolved": string(identity)}, spec.Digest("sha256:"+strings.Repeat("0", 64))
+	default:
+		err = errors.New("no method of a kind")
+	}
+	return err
+}
+
+func loadOf(t *testing.T, root, lib string) (*loadedProject, *askedKinds) {
+	t.Helper()
+	dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + root, "lib/charly.yml": lib})
+	r, err := openProject(dir, filepath.Join(dir, "none.yml"), schemaBuiltins(), repoSource{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := &askedKinds{validate: map[string]spec.ValidateInput{}, resolve: map[string]spec.NodeInput{}, say: map[string][]spec.Diagnostic{}}
+	p, err := r.load(filepath.Join(dir, "none.yml"), asked.call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, asked
+}
+
+// TestARowOfCoreIsJudgedByTheSchema (D-ROLE-7): no plugin serves the rows a candy needs under `host`, and the
+// schema names every one of them.
+func TestARowOfCoreIsJudgedByTheSchema(t *testing.T) {
+	for row, want := range map[string]string{"transition": "", "transitoin": `charly.yml:4: web: need.host: "transitoin" is no field here`} {
+		p, _ := loadOf(t, "web:\n  description: d\n  need: {host: {"+row+": {}}}\n", "base: {description: d}\n")
+		if err := p.validate(t.Context(), nil); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", row, err, want)
+		}
+	}
+}
+
+// TestEachKindIsAskedWithTheWholeLoad: a kind validates each of its nodes after those the node references,
+// with the body its defaults complete, every other node of the load and the stacks (D-ROLE-8, D-DEF-3,
+// D-CANDY-2). A node of an import is named after its namespace and says what it is in its own project.
+func TestEachKindIsAskedWithTheWholeLoad(t *testing.T) {
+	p, asked := loadOf(t, `
+default: {update_gate: skip, image_registry: ghcr.io/o}
+app: {pod: {description: d, from: web}}
+web: {description: d, from: lib.base, require: [tool], part: {description: d}}
+tool: {description: d}
+`, "base: {source: {url: 'https://example.com/x'}}\nspare: {pod: {description: d, from: base}}\n")
+	if err := p.validate(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	at := func(call string) int { return slices.Index(asked.order, "validate "+call) }
+	if len(asked.order) != 6 || max(at("lib.base"), at("tool")) > at("web") || at("web") > at("app") {
+		t.Errorf("order = %v", asked.order)
+	}
+	app := asked.validate["app"]
+	if app.Body["update_gate"] != "skip" || app.Reference["web"] != "web" || app.Node["web"].Body["description"] != "d" || app.Repo_root == "" {
+		t.Errorf("app = %+v", app)
+	}
+	if got, want := slices.Sorted(maps.Keys(app.Node)), []string{"lib.base", "lib.spare", "tool", "web", "web.part"}; !slices.Equal(got, want) {
+		t.Errorf("the other nodes = %v, want %v", got, want)
+	}
+	other := app.Node["lib.spare"]
+	if other.Identity != "spare" || other.Kind != "pod" || other.Reference["base"] != "lib.base" || other.Body["update_gate"] == "skip" || other.Image_registry != "" {
+		t.Errorf("lib.spare = %+v", other)
+	}
+	if spare := asked.validate["lib.spare"]; spare.Reference["base"] != "lib.base" || !strings.HasSuffix(string(spare.Repo_root), "/lib") {
+		t.Errorf("lib.spare is asked with %+v", spare)
+	}
+	if web := app.Node["web"]; web.Kind != "candy" || web.Reference["lib.base"] != "lib.base" || web.Reference["tool"] != "tool" || web.Image_registry != "ghcr.io/o" {
+		t.Errorf("web = %+v", web)
+	}
+	if stack := app.Stack["web"]; len(app.Stack) != 1 || !slices.Equal(stack, []spec.Ref{"tool", "web.part"}) {
+		t.Errorf("stacks = %v", app.Stack)
+	}
+}
+
+// TestAKindLearnsNoDirectoryOfAnotherProject: the request about a node has the root of its own project, and says of a
+// node of the same kind in an import what it is, but not where (D-ROLE-8, D-PROTO-13).
+func TestAKindLearnsNoDirectoryOfAnotherProject(t *testing.T) {
+	p, asked := loadOf(t, "build: {pod: {description: mine, from: base}}\nbase: {source: {url: 'https://example.com/x'}}\n", "deploy: {pod: {description: theirs, from: base}}\nbase: {source: {url: 'https://example.com/x'}}\n")
+	if err := p.validate(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	mine, other := asked.validate["build"], asked.validate["lib.deploy"]
+	if mine.Node["lib.deploy"].Body["description"] != "theirs" || other.Node["build"].Body["description"] != "mine" {
+		t.Fatalf("a node is asked about without the other: %+v, %+v", mine, other)
+	}
+	if string(other.Repo_root) != filepath.Join(string(mine.Repo_root), "lib") {
+		t.Fatalf("the roots are %q and %q", mine.Repo_root, other.Repo_root)
+	}
+	for name, in := range map[string]spec.ValidateInput{"build": mine, "lib.deploy": other} {
+		in.Repo_root = ""
+		if text, err := json.Marshal(in); err != nil || strings.Contains(string(text), string(mine.Repo_root)) {
+			t.Errorf("%s learns a directory besides its own root: %s %v", name, text, err)
+		}
+	}
+}
+
+// TestALoadReportsAllItsFaults: the faults of the schema and those the kinds find are one report, and a kind
+// is asked about no node that is broken or that references a broken one, but is told of it.
+func TestALoadReportsAllItsFaults(t *testing.T) {
+	p, asked := loadOf(t, `
+default: {update_gate: [skip]}
+app: {pod: {description: d, from: web}}
+web: {description: d, from: lib.base, require: tool}
+tool: {description: d}
+`, "base: {source: {url: 'https://example.com/x'}}\n")
+	asked.say["tool"] = []spec.Diagnostic{{Severity: "error", Message: "is of no use"}, {Severity: "warning", Message: "is old"}}
+	err := p.validate(t.Context(), nil)
+	if err == nil {
+		t.Fatal("a broken project is valid")
+	}
+	for _, want := range []string{"charly.yml:3: default.update_gate", "charly.yml:5: web: require", "charly.yml:6: tool: is of no use"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("no %q in:\n%v", want, err)
+		}
+	}
+	if _, told := asked.validate["tool"].Node["web"]; !told {
+		t.Error("the broken node is kept from the kinds")
+	}
+	if strings.Contains(err.Error(), "is old") || slices.Contains(asked.order, "validate web") || slices.Contains(asked.order, "validate app") {
+		t.Errorf("asked %v and said:\n%v", asked.order, err)
+	}
+}
+
+// TestNoKindIsAskedAboutAnImpossibleName: the author reads which name it is, and no kind refuses a request that
+// has it as the name of another node.
+func TestNoKindIsAskedAboutAnImpossibleName(t *testing.T) {
+	p, asked := loadOf(t, "web: {description: d, a_b: {description: d}}\n", "x: {description: d}\n")
+	err := p.validate(t.Context(), nil)
+	if err == nil || !strings.Contains(err.Error(), `charly.yml:2: web.a_b: "a_b" cannot name a node here`) || len(asked.order) != 0 {
+		t.Errorf("asked %v and said: %v", asked.order, err)
+	}
+}
+
+// TestAnInvalidProjectIsReportedWhole: the answer to a plugin has every fault of the load, also when a kind found one
+// of them, whose error would otherwise stand for all (D-PROTO-7).
+func TestAnInvalidProjectIsReportedWhole(t *testing.T) {
+	t.Cleanup(func() { outcome.Store(nil) })
+	outcome.Store(&loadOutcome{err: errors.Join(errors.New("charly.yml:3: a fault"), fmt.Errorf("web: %w", callerror.Errorf("invalid", "refused")))})
+	_, err := projectOfCall("project")
+	got := callerror.Received(callerror.Answer(err), nil)
+	if got == nil || !strings.HasPrefix(got.Error(), "unmet: ") || !strings.Contains(got.Error(), "charly.yml:3: a fault") || !strings.Contains(got.Error(), "web: invalid: refused") {
+		t.Errorf("the plugin reads: %v", got)
+	}
+}
+
+// TestABoxNamesItsBuildersByReference: a field a candy has only beside another holds references like any other.
+func TestABoxNamesItsBuildersByReference(t *testing.T) {
+	p, _ := loadOf(t, "web: {description: d, from: lib.base, build_with: {npm: tool}}\ntool: {description: d}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	if refs := p.named["web"].Refs; !slices.ContainsFunc(refs, func(r nodeReference) bool { return r.Name == "tool" }) {
+		t.Errorf("web references %v", refs)
+	}
+}
+
+// TestAKindReadsTheWordOfItsKey: a kind outside the first-party set is written with its namespace, and is told to
+// other kinds by the word of its registry key (D-PLUG-7, D-ROLE-8).
+func TestAKindReadsTheWordOfItsKey(t *testing.T) {
+	for written, want := range map[string]spec.Word{"skill": "skill", "strata.skill": "skill"} {
+		if got := (&linkedNode{documentNode: &documentNode{Kind: written}}).word(); got != want {
+			t.Errorf("%s is %s, want %s", written, got, want)
+		}
+	}
+}
+
+// TestANodeResolvesOnceAfterItsReferences: the resolved value of a node is made of those it references, each
+// asked for once (DESIGN's heading "Resolution").
+func TestANodeResolvesOnceAfterItsReferences(t *testing.T) {
+	p, asked := loadOf(t, `
+app: {pod: {description: d, from: web}}
+web: {description: d, from: lib.base}
+`, "base: {source: {url: 'https://example.com/x'}}\n")
+	for range 2 {
+		got, err := p.value(t.Context(), "app")
+		if err != nil || got.Kind != "pod" || got.Value["resolved"] != "app" {
+			t.Fatalf("%+v, %v", got, err)
+		}
+	}
+	if !slices.Equal(asked.order, []string{"resolve lib.base", "resolve web", "resolve app"}) {
+		t.Errorf("order = %v", asked.order)
+	}
+	if asked.resolve["web"].Reference["lib.base"].Value["resolved"] != "lib.base" {
+		t.Errorf("web = %+v", asked.resolve["web"])
+	}
+	if _, err := p.value(t.Context(), "ap"); err == nil || !strings.Contains(err.Error(), `the nearest is "app"`) {
+		t.Errorf("a name of no node: %v", err)
+	}
+}
+
+// TestAnEndedCallLeavesNoCancelledValue: a call that is over gets no value, and the next one gets it.
+func TestAnEndedCallLeavesNoCancelledValue(t *testing.T) {
+	p, _ := loadOf(t, "web: {description: d}\n", "tool: {description: d}\n")
+	ask := p.ask
+	p.ask = func(ctx context.Context, by servingPlugin, method, kind string, identity spec.Ref, in, out any) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return ask(ctx, by, method, kind, identity, in, out)
+	}
+	over, end := context.WithCancel(t.Context())
+	end()
+	_, _ = p.value(over, "web")
+	if got, err := p.value(t.Context(), "web"); err != nil || got.Value["resolved"] != "web" {
+		t.Errorf("%+v, %v", got, err)
+	}
+}
+
+// TestTheLocalDocumentSaysWhereAProjectPublishes: its `image_registry` comes before that of the project
+// (D-CANDY-10).
+func TestTheLocalDocumentSaysWhereAProjectPublishes(t *testing.T) {
+	dir := writeTree(t, map[string]string{"charly.yml": "default: {image_registry: ghcr.io/o}\nweb: {description: d}\n", "local.yml": "default: {image_registry: 'mirror.example.com:5000/x'}\n"})
+	r, err := openProject(dir, filepath.Join(dir, "local.yml"), schemaBuiltins(), repoSource{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.load(filepath.Join(dir, "local.yml"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.registryOf(p.Scopes[0].Project); got != "mirror.example.com:5000/x" {
+		t.Errorf("registry = %q", got)
+	}
+}
+
+// TestEveryWordWithoutAPluginIsNamed: a word nothing serves is named where it stands, each one, and so is what is
+// wrong elsewhere. Of the node or document that writes it the incomplete schema says nothing (D-VAL-16).
+func TestEveryWordWithoutAPluginIsNamed(t *testing.T) {
+	p, asked := loadOf(t, `
+driver: {pod: ghost_driver}
+web:
+  description: d
+  step:
+    - {check: c, ghost: {name: x}}
+    - {check: c, phantom: {}}
+other: {description: [d]}
+good: {description: d}
+`, "x: {description: d, step: [{check: c, spook: 1}]}\n")
+	err := p.validate(t.Context(), nil)
+	if err == nil {
+		t.Fatal("the load is valid")
+	}
+	for _, want := range []string{
+		`charly.yml:3: driver word "ghost_driver" is served by no plugin`, `charly.yml:7: verb word "ghost" is served by no plugin`,
+		`charly.yml:8: verb word "phantom" is served by no plugin`, `charly.yml:9: other: description`, `charly.yml:1: verb word "spook"`,
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("want %q in\n%v", want, err)
+		}
+	}
+	if n := strings.Count(err.Error(), "\n"); n != 4 {
+		t.Errorf("%d lines, want 5:\n%v", n+1, err)
+	}
+	if !slices.Equal(asked.order, []string{"validate good"}) {
+		t.Errorf("asked = %v", asked.order)
+	}
+}
+
+// TestAProjectIsNamedByTheShortestWay: a project reached by several ways has the namespace of the shortest,
+// and the first by name of equally short ones (D-ROLE-8).
+func TestAProjectIsNamedByTheShortestWay(t *testing.T) {
+	deep, near := &project{Key: "deep"}, &project{Key: "near"}
+	first := &project{Key: "first", Imports: map[string]*project{"x": {Key: "x", Imports: map[string]*project{"deep": deep}}, "both": near}}
+	last := &project{Key: "last", Imports: map[string]*project{"deep": deep, "a": near}}
+	got := map[string]string{}
+	for _, s := range projectScopes(&project{Key: "root", Imports: map[string]*project{"first": first, "last": last}}) {
+		got[s.Project.Key] = strings.Join(namesOf(s.Namespace), ".")
+	}
+	want := map[string]string{"root": "", "first": "first", "last": "last", "x": "first.x", "near": "first.both", "deep": "last.deep"}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// TestALoadIsNamedByTheRevsOfItsPlugins: the same documents and schemas with another rev of a plugin they use
+// are another load, and one of a plugin they do not use is none (D-LOAD-4).
+func TestALoadIsNamedByTheRevsOfItsPlugins(t *testing.T) {
+	dir := writeTree(t, map[string]string{"charly.yml": "web: {description: d}\n"})
+	digest := func(moved string) spec.Digest {
+		plugins := schemaBuiltins()
+		for i := range plugins {
+			if strings.HasSuffix(plugins[i].Repo, "/"+moved) {
+				plugins[i].Rev = revOf("another rev")
+			}
+		}
+		r, err := openProject(dir, filepath.Join(dir, "none.yml"), plugins, repoSource{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := r.load(filepath.Join(dir, "none.yml"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !p.revs {
+			t.Error("a plugin at a rev counts as one without")
+		}
+		return p.Digest
+	}
+	same := digest("")
+	if digest("plugin-candy") == same {
+		t.Error("another rev of the candy plugin gives the same digest")
+	}
+	if digest("plugin-pod") != same {
+		t.Error("a rev of a plugin the project does not use changes the digest")
+	}
+}
+
+// TestALoadIsNamedByTheFilesItsNodesName: a kind judges a node by the file it names, so another content, a file
+// beside it under references/ and a file that is gone are each another load (D-LOAD-4).
+func TestALoadIsNamedByTheFilesItsNodesName(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"charly.yml":     "web: {description: d, file: {/etc/web.conf: {copy: etc/web.conf}}}\n",
+		"etc/web.conf":   "a",
+		"etc/other.conf": "a",
+	})
+	digest := func() spec.Digest {
+		t.Helper()
+		r, err := openProject(dir, filepath.Join(dir, "none.yml"), schemaBuiltins(), repoSource{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := r.load(filepath.Join(dir, "none.yml"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Digest
+	}
+	write := func(name, data string) {
+		t.Helper()
+		if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755), os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := digest()
+	if write("etc/other.conf", "b"); digest() != first {
+		t.Error("a file no node names changes the digest")
+	}
+	seen := map[spec.Digest]string{first: "the first load"}
+	for _, step := range []struct {
+		what string
+		do   func()
+	}{
+		{"another content", func() { write("etc/web.conf", "b") }},
+		{"a file under references/", func() { write("etc/references/x.md", "x") }},
+		{"another content there", func() { write("etc/references/x.md", "y") }},
+		{"no file", func() {
+			if err := os.Remove(filepath.Join(dir, "etc/web.conf")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a directory in its place", func() { write("etc/web.conf/part", "p") }},
+	} {
+		step.do()
+		got := digest()
+		if other, ok := seen[got]; ok {
+			t.Errorf("%s has the digest of %s", step.what, other)
+		}
+		seen[got] = step.what
+	}
+}
+
+// saidOnStderr is what do writes to the standard error.
+func saidOnStderr(t *testing.T, do func()) string {
+	t.Helper()
+	file, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminal := os.Stderr
+	os.Stderr = file
+	defer func() { os.Stderr = terminal }()
+	do()
+	said, err := os.ReadFile(file.Name())
+	if err := errors.Join(err, file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return string(said)
+}
+
+// TestALoadWithAWorkingTreeHasNoRevs: a plugin candy of the project itself is a working tree.
+func TestALoadWithAWorkingTreeHasNoRevs(t *testing.T) {
+	files := map[string]string{}
+	for name, f := range schemaPlugin("mine", "#CommandCheck: schema.#Text\n", "verb:command").Tree.(fstest.MapFS) {
+		files[name] = string(f.Data)
+	}
+	files["charly.yml"] = "repo: github.com/opencharly/plugin-command\nmine: {description: d, module: example.com/mine, provide: {verb: {command: {}}}}\nweb: {description: d, step: [{check: c, command: 'true'}]}\n"
+	dir := writeTree(t, files)
+	r, err := openProject(dir, filepath.Join(dir, "none.yml"), schemaBuiltins(), repoSource{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.load(filepath.Join(dir, "none.yml"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.revs {
+		t.Error("a plugin without a rev counts as one at a rev")
+	}
+}
+
+// TestTheKindsJudgeALoadOnce: a load the kinds accept is not put to them again, and its warnings are said again.
+// One they refuse is, and so is one whose plugin has no rev (D-LOAD-4).
+func TestTheKindsJudgeALoadOnce(t *testing.T) {
+	root := "web: {description: d}\n"
+	for name, tc := range map[string]struct {
+		severity string
+		tree     bool
+		asked    int
+	}{
+		"accepted":       {"warning", false, 1},
+		"refused":        {"error", false, 2},
+		"a working tree": {"warning", true, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := storekit.OpenStoreDir(t.TempDir())
+			p, asked := loadOf(t, root, "tool: {description: d}\n")
+			p.revs = p.revs && !tc.tree
+			asked.say["web"] = []spec.Diagnostic{{Severity: tc.severity, Message: "is odd"}}
+			for range 2 {
+				said := saidOnStderr(t, func() {
+					if err := p.validate(t.Context(), store); (err != nil) != (tc.severity == "error") {
+						t.Errorf("err = %v", err)
+					}
+				})
+				if strings.Contains(said, "warning: ") != (tc.severity == "warning") {
+					t.Errorf("said %q", said)
+				}
+			}
+			if got := len(asked.order); got != 2*tc.asked {
+				t.Errorf("%d calls for 2 nodes, want each asked %d times", got, tc.asked)
+			}
+		})
+	}
+}

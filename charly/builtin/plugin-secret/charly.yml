@@ -1,0 +1,8 @@
+repo: opencharly/plugin-secret
+
+plugin-secret:
+    description: |-
+        The capability type `secret`: a value, such as a token, that a node is given by name.
+    module: github.com/opencharly/plugin-secret
+    provide:
+        type: {secret: {}}

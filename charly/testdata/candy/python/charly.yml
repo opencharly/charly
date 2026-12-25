@@ -1,4 +1,0 @@
-python:
-    description: Test fixture candy.
-    require:
-        - pixi

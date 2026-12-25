@@ -16,7 +16,7 @@ func TestWrapContainerCommand(t *testing.T) {
 	got := spec.WrapContainerCommand(script)
 	want := "{ adb shell dumpsys window > /tmp/f\necho done\n} </dev/null"
 	if got != want {
-		t.Errorf("wrapContainerCommand()\n got=%q\nwant=%q", got, want)
+		t.Errorf("spec.WrapContainerCommand()\n got=%q\nwant=%q", got, want)
 	}
 	if !strings.HasPrefix(got, "{ ") {
 		t.Errorf("must open a brace group: %q", got)

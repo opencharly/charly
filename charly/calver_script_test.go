@@ -21,14 +21,14 @@ import (
 // same commit, and a stale binary could sort above a fresh one. The dirty-tree assertion below is that case.
 func TestCalverScriptDeterministic(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not on PATH")
+		t.Fatal("git is not on PATH")
 	}
 	script, err := filepath.Abs(filepath.Join("..", "scripts", "calver.sh"))
 	if err != nil {
 		t.Fatalf("resolving calver.sh path: %v", err)
 	}
 	if _, err := os.Stat(script); err != nil {
-		t.Skipf("calver.sh not present: %v", err)
+		t.Fatal(err)
 	}
 
 	dir := t.TempDir()

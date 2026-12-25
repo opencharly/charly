@@ -8,7 +8,7 @@ description: |-
 
 ## When to load
 
-Before reading or modifying `charly/` Go source, before a change to `spec/schema/*.cue`, and
+Before reading or modifying `charly/` Go source, before a change to a schema in `opencharly/spec`, and
 before the first build or test run of the binary under change.
 
 ## Rules that never bend
@@ -17,8 +17,8 @@ before the first build or test run of the binary under change.
    invoke it through that worktree's `bin/`. An installed binary is not the source under test (C10, this
    repo's `AGENTS.md`).
 2. **Confirm the binary is the source**: `./bin/charly version` prints the version that the last
-   line of `bootstrap-charly.sh` names. Syncing source rebuilds nothing, and an old version means the fix is
-   not under test (C10).
+   line of `bootstrap-charly.sh` names. Syncing source does not rebuild anything, and an old version means the fix under test is not under
+   test (C10).
 3. **Run Go inside `charly/`**, which is the module. While you work, `go test ./...` and `go vet ./...`; before a push,
    the whole list of *Before every push*.
 4. **All logic lives in Go**, never in a script. `scripts/` holds `bootstrap-charly.sh`, which builds the
@@ -30,11 +30,11 @@ before the first build or test run of the binary under change.
    (`/charly-internals:plugin`).
 6. **A schema change is CUE first, in the repository that owns the shape**: the plugin's when only its word uses
    it, `opencharly/spec` otherwise. The Go types are generated and never edited
-   (`references/schema.md`).
+   (`references/schema-change-recipe.md`).
 7. **What the `charly` program itself needs from the operating system goes into its package**
-   (the `depend:` lists of `packaging/charly.yml`, one per package format), which every install reads. A tool a
+   (`packaging/charly.yml`, `packaging.depend.<format>`, such as `gocryptfs`), which every install reads. A tool a
    box needs is a package of that box's candy instead (`/charly-image:layer`).
-8. **Keep `TMPDIR`/`GOTMPDIR` short, on disk, one for each job that runs at the same time.** The system temp dir is often a
+8. **Keep `TMPDIR`/`GOTMPDIR` short, on disk, one per worktree.** The system temp dir is often a
    capped or RAM-backed tmpfs, and the failures it produces read as tool bugs
    (`references/environment.md`).
 9. **Test files sit beside their source** (`foo.go` → `foo_test.go`).
@@ -54,23 +54,20 @@ before the first build or test run of the binary under change.
 Each worktree builds its own `bin/charly`, and nothing is installed on the host while a change is in work. The
 `charly-dev` candy of the root `charly.yml` copies `bin/charly` into a guest.
 
-**What a build serves** is `version`, and the command of every plugin program that lies in a plugin directory
-(`/charly-internals:plugin`); `bin/charly --help` lists them. Core has no loader, so it reads no project. For any
-other command a text names, such as `charly task`, `charly box` or `charly check`, use the binary of the umbrella checkout,
-`<the umbrella>/charly/bin/charly`, which serves them. If its `--help` does not list the
-command, run `bash scripts/bootstrap.sh` in `<the umbrella>`, which builds it again. Your own build can also run a
-command whose plugin program you give it (`references/environment.md`).
+**What a build serves** is `version` and the commands of its built-in plugins; `bin/charly --help` lists them.
+`charly task` runs with the `charly` the umbrella builds at its own `charly` pin, and any other command a text
+names with a release that serves it.
 
 #### Before every push
 
-Run what the job `go` of `.github/workflows/ci.yml` runs. Its steps hold the exact commands: all tests, then
-all of them again with `-race`, `gofmt` and `golangci-lint`, and the same for each module under `tools/`, without
-`-race`. Then:
+Run what the job `go` of `.github/workflows/ci.yml` runs. Its steps hold the exact commands: all tests, all
+of them again with `-race`, `gofmt` and `golangci-lint`. Then, on the built binary:
 
 ```sh
-(cd charly && go vet ./... && go mod tidy -diff)
-scripts/bootstrap-charly.sh                 # builds bin/charly
-node <the umbrella>/scripts/check-pins.mjs  # judges the commit of the repository it is run in: every pin at its newest release
+cd charly && go vet ./... && go mod tidy -diff && cd ..
+bash scripts/check-generated-clean.sh       # a build changes no committed generated file
+bash scripts/check-release.sh bin/charly    # the binary alone accepts a right project and refuses broken ones
+node <the umbrella>/scripts/check-pins.mjs  # judges the repository it is run in: every pin at its newest release
 ```
 
 A change of what the binary does also owes a run of a disposable bed (C11, `/charly-check:check`).
@@ -80,22 +77,14 @@ A pull request with a red `go` job is not merged, so a failure is found here or 
 ### Add a command or a rule
 
 A command, and a rule about a kind, belong to a plugin (`/charly-internals:plugin`): core's own commands are
-the ones in the `CLI` struct of `charly/main.go`, such as `version`, which no plugin serves.
+the ones in the `CLI` struct of `charly/main.go`, such as `version`, which no plugin serves. A rule over a whole load that DESIGN
+gives core stands in `charly/project_load.go`, beside the call of each kind's `validate`.
 
-### Change a schema
+### Change the charly.yml schema
 
-Follow `references/schema.md`.
+Follow `references/schema-change-recipe.md`, which starts with the repository that owns the shape.
 
-### Debug a build (`/charly-build:build`, `/charly-build:generate`)
-
-With the binary of the umbrella checkout:
-
-```bash
-charly box generate                 # emit Containerfiles without building
-cat .build/<image>/Containerfile        # inspect the generated output
-charly box validate                 # validate the configuration
-charly box inspect <image>          # inspect the resolved image config
-```
+### Verify a running charly
 
 Live verification of the deployed binary is `/charly-check:check`; the binary
 inside a container is `/charly-tools:charly`, and rebuildable targets are
@@ -103,32 +92,40 @@ inside a container is `/charly-tools:charly`, and rebuildable targets are
 
 ### Where a topic lives elsewhere
 
-- Containerfile generation and the task-emission pipeline (`sdk/deploykit/tasks_emit.go`) —
-  `/charly-build:generate`, `/charly-internals:generate-source`.
+- Building an image and debugging one — `/charly-build:build`, `/charly-build:generate`. `charly box generate` shows
+  a Containerfile without building the image, and the package `deploykit` of `opencharly/sdk` writes it. An image that
+  keeps an old binary — `/charly-core:clean`.
 - The author-facing task verb catalog — `/charly-image:layer`.
 - Validation rules and schema errors — `/charly-build:validate`.
 - The MCP server and the declarative `mcp:` verb — `/charly-build:charly-mcp-cmd`,
   `/charly-coder:charly-mcp`.
 - The out-of-process live-container verbs — `/charly-check:wl`, `/charly-check:cdp`,
-  `/charly-check:vnc`, `/charly-check:dbus`.
+  `/charly-check:vnc`, `/charly-check:dbus`, each served by the plugin of its word.
 
 ## When it goes wrong
 
 | Symptom | Cause | The ONE action |
 |---|---|---|
 | `disk quota exceeded` from a build or lint | `TMPDIR`/`GOTMPDIR` on a capped tmpfs | Point both at one short on-disk directory (`references/environment.md`) |
-| `parallel golangci-lint is running` when only one runs | golangci-lint reports a missing `TMPDIR` directory as a lock collision | Create the `TMPDIR` directory first |
-| `Unrecognized remote plugin message` / `Failed to read any lines from plugin's stdout` | a socket path over the 107-byte `sun_path` budget under a long `TMPDIR` | Shorten `TMPDIR`/`GOTMPDIR` |
-| `duplicate flag --<name>` at every start | the top level and a command declare the same flag; Kong has one namespace for both | Keep the top-level one |
+| `parallel golangci-lint is running` with one lane | golangci-lint reports a missing `TMPDIR` directory as a lock collision | Create the `TMPDIR` directory first |
 | Bash output capture exits 1 with no output, `python3` exits 120 | cumulative `/tmp` cap reached | Remove your own temp dirs; keep `TMPDIR` on disk |
-| An intermediate image reuses a stale binary | podman cache on an existing intermediate tag | `charly clean --invalidate '<name>*'`, then rebuild |
-| A timing test reds only on a loaded self-hosted runner | its window measures more than the mechanism bounds — a composite spawn+handshake, or a fixed window asserted against scheduler delay | Size the window to the mechanism and the host: a NAMED margin above the longest measured value, or a window scaled by a measured scheduling overshoot, never a constant raised until green |
+| A test that host-builds a plugin compiles everything on every run, or a `go build` a test starts compiles the sdk from nothing | the test moved `XDG_CACHE_HOME` to a temp dir and Go's default build cache (`$XDG_CACHE_HOME/go-build`) followed it, so every child `go` starts cold | `TestMain` pins the real cache as `GOCACHE` (`pinGoBuildCache`) before any test runs; a test never unsets `GOCACHE`, and one that moves a cache root checks what else lives under it (`charly/gocache_pin_test.go`) |
+| A timing test reds only on a loaded self-hosted runner | its window measures more than the mechanism bounds — a composite spawn+handshake, or a fixed window asserted against scheduler delay | Size the window to the mechanism and the host: a NAMED margin above the longest measured value, or one scaled by how late a timer of the same length fires on that host, measured in the test itself; never a constant raised until green |
 
 ## References
 
-- `references/schema.md` — how a schema changes, and which Go the generator makes of it. Load at "Change a schema".
-- `references/project-layout.md` — the repository tree, the build vocabulary, intermediate images.
+- `references/loader.md` — the stages of a load, their files, and how a word finds its plugin. Load before
+  reading or changing any of them.
+- `references/sdd.md` — what is generated from which schema, and what the generator makes of a shape. Load
+  before writing a CUE definition.
+- `references/source-map.md` — core's files outside the loader, and the tests that hold its structure. Load
+  when locating a file.
+- `references/schema-change-recipe.md` — which repository owns a shape, and the steps to change it. Load at
+  "Change the charly.yml schema".
+- `references/implementation-insights.md` — what the source does not show on a cold read: the flag
+  namespace, the order of parsing, and how an authored document is edited. Load when touching those areas.
+- `references/project-layout.md` — the repository tree, its submodules, the Go module.
   Load for orientation.
 - `references/environment.md` — the sandbox `/tmp` limits, the `TMPDIR`/`GOTMPDIR` discipline
-  and which program serves a command. Load at "When it goes wrong".
+  and a bed whose guest runs the build under test. Load at "When it goes wrong".
 - `references/cold-read.md` — the reader tasks that prove this skill usable.

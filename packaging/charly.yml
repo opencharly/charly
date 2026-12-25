@@ -35,10 +35,9 @@ charly:
             - '@github.com/opencharly/plugin-example-structkind/candy/plugin-example-structkind:v2026.347.0552'
         distro:
             debian:
-                # tailscale is a mandatory charly dep but is NOT in Debian main, so the
-                # .deb (packaging.formats.deb) omits it; the charly candy supplies it for
-                # deb-family via the tailscale apt repo. arch/fedora get tailscale from
-                # their native package's deps instead, so it is deb-family-scoped here.
+                # The package of charly depends on tailscale on Debian and Ubuntu, whose own
+                # archives do not have it, so the apt repository of tailscale is added here. On
+                # Arch and Fedora the package only names tailscale as optional.
                 package:
                     - charly
                     - tailscale
@@ -107,7 +106,7 @@ charly:
             section: admin
             variant:
                 charly:
-                    description: The everyday command plugins.
+                    description: Ten everyday command plugins, beside the binary.
                     plugin:
                         - plugin-secrets
                         - plugin-feature
@@ -120,7 +119,7 @@ charly:
                         - plugin-review
                         - plugin-pipeline
                 full:
-                    description: All the command plugins.
+                    description: Twelve command plugins, beside the binary.
                     plugin:
                         - plugin-secrets
                         - plugin-udev
@@ -327,10 +326,9 @@ charly:
                   restart: on-failure
                   working_directory: /etc/charly
         plan:
-            # The package does NOT ship /etc/charly/charly.yml, which is a READ
-            # location only (loaderkit.DefaultSystemConfigPath). The
-            # charly-mcp systemd units keep WorkingDirectory=/etc/charly, which is
-            # empty unless the user puts a project there.
+            # The package does NOT ship /etc/charly/charly.yml. The charly-mcp
+            # systemd units run in /etc/charly, which is empty unless the user
+            # puts a project there.
             - check: the charly binary resolves on the deployment's PATH
               exit_status: 0
               command: command -v charly

@@ -7,7 +7,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// --- distroTagChain -------------------------------------------------------
+// --- spec.DistroTagChain -------------------------------------------------------
 
 func TestDistroTagChain(t *testing.T) {
 	cases := []struct {
@@ -21,7 +21,7 @@ func TestDistroTagChain(t *testing.T) {
 	}
 	for _, c := range cases {
 		if got := spec.DistroTagChain(c.distro, c.version); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("distroTagChain(%q,%q) = %v, want %v", c.distro, c.version, got, c.want)
+			t.Errorf("spec.DistroTagChain(%q,%q) = %v, want %v", c.distro, c.version, got, c.want)
 		}
 	}
 }
@@ -81,28 +81,5 @@ func TestExpandPackageInheritance(t *testing.T) {
 	// nil config returns input unchanged (no panic).
 	if got := (*spec.DistroConfig)(nil).ExpandPackageInheritance([]string{"cachyos"}); !reflect.DeepEqual(got, []string{"cachyos"}) {
 		t.Errorf("nil dc must return input unchanged, got %v", got)
-	}
-}
-
-// TestFormatAndDistroKeysAreRecognized: a package format or a distro is recognized as a key that does not
-// belong at the root of a candy.
-func TestFormatAndDistroKeysAreRecognized(t *testing.T) {
-	dc, _ := buildVocabulary(t)
-	cases := []struct {
-		key  string
-		want bool
-	}{
-		// `aur` is a builder, not a format.
-		{"pac", true}, {"deb", true}, {"rpm", true}, {"aur", false},
-		{"debian", true}, {"debian:13", true}, {"debian,ubuntu", true},
-		{"arch", true}, {"fedora", true},
-		{"package", false}, {"distro", false}, {"service", false},
-		{"task", false}, {"description", false}, {"", false},
-		{"cachyos", true},
-	}
-	for _, tc := range cases {
-		if got := spec.NewCandyVocab(dc).LooksLikeDistroOrFormatKey(tc.key); got != tc.want {
-			t.Errorf("CandyVocab.LooksLikeDistroOrFormatKey(%q) = %v, want %v", tc.key, got, tc.want)
-		}
 	}
 }
