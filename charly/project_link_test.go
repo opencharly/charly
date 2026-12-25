@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -121,22 +120,26 @@ func TestLinkRefusesAReferenceThatFails(t *testing.T) {
 	}
 }
 
-// TestLinkRefusesAnInstanceOfItself (D-VAL-3): it would take the nodes inside its source without end.
+// TestLinkRefusesAnInstanceOfItself (D-VAL-3): it would take the nodes inside its source without end. What is wrong
+// elsewhere is reported too.
 func TestLinkRefusesAnInstanceOfItself(t *testing.T) {
 	const lib, web = "base: {source: {url: 'https://example.com/x'}}\n", "web: {description: d, from: lib.base}\n"
-	for want, root := range map[string]string{
-		"app app.side app": "app: {pod: {description: d, from: web, side: {pod: {description: d, from: app}}}}\n",
-		"a b a":            "a: {pod: {description: d, from: b}}\nb: {pod: {description: d, from: a}}\n",
-		"a a.x b b.y a":    "a: {pod: {description: d, from: web, x: {pod: {description: d, from: b}}}}\nb: {pod: {description: d, from: web, y: {pod: {description: d, from: a}}}}\n",
+	for root, want := range map[string]string{
+		"app: {pod: {description: d, from: web, side: {pod: {description: d, from: app}}}}\n": "charly.yml:3: app.side.side takes the nodes of app.side, in which it stands, without end (D-VAL-3)",
+		"a: {pod: {description: d, from: b}}\nb: {pod: {description: d, from: a}}\n":          "the references form a circle: a (charly.yml:3) -> b (charly.yml:4) -> a (charly.yml:3)",
+		"a: {pod: {description: d, from: a}}\n":                                               "the references form a circle: a (charly.yml:3) -> a (charly.yml:3)",
+		"a: {pod: {description: d, from: web, x: {pod: {description: d, from: b}}}}\nb: {pod: {description: d, from: web, y: {pod: {description: d, from: a}}}}\n": "charly.yml:3: a.x.y.x takes the nodes of a.x, in which it stands, without end (D-VAL-3)\ncharly.yml:4: b.y.x.y takes the nodes of b.y, in which it stands, without end (D-VAL-3)",
+		// The c of q has an m only while w has none, and w is that m.
+		"w: {pod: {description: d, from: q.c.m}}\nq: {pod: {description: d, from: p.n}}\np: {pod: {description: d, from: w, n: {pod: {description: d, from: r}}}}\nr: {pod: {description: d, from: web, c: {pod: {description: d, from: f}}}}\nf: {pod: {description: d, from: web, m: {pod: {description: d, from: web, n: {pod: {description: d, from: web, c: {pod: {description: d, from: web}}}}}}}}\n": "charly.yml:4: q: the node its `from:` names is there only when it is not (D-VAL-3)\ncharly.yml:3: w: \"q.c.m\" names no node: ",
 	} {
-		_, _, err := linked(t, web+root, lib)
+		_, _, err := linked(t, web+root+"other: {description: d, from: nowhere}\n", lib)
 		if err == nil {
 			t.Errorf("%s: accepted", root)
 			continue
 		}
-		circle, _ := strings.CutPrefix(err.Error(), "the references form a circle: ")
-		if got := regexp.MustCompile(` \([^)]*:\d+\)( ->)?`).ReplaceAllString(circle, ""); got != want {
-			t.Errorf("want the circle %q, got %v", want, err)
+		got, elsewhere, _ := strings.Cut(regexp.MustCompile(`/\S*/`).ReplaceAllString(err.Error(), ""), "\ncharly.yml:"+fmt.Sprint(3+strings.Count(root, "\n"))+": other: ")
+		if !strings.HasPrefix(got, want) || !strings.HasPrefix(elsewhere, `"nowhere" names no node`) {
+			t.Errorf("got  %v\nwant %s, and that nowhere names no node", err, want)
 		}
 	}
 }
@@ -145,51 +148,61 @@ func TestLinkRefusesAnInstanceOfItself(t *testing.T) {
 // nodes reach each other and in whatever order they are written.
 func TestAnInstanceTakesTheNodesOfItsSource(t *testing.T) {
 	const lib, web = "base: {source: {url: 'https://example.com/x'}}\n", "web: {description: d, from: lib.base}\n"
+	pod := func(from string, inner ...string) string {
+		return "{pod: {" + strings.Join(append([]string{"description: d", "from: " + from}, inner...), ", ") + "}}"
+	}
+	five := pod("web", "concurrency: 5")
 	for _, c := range []struct {
 		nodes []string
-		want  map[string]string // a taken node and the one it stands in for
+		want  map[string]string // the written nodes a node takes from, nearest first, and its concurrency
 	}{
-		{[]string{
-			"p: {pod: {description: d, from: s}}\n",
-			"s: {pod: {description: d, from: web, n: {pod: {description: d, from: q.a}}}}\n",
-			"q: {pod: {description: d, from: tt}}\n",
-			"tt: {pod: {description: d, from: web, a: {pod: {description: d, from: web, k: {pod: {description: d, from: web, concurrency: 5}}}}, b: {pod: {description: d, from: p}}}}\n",
-		}, map[string]string{"s.n.k": "q.a.k", "p.n.k": "s.n.k", "tt.b.n.k": "p.n.k", "q.a.k": "tt.a.k", "q.b.n.k": "tt.b.n.k"}},
-		{[]string{
-			"a: {pod: {description: d, from: web, c: {pod: {description: d, from: b.x}}, x: {pod: {description: d, from: web, k: {pod: {description: d, from: web, concurrency: 5}}}}}}\n",
-			"b: {pod: {description: d, from: a}}\n",
-		}, map[string]string{"a.c.k": "b.x.k", "b.c.k": "a.c.k", "b.x.k": "a.x.k"}},
-		{[]string{
-			"s: {pod: {description: d, from: s.x.y, x: {pod: {description: d, from: t, y: {pod: {description: d, from: web, k: {pod: {description: d, from: web, concurrency: 5}}}}}}}}\n",
-			"t: {pod: {description: d, from: web}}\n",
-		}, map[string]string{"s.k": "s.x.y.k"}},
-		{[]string{
-			"c: {pod: {description: d, from: b, x: {pod: {description: d, from: web}}}}\n",
-			"b: {pod: {description: d, from: a}}\n",
-			"a: {pod: {description: d, from: web, x: {pod: {description: d, from: web, k: {pod: {description: d, from: web, concurrency: 5}}}}}}\n",
-			"r: {pod: {description: d, from: c.x.k}}\n",
-		}, map[string]string{"c.x.k": "b.x.k", "b.x.k": "a.x.k", "r": "c.x.k"}},
+		{[]string{"p: " + pod("s"), "s: " + pod("web", "n: "+pod("q.a")), "q: " + pod("tt"), "tt: " + pod("web", "a: "+pod("web", "k: "+five), "b: "+pod("p"))},
+			map[string]string{"p.n": "s.n tt.a", "s.n.k": "tt.a.k=5", "p.n.k": "tt.a.k=5", "tt.b.n.k": "tt.a.k=5", "q.a.k": "tt.a.k=5", "q.b.n.k": "tt.a.k=5"}},
+		{[]string{"a: " + pod("web", "c: "+pod("b.x"), "x: "+pod("web", "k: "+five)), "b: " + pod("a")},
+			map[string]string{"a.c.k": "a.x.k=5", "b.c.k": "a.x.k=5", "b.x.k": "a.x.k=5"}},
+		{[]string{"c: " + pod("b", "x: "+pod("web")), "b: " + pod("a"), "a: " + pod("web", "x: "+pod("web", "k: "+five)), "r: " + pod("c.x.k")},
+			map[string]string{"c.x": "a.x", "c.x.k": "a.x.k=5", "r": "a.x.k=5"}},
+		// An instance of a node inside itself, and two that reach into each other, end all the same.
+		{[]string{"s: " + pod("s.x.y", "x: "+pod("t")), "t: " + pod("web", "y: "+pod("web", "k: "+five))},
+			map[string]string{"s": "t.y", "s.k": "t.y.k=5", "s.x": "t", "s.x.y.k": "t.y.k=5"}},
+		{[]string{"a: " + pod("b.k"), "b: " + pod("a", "k: "+five)},
+			map[string]string{"a": "b.k=5", "b": "a b.k=5", "b.k": "=5"}},
+		{[]string{"a: " + pod("web", "x: "+pod("b.y")), "b: " + pod("a.x", "y: "+five)},
+			map[string]string{"a.x": "b.y=5", "b": "a.x b.y=5", "b.y": "=5"}},
+		{[]string{"b: " + pod("b.x.k", "x: "+pod("web", "k: "+pod("a.k"))), "a: " + pod("web", "k: "+pod("web", "x: "+five))},
+			map[string]string{"b": "b.x.k a.k", "b.x": "a.k.x=5", "b.x.k.x": "a.k.x=5"}},
+		// One that is an instance of its own takes from both, and nothing its source has replaced by that.
+		{[]string{"p: " + pod("s", "n: "+pod("z")), "s: " + pod("web", "n: "+pod("w")), "z: " + pod("web", "k: "+five), "w: " + pod("web", "gone: "+five)},
+			map[string]string{"p.n": "s.n z", "p.n.k": "z.k=5", "p.n.gone": ""}},
 	} {
 		for range c.nodes {
 			c.nodes = append(c.nodes[1:], c.nodes[0])
 			backward := slices.Clone(c.nodes)
 			slices.Reverse(backward)
 			for _, nodes := range [][]string{c.nodes, backward} {
-				l, p, err := linked(t, web+strings.Join(nodes, ""), lib)
+				l, p, err := linked(t, web+strings.Join(nodes, "\n")+"\n", lib)
 				if err != nil {
-					t.Fatalf("%v\n%s", err, nodes)
+					t.Errorf("%v\n%s", err, nodes)
+					continue
 				}
 				got := map[string]string{}
 				for _, n := range l.all {
-					if _, ok := c.want[n.Identity]; !ok || n.Project != p {
+					if n.Project != p {
 						continue
 					}
-					if got[n.Identity] = n.Origin.Identity; field(n.Resolved, "concurrency") == nil {
-						t.Errorf("%s has no concurrency", n.Identity)
+					var below []string
+					for _, b := range n.Below {
+						below = append(below, b.Identity)
+					}
+					got[n.Identity] = strings.Join(below, " ")
+					if five := field(n.Resolved, "concurrency"); five != nil {
+						got[n.Identity] += "=" + five.Value
 					}
 				}
-				if !maps.Equal(got, c.want) {
-					t.Errorf("got  %v\nwant %v\nof %s", got, c.want, nodes)
+				for name, want := range c.want {
+					if got[name] != want {
+						t.Errorf("%s takes from %q, want %q, of %s", name, got[name], want, nodes)
+					}
 				}
 			}
 		}

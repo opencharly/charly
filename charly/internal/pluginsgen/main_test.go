@@ -155,3 +155,18 @@ func TestAnUnreadablePluginLeavesTheFilesAlone(t *testing.T) {
 		t.Errorf("a core without plugins keeps their directory: %v", err)
 	}
 }
+
+// TestADirectoryThatCannotBeReplacedStays: the files of before are the ones the repository holds.
+func TestADirectoryThatCannotBeReplacedStays(t *testing.T) {
+	in := t.TempDir()
+	dir := filepath.Join(in, "builtin")
+	if err := errors.Join(os.Mkdir(dir, 0o755), os.WriteFile(filepath.Join(dir, "kept"), nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceDir(dir, filepath.Join(in, "missing"), filepath.Join(in, "old")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("%v", err)
+	}
+	if _, kept := treeOf(t, dir)["kept"]; !kept {
+		t.Error("the directory is gone")
+	}
+}

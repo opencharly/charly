@@ -42,13 +42,13 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 	}
 	for in := n; in.Parent != nil; in = in.Parent {
 		if !in.IsBeside {
-			for at := in.Parent; at != nil; at = at.Origin {
+			for _, at := range in.Parent.made() {
 				add(field(at.Body, "default"))
 			}
 		}
 	}
-	for source := n.Origin; source != nil; source = source.Origin {
-		add(shared(source.Body))
+	for _, below := range n.Below {
+		add(shared(below.Body))
 	}
 	for _, candy := range slices.Backward(l.stacks[n]) {
 		add(field(candy.Body, "default"))

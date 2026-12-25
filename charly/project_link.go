@@ -20,25 +20,11 @@ type linkedNode struct {
 	IsBeside bool
 	Plugin   servingPlugin          // serves its kind (D-PLUG-8)
 	Placed   map[string]*linkedNode // the nodes inside and beside it
-	Origin   *linkedNode            // the node of the instance's source this one stands in for (D-DEP-9)
+	Below    []*linkedNode          // the written nodes this one takes fields and nodes from, nearest first (D-DEP-9)
+	Taken    bool                   // no document writes it: it stands here because it stands in a source
 	Refs     []nodeReference
 	Resolved *yaml.Node // the body with every default applied (D-DEF-3)
-
-	sourced bool // Origin is known
-	adopted bool // the node has what it takes from its source, or is in error
 }
-
-// question is one step of finding the nodes an instance takes from its source: which node that is, or which one has
-// the name child there, or, with all, every node inside and beside it.
-type question struct {
-	node  *linkedNode
-	child string
-	all   bool
-}
-
-// instanceError is an error of the nodes an instance takes. It stands for itself: a reference on the way to it names
-// what it should.
-type instanceError struct{ error }
 
 // nodeReference is one written reference and the node it names.
 type nodeReference struct {
@@ -61,11 +47,6 @@ func (n *linkedNode) word() spec.Word {
 	return spec.Word(n.Kind[strings.LastIndexByte(n.Kind, '.')+1:])
 }
 
-// isIn says whether n is the node outer, or stands inside or beside it.
-func (n *linkedNode) isIn(outer *linkedNode) bool {
-	return n != nil && (n == outer || n.Parent.isIn(outer))
-}
-
 func (n *linkedNode) at() string { return fmt.Sprintf("%s:%d", n.File, n.Line) }
 
 // projectLink is the linked load: every node by project and identity, and all of them in an order that
@@ -76,7 +57,6 @@ type projectLink struct {
 
 	all     []*linkedNode
 	targets map[*yaml.Node]*linkedNode // what each written reference names
-	asked   []question                 // the open questions, each asked for the one before
 	stacks  map[*linkedNode][]*stackedNode
 	local   *yaml.Node // the `default:` of the local document
 }
@@ -99,14 +79,7 @@ func (r *projectRegistry) link(local *yaml.Node) (*projectLink, error) {
 			}
 		}
 	}
-	for _, n := range slices.Clone(l.all) {
-		if err := l.adopt(n); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
-	}
+	errs = append(errs, l.instances(r.Scopes)...)
 	for _, n := range l.all {
 		n.Refs = l.references(n, n.Body, func(ref *yaml.Node, kinds []string) (*linkedNode, error) {
 			to, err := l.resolve(n.Project, ref.Value)
@@ -167,121 +140,157 @@ func (l *projectLink) place(n *documentNode, p *project, parent *linkedNode) *li
 	return out
 }
 
-// ask opens a question. One that is open is asked for its own answer: the nodes form a circle (D-VAL-3).
-func (l *projectLink) ask(q question) (end func(), err error) {
-	if i := slices.Index(l.asked, q); i >= 0 {
-		var path []*linkedNode
-		for _, open := range l.asked[i:] {
-			if len(path) == 0 || path[len(path)-1] != open.node {
-				path = append(path, open.node)
+// instanceSources are the written nodes that the `from:` of a node adds to it.
+type instanceSources map[*linkedNode][]*linkedNode
+
+func (s instanceSources) equal(other instanceSources) bool {
+	return maps.EqualFunc(s, other, slices.Equal)
+}
+
+// instances gives every instance the fields and nodes of its source (D-DEP-9). A node is made of written nodes, the
+// more specific first: itself, when a document writes it; those of the same name in what its parent is made of; and
+// what the deployment is made of that the first `from:` among all these names.
+func (l *projectLink) instances(scopes []*projectScope) []error {
+	sources, errs := l.sources(slices.Clone(l.all))
+	for _, s := range scopes {
+		top := l.Nodes[s.Project]
+		for _, name := range slices.Sorted(maps.Keys(top)) {
+			errs = append(errs, l.fill(top[name], []*linkedNode{top[name]}, sources))
+		}
+	}
+	return errs
+}
+
+// sources follows the `from:` of each written node. What one names can stand in another instance, so all are followed
+// again until none changes, or until they are where they were before and have no answer.
+func (l *projectLink) sources(written []*linkedNode) (instanceSources, []error) {
+	var errs []error
+	var known []instanceSources
+	for at := (instanceSources{}); ; {
+		next, circles := instanceSources{}, map[*linkedNode][]*linkedNode{}
+		for _, n := range written {
+			next[n] = l.sourceOf(n, at)
+			if i := slices.Index(next[n], n); i >= 0 {
+				next[n] = next[n][:i]
+				circles[n] = append([]*linkedNode{n}, next[n]...)
 			}
 		}
-		if len(path) > 1 && path[len(path)-1] == path[0] {
-			path = path[:len(path)-1]
-		}
-		return nil, instanceError{circle(path)}
-	}
-	l.asked = append(l.asked, q)
-	return func() { l.asked = l.asked[:len(l.asked)-1] }, nil
-}
-
-// source is the node n takes fields and nodes from, or nil (D-DEP-9): in an instance the node of the same name in the
-// source of the instance, and otherwise the deployment its `from:` names.
-func (l *projectLink) source(n *linkedNode) (*linkedNode, error) {
-	if n.sourced {
-		return n.Origin, nil
-	}
-	end, err := l.ask(question{node: n})
-	if err != nil {
-		return nil, err
-	}
-	defer end()
-	var source *linkedNode
-	if n.Parent != nil {
-		above, err := l.source(n.Parent)
-		if err != nil {
-			return nil, err
-		}
-		if above.isIn(n) {
-			// The instance is of a node inside it. What that one takes hangs on the answer, what it writes does not.
-			source = above.Placed[n.Name]
-		} else if above != nil {
-			if source, err = l.child(above, n.Name); err != nil {
-				return nil, err
+		if next.equal(at) {
+			for _, n := range written {
+				if path := circles[n]; path != nil {
+					errs = append(errs, circle(path))
+					for _, on := range path {
+						delete(circles, on)
+					}
+				}
 			}
+			return at, errs
 		}
-		if source != nil && source.Kind != n.Kind {
-			return nil, instanceError{fmt.Errorf("%s: %s is a %s, and in %s, which %s is an instance of, it is a %s", n.at(), n.Identity, n.Kind, above.Identity, n.Parent.Identity, source.Kind)}
+		if slices.ContainsFunc(known, next.equal) {
+			for _, n := range written {
+				if !slices.Equal(next[n], at[n]) {
+					errs = append(errs, fmt.Errorf("%s: %s: the node its `from:` names is there only when it is not (D-VAL-3)", n.at(), n.Identity))
+				}
+			}
+			return at, errs
 		}
+		known = append(known, at)
+		at = next
 	}
-	if from := field(n.Body, "from"); source == nil && from != nil && n.deployment() {
-		to, err := l.resolve(n.Project, from.Value)
-		if errors.As(err, new(instanceError)) {
-			return nil, err
-		}
-		if err == nil && to.deployment() {
-			source = to
-		}
-	}
-	n.Origin, n.sourced = source, true
-	return source, nil
 }
 
-// child is the node called name inside or beside n, or nil. One that n takes from its source gets a place in n.
-func (l *projectLink) child(n *linkedNode, name string) (*linkedNode, error) {
-	if own := n.Placed[name]; own != nil {
-		return own, nil
+// madeOf are the written nodes a node is made of, when own are those of its name.
+func madeOf(own []*linkedNode, sources instanceSources) []*linkedNode {
+	for _, n := range own {
+		if field(n.Body, "from") != nil {
+			return append(slices.Clone(own), sources[n]...)
+		}
 	}
-	end, err := l.ask(question{node: n, child: name})
-	if err != nil {
-		return nil, err
-	}
-	defer end()
-	source, err := l.source(n)
-	if err != nil || source == nil {
-		return nil, err
-	}
-	theirs, err := l.child(source, name)
-	if err != nil || theirs == nil {
-		return nil, err
-	}
-	ours := l.place(&documentNode{Name: name, Kind: theirs.Kind, File: theirs.File, Line: theirs.Line, Body: &yaml.Node{Kind: yaml.MappingNode, Line: theirs.Line}, forms: theirs.Project.kinds.Kinds[theirs.Kind].forms}, theirs.Project, n)
-	ours.IsBeside, ours.Origin, ours.sourced = theirs.IsBeside, theirs, true
-	n.Placed[name] = ours
-	return ours, nil
+	return own
 }
 
-// adopt gives n, and every node inside and beside it, all it takes from its source (D-DEP-9).
-func (l *projectLink) adopt(n *linkedNode) error {
-	end, err := l.ask(question{node: n, all: true})
-	if err != nil {
-		return err
+// called are the written nodes of a name inside or beside those a node is made of.
+func called(name string, made []*linkedNode) []*linkedNode {
+	var own []*linkedNode
+	for _, n := range made {
+		if in := n.Placed[name]; in != nil && !in.Taken {
+			own = append(own, in)
+		}
 	}
-	defer end()
-	if n.adopted {
+	return own
+}
+
+// sourceOf is what the deployment is made of that the `from:` of n names, as far as sources know.
+func (l *projectLink) sourceOf(n *linkedNode, sources instanceSources) []*linkedNode {
+	from := field(n.Body, "from")
+	if from == nil || !n.deployment() {
 		return nil
 	}
-	n.adopted = true
-	source, err := l.source(n)
+	in, segments, err := locate(n.Project, from.Value)
 	if err != nil {
-		return err
+		return nil
 	}
-	if source != nil {
-		if err := l.adopt(source); err != nil {
-			return err
+	var made []*linkedNode
+	for i, segment := range segments {
+		own := called(segment, made)
+		if top := l.Nodes[in][segment]; i == 0 && top != nil {
+			own = []*linkedNode{top}
 		}
-		for _, name := range slices.Sorted(maps.Keys(source.Placed)) {
-			if _, err := l.child(n, name); err != nil {
-				return err
+		made = madeOf(own, sources)
+	}
+	if len(made) == 0 || !made[0].deployment() {
+		return nil
+	}
+	return made
+}
+
+// fill gives n, of whose name own are, a place for every node inside and beside what it is made of. One that is made
+// of the same as a node it stands in takes nodes without end (D-VAL-3).
+func (l *projectLink) fill(n *linkedNode, own []*linkedNode, sources instanceSources) error {
+	n.Below = madeOf(own, sources)
+	if !n.Taken {
+		n.Below = n.Below[1:]
+	}
+	for outer := n.Parent; outer != nil; outer = outer.Parent {
+		if slices.Equal(outer.made(), n.made()) {
+			return fmt.Errorf("%s: %s takes the nodes of %s, in which it stands, without end (D-VAL-3)", n.at(), n.Identity, outer.Identity)
+		}
+	}
+	inside := map[string]bool{}
+	for _, m := range n.made() {
+		for name, in := range m.Placed {
+			inside[name] = inside[name] || !in.Taken
+		}
+	}
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(inside)) {
+		theirs := called(name, n.made())
+		if len(theirs) == 0 {
+			continue
+		}
+		ours := n.Placed[name]
+		if ours == nil {
+			first := theirs[0]
+			ours = l.place(&documentNode{Name: name, Kind: first.Kind, File: first.File, Line: first.Line, Body: &yaml.Node{Kind: yaml.MappingNode, Line: first.Line}, forms: first.forms}, first.Project, n)
+			ours.IsBeside, ours.Taken = first.IsBeside, true
+			n.Placed[name] = ours
+		}
+		for _, other := range theirs {
+			if other.Kind != ours.Kind {
+				errs = append(errs, fmt.Errorf("%s: %s is a %s, and in %s, which %s is an instance of, it is a %s", ours.at(), ours.Identity, ours.Kind, other.Parent.Identity, n.Identity, other.Kind))
 			}
 		}
+		errs = append(errs, l.fill(ours, theirs, sources))
 	}
-	for _, name := range slices.Sorted(maps.Keys(n.Placed)) {
-		if err := l.adopt(n.Placed[name]); err != nil {
-			return err
-		}
+	return errors.Join(errs...)
+}
+
+// made are the written nodes n is made of, nearest first.
+func (n *linkedNode) made() []*linkedNode {
+	if n.Taken {
+		return n.Below
 	}
-	return nil
+	return append([]*linkedNode{n}, n.Below...)
 }
 
 // field is the value a mapping writes for a key, or nil.
@@ -296,43 +305,38 @@ func field(n *yaml.Node, name string) *yaml.Node {
 	return nil
 }
 
-// resolve finds the node a reference written in p names: its first segment is a namespace of p, or a node
-// of p, and each further one a node inside the one before (D-REF-1). It never looks elsewhere (D-REF-2).
-func (l *projectLink) resolve(p *project, name string) (*linkedNode, error) {
+// locate is the project and the path a reference written in p names: its first segment is a namespace of p, or a node
+// of p, and each further one a node inside the one before (D-REF-1).
+func locate(p *project, name string) (*project, []string, error) {
 	if strings.HasPrefix(name, "@") {
-		return nil, errors.New("is a repository, and a reference names a node: write the repository under `import:`, and the node by that namespace (D-REF-1)")
+		return nil, nil, errors.New("is a repository, and a reference names a node: write the repository under `import:`, and the node by that namespace (D-REF-1)")
 	}
 	segments := strings.Split(name, ".")
-	in := p
-	if imported, ok := p.Imports[segments[0]]; ok {
-		if len(segments) == 1 {
-			return nil, errors.New("is a namespace and names no node of it")
-		}
-		in, segments = imported, segments[1:]
+	imported, ok := p.Imports[segments[0]]
+	if !ok {
+		return p, segments, nil
 	}
-	found := l.Nodes[in][segments[0]]
-	if found == nil {
-		return nil, noNode(in, segments[0], names(l.Nodes[in]))
+	if len(segments) == 1 {
+		return nil, nil, errors.New("is a namespace and names no node of it")
 	}
-	for _, segment := range segments[1:] {
-		inner, err := l.child(found, segment)
-		if err != nil {
-			return nil, err
-		}
-		if inner == nil {
-			there := map[string]bool{}
-			for at := found; at != nil; at = at.Origin {
-				maps.Copy(there, names(at.Placed))
-			}
-			return nil, noNode(in, segment, there)
-		}
-		found = inner
-	}
-	return found, nil
+	return imported, segments[1:], nil
 }
 
-func noNode(p *project, name string, there map[string]bool) error {
-	return fmt.Errorf("names no node: %s has no %q%s", p.Key, name, nearest(name, there))
+// resolve finds the node a reference written in p names. It never looks elsewhere (D-REF-2).
+func (l *projectLink) resolve(p *project, name string) (*linkedNode, error) {
+	in, segments, err := locate(p, name)
+	if err != nil {
+		return nil, err
+	}
+	at := l.Nodes[in]
+	var found *linkedNode
+	for _, segment := range segments {
+		if found = at[segment]; found == nil {
+			return nil, fmt.Errorf("names no node: %s has no %q%s", in.Key, segment, nearest(segment, names(at)))
+		}
+		at = found.Placed
+	}
+	return found, nil
 }
 
 func names[T any](m map[string]T) map[string]bool {
@@ -369,8 +373,8 @@ func (l *projectLink) order() error {
 		}
 		state[n] = onPath
 		path = append(path, n)
-		if n.Origin != nil {
-			if err := visit(n.Origin); err != nil {
+		for _, below := range n.Below {
+			if err := visit(below); err != nil {
 				return err
 			}
 		}

@@ -35,8 +35,8 @@ charly:
             - '@github.com/opencharly/plugin-example-structkind/candy/plugin-example-structkind:v2026.347.0552'
         distro:
             debian:
-                # Debian and Ubuntu have no tailscale in their own archives, so the package of charly
-                # does not depend on it there. It comes from the apt repository of tailscale.
+                # Debian and Ubuntu have no tailscale in their own archives. It comes from the apt
+                # repository of tailscale.
                 package:
                     - charly
                     - tailscale

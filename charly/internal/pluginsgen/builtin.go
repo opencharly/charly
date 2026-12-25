@@ -51,17 +51,21 @@ func replaceBuiltins(root, dir string, names []string) (map[string]string, error
 	if err != nil {
 		return nil, err
 	}
-	old := filepath.Join(beside, "old")
-	if err := os.Rename(dir, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
 	if len(names) == 0 {
-		return entries, nil
+		return entries, os.RemoveAll(dir)
+	}
+	return entries, replaceDir(dir, written, filepath.Join(beside, "old"))
+}
+
+// replaceDir puts the directory written in the place of dir, which moves to old. When that fails, dir is back.
+func replaceDir(dir, written, old string) error {
+	if err := os.Rename(dir, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
 	if err := os.Rename(written, dir); err != nil {
-		return nil, errors.Join(err, os.Rename(old, dir))
+		return errors.Join(err, os.Rename(old, dir))
 	}
-	return entries, nil
+	return nil
 }
 
 // writeBuiltins writes to dir the files the binary carries of the built-in plugins named, from their
