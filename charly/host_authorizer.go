@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"strings"
 	"sync"
 
@@ -39,6 +40,8 @@ var (
 	hostCallerAPIs      = map[string]map[string]bool{}             // caller identity -> api words
 	hostCallerRows      = map[string]map[string]bool{}             // caller identity -> rows of core its candy lists
 	hostCallerSecrets   = map[string]map[spec.Name]spec.HostPath{} // caller identity -> secrets, with the host file of each
+	hostCallerRepo      = map[string]string{}                      // caller identity -> the repository its words are named after
+	hostCallerTree      = map[string]fs.FS{}                       // caller identity -> the files of its rev
 	hostCallerCaps      = map[string]map[string]bool{}             // caller identity -> provided capabilities
 	hostProjectNodes    = map[string]map[string]bool{}             // project digest -> node identities
 	hostDeploymentOwner = map[string]map[string]string{}           // project digest -> deployment identity -> the plugin that serves its kind
@@ -101,7 +104,15 @@ func recordHostCaller(p servingPlugin) {
 	hostAuthMu.Lock()
 	defer hostAuthMu.Unlock()
 	hostCallerAPIs[p.Key], hostCallerRows[p.Key], hostCallerSecrets[p.Key] = apis, rows, p.Secrets
-	hostCallerCaps[p.Key] = provides
+	hostCallerCaps[p.Key], hostCallerRepo[p.Key], hostCallerTree[p.Key] = provides, p.Of, p.Tree
+}
+
+// pluginRepo is the repository of the plugin that serves the call. It names the plugin at every release, and as a
+// candy of the project itself.
+func (c hostCoreCall) pluginRepo() string {
+	hostAuthMu.RLock()
+	defer hostAuthMu.RUnlock()
+	return hostCallerRepo[c.Caller]
 }
 
 // hostCallerListsAPI reports whether caller's plugin candy lists apiWord under need: or use:
@@ -156,6 +167,9 @@ func servedCall(ctx context.Context, row string, headerJSON []byte) (hostCoreCal
 	if rec.Caller == "" || !hostCallerProvides(rec.Caller, rec.Key) {
 		return hostCoreCall{}, callerror.Errorf("denied", "%s: caller %q does not serve the call's key %s", row, rec.Caller, rec.Key)
 	}
+	if rec.pluginRepo() == "" {
+		return hostCoreCall{}, callerror.Errorf("denied", "%s: caller %q is of no repository, which says what is its own (D-PLUG-1)", row, rec.Caller)
+	}
 	return rec, nil
 }
 
@@ -176,8 +190,8 @@ func (c hostCoreCall) within(ctx context.Context) (context.Context, context.Canc
 }
 
 // hostCallScope derives the state scope of a plugin's request for row (D-PROTO-12): the state of the deployments the
-// permission lets it reach, and the plugin's own record. `commit` has a permission of its own, and `get` and `put` have
-// that of the store (D-ROLE-7).
+// permission lets it reach, and the records of the plugin, which stay its own at every release (D-PROTO-14).
+// `commit` has a permission of its own, and `get` and `put` have that of the store (D-ROLE-7).
 func hostCallScope(ctx context.Context, row string, headerJSON []byte) *statestore.Scope {
 	call, err := servedCall(ctx, row, headerJSON)
 	if err != nil {
@@ -191,7 +205,7 @@ func hostCallScope(ctx context.Context, row string, headerJSON []byte) *statesto
 		OwnsKind: func(identity spec.Ref) bool {
 			return call.permit(row, permissions, identity) == nil
 		},
-		RecordPlugin: call.Caller,
+		RecordPlugin: call.pluginRepo(),
 	}
 }
 
