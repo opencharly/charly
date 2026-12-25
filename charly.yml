@@ -7,13 +7,9 @@ import:
     - debian: '@github.com/opencharly/distro-debian:v2026.342.1614'
     - fedora: '@github.com/opencharly/distro-fedora:v2026.350.2347'
     - ubuntu: '@github.com/opencharly/distro-ubuntu:v2026.347.0801'
-    # The `vm:` substrate. check-sidecar-pod declares a deploy-level VM member
-    # (`from: eval-vm`) and BringUpMembers dispatches `deploy add` for it, so the
-    # project that hosts the bed must compose plugin-deploy-vm or the member
-    # deploy refuses with "the vm deploy substrate is not available in this
-    # project". Imports walk in recursively, so this composes the substrate for
-    # the umbrella too. The release reads a VM's ssh port from its deployment's
-    # recorded `ssh` publication (D-PUB-3).
+    # The `vm:` deployments. check-sidecar-pod has a VM member (`from: eval-vm`), and
+    # plugin-deploy-vm deploys it. The plugin reads the ssh port of a VM from the `ssh`
+    # publication of its deployment (D-PUB-3).
     - vmdeploy: '@github.com/opencharly/plugin-deploy-vm:v2026.348.0512'
     # The VM stack the charly-dev candy composes, named `pod-virtualization.virtualization`.
     - pod-virtualization: '@github.com/opencharly/pod-virtualization:v2026.347.0548'
@@ -378,10 +374,10 @@ codex:
 # =============================================================================
 # The check beds — disposable deployments.
 # =============================================================================
-# Each entry is a disposable deployment. `charly check run <name>` runs one, and **the binary of this tree has no
-# `check`**, so it runs none of them. The texts in this file say what a run asks and what it proves, with a charly
-# that serves the commands that its steps call. The sequence is build → check
-# box → deploy → check live → fresh update → tear down.
+# Each entry is a disposable deployment. `charly check run <name>` runs one. **The binary of this tree runs none of
+# them**: it has no `check`, and it does not read this file, whose `import:` and `discover:` have another form. The
+# texts in this file say what a run asks and what it proves, with a released charly that serves the commands that its
+# steps call. The sequence is build → check box → deploy → check live → fresh update → tear down.
 #
 # A whole-roster run is declared by a `check-roster` entity (plugin-check):
 # it enumerates the disposable beds (namespace-qualified), runs them at the entity's
@@ -1000,8 +996,8 @@ check-k8s-deploy-app:
 # =============================================================================
 check-k8s-deploy:
     # MEMBER 1 (name-sorts first) — the k3s control plane. bringUpMembers does vm
-    # create + deploy add (k3s-server over SSH); K3sPostProvision merges the
-    # kubeconfig to context vm-check-k8s-deploy (this member's own per-deploy
+    # create + deploy add (k3s-server over SSH); then the
+    # kubeconfig is merged to context vm-check-k8s-deploy (this member's own per-deploy
     # domain identity). The kube: assertion checks live HERE (this
     # member has a real SSH venue; the kube: verb dispatches host-side regardless,
     # and check-live runs them only after BOTH members are up).
@@ -1290,13 +1286,13 @@ check-pod-overlay:
                 in_container: true
 # check-local-vm — GUEST-AS-HOST: the OUTER vm bed, which a host runs. The INNER bed is `check-local`, a top-level
 # host:local deploy in the pruned guest project (check/eval-host-project/). This bed boots eval-host-vm, installs
-# charly-dev in the guest (add_candy:[charly-dev]), copies the pruned project into it and runs
-# `charly --host charly-check-local-vm -C /home/arch/eval-project check run check-local`. The GUEST's charly applies check-local-layer to its OWN
-# `host: local` venue via the guest ShellExecutor (a nested member would have the NestedExecutor), so every /etc and
-# /tmp side effect stays in the disposable guest. The delivery and the `charly --host` steps run HOST-SIDE
-# (in_container: false). The guest
-# builds the 2 out-of-tree plugins that check-local composes (deploy:local + examplestep), and gets the sdk and spec
-# modules from the module proxy over its own network. A LONG bed: run it from a persistent session.
+# charly-dev in the guest (add_candy:[charly-dev]), copies the pruned project into it and runs `charly --host
+# charly-check-local-vm -C /home/arch/eval-project check run check-local`. The GUEST's charly applies
+# check-local-layer to its OWN `host: local` venue via the guest ShellExecutor (a nested member would have the
+# NestedExecutor), so every /etc and /tmp side effect stays in the disposable guest. The delivery and the `charly
+# --host` steps run HOST-SIDE (in_container: false). The guest builds the 2 out-of-tree plugins that check-local
+# composes (deploy:local + examplestep), and gets the sdk and spec modules from the module proxy over its own
+# network. A LONG bed: run it from a persistent session.
 check-local-vm:
     vm:
         from: eval-host-vm
@@ -1345,13 +1341,12 @@ check-local-vm:
                 in_container: false
                 command: ${CHARLY_BIN} --host charly-check-local-vm -C /home/arch/eval-project check run check-local
 # =============================================================================
-# check-builder-vm — the bed of the builder DEPLOY leg (runVenueBuilderStep → runVenueHomeArtifactBuilder), inside the
-# disposable eval VM. check-builder-local-app (composing check-builder-npm, a package.json that declares the tiny
-# is-number) is NESTED under a `vm: {from: eval-vm}` node, without `host:`, so it deploys INTO the guest via
-# kit.NestedExecutor. The npm global prefix compiles in the fedora.fedora-builder image HOST-SIDE and goes to
-# ~/.npm-global of the GUEST, where the marker check looks for is-number, so the user's home stays untouched.
-# The bed shares the DISK BASE of eval-vm with check-group, but has its OWN domain, disk overlay and host ssh port,
-# so both can run at the same time.
+# check-builder-vm — the bed of a builder that runs while a deployment is made, inside the disposable eval VM.
+# check-builder-local-app (composing check-builder-npm, a package.json that declares the tiny is-number) is NESTED
+# under a `vm: {from: eval-vm}` node, without `host:`, so it deploys INTO the guest via kit.NestedExecutor. The npm
+# global prefix compiles in the fedora.fedora-builder image HOST-SIDE and goes to ~/.npm-global of the GUEST, where
+# the marker check looks for is-number, so the user's home stays untouched. The bed shares the DISK BASE of eval-vm
+# with check-group, but has its OWN domain, disk overlay and host ssh port, so both can run at the same time.
 # =============================================================================
 check-builder-vm:
     vm:
@@ -1373,7 +1368,7 @@ check-builder-vm:
                     builder_image: fedora.fedora-builder
                     allow_root_tasks: true
                 plan:
-                    - check: the npm builder deployed the is-number artifact into ~/.npm-global INSIDE the eval VM guest (proves the builder DEPLOY leg runVenueBuilderStep → runVenueHomeArtifactBuilder applied a detection-builder candy end-to-end to a nested guest venue)
+                    - check: the npm builder deployed the is-number artifact into ~/.npm-global INSIDE the eval VM guest (proves that a builder compiles on the host and copies its result into a nested guest)
                       id: builder-artifact-present-in-guest
                       context:
                         - runtime
@@ -2012,8 +2007,7 @@ scaffolding-selftest:
 # =================================================================
 # check-builder-local-app — the kind:local template for the check-builder-vm bed's
 # nested member. Composes check-builder-npm (the minimal npm builder fixture) so the
-# bed exercises the builder DEPLOY leg (runVenueBuilderStep) INSIDE the eval VM guest
-# venue (kit.NestedExecutor).
+# bed runs that builder for a deployment inside the eval VM guest.
 # =================================================================
 check-builder-local-app:
     local:
@@ -2068,7 +2062,7 @@ check-commands-local:
         disposable: true
         lifecycle: dev
         description: >-
-            The binary of this tree cannot run this bed, because it has no `check`. It asks whether `settings`, `candy`, `clean`, `box`, `status` and `reap-orphans` work on the host. This tree's binary has none of them by itself. The steps that write do so in a scratch project.
+            The binary of this tree cannot run this bed, because it has no `check`. It asks whether `settings`, `candy`, `clean`, `box`, `status` and `reap-orphans` work on the host. This tree's binary carries `box` and `candy`; the other four come from the plugins that check-commands-app composes. The steps that write do so in a scratch project.
         plan:
             - check: command=charly settings list exits 0 and lists the resolved runtime-config keys (proving the settings command owns the get/set/list/reset/path grammar and its config)
               id: settings-list-runs
@@ -2160,7 +2154,7 @@ check-commands-local:
               command:
                 command: ${CHARLY_BIN} clean --deep --dry-run
                 in_container: false
-            - check: charly box new + candy + box + validate + generate render a valid box Containerfile in a scratch project, proving the box command plugin (plugin-box) dispatches its NESTED verbs end-to-end host-side — new via the sdk/kit scaffold engine, validate via the plugin's own validate ENGINE over the HostBuild("validate-project") resolved-project envelope, generate via InvokeProvider to the build-generate word then build-resolve
+            - check: "`charly box new`, `candy add-rpm`, `box validate` and `box generate` make a Containerfile in a scratch project"
               id: box-new-validate-generate
               exit_status: 0
               context:
@@ -2736,7 +2730,7 @@ docs:
         hand_authored: [start, ideas, work, build]
 
 # =============================================================================
-# kind:task entities — the repository's own maintenance surface, run via
+# The `task:` nodes — the repository's own maintenance surface, run via
 # `charly task <name>`. A task is a declared plan using the SAME #Step/#Op grammar a
 # candy's plan: uses. The ONE non-charly entrypoint is
 # `scripts/bootstrap-charly.sh` — the build that PRODUCES the binary cannot itself
@@ -3269,8 +3263,8 @@ check-kindcluster-nerdctl:
 # the engine-aware path (`kind load image-archive` — `kind load docker-image` is
 # broken on podman) and applied through the SHARED kubernetes generator
 # (the kindcluster cluster-policy surface is projected onto a #Kubernetes body),
-# then probed with the `kube:` verb. Proves the provider's workload preresolve
-# (resolveWorkloadImage + materializeKustomize), the engine-aware load, and
+# then probed with the `kube:` verb. Proves that the workload's image is resolved and its
+# manifests are written, the engine-aware load, and
 # `kubectl apply -k` end to end. disposable: true authorizes destroy+rebuild.
 # =============================================================================
 check-kindcluster-workload:
@@ -3330,9 +3324,8 @@ check-kindcluster-workload:
                 - contains: "check-kindcluster-workload"
 
 # =============================================================================
-# check-kindcluster-lock — regression witness for a deadlock on the
-# LEDGER LOCK, exercising the PRODUCTION propagation path (withLedgerLockHeld threaded
-# into deploykit.TearDownMembers) end to end.
+# check-kindcluster-lock — asks that a member's `deploy del` inherits the LEDGER LOCK
+# of the root's `deploy del`, end to end.
 #
 # Shape: an external-in-place kindcluster ROOT with a deploy-level kindcluster
 # MEMBER. No image anywhere — kindcluster is external-in-place (venue "none"), so
@@ -3351,7 +3344,7 @@ check-kindcluster-lock:
         add_candy:
             - '@github.com/opencharly/plugin-kube/candy/plugin-kube:v2026.347.1125'
         description: >-
-            Regression bed for the ledger lock: a disposable kindcluster ROOT (external-in-place) with a deploy-level kindcluster MEMBER. Teardown runs the root's `deploy del`, which holds the ledger lock and forks the member's `deploy del`, which would wait for that lock if it did not inherit it. A teardown that completes proves that it does.
+            The bed of the ledger lock: a disposable kindcluster ROOT (external-in-place) with a deploy-level kindcluster MEMBER. Teardown runs the root's `deploy del`, which holds the ledger lock and forks the member's `deploy del`, which would wait for that lock if it did not inherit it. A teardown that completes proves that it does.
         plan:
             - check: the kindcluster-lock cluster exists on the podman engine
               id: kl-cluster-exists
@@ -3364,8 +3357,7 @@ check-kindcluster-lock:
     # Deploy-level member: teardown forks this member's own `deploy del`,
     # which has to inherit the ledger lock. Root and member reference the SAME shared
     # `check-kindcluster-cluster` template;
-    # the kind cluster NAME derives from the deploy name (plugin-kube
-    # kindClusterName(p.Name)), so the two clusters stay distinct without a per-bed
+    # the kind cluster NAME derives from the deploy name, so the two clusters stay distinct without a per-bed
     # template. The member's plan check is authored HERE (mirror check-group-member):
     # a composed candy's plan never reaches a deploy-scope check runner for a
     # non-image deploy, so a check authored only on the template would never run.
@@ -3648,7 +3640,7 @@ go-quality-skill:
         family: internals
         owner: charly-skill-shelf
         triggers:
-            - "Go code-quality / AGENTS.md-compliance audit / `golangci-lint` / `dupl` / duplication or dead-code check / `.golangci.yml`"
+            - "Go code-quality / AGENTS.md-compliance audit / `golangci-lint` / `dupl` / duplication or dead-code check / `charly/.golangci.yml`"
 plugin-skill:
     skill:
         name: plugin

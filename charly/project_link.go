@@ -51,7 +51,7 @@ func (n *linkedNode) word() spec.Word {
 func (n *linkedNode) at() string { return fmt.Sprintf("%s:%d", n.File, n.Line) }
 
 // projectLink is the linked load: every node by project and identity, and all of them in an order that
-// has each node after the ones it references (the heading "Linking").
+// has each node after the ones it references (DESIGN's heading "Linking").
 type projectLink struct {
 	Nodes map[*project]map[string]*linkedNode // the top-level nodes
 	Order []*linkedNode

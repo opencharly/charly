@@ -17,8 +17,8 @@ import (
 type coreOptions struct {
 	// Host runs the command on another machine over SSH:
 	//
-	//   charly --host o.example.org status   # runs `charly status` on o.example.org
-	//   charly --host o vm list              # an alias, from `charly settings set hosts.o …`
+	//   charly --host o.example.org box validate   # runs `charly box validate` on o.example.org
+	//   charly --host o box validate               # an alias, from the `hosts` of the settings
 	//
 	// shouldReexecForHost names the commands that always run on this machine.
 	Host             string   `name:"host" env:"CHARLY_HOST" help:"Remote host (alias or user@host[:port]) to run this command on via SSH"`
@@ -49,7 +49,7 @@ func commandDirectory(args []string) (string, error) {
 }
 
 // projectRoot is the root of the project dir stands in, the nearest directory from it upwards whose
-// document has `repo:`, or none outside a project (the heading *Parse rules*, step 1).
+// document has `repo:`, or none outside a project (DESIGN's heading "Parse rules", step 1).
 func projectRoot(dir string) (string, error) {
 	for {
 		file := filepath.Join(dir, spec.UnifiedFileName)

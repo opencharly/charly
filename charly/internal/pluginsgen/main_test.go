@@ -122,7 +122,7 @@ func TestTheFilesOfAPluginReplaceThoseBefore(t *testing.T) {
 	if got := treeOf(t, dir); len(got) == 0 || got["stale"] != "" || got[filepath.Join(names[0], "charly.yml")] == "" {
 		t.Errorf("%d files", len(got))
 	} else if _, stale := got["stale"]; stale {
-		t.Error("a file of before is left")
+		t.Error("a file of the replaced directory is left")
 	}
 	if beside, err := os.ReadDir(filepath.Dir(dir)); err != nil || len(beside) != 1 {
 		t.Errorf("beside the directory: %v, %v", beside, err)

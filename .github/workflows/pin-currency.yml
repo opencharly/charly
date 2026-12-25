@@ -2,7 +2,7 @@
 #
 # WHAT IT ASKS. The org's D-REF-10 control, `scripts/check-pins.mjs` of the umbrella, asks
 # whether every pin of this repository's tree is at its producer's newest release: a submodule
-# commit at the tip of its declared branch, a repository reference or a `plugin-x@<release>` row
+# commit at the tip of its declared branch, a repository reference
 # at the newest tag, a module requirement on an `opencharly` module at its newest tag, a
 # reusable workflow reference at a release or its producer's default branch. A change that edits
 # this repository owes every one of them (DESIGN D-REF-10: "A gate checks this, with no

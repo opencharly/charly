@@ -1,9 +1,7 @@
 package main
 
-// The IMPORT-PURITY + ZERO-ALIASES gate — the mechanical enforcement of AGENTS.md's
-// "Core is a PLUGIN HOST" standing rules: rather than
-// pinning charly/'s file SET, this gate asserts every file's IMPORT SURFACE
-// directly. charly/ is the plugin HOST — it loads plugins, dispatches to
+// The import gate and the gate of aliases hold charly/ to the kernel/plugin boundary law of AGENTS.md: they judge what
+// every file of it imports. charly/ is the plugin HOST — it loads plugins, dispatches to
 // plugins, and brokers the wire; of sdk it imports the store and the packages a host needs, and it must carry no
 // re-export alias file OR re-export alias FORM: a filename glob cannot see a re-export
 // hiding in an innocuously-named file, or an inline `type X = spec.Y`/`var x = spec.Y`/

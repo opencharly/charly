@@ -22,8 +22,8 @@ var goTag = regexp.MustCompile(`^v0\.(\d{4})(\d{3})\.(\d{1,4})$`)
 // goCommit is the version Go gives a commit that has no tag.
 var goCommit = regexp.MustCompile(`[-.]\d{14}-[0-9a-f]{12}$`)
 
-// calVerOf returns the CalVer tag a module version was released as, and none for a commit without one, which a
-// release candidate is built from.
+// calVerOf returns the CalVer tag a module version was released as, or an empty string for a commit without a tag.
+// A release candidate is built from such commits.
 func calVerOf(version string) (string, error) {
 	m := goTag.FindStringSubmatch(version)
 	if m == nil && goCommit.MatchString(version) {

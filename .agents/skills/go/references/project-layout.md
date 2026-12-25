@@ -9,7 +9,7 @@ project/
 │   ├── charly.yml                 # The plugins a build puts into the binary
 │   └── builtin/                   # Generated: what the binary carries of each of them
 ├── .build/                        # Generated Containerfiles (gitignored)
-├── charly.yml                     # Image definitions + the kind:task maintenance surface
+├── charly.yml                     # Image definitions + the `task:` nodes for its maintenance
 ├── scripts/bootstrap-charly.sh    # The ONE non-charly entrypoint (builds bin/charly)
 ├── go.work                        # The workspace with its one member, charly/
 ├── packaging/charly.yml           # What the package of each distribution is built from

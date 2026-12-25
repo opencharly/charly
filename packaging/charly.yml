@@ -105,7 +105,7 @@ charly:
             section: admin
             variant:
                 charly:
-                    description: Ten everyday command plugins, beside the binary.
+                    description: The everyday command plugins, beside the binary.
                     plugin:
                         - plugin-secrets
                         - plugin-feature
@@ -118,7 +118,7 @@ charly:
                         - plugin-review
                         - plugin-pipeline
                 full:
-                    description: Twelve command plugins, beside the binary.
+                    description: The everyday command plugins with `udev` and `preempt`, beside the binary.
                     plugin:
                         - plugin-secrets
                         - plugin-udev
@@ -165,7 +165,7 @@ charly:
                     - buildkit
                     # the kind (Kubernetes-in-Docker) local-cluster tool (Arch
                     # extra) + the containerd runtime its rootless nerdctl provider
-                    # needs (kind-integration: the `kindcluster` deploy substrate).
+                    # needs, for the `kindcluster` deployments.
                     - kind
                     - containerd
                     - libisoburn
@@ -297,7 +297,7 @@ charly:
                         - tesseract-ocr
                         - tesseract-ocr-eng
                 msix: {}
-                    # charly has no Windows binary (core uses syscall.Exec), so no .msix is built.
+                    # charly has no Windows binary, because core starts plugins over Unix sockets, so no .msix is built.
                     # The entry gives the plugin's msix path metadata to parse.
             # systemd — non-autostarting systemd units shipped in the package
             # (system + user scope). Installed but NEVER enabled: nothing starts at

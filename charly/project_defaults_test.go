@@ -38,7 +38,7 @@ base: {source: {url: 'https://example.com/x'}}
 tool: {description: d, default: {update_gate: smoke, placement: {priority: tool}}}
 `
 
-// TestAFieldTakesTheMostSpecificStep takes one step of the chain away at a time (the heading "Defaults").
+// TestAFieldTakesTheMostSpecificStep takes one step of the chain away at a time (DESIGN's heading "Defaults").
 func TestAFieldTakesTheMostSpecificStep(t *testing.T) {
 	steps := []struct{ priority, text string }{
 		{"own", "placement: {priority: own}"},

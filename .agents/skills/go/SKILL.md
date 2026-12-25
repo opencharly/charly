@@ -23,7 +23,7 @@ before the first build or test run of the binary under change.
    the whole list of *Before every push*.
 4. **All logic lives in Go**, never in a script. `scripts/` holds `bootstrap-charly.sh`, which builds the
    binary, `calver.sh`, which computes its version stamp, and checks. Repository maintenance is the
-   `kind: task` entities in `charly.yml`, run via `charly task`.
+   `task:` nodes of `charly.yml`, run via `charly task`.
 5. **Core is a plugin host.** No per-kind branch, no kind-word switch, no per-kind map, no
    charly-side re-export alias: authored param types are referenced as `spec.X` directly, and
    the compiler is the field-parity check. A concrete-kind need creates a plugin
@@ -55,8 +55,7 @@ Each worktree builds its own `bin/charly`, and nothing is installed on the host 
 `charly-dev` candy of the root `charly.yml` copies `bin/charly` into a guest.
 
 **What a build serves** is `version` and the commands of its built-in plugins; `bin/charly --help` lists them.
-`charly task` runs with the `charly` the umbrella builds at its own `charly` pin, and any other command a text
-names with a release that serves it.
+`charly task`, and any other command a text names, runs with a released `charly` that serves it.
 
 #### Before every push
 
@@ -78,7 +77,7 @@ A pull request with a red `go` job is not merged, so a failure is found here or 
 
 A command, and a rule about a kind, belong to a plugin (`/charly-internals:plugin`): core's own commands are
 the ones in the `CLI` struct of `charly/main.go`, such as `version`, which no plugin serves. A rule over a whole load that DESIGN
-gives core stands in `charly/project_load.go`, beside the call of each kind's `validate`.
+gives core stands in `charly/project_rules.go`. `charly/project_load.go` runs it beside each kind's `validate`.
 
 ### Change the charly.yml schema
 

@@ -47,7 +47,7 @@ module-wide Go commands from the superproject.
 
 ## You are about to add a shell script for a piece of charly logic
 **Must:** put the logic in Go; keep the ONE non-charly entrypoint `scripts/bootstrap-charly.sh`,
-and make repository maintenance a `kind: task` entity in `charly.yml`.
+and make repository maintenance a `task:` node of `charly.yml`.
 **Must not:** add a second shell entrypoint; move build/deploy logic into a script.
 
 ## A timing test reds only on a loaded self-hosted runner

@@ -11,7 +11,7 @@ import (
 )
 
 // withDefaults is the body of a node with every default applied, once, before any plugin sees the node
-// (the heading "Defaults", D-DEF-3). It reads what a field is from the composed schema and names no kind,
+// (DESIGN's heading "Defaults", D-DEF-3). It reads what a field is from the composed schema and names no kind,
 // verb or capability word. Each value keeps the document node it was written as, so its line and the
 // scope of a reference in it stay known.
 func (l *projectLink) withDefaults(n *linkedNode) *yaml.Node {

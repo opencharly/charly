@@ -114,7 +114,7 @@ func inUse(t *testing.T) *loadedProject {
 	return p
 }
 
-// TestTheProjectRowAnswersANode (D-PROTO-2, the heading Resolution): a node of the project comes back as its kind
+// TestTheProjectRowAnswersANode (D-PROTO-2, DESIGN's heading "Resolution"): a node of the project comes back as its kind
 // resolved it, one that is none of its nodes is refused, and so is every node until the project is valid.
 func TestTheProjectRowAnswersANode(t *testing.T) {
 	recordCoreCall("c-proj", hostCoreCall{Key: "kind:pod", Project: "proj", Identity: "app", Context: t.Context()})

@@ -14,7 +14,7 @@ import (
 
 // CLI defines the command-line interface structure
 type CLI struct {
-	// Plugins are the commands of the plugins of the project.
+	// Plugins are the commands of the plugins of the project, and of the built-in plugins.
 	kong.Plugins
 
 	coreOptions `embed:""`
@@ -78,7 +78,7 @@ func run() int {
 
 	var cli CLI
 	// The plugins of the project bring its commands, so it is read before the command line is parsed. When it
-	// cannot be read, the built-in plugins still bring theirs: `charly migrate` runs in just such a project.
+	// cannot be read, only the commands of the built-in plugins are there.
 	registered, unread := thisProject()
 	if unread != nil {
 		fmt.Fprintf(os.Stderr, "charly: only the built-in commands are here, because the project cannot be read: %v\n", unread)
@@ -122,11 +122,7 @@ func run() int {
 	} else {
 		err = ctx.Run()
 	}
-	// `charly check` distinguishes "the thing under test is broken" from "the
-	// command/usage/infra errored" via a distinct exit code: 0 = pass,
-	// 1 = command error (Kong's FatalIfErrorf default), 2 = check checks
-	// failed, 3 = skipped for an absent host prereq. A command says
-	// its exit code by an *exitcode.ExitCodeError.
+	// A command says its exit status by an *exitcode.ExitCodeError. Any other error ends charly with 1.
 	if err != nil {
 		if ece, ok := errors.AsType[*exitcode.ExitCodeError](err); ok && ece.Code != 0 {
 			fmt.Fprintln(os.Stderr, err)

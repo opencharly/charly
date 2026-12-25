@@ -2,11 +2,11 @@
 
 ## The `/tmp` caps
 
-Some dev hosts (a sandboxed runner, a small tmpfs `/tmp`) cap writes to the system temp dir at
-a few tens of MB per command, regardless of the free space `df` reports. Go builds and
+Some dev hosts (a sandboxed runner, a small tmpfs `/tmp`) cap what one command
+may write to the system temp dir, regardless of the free space `df` reports. Go builds and
 golangci-lint routinely exceed that, and the failures look like tool bugs ("disk quota
 exceeded", "parallel golangci-lint is running") — they are environmental, not code defects.
-Beyond the per-command cap, the sandbox also caps TOTAL `/tmp` usage at ~80% of the tmpfs.
+Beyond the per-command cap, the sandbox also caps the total `/tmp` usage.
 
 ## Point `TMPDIR` and `GOTMPDIR` at one short on-disk directory per worktree
 
@@ -46,7 +46,7 @@ export TMPDIR=/var/tmp/gab GOTMPDIR=/var/tmp/gab
 
 ## The pre-commit gate's own temp dirs
 
-`.claude/hooks/pre-commit-gate.sh` (the staged-Go-lint discipline backstop) redirects its own
+The umbrella's `.claude/hooks/pre-commit-gate.sh` (the staged-Go-lint discipline backstop) redirects its own
 lint temp dirs to `~/.cache/charly-gate-lint/` and creates the TMPDIR/GOTMPDIR subdirs, so it
 is unaffected by the cap wherever it runs. Every supported harness that roots in the umbrella
 binds it (`/charly-internals:harness`), so the staged-Go-lint smoke runs at commit time; the

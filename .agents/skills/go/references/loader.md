@@ -6,17 +6,18 @@ says where each stage is and what it hands on; what each must do is DESIGN's.
 | Stage | File | Gives |
 |---|---|---|
 | Read | `project_read.go`, `read_refs.go` | the root project and every project its imports reach, each once, as raw documents |
-| Register | `project_register.go`, `host_closure_row.go`, `closure_words.go` | every plugin of the load as data, and for each project the plugins its words resolve to |
+| Register | `project_register.go`, `project_words.go`, `host_closure_row.go`, `closure_words.go` | every plugin of the load as data, and for each project the plugins its words resolve to |
 | Schema | `document_schema.go` | the document schema of a scope: core's tag tables and the CUE module of each of its plugins |
 | Parse | `document_parse.go`, `document_words.go` | nodes and directives with their place, and the words each document writes |
-| Link | `project_link.go`, `project_defaults.go` | every reference bound to its node, an order without cycles, the bodies with their defaults |
-| Validate | `project_judge.go`, `project_load.go` | each body judged by the schema, then by its kind's `validate` |
+| Link | `project_link.go`, `project_stack.go`, `project_defaults.go` | every reference bound to its node, an order without cycles, the bodies with their defaults |
+| Validate | `project_judge.go`, `project_rules.go`, `project_load.go`, `project_verdict.go` | each body judged by the schema, by core's own rules and by its kind's `validate`, and the verdict kept in the store |
 | Resolve | `project_load.go` | a node's value, from its kind's `resolve`, once per load |
 
 ## The types that carry a load
 
 - **`projectRegistry`** is what Register finds. `openProject(dir, …)` returns it without parsing a
-  document, so a command is found and started without loading the project. An empty `dir` means outside a
+  document, so a command is found without loading the project. The load runs before the command starts, and one that
+  fails does not stop it. An empty `dir` means outside a
   project, and the local document stands in its place (D-PLUG-5).
 - **`servingPlugin`** is one plugin at one rev: its tree, its keys, the keys as a document writes them
   (D-PLUG-7), and the apis and secrets its candy lists (D-CAP-5, D-CAP-10). It is data; no plugin has run.

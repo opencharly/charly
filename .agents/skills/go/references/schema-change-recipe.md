@@ -49,7 +49,7 @@ For a shape in `spec`, each repository takes the release of the one before it, i
    `go mod tidy` and `scripts/bootstrap-charly.sh`. The build fails wherever core reads a field that is gone. Then run what
    *Before every push* in `SKILL.md` lists.
 4. **Documents here that use a new form** follow in a second pull request, after the release of the first: the required check
-   reads them with the latest released `charly`.
+   reads them with the release the variable `CONFIG_CHARLY_VERSION` names, or else the latest full release.
 
 ## What an author already wrote
 
