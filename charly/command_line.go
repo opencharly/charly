@@ -26,12 +26,15 @@ type coreOptions struct {
 	HostOption       []string `name:"host-option" env:"CHARLY_HOST_OPTION" help:"OpenSSH option for --host (repeatable, KEY=VALUE)"`
 
 	Dir string `short:"C" name:"dir" placeholder:"DIRECTORY" help:"Run as if started in this directory" type:"path"`
+
+	Refresh bool `name:"refresh" help:"Ask again what each tag of a repository is, except a CalVer tag"`
 }
 
-// commandDirectory is the directory a command line runs in: the one `-C` names, or else the working
-// directory (D-PROTO-16). It is needed before the command line can be parsed as a whole, because the
-// plugins of the project there bring the commands. The options after the command are the command's own.
-func commandDirectory(args []string) (string, error) {
+// earlyOptions are the options of charly that reading the project needs: the directory the command line runs
+// in, which `-C` names or else is the working directory (D-PROTO-16), and whether tags are asked for again
+// (D-STORE-5). The command line cannot be parsed as a whole before that, because the plugins of the project
+// bring the commands. The options after the command are the command's own.
+func earlyOptions(args []string) (dir string, refresh bool, err error) {
 	var line struct {
 		coreOptions `embed:""`
 		Help        bool     `short:"h"`
@@ -39,13 +42,17 @@ func commandDirectory(args []string) (string, error) {
 	}
 	parser, err := kong.New(&line, kong.Name("charly"), kong.NoDefaultHelp(), kong.Writers(io.Discard, io.Discard))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	// The parse with the commands reports what is wrong with an option.
-	if _, err := parser.Parse(args); err == nil && line.Dir != "" {
-		return line.Dir, nil
+	if _, err := parser.Parse(args); err != nil {
+		line.Dir, line.Refresh = "", false
 	}
-	return os.Getwd()
+	if line.Dir != "" {
+		return line.Dir, line.Refresh, nil
+	}
+	dir, err = os.Getwd()
+	return dir, line.Refresh, err
 }
 
 // projectRoot is the root of the project dir stands in, the nearest directory from it upwards whose

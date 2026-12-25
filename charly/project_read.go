@@ -68,7 +68,7 @@ func fetchProject(repo, at string) (dir, key string, err error) {
 	if dir, overridden, err := repoOverrideRootFor(repo); err != nil || overridden {
 		return dir, pluginKey(repo, overrideKey), err
 	}
-	dir, rev, err := fetchedRepo(repo, at)
+	dir, rev, err := repositoryFiles(repo, at)
 	return dir, pluginKey(repo, string(rev)), err
 }
 

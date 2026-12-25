@@ -63,7 +63,8 @@ func run() int {
 
 	// Everything below runs as if charly had been started in the directory `-C` names. Where it does not
 	// exist, `--host` can still send the command to the machine that has it.
-	dir, unreachable := commandDirectory(os.Args[1:])
+	dir, refresh, unreachable := earlyOptions(os.Args[1:])
+	refreshTags = refresh
 	if unreachable == nil {
 		unreachable = os.Chdir(dir)
 	}

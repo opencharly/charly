@@ -16,7 +16,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/opencharly/spec/refs"
+	"github.com/opencharly/charly/charly/internal/repository"
 	"github.com/opencharly/spec/spec"
 	"go.yaml.in/yaml/v4"
 )
@@ -153,6 +153,17 @@ func rootDeclarations(scopes []*projectScope) []pendingDeclaration {
 	return roots
 }
 
+// referencesOf lists what the declarations name. One that is no reference is left to the walk, which says so.
+func referencesOf(ds []pendingDeclaration) []repository.Reference {
+	var refs []repository.Reference
+	for _, d := range ds {
+		if repo, at, err := parseReference(d.ref); err == nil {
+			refs = append(refs, repository.Reference{Repo: repo, At: at})
+		}
+	}
+	return refs
+}
+
 // declarationWalk walks the root project's own `plugin:`, each import's under its namespace, and, recursively, each plugin's own repository
 // document at its rev (D-PLUG-4), returning one declaration per `(repo, rev)` with every tag and
 // path that brought it in (D-PLUG-8). Every reference to an overridden repository is the one working
@@ -163,6 +174,9 @@ func declarationWalk(scopes []*projectScope, src repoSource) ([]declaration, err
 	read := map[string]string{} // `repo:tag or rev` to the key it resolved to
 	var expand func(ds []pendingDeclaration) error
 	expand = func(ds []pendingDeclaration) error {
+		if src.Prepare != nil {
+			src.Prepare(referencesOf(ds))
+		}
 		for _, d := range ds {
 			repo, at, err := parseReference(d.ref)
 			if err != nil {
@@ -305,6 +319,8 @@ func provideOf(n yaml.Node) []spec.Key {
 type repoSource struct {
 	// Override answers the working tree an authorized repository override names for repo, if any.
 	Override func(repo string) (root string, overridden bool, err error)
+	// Prepare gets the repositories of several references at the same time, before Read is asked for each.
+	Prepare func(refs []repository.Reference)
 	// Read reads one plugin's repository document at a tag or a rev: the rev it resolved to, the
 	// document and the directory it came from. An overridden repository has no rev.
 	Read func(repo, at string) (repoRead, error)
@@ -322,28 +338,15 @@ type repoRead struct {
 // tree an authorized repository override names.
 var gitRepoSource = repoSource{
 	Override: repoOverrideRootFor,
+	Prepare:  prepareRepositories,
 	Read: func(repo, at string) (repoRead, error) {
-		dir, rev, err := fetchedRepo(repo, at)
+		dir, rev, err := repositoryFiles(repo, at)
 		if err != nil {
 			return repoRead{}, err
 		}
 		doc, err := repoDocumentAt(dir, repo, at)
 		return repoRead{Rev: rev, Doc: doc, Dir: dir, Tree: os.DirFS(dir)}, err
 	},
-}
-
-// fetchedRepo is the tree of a repository at a tag or a rev and the rev it resolved to. The working tree
-// of an override has none.
-func fetchedRepo(repo, at string) (string, spec.Rev, error) {
-	dir, err := coreEnsureRepoDownloaded(repo, at)
-	if err != nil || at == overrideKey {
-		return dir, "", err
-	}
-	provenance, ok := refs.ReadRepoCacheProvenance(dir)
-	if !ok {
-		return "", "", fmt.Errorf("%s:%s: the fetch at %s records no rev", repo, at, dir)
-	}
-	return dir, spec.Rev(provenance.Commit), nil
 }
 
 // repoDocumentAt reads the repository document that sits in dir.

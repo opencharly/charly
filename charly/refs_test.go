@@ -53,12 +53,12 @@ func TestIsRemoteImageRef(t *testing.T) {
 	}
 }
 
-// TestEnsureRepoDownloaded_Override proves the override short-circuits the cache
+// TestAnOverrideIsNotFetched proves the override short-circuits the cache
 // + remote fetch entirely (offline: no network, ignores the :vTAG version).
-func TestEnsureRepoDownloaded_Override(t *testing.T) {
+func TestAnOverrideIsNotFetched(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv(proc.RepoOverrideEnv, "github.com/foo/bar="+dir)
-	got, err := coreEnsureRepoDownloaded("github.com/foo/bar", "v9999.1.1")
+	got, _, err := repositoryFiles("github.com/foo/bar", "v9999.1.1")
 	if err != nil {
 		t.Fatalf("override should resolve offline, got err: %v", err)
 	}

@@ -1,31 +1,50 @@
 package main
 
-// read_refs.go fetches what the Read stage names: a repository at a tag or a rev.
+// read_refs.go answers what the Read stage names: the files of a repository at a tag or a rev.
 
 import (
 	"os"
+	"sync"
 
+	"github.com/opencharly/charly/charly/internal/repository"
 	"github.com/opencharly/spec/proc"
-	"github.com/opencharly/spec/refs"
+	"github.com/opencharly/spec/spec"
 )
 
-// coreEnsureRepoDownloaded fetches repoPath@version through the spec refs layer and returns the
-// local cache directory. CHARLY_REPO_OVERRIDE and an immutable cache hit short-circuit the network;
-// a mutable ref (a branch) re-resolves against its current commit through refs.DownloadRepo.
-func coreEnsureRepoDownloaded(repoPath, version string) (string, error) {
-	if dir, ok, err := proc.RepoOverrideDir(repoPath, os.Getenv(proc.RepoOverrideEnv)); err != nil {
-		return "", err
-	} else if ok {
-		return dir, nil
+// refreshTags is the option `--refresh` of this command line. It is set before the project is read.
+var refreshTags bool
+
+// repositories answers every reference of this process, so all of it sees the same rev of a tag.
+var repositories = sync.OnceValues(func() (*repository.Repositories, error) { return repository.Open(refreshTags) })
+
+// repositoryFiles is where the files of a repository stand, and the rev they are. An override's working tree
+// has no rev, and nothing of it is stored (D-REF-9).
+func repositoryFiles(repo, at string) (string, spec.Rev, error) {
+	if dir, overridden, err := repoOverrideRootFor(repo); err != nil || overridden {
+		return dir, "", err
 	}
-	cached, err := refs.IsRepoCached(repoPath, version)
+	known, err := repositories()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if cached && !refs.IsMutableRef(version) {
-		return refs.RepoCachePath(repoPath, version)
+	files, err := known.At(repository.Reference{Repo: repo, At: at})
+	return files.Dir, spec.Rev(files.Rev), err
+}
+
+// prepareRepositories gets several repositories at the same time. An error waits for the caller that needs the
+// repository, and an overridden one is not asked for.
+func prepareRepositories(refs []repository.Reference) {
+	known, err := repositories()
+	if err != nil {
+		return
 	}
-	return refs.DownloadRepo(repoPath, version)
+	var fetched []repository.Reference
+	for _, ref := range refs {
+		if _, overridden, err := repoOverrideRootFor(ref.Repo); err == nil && !overridden {
+			fetched = append(fetched, ref)
+		}
+	}
+	known.Prepare(fetched)
 }
 
 // repoOverrideRootFor answers whether repoPath is served from a local CHARLY_REPO_OVERRIDE tree, and
