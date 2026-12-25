@@ -174,18 +174,20 @@ check: {description: d, step: [{check: c, command: x, on: {node: again.guest}}]}
 }
 
 // TestAnInstanceTakesWhatItsSourceWritesInside (D-DEP-9): a node that stands in the source stands in the instance with
-// the same fields. What the source writes in it comes before a `default:` around it, as it does in the source.
+// the same fields. What the source writes in it comes after a `default:` of the instance, and before the source's own.
 func TestAnInstanceTakesWhatItsSourceWritesInside(t *testing.T) {
 	const root = `
 web: {description: d, from: lib.base}
 one:
   cluster:
     description: d
-    default: {concurrency: 1, update_gate: smoke}
+    default: {concurrency: 1, update_gate: smoke, publish: {page: {port: 5}}}
     app: {pod: {description: d, from: web, concurrency: 5}}
-two: {cluster: {description: d, from: one, default: {concurrency: 9, update_gate: none}}}
-a: {pod: {description: d, from: web, c: {local: {description: d, tool: {description: a tool}}}}}
+two: {cluster: {description: d, from: one, default: {update_gate: none}}}
+three: {cluster: {description: d, from: two, default: {concurrency: 9}, app: {pod: {description: d, from: web, update_gate: smoke}}}}
+a: {pod: {description: d, from: web, c: {local: {description: d, tool: {description: a tool, from: lib.base}}}}}
 b: {pod: {description: d, from: a}}
+box: {pod: {description: d, from: b.c.tool}}
 `
 	l, _, err := linked(t, root, defaultsLib)
 	if err != nil {
@@ -196,6 +198,10 @@ b: {pod: {description: d, from: a}}
 		{"two.app", "concurrency", "5"},
 		{"one.app", "update_gate", `"smoke"`},
 		{"two.app", "update_gate", `"none"`},
+		{"three.app", "concurrency", "9"},
+		{"three.app", "update_gate", `"smoke"`},
+		{"one.app", "publish", `{"page":{"port":5}}`},
+		{"two.app", "publish", `{"page":{}}`},
 		{"b.c.tool", "description", `"a tool"`},
 	} {
 		if got := resolvedField(t, l, c.node, c.field); got != c.want {

@@ -147,6 +147,8 @@ func TestLinkRefusesAnInstanceOfItself(t *testing.T) {
 			"an instance would hold itself without end (D-VAL-3): app.side (charly.yml:3) -> app.side (charly.yml:3)"},
 		{[]string{"a: " + pod("b"), "b: " + pod("a"), "c: " + pod("a")},
 			"the references form a circle: a (charly.yml:3) -> b (charly.yml:4) -> a (charly.yml:3)"},
+		{[]string{"c: " + pod("a"), "a: " + pod("b"), "b: " + pod("a")},
+			"the references form a circle: a (charly.yml:4) -> b (charly.yml:5) -> a (charly.yml:4)"},
 		{[]string{"a: " + pod("a")},
 			"the references form a circle: a (charly.yml:3) -> a (charly.yml:3)"},
 		{[]string{"x: " + pod("x.y.y", "y: "+pod("x", "y: "+pod("web"))), "b: " + pod("x.y"), "z: " + pod("web", "k: "+pod("b.y.y"))},
@@ -162,7 +164,7 @@ func TestLinkRefusesAnInstanceOfItself(t *testing.T) {
 		// p has the node that y names only while w has an answer.
 		{[]string{"w: " + pod("q.c.m"), "q: " + pod("p.n"), "p: " + pod("w", "n: "+pod("r")), "r: " + pod("web", "c: "+pod("f")),
 			"f: " + pod("web", "m: "+pod("web", "n: "+pod("web", "c: "+pod("web")), "only: "+pod("web"))), "y: " + pod("p.only"), "v: " + pod("q"), "u: " + pod("v")},
-			"each `from:` of these nodes depends on the others, and no answer fits them all (D-VAL-3): w (charly.yml:3), q (charly.yml:4), p (charly.yml:5)"},
+			"no answer fits the `from:` of all these nodes (D-VAL-3): w (charly.yml:3), q (charly.yml:4), p (charly.yml:5)"},
 		{[]string{"s: " + pod("web", "n: {local: {description: d}}"), "q: " + pod("s", "n: "+pod("web")), "p: " + pod("q"), "p2: " + pod("p")},
 			"charly.yml:4: q.n is a pod, and takes from s.n (charly.yml:3), a local"},
 	} {
@@ -202,6 +204,55 @@ d: {pod: {description: d, from: c.x.y.y.x}}
 	_, _, err := linked(t, root, "base: {source: {url: 'https://example.com/x'}}\n")
 	if err == nil || !strings.Contains(err.Error(), "the references form a circle: a.y") || strings.Contains(err.Error(), "names no node") {
 		t.Errorf("%v", err)
+	}
+}
+
+// TestACircleIsNoOpenQuestion: a node that takes from one inside it is in a circle, and has an answer.
+func TestACircleIsNoOpenQuestion(t *testing.T) {
+	const root = `
+web: {description: d, from: lib.base}
+a: {pod: {description: d, from: web, y: {pod: {description: d, from: a.y.y, y: {pod: {description: d, from: a}}, k: {pod: {description: d, from: web}}}}}}
+`
+	_, _, err := linked(t, root, "base: {source: {url: 'https://example.com/x'}}\n")
+	if err == nil || !strings.HasPrefix(err.Error(), "the references form a circle: a.y ") || strings.Contains(err.Error(), "no answer") {
+		t.Errorf("%v", err)
+	}
+}
+
+// TestAnErrorHidesNoOther: a node in a circle has its other faults reported, and a circle stands beside nodes without
+// an answer.
+func TestAnErrorHidesNoOther(t *testing.T) {
+	const root = `
+web: {description: d, from: lib.base}
+w: {pod: {description: d, from: q.c.m}}
+q: {pod: {description: d, from: p.n}}
+p: {pod: {description: d, from: w, n: {pod: {description: d, from: r}}}}
+r: {pod: {description: d, from: web, c: {pod: {description: d, from: f}}}}
+f:
+  pod:
+    description: d
+    from: web
+    m:
+      pod:
+        description: d
+        from: web
+        n: {pod: {description: d, from: web, c: {pod: {description: d, from: web}}}}
+        k: {pod: {description: d, from: y}}
+        l: {pod: {description: d, from: z}}
+# y and z are in a circle only while w has an answer, and only while it has none.
+y: {pod: {description: d, from: p.k}}
+z: {pod: {description: d, from: q.c.m.l}}
+g: {pod: {description: d, from: h}}
+h: {pod: {description: d, from: g, step: [{check: c, command: x, on: {node: nowhere}}]}}
+`
+	_, _, err := linked(t, root, "base: {source: {url: 'https://example.com/x'}}\n")
+	for _, want := range []string{"no answer fits the `from:` of all these nodes (D-VAL-3): w ", "the references form a circle: g ", `h: "nowhere" names no node`} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v\nwant %s", err, want)
+		}
+	}
+	if err != nil && strings.Count(err.Error(), "\n") != 2 {
+		t.Errorf("not three errors: %v", err)
 	}
 }
 

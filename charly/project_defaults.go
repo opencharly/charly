@@ -37,22 +37,22 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 			steps = append(steps, step)
 		}
 	}
-	// What a source writes in a node of this name is the node's own.
-	for _, same := range n.Same {
-		add(shared(same.Body))
+	for i, layer := range n.layers() {
+		if layer.node != nil && layer.node != n {
+			add(shared(layer.node.Body))
+		}
+		if !n.deployment() {
+			continue
+		}
+		for _, step := range layer.defaults {
+			if i > 0 {
+				step = shared(step)
+			}
+			add(step)
+		}
 	}
 	if !n.deployment() {
 		return steps
-	}
-	for in := n; in.Parent != nil; in = in.Parent {
-		if !in.IsBeside {
-			for _, at := range in.Parent.made() {
-				add(field(at.Body, "default"))
-			}
-		}
-	}
-	for _, source := range n.Source {
-		add(shared(source.Body))
 	}
 	for _, candy := range slices.Backward(l.stacks[n]) {
 		add(field(candy.Body, "default"))
@@ -61,6 +61,39 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 		add(step)
 	}
 	return steps
+}
+
+// instanceLayer is what one written deployment gives a node of its instance: the node of that name it writes, if it
+// does, and each `default:` around that place, nearest first.
+type instanceLayer struct {
+	node     *linkedNode
+	defaults []*yaml.Node
+}
+
+// layers are what a node takes its fields from, the more specific first: the document it stands in, then each source
+// (D-DEP-9). A source comes with all it writes, so its nodes come after a `default:` of the instance, and before its own.
+func (n *linkedNode) layers() []instanceLayer {
+	var out []instanceLayer
+	if n.Parent == nil {
+		out = append(out, instanceLayer{node: n})
+	} else {
+		for _, layer := range n.Parent.layers() {
+			in := instanceLayer{defaults: layer.defaults}
+			if layer.node != nil {
+				if same := layer.node.Placed[n.Name]; same != nil && !same.Taken {
+					in.node = same
+				}
+				if step := field(layer.node.Body, "default"); step != nil && !n.IsBeside {
+					in.defaults = append([]*yaml.Node{step}, layer.defaults...)
+				}
+			}
+			out = append(out, in)
+		}
+	}
+	for _, source := range n.Source {
+		out = append(out, instanceLayer{node: source})
+	}
+	return out
 }
 
 // documentDefaults are the `default:` of the local document and that of a project, most specific first.

@@ -36,7 +36,7 @@ type nodeReference struct {
 
 // kind is the word a reference attribute knows the node by: a candy with `from:` is a box (DESIGN pattern S9).
 func (n *linkedNode) kind() string {
-	if n.Kind == defaultKind && field(n.Body, "from") != nil {
+	if n.Kind == defaultKind && instanceIn(n.made()) != nil {
 		return "box"
 	}
 	return n.Kind
@@ -59,7 +59,7 @@ type projectLink struct {
 	all     []*linkedNode
 	targets map[*yaml.Node]*linkedNode // what each written reference names
 	sources instanceSources
-	open    map[*linkedNode]bool // nodes whose `from:` has no answer
+	open    map[*linkedNode]bool // the nodes whose source has no answer, and those that take from one
 	stacks  map[*linkedNode][]*stackedNode
 	local   *yaml.Node // the `default:` of the local document
 }
@@ -89,7 +89,8 @@ func (r *projectRegistry) link(local *yaml.Node) (*projectLink, error) {
 			if err != nil {
 				// After an error no instance has its nodes in place. What is written still says whether the node is there.
 				same, through := l.written(n.Project, ref.Value)
-				if slices.ContainsFunc(append(through, n), func(on *linkedNode) bool { return l.open[on] }) {
+				if slices.ContainsFunc(through, l.unknown) {
+					// That has its own error, and what stands there shows once it is gone.
 					return nil, nil
 				}
 				if len(same) > 0 {
@@ -181,57 +182,46 @@ func (l *projectLink) instances(scopes []*projectScope) []error {
 }
 
 // follow finds the source of each written node. What a `from:` names can stand in another instance, so all are
-// followed again until none changes, or until they are where they were before and have no answer.
+// followed again until none changes. When they come back to where they were, there is no answer.
 func (l *projectLink) follow(written []*linkedNode) []error {
 	l.sources, l.open = instanceSources{}, map[*linkedNode]bool{}
 	for known := []instanceSources(nil); ; known = append(known, l.sources) {
 		next := instanceSources{}
 		for _, n := range written {
-			made := l.madeOf(l.named(n))
-			if i := slices.Index(made, n); i >= 0 {
-				made = made[:i]
-			}
-			next[n] = made
+			next[n] = l.madeOf(l.named(n))
 		}
 		if next.equal(l.sources) {
 			return l.circles(written)
 		}
 		if i := slices.IndexFunc(known, next.equal); i >= 0 {
-			return []error{l.contradiction(written, append(known[i:], l.sources))}
+			return append([]error{l.contradiction(written, append(known[i:], l.sources))}, l.circles(written)...)
 		}
 		l.sources = next
 	}
 }
 
-// circles are the errors of the nodes that are made of themselves (D-VAL-3). A node is in one of them at most.
+// circles are the errors of the nodes that are made of themselves (D-VAL-3): following the sources of a node comes to one
+// it has passed. A node is in one of them at most.
 func (l *projectLink) circles(written []*linkedNode) []error {
-	in := map[*linkedNode]bool{}
-	for _, n := range written {
-		in[n] = slices.Contains(l.madeOf(l.named(n)), n)
-	}
 	var errs []error
 	reported := map[*linkedNode]bool{}
 	for _, n := range written {
-		l.open[n] = in[n] || slices.ContainsFunc(l.sources[n], func(on *linkedNode) bool { return in[on] })
-		if reported[n] || !in[n] {
-			continue
-		}
-		same := l.named(n)
-		path := []*linkedNode{n}
-		for !slices.Contains(same, n) {
-			on := instanceIn(same)
-			path = append(path, on)
-			same = l.named(on)
-		}
-		errs = append(errs, circle(path))
-		for _, on := range path {
-			reported[on] = true
+		for path := []*linkedNode{n}; n != nil && !reported[n] && !l.open[n]; path = append(path, n) {
+			same := l.named(n)
+			if i := slices.IndexFunc(path, func(on *linkedNode) bool { return slices.Contains(same, on) }); i >= 0 {
+				errs = append(errs, circle(path[i:]))
+				for _, on := range path {
+					reported[on] = true
+				}
+				break
+			}
+			n = instanceIn(same)
 		}
 	}
 	return errs
 }
 
-// contradiction is the error of the nodes whose `from:` never settles; rounds are the answers that come again and again.
+// contradiction is the error of the nodes whose source never settles; rounds are the answers that come again and again.
 func (l *projectLink) contradiction(written []*linkedNode, rounds []instanceSources) error {
 	needs := map[*linkedNode][]*linkedNode{}
 	for _, l.sources = range rounds {
@@ -255,7 +245,12 @@ func (l *projectLink) contradiction(written []*linkedNode, rounds []instanceSour
 		}
 		among = slices.DeleteFunc(among, func(n *linkedNode) bool { return !needed[n] })
 	}
-	return fmt.Errorf("each `from:` of these nodes depends on the others, and no answer fits them all (D-VAL-3): %s", places(among, ", "))
+	return fmt.Errorf("no answer fits the `from:` of all these nodes (D-VAL-3): %s", places(among, ", "))
+}
+
+// unknown says whether the source of n has no answer, or a circle in it.
+func (l *projectLink) unknown(n *linkedNode) bool {
+	return l.open[n] || slices.ContainsFunc(l.sources[n], func(on *linkedNode) bool { return slices.Contains(l.sources[on], on) })
 }
 
 // instanceIn is the first of the nodes with a `from:`, the one that says what they are an instance of, or nil.
@@ -364,13 +359,17 @@ func (l *projectLink) contents(tops []*linkedNode) []error {
 					errs = append(errs, fmt.Errorf("%s: %s is a %s, and takes from %s (%s), a %s", n.at(), n.Identity, n.Kind, other.Identity, other.at(), other.Kind))
 				}
 			}
-			visit(l.madeOf(same))
+			if !l.open[instanceIn(same)] {
+				visit(l.madeOf(same))
+			}
 		}
 		path = path[:len(path)-1]
 		state[key] = done
 	}
 	for _, n := range tops {
-		visit(l.madeOf([]*linkedNode{n}))
+		if !l.open[instanceIn([]*linkedNode{n})] {
+			visit(l.madeOf([]*linkedNode{n}))
+		}
 	}
 	return errs
 }
