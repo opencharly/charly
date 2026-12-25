@@ -1,7 +1,8 @@
 # Cold-reader tasks — go
 
-Coverage: rules 1–9, and error rows 1, 2, 3, 5, 6 and 7 (task → rules/rows: 1 → 1,2,8 and rows 1,3,5; 2 → 5,6;
-3 → 1,2,3,9; 4 → 8 and row 2; 5 → *What a build serves*; 6 → 5; 7 → 7; 8 → row 6; 9 → 4; 10 → row 7).
+Coverage: rules 1–9, and every error row (task → rules/rows: 1 → 1,2,8 and rows 1,3,5; 2 → 5,6;
+3 → 1,2,3,9; 4 → 8 and row 2; 5 → *What a build serves*; 6 → 5; 7 → 7; 8 → row 6; 9 → 4; 10 → row 7;
+11 → row 4).
 
 ## A Go build fails with "disk quota exceeded" on the dev host, and a plugin test fails intermittently with "Unrecognized remote plugin message"
 **Must:** point `TMPDIR` and `GOTMPDIR` at one short directory on disk (not the system temp
@@ -57,3 +58,8 @@ and make repository maintenance a `kind: task` entity in `charly.yml`.
 value, or a window scaled by a measured scheduling overshoot — and name the measurement behind the
 number.
 **Must not:** raise a constant until green; assert a fixed window with no measured value behind it.
+
+## Every start of the binary ends with `duplicate flag --host`
+**Must:** find the command that declares a flag `--host` beside the one of the top level, and keep the one of the top
+level, because Kong has one namespace for both.
+**Must not:** delete the flag of the top level; look for the cause in the arguments of the call.

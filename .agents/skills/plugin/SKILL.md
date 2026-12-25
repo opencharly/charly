@@ -91,13 +91,14 @@ generated client and server, so that the code is read where a caller reads it.
 Every other word is written under its plugin's namespace, `hello.hello` for the example above, so that it never hides one of
 charly's (D-PLUG-7).
 
-**What the binary of this repository runs today.** It reads no `plugin:` entry and calls no plugin's server, so
+**What the binary of this repository runs.** It reads no `plugin:` entry and calls no plugin's server, so
 a plugin written as above does not run on it. It runs a program that has a command line of its own, as the
 released `plugin-review` has: put the program into a directory, beside a text file with the program's name and
 `.providers` that holds one line, `subcommand:<word>`. `charly <word>` then runs it, and the word is the one on that
 line, without a namespace. `CHARLY_PLUGIN_DIR` names the directory; an installed charly also reads
 `/usr/lib/charly/plugins`. This way is for trying a command out. Users of the plugin above type `hello.hello`, with a charly
-that reads `plugin:` entries; until they have one, tell them that this binary cannot run it.
+that reads `plugin:` entries. Core has no loader that reads them, so tell a user who has only this binary that it cannot
+run the plugin.
 
 ## When it goes wrong
 

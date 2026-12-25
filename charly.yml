@@ -3772,7 +3772,7 @@ check-kindcluster-lock:
 # guest project (check/eval-host-project-pkg-uninstall/) into the disposable
 # guest and runs the INNER local bed there with `charly --host`. The inner bed's
 # ROOT is a trivial `local:` deploy and its DEPLOY-LEVEL member composes the
-# charly fixture candy. Rationale, measured: the bed runner classifies a
+# charly fixture candy. Rationale: the bed runner classifies a
 # top-level `local:` deploy as HostRooted (substrateTraits["local"] = {Venue:
 # "shell"} → ExternalInPlaceVenue FALSE), so its OWN cleanup arm is
 # `charly remove --purge`, which does NOT replay reverse ops; a deploy-level

@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/opencharly/sdk v0.2026357.242
-	github.com/opencharly/spec v0.2026357.2100
+	github.com/opencharly/spec v0.2026359.639
 	gopkg.in/yaml.v3 v3.0.1
 )
 
