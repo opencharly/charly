@@ -124,23 +124,84 @@ func TestLinkRefusesAReferenceThatFails(t *testing.T) {
 // elsewhere is reported too.
 func TestLinkRefusesAnInstanceOfItself(t *testing.T) {
 	const lib, web = "base: {source: {url: 'https://example.com/x'}}\n", "web: {description: d, from: lib.base}\n"
-	for root, want := range map[string]string{
-		"app: {pod: {description: d, from: web, side: {pod: {description: d, from: app}}}}\n": "charly.yml:3: app.side.side takes the nodes of app.side, in which it stands, without end (D-VAL-3)",
-		"a: {pod: {description: d, from: b}}\nb: {pod: {description: d, from: a}}\n":          "the references form a circle: a (charly.yml:3) -> b (charly.yml:4) -> a (charly.yml:3)",
-		"a: {pod: {description: d, from: a}}\n":                                               "the references form a circle: a (charly.yml:3) -> a (charly.yml:3)",
-		"a: {pod: {description: d, from: web, x: {pod: {description: d, from: b}}}}\nb: {pod: {description: d, from: web, y: {pod: {description: d, from: a}}}}\n": "charly.yml:3: a.x.y.x takes the nodes of a.x, in which it stands, without end (D-VAL-3)\ncharly.yml:4: b.y.x.y takes the nodes of b.y, in which it stands, without end (D-VAL-3)",
-		// The c of q has an m only while w has none, and w is that m.
-		"w: {pod: {description: d, from: q.c.m}}\nq: {pod: {description: d, from: p.n}}\np: {pod: {description: d, from: w, n: {pod: {description: d, from: r}}}}\nr: {pod: {description: d, from: web, c: {pod: {description: d, from: f}}}}\nf: {pod: {description: d, from: web, m: {pod: {description: d, from: web, n: {pod: {description: d, from: web, c: {pod: {description: d, from: web}}}}}}}}\n": "charly.yml:4: q: the node its `from:` names is there only when it is not (D-VAL-3)\ncharly.yml:3: w: \"q.c.m\" names no node: ",
+	pod := func(from string, inner ...string) string {
+		return "{pod: {" + strings.Join(append([]string{"description: d", "from: " + from}, inner...), ", ") + "}}"
+	}
+	// Each of the pods holds an instance of every other one.
+	each := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
+	all := make([]string, 0, len(each))
+	for _, name := range each {
+		inner := make([]string, 0, len(each))
+		for _, other := range each {
+			if other != name {
+				inner = append(inner, "in-"+other+": "+pod(other))
+			}
+		}
+		all = append(all, name+": "+pod("web", inner...))
+	}
+	for _, c := range []struct {
+		nodes []string
+		want  string // the errors, without that of the node other; a * stands for the rest of a line
+	}{
+		{[]string{"app: " + pod("web", "side: "+pod("app")), "b: " + pod("app"), "c: " + pod("b")},
+			"an instance would hold itself without end (D-VAL-3): app.side (charly.yml:3) -> app.side (charly.yml:3)"},
+		{[]string{"a: " + pod("b"), "b: " + pod("a"), "c: " + pod("a")},
+			"the references form a circle: a (charly.yml:3) -> b (charly.yml:4) -> a (charly.yml:3)"},
+		{[]string{"a: " + pod("a")},
+			"the references form a circle: a (charly.yml:3) -> a (charly.yml:3)"},
+		{[]string{"x: " + pod("x.y.y", "y: "+pod("x", "y: "+pod("web"))), "b: " + pod("x.y"), "z: " + pod("web", "k: "+pod("b.y.y"))},
+			"the references form a circle: x.y (charly.yml:3) -> x (charly.yml:3) -> x.y (charly.yml:3)"},
+		{[]string{"z: " + pod("p.n"), "p: " + pod("s", "n: {pod: {description: d}}"), "s: " + pod("web", "n: "+pod("z"))},
+			"the references form a circle: z (charly.yml:3) -> s.n (charly.yml:5) -> z (charly.yml:3)"},
+		{[]string{"a: " + pod("web", "x: "+pod("b")), "b: " + pod("web", "y: "+pod("a"))},
+			"an instance would hold itself without end (D-VAL-3): a.x (charly.yml:3) -> b.y (charly.yml:4) -> a.x (charly.yml:3)"},
+		{[]string{"a: " + pod("web", "x: "+pod("web", "x: "+pod("a.x", "x: "+pod("a"))))},
+			"an instance would hold itself without end (D-VAL-3): *"},
+		{all, "an instance would hold itself without end (D-VAL-3): *"},
+		// The c of q has an m only while w has none, and w is that m. The nodes v and u only follow q, and
+		// p has the node that y names only while w has an answer.
+		{[]string{"w: " + pod("q.c.m"), "q: " + pod("p.n"), "p: " + pod("w", "n: "+pod("r")), "r: " + pod("web", "c: "+pod("f")),
+			"f: " + pod("web", "m: "+pod("web", "n: "+pod("web", "c: "+pod("web")), "only: "+pod("web"))), "y: " + pod("p.only"), "v: " + pod("q"), "u: " + pod("v")},
+			"each `from:` of these nodes depends on the others, and no answer fits them all (D-VAL-3): w (charly.yml:3), q (charly.yml:4), p (charly.yml:5)"},
+		{[]string{"s: " + pod("web", "n: {local: {description: d}}"), "q: " + pod("s", "n: "+pod("web")), "p: " + pod("q"), "p2: " + pod("p")},
+			"charly.yml:4: q.n is a pod, and takes from s.n (charly.yml:3), a local"},
 	} {
-		_, _, err := linked(t, web+root+"other: {description: d, from: nowhere}\n", lib)
+		root := strings.Join(c.nodes, "\n") + "\nother: {description: d, from: nowhere}\n"
+		_, _, err := linked(t, web+root, lib)
 		if err == nil {
 			t.Errorf("%s: accepted", root)
 			continue
 		}
-		got, elsewhere, _ := strings.Cut(regexp.MustCompile(`/\S*/`).ReplaceAllString(err.Error(), ""), "\ncharly.yml:"+fmt.Sprint(3+strings.Count(root, "\n"))+": other: ")
-		if !strings.HasPrefix(got, want) || !strings.HasPrefix(elsewhere, `"nowhere" names no node`) {
-			t.Errorf("got  %v\nwant %s, and that nowhere names no node", err, want)
+		lines := strings.Split(regexp.MustCompile(`/[^ ()]*/`).ReplaceAllString(err.Error(), ""), "\n")
+		other := lines[len(lines)-1]
+		if !strings.HasPrefix(other, fmt.Sprintf(`charly.yml:%d: other: "nowhere" names no node`, 3+len(c.nodes))) {
+			t.Errorf("%s: it does not say that nowhere names no node: %v", root, err)
 		}
+		if len(lines) > len(c.nodes)+1 {
+			t.Fatalf("%d errors of %d nodes", len(lines), len(c.nodes))
+		}
+		for _, line := range lines[:len(lines)-1] {
+			if start, any := strings.CutSuffix(c.want, "*"); line != c.want && (!any || !strings.HasPrefix(line, start)) {
+				t.Errorf("got  %s\nwant %s", line, c.want)
+			}
+		}
+		if !strings.HasSuffix(c.want, "*") && len(lines) != 2 {
+			t.Errorf("not one error for one mistake: %v", err)
+		}
+	}
+}
+
+// TestAReferenceThroughACircleIsNotMissing: what stands behind a circle is unknown, so only the circle is an error.
+func TestAReferenceThroughACircleIsNotMissing(t *testing.T) {
+	const root = `
+web: {description: d, from: lib.base}
+a: {pod: {description: d, from: web, x: {pod: {description: d, from: a}}, y: {pod: {description: d, from: a.x.y}}}}
+c: {pod: {description: d, from: a.x.y}}
+d: {pod: {description: d, from: c.x.y.y.x}}
+`
+	_, _, err := linked(t, root, "base: {source: {url: 'https://example.com/x'}}\n")
+	if err == nil || !strings.Contains(err.Error(), "the references form a circle: a.y") || strings.Contains(err.Error(), "names no node") {
+		t.Errorf("%v", err)
 	}
 }
 
@@ -171,6 +232,9 @@ func TestAnInstanceTakesTheNodesOfItsSource(t *testing.T) {
 			map[string]string{"a.x": "b.y=5", "b": "a.x b.y=5", "b.y": "=5"}},
 		{[]string{"b: " + pod("b.x.k", "x: "+pod("web", "k: "+pod("a.k"))), "a: " + pod("web", "k: "+pod("web", "x: "+five))},
 			map[string]string{"b": "b.x.k a.k", "b.x": "a.k.x=5", "b.x.k.x": "a.k.x=5"}},
+		// A node that is reached twice is taken from once.
+		{[]string{"p: " + pod("s", "n: "+pod("s.n")), "s: " + pod("web", "n: "+five)},
+			map[string]string{"p.n": "s.n=5"}},
 		// One that is an instance of its own takes from both, and nothing its source has replaced by that.
 		{[]string{"p: " + pod("s", "n: "+pod("z")), "s: " + pod("web", "n: "+pod("w")), "z: " + pod("web", "k: "+five), "w: " + pod("web", "gone: "+five)},
 			map[string]string{"p.n": "s.n z", "p.n.k": "z.k=5", "p.n.gone": ""}},
@@ -191,7 +255,7 @@ func TestAnInstanceTakesTheNodesOfItsSource(t *testing.T) {
 						continue
 					}
 					var below []string
-					for _, b := range n.Below {
+					for _, b := range n.below() {
 						below = append(below, b.Identity)
 					}
 					got[n.Identity] = strings.Join(below, " ")

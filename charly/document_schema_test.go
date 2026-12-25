@@ -40,7 +40,7 @@ func schemaScope() []wordPlugin {
 		schemaPlugin("pod", `#PodKind: {create: {schema.#MachineFields...}, top: ["create"], admit: ["pod", "local", "inlet"], beside: ["pod"]}
 `, "kind:pod"),
 		schemaPlugin("inlet", "#InletKind: {create: {}, admit: []}\n", "kind:inlet"),
-		schemaPlugin("cluster", `#ClusterKind: {create: {default?: schema.#NodeDefault}, top: ["create"], admit: ["pod"]}
+		schemaPlugin("cluster", `#ClusterKind: {create: {from?: schema.#Ref @ref(cluster), default?: schema.#NodeDefault}, top: ["create"], admit: ["pod"]}
 `, "kind:cluster"),
 		schemaPlugin("local", `#LocalKind: {create: {install_opt?: schema.#Text}, connect: ["shell"], top: ["connect"], admit: ["candy"], content: true, connect_create: true}
 #LampDriverDriver: {}

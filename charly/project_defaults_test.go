@@ -168,7 +168,38 @@ check: {description: d, step: [{check: c, command: x, on: {node: again.guest}}]}
 			t.Errorf("%s: %s is %s, want %s", c.node, c.field, got, c.want)
 		}
 	}
-	if _, _, err := linkedWith(t, strings.Replace(root, "side: {pod: {description: d, from: web, update_gate: smoke}}", "guest: {pod: {description: d, from: web}}", 1), defaultsLib, nil); err == nil || !strings.Contains(err.Error(), "copy.guest is a pod, and in app, which copy is an instance of, it is a local") {
+	if _, _, err := linkedWith(t, strings.Replace(root, "side: {pod: {description: d, from: web, update_gate: smoke}}", "guest: {pod: {description: d, from: web}}", 1), defaultsLib, nil); err == nil || !strings.Contains(err.Error(), "copy.guest is a pod, and takes from app.guest (") {
 		t.Errorf("a node of another kind stands in for the source's: %v", err)
+	}
+}
+
+// TestAnInstanceTakesWhatItsSourceWritesInside (D-DEP-9): a node that stands in the source stands in the instance with
+// the same fields. What the source writes in it comes before a `default:` around it, as it does in the source.
+func TestAnInstanceTakesWhatItsSourceWritesInside(t *testing.T) {
+	const root = `
+web: {description: d, from: lib.base}
+one:
+  cluster:
+    description: d
+    default: {concurrency: 1, update_gate: smoke}
+    app: {pod: {description: d, from: web, concurrency: 5}}
+two: {cluster: {description: d, from: one, default: {concurrency: 9, update_gate: none}}}
+a: {pod: {description: d, from: web, c: {local: {description: d, tool: {description: a tool}}}}}
+b: {pod: {description: d, from: a}}
+`
+	l, _, err := linked(t, root, defaultsLib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ node, field, want string }{
+		{"one.app", "concurrency", "5"},
+		{"two.app", "concurrency", "5"},
+		{"one.app", "update_gate", `"smoke"`},
+		{"two.app", "update_gate", `"none"`},
+		{"b.c.tool", "description", `"a tool"`},
+	} {
+		if got := resolvedField(t, l, c.node, c.field); got != c.want {
+			t.Errorf("%s of %s: %s, want %s", c.field, c.node, got, c.want)
+		}
 	}
 }

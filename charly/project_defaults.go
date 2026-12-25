@@ -32,13 +32,17 @@ func (l *projectLink) withDefaults(n *linkedNode) *yaml.Node {
 // come before them, and the schema's own default after.
 func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 	var steps []*yaml.Node
-	if !n.deployment() {
-		return steps
-	}
 	add := func(step *yaml.Node) {
 		if step != nil && step.Kind == yaml.MappingNode {
 			steps = append(steps, step)
 		}
+	}
+	// What a source writes in a node of this name is the node's own.
+	for _, same := range n.Same {
+		add(shared(same.Body))
+	}
+	if !n.deployment() {
+		return steps
 	}
 	for in := n; in.Parent != nil; in = in.Parent {
 		if !in.IsBeside {
@@ -47,8 +51,8 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 			}
 		}
 	}
-	for _, below := range n.Below {
-		add(shared(below.Body))
+	for _, source := range n.Source {
+		add(shared(source.Body))
 	}
 	for _, candy := range slices.Backward(l.stacks[n]) {
 		add(field(candy.Body, "default"))
