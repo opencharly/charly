@@ -188,6 +188,50 @@ func TestACommandRunsOnThePluginThatServesIt(t *testing.T) {
 	}
 }
 
+// TestACommandOfTwoWordsIsTypedWithAHyphen: a word is snake_case and its command is typed with hyphens (D-NAME-2,
+// the command table of section 22). The plugin is called by its word, a failure names what was typed, and the
+// word itself is not a second spelling.
+func TestACommandOfTwoWordsIsTypedWithAHyphen(t *testing.T) {
+	src := wordSource(t, map[string]map[string]string{
+		"github.com/acme/plugin-pack:v1": {"charly.yml": "pack:\n  module: example.com/pack\n  provide: {subcommand: {release_package: {}, local_install: {}}}\n"},
+	})
+	dir := writeTree(t, map[string]string{"charly.yml": "plugin: {pack: '@github.com/acme/plugin-pack:v1'}\n"})
+	r, err := openProject(dir, filepath.Join(t.TempDir(), "charly.yml"), nil, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	for typed, word := range map[string]string{"pack.release-package": "release_package", "pack.local-install": "local_install"} {
+		plugin := &recordingCommand{}
+		running(t, "github.com/acme/plugin-pack@v1", overSocket(t, plugin), spec.Key("subcommand:"+word), "run")
+		c, ok := parsedCommand(t, r, typed, "deb")
+		if !ok {
+			t.Fatalf("%s is not in the grammar", typed)
+		}
+		if err := dispatchCommand(c); err != nil {
+			t.Fatal(err)
+		}
+		var header spec.CallHeader
+		if err := json.Unmarshal(plugin.first.Load().GetHeaderJson(), &header); err != nil || header.Key != spec.Key("subcommand:"+word) {
+			t.Errorf("%s: header %s, %v", typed, plugin.first.Load().GetHeaderJson(), err)
+		}
+		c.Err = errors.New("resolves to a@1 and a@2")
+		if err := dispatchCommand(c); err == nil || !strings.Contains(err.Error(), `command "`+typed+`" resolves`) {
+			t.Errorf("a failure of %s: %v", typed, err)
+		}
+
+		var cli struct{ kong.Plugins }
+		cli.Plugins, _ = pluginCommands(r)
+		parser, err := kong.New(&cli, kong.Name("charly"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := parser.Parse([]string{"pack." + word}); err == nil {
+			t.Errorf("pack.%s is accepted as a second spelling", word)
+		}
+	}
+}
+
 // TestEverythingAfterAWordIsItsPlugins: help and options after the word are the plugin's to answer, and those of
 // charly itself stand before it.
 func TestEverythingAfterAWordIsItsPlugins(t *testing.T) {
