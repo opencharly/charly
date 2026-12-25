@@ -1,0 +1,389 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/opencharly/spec/lock"
+	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/spec"
+)
+
+// documentCaller is a plugin that asks for the local document in one call core made for it.
+type documentCaller struct {
+	t      *testing.T
+	client pb.CharlyClient
+	header []byte
+}
+
+// calling records a call of method on key, served by a plugin of its own whose candy lists these rows of core, and is
+// that plugin's connection to its host service.
+func calling(t *testing.T, key, method string, rows ...spec.Word) documentCaller {
+	t.Helper()
+	id := fmt.Sprintf("%032x", sha256.Sum256(fmt.Append(nil, t.Name(), key, method, rows, time.Now().UnixNano())))[:32]
+	knowCaller(t, servingPlugin{Key: id, Provide: []spec.Key{spec.Key(key)}, Rows: rows})
+	recordCoreCall(id, hostCoreCall{Key: key, Method: method, Context: t.Context()})
+	t.Cleanup(func() { forgetCoreCall(id) })
+	header, err := json.Marshal(spec.CallHeader{
+		CallID: spec.CallId(id), Key: spec.Key(key), Project: spec.Digest(noProjectDigest), Deadline: "60s", Grace: "10s",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return documentCaller{t, overSocket(t, coreHostServerFor(id)), header}
+}
+
+// aWriter is the run of a command whose candy lists the store.
+func aWriter(t *testing.T) documentCaller {
+	return calling(t, "subcommand:migrate", opRun, "local_document")
+}
+
+func (c documentCaller) get() (content string, read spec.Digest, err error) {
+	c.t.Helper()
+	out, err := c.client.Get(c.t.Context(), &pb.GetInput{Get: []byte(`{"local_document":{}}`), HeaderJson: c.header})
+	if err != nil {
+		return "", "", err
+	}
+	var value spec.StoreValueWire
+	if err := json.Unmarshal(out.GetGet(), &value); err != nil || value.LocalDocument == nil {
+		c.t.Fatalf("get answers %s, %v", out.GetGet(), err)
+	}
+	data, err := base64.StdEncoding.DecodeString(string(value.LocalDocument.Content))
+	return string(data), value.LocalDocument.Read, err
+}
+
+func (c documentCaller) put(content string, read spec.Digest) (spec.Digest, error) {
+	c.t.Helper()
+	put, err := json.Marshal(spec.PutInputWire{Key: struct{}{}, LocalDocument: &spec.LocalDocument{
+		Content: spec.Base64(base64.StdEncoding.EncodeToString([]byte(content))), Read: read,
+	}})
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	out, err := c.client.Put(c.t.Context(), &pb.PutInput{Put: put, HeaderJson: c.header})
+	if err != nil {
+		return "", err
+	}
+	var value spec.PutOutput
+	return value.Digest, json.Unmarshal(out.GetPut(), &value)
+}
+
+// documentHost is a host with the local document content, and the file it is in.
+func documentHost(t *testing.T, content string) string {
+	t.Helper()
+	dir := writeTree(t, map[string]string{"charly.yml": content})
+	t.Setenv("CHARLY_CONFIG_HOME", dir)
+	before := builtinPlugins
+	builtinPlugins = schemaBuiltins()
+	t.Cleanup(func() { builtinPlugins = before })
+	return filepath.Join(dir, "charly.yml")
+}
+
+func holds(t *testing.T, file, want string) {
+	t.Helper()
+	if got, err := os.ReadFile(file); err != nil || string(got) != want {
+		t.Errorf("%s holds %q, %v; want %q", file, got, err, want)
+	}
+}
+
+// TestOnlyACommandThatListsItReachesTheLocalDocument (D-DOC-4, D-ROLE-7).
+func TestOnlyACommandThatListsItReachesTheLocalDocument(t *testing.T) {
+	const document = "port_range: {from: 41000, to: 42000}\n"
+	file := documentHost(t, document)
+	for name, c := range map[string]struct {
+		key, method string
+		rows        []spec.Word
+		want        codes.Code
+	}{
+		"a command that lists it":    {"subcommand:deploy", opRun, []spec.Word{"local_document"}, codes.OK},
+		"one that lists nothing":     {"subcommand:deploy", opRun, nil, codes.PermissionDenied},
+		"one that lists another row": {"subcommand:deploy", opRun, []spec.Word{"transition"}, codes.PermissionDenied},
+		"a call that is no run":      {"subcommand:deploy", "describe", []spec.Word{"local_document"}, codes.PermissionDenied},
+		"a kind that lists it":       {"kind:pod", opResolve, []spec.Word{"local_document"}, codes.PermissionDenied},
+	} {
+		caller := calling(t, c.key, c.method, c.rows...)
+		content, read, err := caller.get()
+		if status.Code(err) != c.want || err == nil && content != document {
+			t.Errorf("%s: get = %q, %v; want %s", name, content, err, c.want)
+		}
+		if err != nil {
+			read = spec.Digest(contentDigest([]byte(document)))
+		}
+		if _, err := caller.put(document, read); status.Code(err) != c.want {
+			t.Errorf("%s: put: %v; want %s", name, err, c.want)
+		}
+	}
+	holds(t, file, document)
+
+	other := calling(t, "subcommand:other", opRun, "local_document")
+	other.header = aWriter(t).header
+	if _, _, err := other.get(); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("a plugin that names the call of another one: %v", err)
+	}
+}
+
+// TestALocalDocumentIsReplacedWhole (D-PROTO-19): a put answers the digest its content has for the next put, one
+// made from an older document is a conflict, and one that does not load is refused whatever stands there.
+func TestALocalDocumentIsReplacedWhole(t *testing.T) {
+	file := documentHost(t, "port_range: {from: 41000, to: 42000}\n")
+	c := aWriter(t)
+	_, first, err := c.get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := c.put("port_range: {from: 43000, to: 44000}\n", first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, read, err := c.get(); err != nil || read != second {
+		t.Errorf("get reads %s, %v; the put answered %s", read, err, second)
+	}
+	if _, err := c.put("driver: {}\n", first); status.Code(err) != codes.Aborted {
+		t.Errorf("a put made from an older document: %v", err)
+	}
+	if _, err := c.put("drivers: {}\n", first); status.Code(err) != codes.Aborted {
+		t.Errorf("one made from an older document that does not load either: %v, want the conflict", err)
+	}
+	refused := func(now string, read spec.Digest) {
+		t.Helper()
+		for what, content := range map[string]string{
+			"an unknown driver": "driver: {secret: podman}\n", "an unknown field": "drivers: {}\n", "no YAML": "driver: {\n",
+			"an import that is not there": "import: {lib: {path: /nowhere/lib}}\n",
+		} {
+			if _, err := c.put(content, read); status.Code(err) != codes.InvalidArgument {
+				t.Errorf("%s: %v", what, err)
+			}
+		}
+		holds(t, file, now)
+	}
+	refused("port_range: {from: 43000, to: 44000}\n", second)
+
+	const broken = "drivers: {}\n"
+	if err := errors.Join(os.WriteFile(file, []byte(broken), 0o640), os.Chmod(file, 0o640)); err != nil {
+		t.Fatal(err)
+	}
+	content, read, err := c.get()
+	if err != nil || content != broken {
+		t.Fatalf("a document that does not load reads as %q, %v", content, err)
+	}
+	refused(broken, read)
+	if _, err := c.put("driver: {}\n", read); err != nil {
+		t.Errorf("a document that loads, in the place of one that does not: %v", err)
+	}
+	holds(t, file, "driver: {}\n")
+	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o640 {
+		t.Errorf("the document has the mode %v, %v; it had 0640", info.Mode(), err)
+	}
+}
+
+// pickyKind is a kind that refuses a node described as wrong.
+type pickyKind struct{ pb.CharlyClient }
+
+func (pickyKind) Validate(_ context.Context, in *pb.ValidateInput, _ ...grpc.CallOption) (*pb.ValidateOutput, error) {
+	var asked spec.ValidateInput
+	if err := json.Unmarshal(in.GetValidate(), &asked); err != nil {
+		return nil, err
+	}
+	out := spec.ValidateOutput{Diagnostic: []spec.Diagnostic{}}
+	if asked.Body["description"] == "wrong" {
+		out.Diagnostic = append(out.Diagnostic, spec.Diagnostic{Severity: "error", Message: "the kind refuses it"})
+	}
+	reply, err := json.Marshal(out)
+	return &pb.ValidateOutput{Validate: reply}, err
+}
+
+// pickyCandies makes pickyKind serve the candies of this host.
+func pickyCandies(t *testing.T) {
+	t.Helper()
+	host, err := openProject("", filepath.Join(t.TempDir(), "charly.yml"), builtinPlugins, repoSource{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range host.builtins() {
+		if slices.Contains(p.Words, "kind:candy") {
+			running(t, p.Key, pickyKind{}, "kind:candy", "validate")
+		}
+	}
+}
+
+// TestALocalDocumentIsJudgedWithItsImports (D-DOC-3): a node may name one of a repository the document imports,
+// and its kind judges it.
+func TestALocalDocumentIsJudgedWithItsImports(t *testing.T) {
+	documentHost(t, "")
+	pickyCandies(t)
+	lib := writeTree(t, map[string]string{"charly.yml": "repo: acme/lib\ntool: {description: a tool}\n"})
+	c := aWriter(t)
+	_, read, err := c.get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	document := "import: {lib: {path: " + lib + "}}\nmine: {description: %s, require: [%s]}\n"
+	if _, err := c.put(fmt.Sprintf(document, "mine", "lib.tol"), read); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "lib.tol") {
+		t.Errorf("a node the import lacks: %v", err)
+	}
+	if _, err := c.put(fmt.Sprintf(document, "wrong", "lib.tool"), read); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "the kind refuses it") {
+		t.Errorf("a node its kind refuses: %v", err)
+	}
+	if _, err := c.put(fmt.Sprintf(document, "mine", "lib.tool"), read); err != nil {
+		t.Errorf("a node of the import: %v", err)
+	}
+}
+
+// TestAPutWaitsForAnother (D-PROTO-19): it compares only once the other one is done, and finds what that one wrote.
+func TestAPutWaitsForAnother(t *testing.T) {
+	file := documentHost(t, "driver: {}\n")
+	c := aWriter(t)
+	_, read, err := c.get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := lock.AcquireFileLock(file+".lock", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.put("port_range: {from: 41000, to: 42000}\n", read)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the put ended while another one was writing: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	const other = "driver: {secret: gpg}\n"
+	if err := errors.Join(os.WriteFile(file, []byte(other), 0o600), release()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; status.Code(err) != codes.Aborted {
+		t.Errorf("the put after another one: %v, want a conflict", err)
+	}
+	holds(t, file, other)
+}
+
+// TestAPutEndsWithItsCall: no kind is asked about a document of a command that is over.
+func TestAPutEndsWithItsCall(t *testing.T) {
+	file := documentHost(t, "")
+	pickyCandies(t)
+	c := aWriter(t)
+	_, read, err := c.get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var header spec.CallHeader
+	if err := json.Unmarshal(c.header, &header); err != nil {
+		t.Fatal(err)
+	}
+	over, end := context.WithCancel(t.Context())
+	end()
+	recordCoreCall(string(header.CallID), hostCoreCall{Key: "subcommand:migrate", Method: opRun, Context: over})
+	if _, err := c.put("mine: {description: d}\n", read); err == nil || !strings.Contains(err.Error(), "canceled") {
+		t.Errorf("a put of a call that is over: %v", err)
+	}
+	holds(t, file, "")
+}
+
+// TestAHostWithoutALocalDocument: it reads as an empty one, and a put creates it for its owner alone.
+func TestAHostWithoutALocalDocument(t *testing.T) {
+	file := documentHost(t, "")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	c := aWriter(t)
+	content, read, err := c.get()
+	if err != nil || content != "" {
+		t.Fatalf("get = %q, %v", content, err)
+	}
+	if _, err := c.put("driver: {}\n", read); err != nil {
+		t.Fatal(err)
+	}
+	holds(t, file, "driver: {}\n")
+	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the document has the mode %v, %v", info.Mode(), err)
+	}
+}
+
+// TestALinkedLocalDocumentStaysLinked: a host that keeps its document elsewhere finds the change there.
+func TestALinkedLocalDocumentStaysLinked(t *testing.T) {
+	file := documentHost(t, "")
+	kept := filepath.Join(t.TempDir(), "kept.yml")
+	if err := os.Rename(file, kept); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(kept, file); err != nil {
+		t.Fatal(err)
+	}
+	c := aWriter(t)
+	_, read, err := c.get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.put("driver: {}\n", read); err != nil {
+		t.Fatal(err)
+	}
+	holds(t, kept, "driver: {}\n")
+	if target, err := os.Readlink(file); err != nil || target != kept {
+		t.Errorf("the document links to %q, %v", target, err)
+	}
+}
+
+// TestNoWriterLosesTheChangeOfAnother (D-PROTO-19): twenty commands at once each add a line, and each reads the
+// document again when another one was first.
+func TestNoWriterLosesTheChangeOfAnother(t *testing.T) {
+	const writers = 20
+	file := documentHost(t, "driver: {}\n")
+	var all sync.WaitGroup
+	var conflicts sync.Map
+	for i := range writers {
+		c := aWriter(t)
+		all.Go(func() {
+			for try := 0; ; try++ {
+				content, read, err := c.get()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				_, err = c.put(content+fmt.Sprintf("# web%d\n", i), read)
+				if status.Code(err) == codes.Aborted {
+					conflicts.Store([2]int{i, try}, true)
+					continue
+				}
+				if err != nil {
+					t.Error(err)
+				}
+				return
+			}
+		})
+	}
+	all.Wait()
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range writers {
+		if n := strings.Count(string(data), fmt.Sprintf("# web%d\n", i)); n != 1 {
+			t.Errorf("the change of command %d is there %d times", i, n)
+		}
+	}
+	met := 0
+	conflicts.Range(func(any, any) bool { met++; return true })
+	if met == 0 {
+		t.Error("no two of the commands met, so this run shows nothing")
+	}
+	t.Logf("%d conflicts among %d commands", met, writers)
+}
