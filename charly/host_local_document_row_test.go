@@ -263,8 +263,45 @@ func TestALocalDocumentIsJudgedWithItsImports(t *testing.T) {
 	}
 }
 
-// TestAPutWaitsForAnother (D-PROTO-19): it compares only once the other one is done, and finds what that one wrote.
-func TestAPutWaitsForAnother(t *testing.T) {
+// meanwhile is a kind that does something else while it judges a node.
+type meanwhile struct {
+	pickyKind
+	do func()
+}
+
+func (k meanwhile) Validate(ctx context.Context, in *pb.ValidateInput, opts ...grpc.CallOption) (*pb.ValidateOutput, error) {
+	k.do()
+	return k.pickyKind.Validate(ctx, in, opts...)
+}
+
+// TestAPutFindsWhatAnotherWroteMeanwhile (D-PROTO-19): the other one writes after the put has compared and before it
+// writes, while a kind judges the new document.
+func TestAPutFindsWhatAnotherWroteMeanwhile(t *testing.T) {
+	const other = "driver: {secret: gpg}\n"
+	file := documentHost(t, "driver: {}\n")
+	judged := 0
+	running(t, builtinCandy(t).Key, meanwhile{do: func() {
+		judged++
+		if err := os.WriteFile(file, []byte(other), 0o600); err != nil {
+			t.Error(err)
+		}
+	}}, "kind:candy", "validate", "resolve")
+	c := aWriter(t)
+	_, read, err := c.get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.put("mine: {description: d}\n", read); status.Code(err) != codes.Aborted || judged != 1 {
+		t.Errorf("the put after another one: %v, with %d nodes judged; want a conflict after one", err, judged)
+	}
+	holds(t, file, other)
+}
+
+// TestAPutWritesOnlyUnderTheLock (D-PROTO-19): while another one holds the lock, a put gives up and writes nothing.
+func TestAPutWritesOnlyUnderTheLock(t *testing.T) {
+	before := documentLockWait
+	documentLockWait = 50 * time.Millisecond
+	t.Cleanup(func() { documentLockWait = before })
 	file := documentHost(t, "driver: {}\n")
 	c := aWriter(t)
 	_, read, err := c.get()
@@ -275,24 +312,16 @@ func TestAPutWaitsForAnother(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() {
-		_, err := c.put("port_range: {from: 41000, to: 42000}\n", read)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		t.Fatalf("the put ended while another one was writing: %v", err)
-	case <-time.After(300 * time.Millisecond):
+	if _, err := c.put("port_range: {from: 41000, to: 42000}\n", read); status.Code(err) != codes.Unavailable {
+		t.Errorf("a put while another one holds the lock: %v, want unavailable", err)
 	}
-	const other = "driver: {secret: gpg}\n"
-	if err := errors.Join(os.WriteFile(file, []byte(other), 0o600), release()); err != nil {
+	holds(t, file, "driver: {}\n")
+	if err := release(); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; status.Code(err) != codes.Aborted {
-		t.Errorf("the put after another one: %v, want a conflict", err)
+	if _, err := c.put("port_range: {from: 41000, to: 42000}\n", read); err != nil {
+		t.Errorf("a put after the lock is free: %v", err)
 	}
-	holds(t, file, other)
 }
 
 // TestAPutEndsWithItsCall: no kind is asked about a document of a command that is over.
@@ -367,11 +396,10 @@ func TestNoWriterLosesTheChangeOfAnother(t *testing.T) {
 	const writers = 20
 	file := documentHost(t, "driver: {}\n")
 	var all sync.WaitGroup
-	var conflicts sync.Map
 	for i := range writers {
 		c := aWriter(t)
 		all.Go(func() {
-			for try := 0; ; try++ {
+			for {
 				content, read, err := c.get()
 				if err != nil {
 					t.Error(err)
@@ -379,7 +407,6 @@ func TestNoWriterLosesTheChangeOfAnother(t *testing.T) {
 				}
 				_, err = c.put(content+fmt.Sprintf("# web%d\n", i), read)
 				if status.Code(err) == codes.Aborted {
-					conflicts.Store([2]int{i, try}, true)
 					continue
 				}
 				if err != nil {
@@ -399,10 +426,4 @@ func TestNoWriterLosesTheChangeOfAnother(t *testing.T) {
 			t.Errorf("the change of command %d is there %d times", i, n)
 		}
 	}
-	met := 0
-	conflicts.Range(func(any, any) bool { met++; return true })
-	if met == 0 {
-		t.Error("no two of the commands met, so this run shows nothing")
-	}
-	t.Logf("%d conflicts among %d commands", met, writers)
 }

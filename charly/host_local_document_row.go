@@ -16,7 +16,7 @@ import (
 )
 
 // documentLockWait bounds the wait for another `put`, which holds the lock for one comparison and one rename.
-const documentLockWait = 10 * time.Second
+var documentLockWait = 10 * time.Second
 
 // documentCall is the call a request for the local document is made for, when its plugin may ask: only the run of a
 // command whose candy lists the store may (D-ROLE-7).
