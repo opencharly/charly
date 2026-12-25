@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -62,6 +64,29 @@ func (k *keyring) Write(_ context.Context, in *pb.WriteInput, _ ...grpc.CallOpti
 	return &pb.WriteOutput{Write: []byte(`{}`)}, nil
 }
 
+func (k *keyring) Enumerate(context.Context, *pb.EnumerateInput, ...grpc.CallOption) (*pb.EnumerateOutput, error) {
+	if k.fail != nil {
+		return nil, k.fail
+	}
+	out, err := json.Marshal(spec.NameList{Name: slices.AppendSeq([]spec.Name{}, maps.Keys(k.held))})
+	return &pb.EnumerateOutput{Enumerate: out}, err
+}
+
+func (k *keyring) Erase(_ context.Context, in *pb.EraseInput, _ ...grpc.CallOption) (*pb.EraseOutput, error) {
+	var key spec.SecretKey
+	if err := json.Unmarshal(in.GetErase(), &key); err != nil {
+		return nil, err
+	}
+	if k.fail != nil {
+		return nil, k.fail
+	}
+	if _, ok := k.held[key.Name]; !ok {
+		return nil, callerror.Answer(callerror.Errorf("not_found", "no secret %q", key.Name))
+	}
+	delete(k.held, key.Name)
+	return &pb.EraseOutput{Erase: []byte(`{}`)}, nil
+}
+
 // selectsKeyring makes k the secret driver of the host, with a state root of its own.
 func selectsKeyring(t *testing.T, k *keyring) {
 	t.Helper()
@@ -74,14 +99,18 @@ func selectsKeyring(t *testing.T, k *keyring) {
 		"charly.yml": {Data: []byte("keyring:\n  module: m\n  provide: {driver: {secret_service: {}}}\n")},
 	}}
 	builtinPlugins = append(schemaBuiltins(), driver)
-	running(t, pluginKey(driver.Repo, "b0"), k, "driver:secret_service", "read", "write")
+	running(t, pluginKey(driver.Repo, "b0"), k, "driver:secret_service", "read", "write", "enumerate", "erase")
 }
 
 // secretCaller is a plugin that serves one call.
-type secretCaller struct{ key, call string }
+type secretCaller struct{ key, call, serves string }
 
 func (c secretCaller) ctx(t *testing.T) (context.Context, []byte) {
-	return withHostCaller(t.Context(), c.key), []byte(`{"call_id":"` + c.call + `"}`)
+	return withHostCaller(t.Context(), c.key), c.header()
+}
+
+func (c secretCaller) header() []byte {
+	return []byte(`{"call_id":"` + c.call + `","key":"` + c.serves + `","project":"` + aProject + `","deadline":"60s","grace":"10s"}`)
 }
 
 func (c secretCaller) put(t *testing.T, name spec.Name, value string) error {
@@ -98,7 +127,7 @@ func (c secretCaller) put(t *testing.T, name spec.Name, value string) error {
 func makesSecretCallers(t *testing.T) (vm, vmNext, pod, command, unlisted, stray secretCaller) {
 	t.Helper()
 	serve := func(repo, rev, key, identity, method string, rows ...spec.Word) secretCaller {
-		c := secretCaller{key: pluginKey(repo, rev), call: "put-" + repo + rev}
+		c := secretCaller{key: pluginKey(repo, rev), call: contentDigest([]byte(repo + rev))[7:39], serves: key}
 		knowCaller(t, servingPlugin{Key: c.key, Provide: []spec.Key{spec.Key(key)}, Rows: rows})
 		recordCoreCall(c.call, hostCoreCall{Key: key, Method: method, Project: aProject, Identity: identity, Context: t.Context()})
 		t.Cleanup(func() { forgetCoreCall(c.call) })
