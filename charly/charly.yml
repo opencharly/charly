@@ -4,11 +4,17 @@ compiled_plugins:
   - plugin-box
   - plugin-builder
   - plugin-candy
+  - plugin-cdp
   - plugin-command
+  - plugin-dbus
+  - plugin-device
   - plugin-doc
+  - plugin-harness
   - plugin-hook
   - plugin-init
   - plugin-os
+  - plugin-parameter
   - plugin-secret
   - plugin-skill
   - plugin-source
+  - plugin-volume

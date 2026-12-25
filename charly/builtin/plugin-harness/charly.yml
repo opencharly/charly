@@ -1,0 +1,8 @@
+repo: opencharly/plugin-harness
+
+plugin-harness:
+    description: |-
+        The kind `harness`: an AI command-line tool that a step gives a prompt.
+    module: github.com/opencharly/plugin-harness
+    provide:
+        kind: {harness: {}}

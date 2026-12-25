@@ -1,0 +1,10 @@
+repo: opencharly/plugin-dbus
+
+plugin-dbus:
+    description: |-
+        The check verb `dbus`: observes a D-Bus bus of the place the check runs in, the names
+        on it or one property of a service, and reports what it saw, which core compares with
+        what the check expects.
+    module: github.com/opencharly/plugin-dbus
+    provide:
+        verb: {dbus: {}}

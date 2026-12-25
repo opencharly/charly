@@ -1,0 +1,10 @@
+repo: opencharly/plugin-cdp
+
+plugin-cdp:
+    description: |-
+        The check verb `cdp`: observes a browser through its DevTools endpoint, whether it
+        answers, its open tabs, the text of a page or a picture of it, and reports what it saw,
+        which core compares with what the check expects.
+    module: github.com/opencharly/plugin-cdp
+    provide:
+        verb: {cdp: {}}
