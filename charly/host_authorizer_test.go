@@ -164,6 +164,9 @@ func TestWhatAPluginAsksForEndsWithItsCall(t *testing.T) {
 // knowCaller records what the plugin p may ask of core, for the length of the test.
 func knowCaller(t *testing.T, p servingPlugin) {
 	t.Helper()
+	if p.Of == "" {
+		p.Of, _, _ = strings.Cut(p.Key, "@")
+	}
 	recordHostCaller(p)
 	t.Cleanup(func() { forgetCaller(p) })
 }
@@ -175,6 +178,8 @@ func forgetCaller(p servingPlugin) {
 	delete(hostCallerRows, p.Key)
 	delete(hostCallerSecrets, p.Key)
 	delete(hostCallerCaps, p.Key)
+	delete(hostCallerTree, p.Key)
+	delete(hostCallerRepo, p.Key)
 }
 
 // TestWhatCoreDoesForARequestHasTheTimeOfBoth (D-PROTO-8): of the request, and of the call it is made for.

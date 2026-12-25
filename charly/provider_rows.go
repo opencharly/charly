@@ -138,6 +138,10 @@ func invokeRowRaw(ctx context.Context, client pb.CharlyClient, row string, paylo
 		return invokeUnaryRow(func() (*pb.ReadOutput, error) {
 			return client.Read(ctx, &pb.ReadInput{Read: payload, HeaderJson: hdr})
 		}, (*pb.ReadOutput).GetErrorJson, (*pb.ReadOutput).GetRead)
+	case "write":
+		return invokeUnaryRow(func() (*pb.WriteOutput, error) {
+			return client.Write(ctx, &pb.WriteInput{Write: payload, HeaderJson: hdr})
+		}, (*pb.WriteOutput).GetErrorJson, (*pb.WriteOutput).GetWrite)
 	case "admit":
 		return invokeUnaryRow(func() (*pb.AdmitOutput, error) {
 			return client.Admit(ctx, &pb.AdmitInput{Admit: payload, HeaderJson: hdr})

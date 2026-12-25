@@ -29,6 +29,7 @@ import (
 // the plugin, where its Go module stands; the copy the binary carries has none, for nothing is built of it.
 type servingPlugin struct {
 	Key     string
+	Of      string // the repository its words are named after, which each of its releases shares
 	Repo    string
 	Dir     string
 	Node    string
@@ -43,12 +44,23 @@ type servingPlugin struct {
 
 // stating is p with what the document of its repository repo states.
 func (p servingPlugin) stating(repo string, doc pluginRepoDoc) servingPlugin {
-	p.Module, p.Provide, p.Words, p.APIs, p.Rows, p.Secrets = doc.Module, doc.Keys, writtenKeys(repo, doc.Keys), doc.APIs, doc.Rows, doc.Secrets
+	p.Of, p.Module, p.Provide, p.Words, p.APIs, p.Rows, p.Secrets = repo, doc.Module, doc.Keys, writtenKeys(repo, doc.Keys), doc.APIs, doc.Rows, doc.Secrets
 	return p
 }
 
 // firstPartyOwner owns charly's own plugins, whose words are written without a namespace.
 const firstPartyOwner = "github.com/opencharly"
+
+// mayList refuses a plugin of another owner, of the repository repo, that lists a store only commands reach: every
+// secret and the whole local document are charly's own commands' to write (D-SEC-4, D-DOC-4).
+func (p servingPlugin) mayList(repo string) error {
+	for _, row := range p.Rows {
+		if path.Dir(repo) != firstPartyOwner && slices.Contains(spec.StorePermits[string(row)], "served_command") {
+			return fmt.Errorf("%s lists the row %s under `host`, which only charly's own plugins may", p.Key, row)
+		}
+	}
+	return nil
+}
 
 // writtenKeys are the keys a plugin serves as documents write them. A first-party repository is named for its
 // one word (D-PLUG-1), and only that word is written bare. Every other word is written under the plugin's
