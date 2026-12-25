@@ -8,6 +8,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/opencharly/charly/charly/internal/repository"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -73,11 +74,12 @@ func TestResolveWordsIgnoresTwoRevsNoWordUses(t *testing.T) {
 	}
 }
 
-// carriedBox is a built-in plugin-box at the rev and tag of `at`.
-func carriedBox(at, extra string) []builtinPlugin {
+// carriedBox is a built-in plugin-box.
+func carriedBox() []builtinPlugin {
+	const at = "v2026.001.0000"
 	return []builtinPlugin{{
 		Repo: "github.com/opencharly/plugin-box", Rev: revOf(at), Tag: spec.RepositoryTag(at),
-		Tree: fstest.MapFS{spec.UnifiedFileName: {Data: []byte(extra + "plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide: {kind: {box: {}}, subcommand: {box: {}}}\n")}},
+		Tree: fstest.MapFS{spec.UnifiedFileName: {Data: []byte("plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide: {kind: {box: {}}, subcommand: {box: {}}}\n")}},
 	}}
 }
 
@@ -85,7 +87,7 @@ func carriedBox(at, extra string) []builtinPlugin {
 // tree an override names for its repository, though nothing declares it, and that tree decides which
 // words it serves (D-REF-9).
 func TestAnOverrideTakesTheBuiltinsWords(t *testing.T) {
-	builtin := carriedBox("v2026.001.0000", "")
+	builtin := carriedBox()
 	for provide, ok := range map[string]bool{"kind: {box: {}}": true, "kind: {other: {}}": false} {
 		src := providing(map[string]string{overrideKey: provide})
 		read := src.Read
@@ -122,7 +124,7 @@ func writing(t *testing.T, directives string, imports map[string]*project) *proj
 // TestClosureReportsAUsedBuiltinWithNoPath: a word nothing declares is served by the built-in plugin,
 // which the report lists with no declaring path (D-PLUG-6); one no word uses is not listed.
 func TestClosureReportsAUsedBuiltinWithNoPath(t *testing.T) {
-	builtin := carriedBox("v2026.001.0000", "")
+	builtin := carriedBox()
 	out, err := closureOf(writing(t, "", nil), builtin, treesSource(nil, nil))
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +145,7 @@ func TestClosureReportsAUsedBuiltinWithNoPath(t *testing.T) {
 // (D-CORE-4).
 func TestADeclaredVersionRunsInPlaceOfTheBuiltin(t *testing.T) {
 	repo := "github.com/opencharly/plugin-box"
-	builtin := carriedBox("v2026.001.0000", "")
+	builtin := carriedBox()
 	for _, at := range []string{"v2026.001.0000", string(revOf("v2026.001.0000"))} {
 		out, err := closureOf(writing(t, boxDecl(repo, at), nil), builtin, treesSource(nil, nil))
 		if err != nil || len(out.Plugin) != 1 || out.Plugin[0].Run != "in_process" || !out.Plugin[0].Used || len(out.Plugin[0].Via) != 1 {
@@ -157,6 +159,22 @@ func TestADeclaredVersionRunsInPlaceOfTheBuiltin(t *testing.T) {
 	}
 	if len(out.Plugin) != 1 || out.Plugin[0].Run != "binary" || out.Plugin[0].Rev != revOf("v2026.002.0000") {
 		t.Fatalf("another version: %+v", out.Plugin)
+	}
+}
+
+// TestABuiltinIsNotPrepared: of the repositories of a level, that of a built-in plugin at its rev or its tag
+// asks no host (D-CORE-4).
+func TestABuiltinIsNotPrepared(t *testing.T) {
+	const tag, other = "v2026.001.0000", "v2026.002.0000"
+	builtin := carriedBox()
+	repo := builtin[0].Repo
+	var got []repository.Reference
+	src := withBuiltins(repoSource{Prepare: func(refs []repository.Reference) { got = refs }}, builtin)
+	src.Prepare([]repository.Reference{
+		{Repo: repo, At: tag}, {Repo: repo, At: string(revOf(tag))}, {Repo: repo, At: other}, {Repo: "github.com/o/x", At: tag},
+	})
+	if want := []repository.Reference{{Repo: repo, At: other}, {Repo: "github.com/o/x", At: tag}}; !slices.Equal(got, want) {
+		t.Errorf("prepared %v, want %v", got, want)
 	}
 }
 
