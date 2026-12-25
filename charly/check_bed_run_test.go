@@ -6,24 +6,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestValidateCheckBeds_TargetEnum / _VmRefMustResolve / _LocalRefMustResolve
-// relocated to candy/plugin-loader/check_bed_run_test.go (#55 decoupling cone,
-// Batch C) — they asserted loaderkit.ValidateCheckBeds directly, zero charly
-// coupling.
-
-// TestBedCheckLiveRefs relocated to candy/plugin-fleet/bed_check_live_refs_test.go
-// (#55 decoupling cone, Batch C, per the binding file-ownership ruling on
-// Ambiguous item 1): it asserted spec.BedCheckLiveRefs directly — a genuine
-// deploykit-behavior assertion, not charly-loader integration coverage.
-
-// TestPersistBedDeployOverrides_SeedsPortBeforeConfig relocated to
-// candy/plugin-fleet/bed_persist_writer_test.go (#55 final-tail split-by-assertion round,
-// team-lead directive 2026-08-03): it pins deploykit.PersistBedDeployOverrides' OWN
-// merge-not-clobber contract — genuine deploykit-mechanism behavior, not charly-loader-specific
-// parsing (the prior "stays in charly per Ambiguous-item-1" ruling predated the gate that forced
-// this split question).
-
-// TestBeds_DerivesFromDisposableDeploys asserts the R10 bed set is derived
+// TestBeds_DerivesFromDisposableDeploys asserts the set of check beds is derived
 // from the `disposable: true` deploys in the Deploy map — a bed IS a disposable
 // deploy; a non-disposable deploy is NOT a bed.
 func TestBeds_DerivesFromDisposableDeploys(t *testing.T) {

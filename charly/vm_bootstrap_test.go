@@ -6,27 +6,17 @@ import (
 	"testing"
 )
 
-// TestBootstrapTarsPreserveFileCaps guards the file-capability fix: GNU tar's
+// TestBootstrapTarsPreserveFileCaps guards file capabilities: GNU tar's
 // --xattrs default-EXCLUDES the security.* namespace on extract, which silently
 // drops file capabilities (security.capability). A bootstrap rootfs that loses
 // the cap_setuid on /usr/bin/newuidmap (and cap_setgid on newgidmap) leaves
-// rootless podman broken in the guest — the exact failure that hung the nested
-// pod-in-VM deploy (host `podman save | ssh podman load` stalled because the
-// guest's rootless `podman load` could not map namespaces). Every bootstrap tar
+// rootless podman broken in the guest: its `podman load` cannot map namespaces. Every bootstrap tar
 // that round-trips a rootfs MUST carry --xattrs-include so security.* survives.
 //
-// The Go extract command's OWN check (bootstrapRootfsExtractTar) moved to
-// candy/plugin-vm/vm_bootstrap_engine_test.go (P8b-rest: the VM-bootstrap disk-build
-// engine moved into the plugin). This test keeps the create-side scan, which is
-// intrinsically core-side — it reads the build vocabulary
-// charly.yml of this directory, not anything that moved.
+// It scans the create side, in the build vocabulary charly.yml of this directory.
 func TestBootstrapTarsPreserveFileCaps(t *testing.T) {
 	// Every `tar … --xattrs` line in the bootstrap builders must also carry
-	// --xattrs-include (create side; defensive + symmetric with the plugin's
-	// extract-side check). A generic scan so any future bootstrap tar is caught too.
-	// charly.yml is the build vocabulary beside this test, not the one of the
-	// repo root. The tar lines live in its builder install
-	// templates (""" strings), scannable as plain text.
+	// --xattrs-include. The scan reads each line of charly.yml, so it finds the tar of every builder.
 	data, err := os.ReadFile("charly.yml")
 	if err != nil {
 		t.Fatalf("reading charly.yml: %v", err)

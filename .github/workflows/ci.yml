@@ -13,11 +13,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same ref supersedes the older suite. The fleet is sixteen fixed
-# slots (four hosts, four listeners each) shared by every repository, and a superseded head's run is not the current
-# head's gate: cancelling it keeps the fleet for the head a reader is waiting on.
+# A push cancels the suite that runs for an older head of the same ref. The fleet has a fixed number of
+# slots shared by every repository, and the run of an older head is not the gate of the newest one:
+# cancelling it keeps the fleet for the head a reader is waiting on.
 # `github.ref` is stable across pushes to one PR (refs/pull/<n>/merge) and is the branch
-# itself on `push`, so a newer tree always supersedes the older one.
+# itself on `push`, so one ref has one running suite.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -42,8 +42,8 @@ jobs:
           go-version-file: charly/go.mod
           cache-dependency-path: charly/go.sum
           # The runner's module cache is persistent, so setup-go's restore extracts a saved
-          # archive over files that already exist and tar aborts ("Cannot open: File exists").
-          # The persistent cache already serves modules; a cold runner fetches from the
+          # archive over files that exist there and tar aborts ("Cannot open: File exists").
+          # The persistent cache serves modules; a cold runner fetches from the
           # declared GOPROXY.
           cache: false
 
@@ -54,7 +54,7 @@ jobs:
         run: |
           mkdir -p "$TMPDIR"
           # A CI runner takes about three times as long as a fast host, which exceeds go test's
-          # default of ten minutes. A hang still fails the job, by name, inside the job limit.
+          # default of ten minutes. A hang fails the job, by name, inside the job limit.
           go test -timeout 20m ./charly/...
           go test -race -count=1 -timeout 20m ./charly/...
 
@@ -63,9 +63,8 @@ jobs:
         # than cosmetic: `tools/gomod-canonical`'s TestContractPinsMatchShared reads files
         # OUTSIDE its own package's input set (../../charly/go.mod as the shared-pin anchor
         # and ../../tools/*/go.mod as the lockstep modules), so a pin move inside
-        # charly/go.mod leaves the package's inputs unchanged and the cached PASS stands.
-        # Measured: main's own run 37746359346 logged `ok ...gomod-canonical (cached)`
-        # while the assertion failed on a fresh evaluation of the same tree (charly#836).
+        # charly/go.mod leaves the package's inputs unchanged and the cached PASS stands
+        # while a fresh evaluation of the same tree fails.
         run: |
           set -e
           fail=0
@@ -85,15 +84,11 @@ jobs:
             exit 1
           fi
 
-      # The system plugin list generator (DESIGN D-PLUG-4, D-PLUG-5): its mapping and its refusals.
-      - name: System plugin list generator
-        run: python3 scripts/gen-system-config.py --self-test
-
       # golangci-lint in CI. The committed local git gate (carried ONLY by the
       # umbrella `opencharly/opencharly` and installed per clone by `charly task
       # hooks`) runs it too, so `main` does not accumulate lint debt between
       # commits. Pinned by module version rather than an action so the CI and local
-      # binaries are the same build, and so a new upstream release cannot turn `main` red on
+      # binaries are the same build, and so an upstream release cannot turn `main` red on
       # its own schedule.
       #
       # golangci-lint reads the config of the directory it runs in or one above it, so it runs

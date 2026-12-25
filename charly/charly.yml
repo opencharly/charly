@@ -40,19 +40,19 @@ pacstrap:
                     cat > /etc/pacman.conf.extra <<'CACHYOS_REPOS'
                     {{.ExtraPacmanConf}}
                     CACHYOS_REPOS
-                    # Append only the repositories this image does not ALREADY register.
+                    # Append only the repositories this image itself does not register.
                     #
-                    # A builder based on the distro's own image already carries the distro's
-                    # repos, and that is not an accident: omarchy-pacstrap-builder is built on
-                    # the omarchy image precisely so pacstrap resolves core/extra from
+                    # A builder based on the distro's own image carries the distro's
+                    # repos on purpose: omarchy-pacstrap-builder is built on
+                    # the omarchy image so pacstrap resolves core/extra from
                     # Omarchy's frozen mirror rather than upstream Arch. Appending blindly then
                     # double-registers them and pacman errors on every build:
                     #
                     #   error: could not register 'omarchy' database (database already registered)
                     #   error: could not register 'multilib' database (database already registered)
                     #
-                    # pacstrap still completes, so `charly vm build` succeeds and only a bed's
-                    # errors-fatal log gate catches it — which is how it stayed invisible.
+                    # pacstrap completes all the same, so `charly vm build` succeeds and only a bed's
+                    # errors-fatal log gate catches it.
                     #
                     # [options] is exempt and always kept: it is present in every
                     # pacman.conf, its directives merge rather than conflict, and it is where
@@ -67,8 +67,8 @@ pacstrap:
                     # after [options]), the order the booted guest's runtime_pacman_conf uses.
                     # pacman resolves a dependency by name from the FIRST repository that
                     # carries the name, so a builder repo listed first shadows the distro's
-                    # rebuild of the same package: Arch extra's pahole 1:1.32-1 hides
-                    # cachyos's 1:1.32-2, and linux-cachyos-headers (pahole>=1:1.32-2)
+                    # rebuild of the same package: Arch extra's pahole hides
+                    # the newer one of cachyos, and linux-cachyos-headers, which needs that one,
                     # cannot be installed.
                     awk -v add=/etc/pacman.conf.add '
                       !done && /^\[/ && $0 != "[options]" { while ((getline l < add) > 0) print l; done = 1 }
@@ -91,7 +91,7 @@ pacstrap:
                     # the runtime config into the rootfs so add_layer pac installs
                     # work in the guest. RuntimePacmanConf is RENDERED (Go) from the
                     # SAME extra_repo source as the install config — one repo list,
-                    # no install-vs-runtime drift (see renderRuntimePacmanConf).
+                    # no install-vs-runtime drift (see RenderRuntimePacmanConf of sdk/buildkit).
                     cat > /target/etc/pacman.conf <<'CHARLY_RUNTIME_PACMAN_CONF'
                     {{.RuntimePacmanConf}}
                     CHARLY_RUNTIME_PACMAN_CONF
@@ -123,12 +123,12 @@ debootstrap:
                     # debootstrap on Ubuntu 24.04+ writes deb822-format
                     # /etc/apt/sources.list.d/ubuntu.sources with only the
                     # FIRST component (main), even when --components had
-                    # several entries. Override with an explicit legacy
+                    # several entries. Override with an explicit one-line
                     # sources.list so universe/multiverse become reachable
                     # for the chroot apt-get install on Ubuntu (where
                     # ripgrep et al. live in universe). On Debian the file
-                    # is written by debootstrap with the right components
-                    # already, so this rewrite is harmless.
+                    # is written by debootstrap with the right components,
+                    # so this rewrite is harmless.
                     rm -f /target/etc/apt/sources.list.d/ubuntu.sources
                     cat > /target/etc/apt/sources.list <<APT_EOF
                     deb {{.Distro.Debootstrap.Mirror}} {{.Distro.Debootstrap.Suite}} {{replace (printf "%s" .Distro.Debootstrap.Components) "," " "}}
@@ -177,7 +177,7 @@ debootstrap:
         output_artifact: /out/rootfs.tar.gz
 aur:
     builder:
-        # aur is a builder like every other (opencharly/sdk#608): a candy declares its packages under
+        # aur is a builder like every other: a candy declares its packages under
         # a distro tag (`distro: arch: aur: package: [...]`), the image honours them when its tag
         # chain selects the tag, and its route (`builder: aur: <box>`) names the builder box. What
         # aur produces (pac packages in the candy's own directory, installed through a pac distro's
@@ -208,7 +208,7 @@ aur:
                     sudo -u user -- yay -S --noconfirm --needed --builddir /tmp/aur-build --makepkgconf /tmp/makepkg.conf{{range .Packages}} {{shquote .}}{{end}}
                     mkdir -p {{shquote .PkgDir}}
                     find /tmp/aur-build -name '*.pkg.tar.zst' -exec cp {} {{shquote .PkgDir}}/ \;
-                    ls {{shquote .PkgDir}}/*.pkg.tar.zst >/dev/null 2>&1 || { echo 'charly aur builder: yay produced ZERO .pkg.tar.zst artifacts for a non-empty aur: package list — a package listed under aur: is likely now a repo package (yay -S --needed installs it from the repo without building). Move it to the package: list.' >&2; exit 1; }
+                    ls {{shquote .PkgDir}}/*.pkg.tar.zst >/dev/null 2>&1 || { echo 'charly aur builder: yay produced ZERO .pkg.tar.zst artifacts for a non-empty aur: package list — a package listed under aur: is probably a package of the repositories (yay -S --needed installs it from the repo without building). Move it to the package: list.' >&2; exit 1; }
                     echo 'aur artifacts staged for host install:' >&2
                     ls -la {{shquote .PkgDir}}/ >&2
 cargo:
@@ -225,7 +225,7 @@ cargo:
                     set -e
                     if [ ! -f /work/Cargo.toml ]; then echo 'no Cargo.toml in /work' >&2; exit 1; fi
                     cargo install --path /work --root "$CARGO_HOME"
-# mise: the externalized builder (opencharly/plugin-mise) — selected by detect_file
+# mise: the builder that opencharly/plugin-mise serves — selected by detect_file
 # (mise.toml/.tool-versions) exactly like pixi.toml selects the pixi builder.
 mise:
     builder:
@@ -318,15 +318,14 @@ arch:
         bootstrap:
             # `pacman-key --init` FIRST, before the bootstrap upgrade. The pristine
             # archlinux base image ships a populated keyring but NO local secret key
-            # (verified: `gpg --homedir /etc/pacman.d/gnupg --list-secret-keys` is empty
-            # on base-20260719.0.558306). Once the pinned base ages far enough that the
-            # repos carry a newer `archlinux-keyring`, the bootstrap `-Syu` upgrades it,
+            # (`gpg --homedir /etc/pacman.d/gnupg --list-secret-keys` is empty). When the
+            # repos have a newer `archlinux-keyring` than the pinned base, the bootstrap `-Syu` upgrades it,
             # and that package's post-transaction hook signs with the local key — which
-            # does not exist yet:
+            # does not exist without `--init`:
             #     ==> ERROR: There is no secret key available to sign with.
             #     ==> Use 'pacman-key --init' to generate a default secret key.
             #     error: command failed to execute correctly
-            # pacman treats the refused hook as non-fatal so the image still builds, but
+            # pacman treats the refused hook as non-fatal so the image builds, but
             # the two error lines fail charly's own build-diagnostic gate — so a COLD
             # arch build (no cached layers, e.g. fresh CI) fails while a warm one passes.
             # `--init` is idempotent and creates exactly the key the hook wants. Fixing
@@ -335,16 +334,14 @@ arch:
             #
             # `--needed`, and it is not cosmetic. Without it pacman REINSTALLS curl and
             # ca-certificates on every single build of every Arch-family image, because
-            # the base image already ships both at the target version:
+            # the base image ships both at the target version:
             #
-            #   warning: curl-8.21.0-1 is up to date -- reinstalling
-            #   warning: ca-certificates-20240618-1 is up to date -- reinstalling
+            #   warning: curl-<version> is up to date -- reinstalling
+            #   warning: ca-certificates-<version> is up to date -- reinstalling
             #
             # That is wasted work in the first layer of every build AND two warnings in
             # every build log. `--needed` is the flag that makes a repeated install
-            # idempotent instead of a reinstall (R4) — it is what every other install
-            # path in charly already passes, and what the cachyos bootstrap three blocks
-            # down already has. arch was the outlier.
+            # idempotent, and the pac install body passes it too.
             install_cmd: pacman-key --init && pacman -Syu --noconfirm --needed
             package:
                 - curl
@@ -371,21 +368,19 @@ arch:
                         # needing libsubid.so.6 while the image's shadow provides .so.5),
                         # leaving a broken binary. `-u` upgrades the whole system first,
                         # matching the container bootstrap's `install_cmd: pacman -Syu`.
-                        # The Keys/Repos legs mirror the container cell below (R3): a
+                        # The Keys/Repos legs are part of this one body: a
                         # candy's `distro: <pac-family>` repo entry (e.g. the charly
                         # candy's charly-arch repo) must be added to /etc/pacman.conf and
                         # its key imported on the HOST/VM venue too — without them the
                         # SystemPackages pac step runs `pacman -Syu <pkg>` against a
                         # pacman.conf that has no repo, so pacman reports
-                        # `target not found: <pkg>` (observed live in check-cachyos-vm
-                        # deploy-add).
-                        # R3: ONE venue-agnostic install body (repo setup + key import
+                        # `target not found: <pkg>`.
+                        # ONE venue-agnostic install body (repo setup + key import
                         # + package install), written with `&& \` continuations valid in
                         # both plain shell and a Dockerfile RUN. The venue wrapper
                         # (RUN {{cacheMounts}} for the container venue) is applied by
-                        # spec.FormatPhaseTemplate — never two hand-maintained copies
-                        # (the rpm/pac host cells had drifted bare, the #396/#401 bugs).
-                        # The repo section is written ONLY when pacman.conf does not already
+                        # spec.FormatPhaseTemplate — never two hand-maintained copies.
+                        # The repo section is written ONLY when pacman.conf does not
                         # carry it. A second apply on the same venue — a bed's fresh-rebuild leg
                         # re-applies the plan — would otherwise write a duplicate `[name]`
                         # section, and pacman then refuses every transaction with
@@ -399,12 +394,12 @@ arch:
                         # The keyring is reseeded from the locally-installed keyring packages
                         # (cachyos-keyring, archlinux-keyring) BEFORE the transaction: `--populate`
                         # is local-only and sub-second, does no keyserver roundtrip, and is non-fatal
-                        # (`|| true`) so an air-gapped build whose keyring is already current succeeds.
+                        # (`|| true`) so an air-gapped build whose keyring is current succeeds.
                         #
                         # Kept OUT of the `|` block below on purpose: the body is `&& \`-continued,
                         # and a `#` line inside a continued shell command swallows the rest of the
                         # logical line, so the chain arrives incomplete and the step dies with no
-                        # diagnostic (measured: pacman-key --init && <comment> never reaches pacman).
+                        # diagnostic.
                         install: |
                             pacman-key --init && \
                             {{- range .Keys}}
@@ -434,8 +429,7 @@ arch:
                     # Refresh the sync DB (+ reseed the keyring from the installed keyring
                     # packages) BEFORE installing the local pkg — `pacman -U` resolves the
                     # pkg's depends= from the sync DB, and a pinned base image's DB drifts
-                    # from the mirrors over time, so a dep at a rotated version 404s (e.g.
-                    # skopeo-1.23.0-1.1 gone from every cachyos mirror). The pacman analog
+                    # from the mirrors over time, so a dep at a rotated version 404s. The pacman analog
                     # of the deb template's `apt-get update`; --populate is local-only,
                     # sub-second, non-fatal for air-gapped builds. Kept a SINGLE shell
                     # command (&&-chained) so the localpkg renderer wraps it in one RUN.
@@ -469,7 +463,7 @@ arch:
                 # (user creation, ssh_authorized_keys, runcmd).
                 #
                 # Notes on unit names (Arch / cloud-init >=24.x):
-                #   - cloud-init.service no longer exists; the multi-stage
+                #   - there is no cloud-init.service; the multi-stage
                 #     flow uses cloud-init-local, cloud-init-network,
                 #     cloud-config, cloud-final. Pulling in cloud-init.target
                 #     activates the whole chain.
@@ -531,7 +525,7 @@ arch:
                 fi
             initramfs_template: |
                 # mkinitcpio prints WARNING for missing optional inputs but
-                # still produces a working initramfs; let that pass.
+                # produces a working initramfs; let that pass.
                 arch-chroot {{.Mnt}} mkinitcpio -P || true
             fstab_template: |
                 # genfstab -U does not reliably resolve UUIDs for loop
@@ -556,39 +550,37 @@ cachyos:
     distro:
         inherits: arch
         inherit_packages: true
-        # CachyOS's pacman is a -4 REBUILD of the same 7.1.0.r9.g54d9411 Arch ships as -2,
-        # carrying a scriptlet network-isolation patch Arch's lacks. It runs every install
-        # scriptlet and hook in a fresh netns and ABORTS the scriptlet when that netns
+        # CachyOS builds Arch's pacman with a scriptlet network-isolation patch that Arch's
+        # own build lacks. It runs every install scriptlet and hook in a fresh netns and ABORTS the scriptlet when that netns
         # cannot be created — always true in a rootless build container (unshare(CLONE_NEWNET)
-        # = EPERM). 46-51 scriptlets/hooks silently never ran in ANY shipped CachyOS image:
-        # ldconfig, systemd-hook x34-37, update-ca-trust, locale-gen, fc-cache, and
-        # nvidia-ctk-cdi on the GPU boxes. pacman treats a refused hook as non-fatal, so
-        # every build "succeeded". pacman.conf(5) inside the image names this option as the
+        # = EPERM). Without this option no scriptlet or hook runs in a CachyOS image: not
+        # ldconfig, systemd-hook, update-ca-trust, locale-gen or fc-cache. pacman treats a
+        # refused hook as non-fatal, so the build succeeds without them. pacman.conf(5) inside the image names this option as the
         # supported fix for unprivileged containers; it is strictly narrower than the
         # DisableSandboxFilesystem Arch's own container image ships.
         #
         # It goes in the CACHYOS bootstrap and NOT the shared pac install_template because
-        # cachyos inherits arch, and Arch's -2 pacman does not recognise the directive — it
+        # cachyos inherits arch, and Arch's own pacman does not recognise the directive — it
         # would emit "directive not recognized" on every Arch build. The bootstrap is the
         # first RUN in the base image, so every derived image inherits the setting via FROM.
         # NOTE: `bootstrap:` REPLACES the inherited block wholesale rather than deep-merging,
-        # so package: and cache_mount: are restated here verbatim from arch. Dropping them
-        # silently cost the curl/ca-certificates install and the pacman package cache.
+        # so package: and cache_mount: are restated here verbatim from arch. Without them
+        # the curl/ca-certificates install and the pacman package cache are silently absent.
         bootstrap:
             # Two pacman settings a ROOTLESS BUILD CONTAINER needs, both applied before the
             # first package transaction because that is the only point early enough:
             #
-            # 1. DisableSandboxNetwork — see the note above; without it 46-51 scriptlets and
+            # 1. DisableSandboxNetwork — see the note above; without it scriptlets and
             #    hooks are refused outright in every image.
             # 2. An empty /etc/pacman.d/hooks/nvidia-ctk-cdi.hook, which overrides the
-            #    package's own hook of that name. Once (1) lets hooks actually run, that hook
-            #    starts firing on every transaction and can only ever FAIL here — it calls
+            #    package's own hook of that name. With (1) hooks run, so that hook
+            #    fires on every transaction and can only ever FAIL here — it calls
             #    nvidia-ctk to regenerate /etc/cdi/nvidia.yaml, and a build container has no
             #    driver ("failed to initialize NVML: Driver Not Loaded" -> "error: command
             #    failed to execute correctly"). Nothing is lost: a CDI spec describes the
             #    HOST's devices, so one generated at build time would be wrong even if it
-            #    succeeded, and charly regenerates it on the host at deploy (pluginEnsureCDI).
-            #    It lives here rather than in candy/nvidia because a candy's plan: steps are
+            #    succeeded.
+            #    It lives here and not in the NVIDIA candy, because a candy's plan: steps are
             #    emitted AFTER its distro: packages (BuildDeployPlan phase 3 vs phase 1), so a
             #    mask written there arrives one transaction too late. The file is inert on an
             #    image that never installs nvidia-container-toolkit.
@@ -745,11 +737,11 @@ debian:
                 #     Fedora/Arch). Both are aliases on Ubuntu but `ssh`
                 #     is the canonical Debian name.
                 #   - cloud-init's unit layout is version-dependent:
-                #     cloud-init < 24.3 (Ubuntu 24.04 ships 24.1.3) uses a
+                #     cloud-init < 24.3 uses a
                 #     single `cloud-init.service`; cloud-init >= 24.3
-                #     (Debian 13 ships 25.1.4) split it into
+                #     (Debian 13) has
                 #     `cloud-init-main.service` + `cloud-init-network.service`
-                #     and the legacy name no longer exists. The existence
+                #     and not that name. The existence
                 #     check below enables whichever layout the distro ships.
                 for unit in ssh qemu-guest-agent cloud-init-local cloud-init cloud-init-main cloud-init-network cloud-config cloud-final systemd-networkd systemd-resolved; do
                   if [ -e "{{.Mnt}}/usr/lib/systemd/system/$unit.service" ] || [ -e "{{.Mnt}}/lib/systemd/system/$unit.service" ]; then
@@ -906,9 +898,9 @@ fedora:
                                    value to inherit and `gpgcheck` is two-state (default ON). But
                                    `repo_gpgcheck` IS tri-state here in the sense that matters: it is
                                    emitted only when the candy sets it, because dnf's own default
-                                   (off) is the right silence. Without this line the knob read as
-                                   supported on a bare-baseurl repo and was silently dropped — the
-                                   `.repo`-file branch below honoured it while this one ignored it. */}}
+                                   (off) is the right silence. Without this line the knob has
+                                   no effect on a bare-baseurl repo, though the `.repo`-file branch
+                                   below honours it. */}}
                             printf '%s\n' '[{{.name}}]' 'name={{.name}}' 'baseurl={{.url}}' 'enabled=0' 'gpgcheck={{if eq (default .gpgcheck "true") "false"}}0{{else}}1{{end}}'{{if .repo_gpgcheck}} 'repo_gpgcheck={{if eq (printf "%v" .repo_gpgcheck) "false"}}0{{else}}1{{end}}'{{end}}{{if .gpgkey}} 'gpgkey={{.gpgkey}}'{{end}} > /etc/yum.repos.d/{{.name}}.repo && \
                             {{- end}}
                             {{- if .gpgkey}}
@@ -920,9 +912,9 @@ fedora:
                                    TRI-STATE: absent inherits the vendor's value, false forces the
                                    check off, true forces it ON. The "true" arm is what lets a candy
                                    REPAIR a vendor that ships gpgcheck=0 (NVIDIA's
-                                   nvidia-container-toolkit does); without it the knob could only ever
-                                   weaken the vendor's policy and packages installed unverified even
-                                   though gpgkey: had imported a perfectly good key. */}}
+                                   nvidia-container-toolkit does); without it the knob can only
+                                   weaken the vendor's policy, and packages install unverified
+                                   though gpgkey: imports a good key. */}}
                             {{- $gc := printf "%v" .gpgcheck}}
                             {{- if eq $gc "false"}}
                             dnf5 config-manager setopt {{quote (printf "%s.gpgcheck=0" .name)}} && \
@@ -964,9 +956,9 @@ fedora:
                                        value to inherit and `gpgcheck` is two-state (default ON). But
                                        `repo_gpgcheck` IS tri-state here in the sense that matters: it is
                                        emitted only when the candy sets it, because dnf's own default
-                                       (off) is the right silence. Without this line the knob read as
-                                       supported on a bare-baseurl repo and was silently dropped — the
-                                       `.repo`-file branch below honoured it while this one ignored it. */}}
+                                       (off) is the right silence. Without this line the knob has
+                                       no effect on a bare-baseurl repo, though the `.repo`-file branch
+                                       below honours it. */}}
                                 printf '%s\n' '[{{.name}}]' 'name={{.name}}' 'baseurl={{.url}}' 'enabled=0' 'gpgcheck={{if eq (default .gpgcheck "true") "false"}}0{{else}}1{{end}}'{{if .repo_gpgcheck}} 'repo_gpgcheck={{if eq (printf "%v" .repo_gpgcheck) "false"}}0{{else}}1{{end}}'{{end}}{{if .gpgkey}} 'gpgkey={{.gpgkey}}'{{end}} > /etc/yum.repos.d/{{.name}}.repo && \
                             {{- end}}
                             {{- if .gpgkey}}
@@ -978,9 +970,9 @@ fedora:
                                    TRI-STATE: absent inherits the vendor's value, false forces the
                                    check off, true forces it ON. The "true" arm is what lets a candy
                                    REPAIR a vendor that ships gpgcheck=0 (NVIDIA's
-                                   nvidia-container-toolkit does); without it the knob could only ever
-                                   weaken the vendor's policy and packages installed unverified even
-                                   though gpgkey: had imported a perfectly good key. */}}
+                                   nvidia-container-toolkit does); without it the knob can only
+                                   weaken the vendor's policy, and packages install unverified
+                                   though gpgkey: imports a good key. */}}
                             {{- $gc := printf "%v" .gpgcheck}}
                             {{- if eq $gc "false"}}
                                 dnf5 config-manager setopt {{quote (printf "%s.gpgcheck=0" .name)}} && \
@@ -1184,8 +1176,7 @@ systemd:
     init:
         candy_field:
             - service
-        # The unit types a candy may ship for systemd to install. Widened beyond
-        # *.service now that candy_file: is actually honoured (sdk#176): the patterns
+        # The unit types a candy may ship for systemd to install. The patterns
         # are globbed at the point of use, so a type listed here is genuinely
         # collected, and one omitted here is genuinely not. Templated units
         # (foo@.service) match the same globs.
@@ -1208,16 +1199,14 @@ systemd:
             # Install systemd user units
             #
             # Copies EVERY staged unit, then enables only the types systemd can enable.
-            # This used to hardcode *.service twice, so a candy could ship nothing else:
-            # a .socket or .target was staged into the image and then never copied. The
-            # nullglob-free `[ -e ]` guard is required because an unmatched glob stays
+            # The nullglob-free `[ -e ]` guard is required because an unmatched glob stays
             # literal in sh, and `systemctl enable '/systemd/*.socket'` would fail the
             # build for a candy that ships only services.
             # The mount TARGET is /charly-systemd-units, NOT /systemd: BuildKit
-            # 0.34.1 does not materialize a top-level /system* mount target at all
-            # (measured matrix: /systemd, /systemd2 and /system fail; /xs-systemd,
-            # /etc/systemd and /usr/lib/systemd pass), so the old /systemd target
-            # silently mounted nothing. Same convention as systemd-container below.
+            # does not materialize a top-level /system* mount target at all
+            # (/systemd, /systemd2 and /system fail; /xs-systemd,
+            # /etc/systemd and /usr/lib/systemd pass), and such a target
+            # silently mounts nothing. Same convention as systemd-container below.
             RUN --mount=type=bind,from=systemd-services,source=/systemd,target=/charly-systemd-units \
                 cp /charly-systemd-units/* /usr/lib/systemd/user/ && \
                 for unit in /charly-systemd-units/*.service /charly-systemd-units/*.socket /charly-systemd-units/*.target /charly-systemd-units/*.timer /charly-systemd-units/*.path; do \
@@ -1296,7 +1285,7 @@ systemd-container:
         # boot, no user manager, and no bootc. This variant installs SYSTEM units,
         # drives the system manager, and declares the runtime facts a container
         # engine must be told: root, systemd mode, and SIGRTMIN+3 as the stop
-        # signal. Measured (charly#1027): with those, PID 1 is real systemd, the
+        # signal. With those, PID 1 is real systemd, the
         # hierarchy is real, and a probe unit reaches active (running).
         #
         # SELECTION. `requires_capability: [init_system:systemd-container]` is the
@@ -1316,8 +1305,8 @@ systemd-container:
             - '*.slice'
         requires_capability:
             - 'init_system:systemd-container'
-        # systemd refuses to run in system mode as a non-root PID 1 (measured:
-        # exit 255 / start-limit-hit). Both the build's final USER and a deploy
+        # systemd refuses to run in system mode as a non-root PID 1
+        # (exit 255 / start-limit-hit). Both the build's final USER and a deploy
         # overlay read this, so neither restores a non-root USER over the image.
         requires_root: true
         # The engine must be told systemd mode is ON (podman --systemd=always):
@@ -1325,9 +1314,9 @@ systemd-container:
         systemd_mode: true
         # SIGRTMIN+3 is systemd's `systemctl halt` — the clean shutdown.
         stop_signal: SIGRTMIN+3
-        # Inherit systemd:'s service_template (and any future field) instead of
+        # Inherit systemd:'s service_template (and every other field this entry leaves out) instead of
         # copy-pasting the unit stanza — the loader re-parses each entry in
-        # isolation, so a document-level YAML alias cannot work (R2 extraction).
+        # isolation, so a document-level YAML alias cannot work.
         extends: systemd
         model: file_copy
         fragment_dir: systemd-container
@@ -1337,8 +1326,8 @@ systemd-container:
             # Install SYSTEM units. Unlike the machine init's USER-unit copy, these
             # land in /etc/systemd/system and are enabled into the system manager —
             # a container has no user manager to hand them to.
-            # NOT /systemd-container as the mount target: BuildKit 0.34.1 does not
-            # materialize a top-level /system* mount target (measured: /systemd,
+            # NOT /systemd-container as the mount target: BuildKit does not
+            # materialize a top-level /system* mount target (/systemd,
             # /systemd2, /system fail; /xs-systemd, /etc/systemd pass). The target is
             # neutral and nested under no reserved prefix.
             RUN --mount=type=bind,from=systemd-container-services,source=/systemd-container,target=/charly-systemd-container-units \
@@ -1352,17 +1341,15 @@ systemd-container:
             RUN{{range $i, $unit := .Units}}{{if $i}} && \
                {{else}} {{end}}systemctl enable {{$unit}}{{end}}
         post_assembly_template: |
-            # Container-environment units, masked at BUILD time per
-            # the lease images of the umbrella's image contract:
+            # Container-environment units, masked at BUILD time as
+            # the umbrella's IMAGE.md asks of a lease image:
             #   * serial-getty@hvc0 — under krun the boot hangs on dev-hvc0.device;
-            #     INERT under runc. The krun arm is NOT claimed here (no handler
-            #     exists yet, charly#1027), so this is carried as the contract's
-            #     mask and is unproven for krun.
+            #     INERT under runc.
             #   * systemd-udevd — udev in a lease acts on HOST devices.
             #   * sys-kernel-* — the kernel pseudo-filesystem mounts cannot mount in
             #     an unprivileged/rootless outer container.
             # /etc/machine-id is emptied so every lease does not share one identity,
-            # and pid_max is raised for the nested workloads §2 describes.
+            # and pid_max is raised for nested workloads.
             RUN mkdir -p /etc/systemd/system /etc/sysctl.d && \
                 systemctl mask serial-getty@hvc0.service systemd-udevd.service systemd-udevd-control.socket systemd-udevd-kernel.socket sys-kernel-config.mount sys-kernel-debug.mount sys-kernel-tracing.mount && \
                 : > /etc/machine-id && \
@@ -1384,6 +1371,6 @@ systemd-container:
         # authored source. The merge is per FIELD of the resolved init, so a child
         # that declares ANY part of service_schema wins the WHOLE field and the
         # inherited service_template is silently lost (every custom service entry
-        # then fails to render). The inherited unit path already resolves a
+        # then fails to render). The inherited unit path resolves a
         # system-scope service to /etc/systemd/system; a container has no user
         # manager, so user scope is not supported by this init.

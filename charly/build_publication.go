@@ -8,17 +8,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// build_publication.go — the publication step of core's Build stage driver (design-cue, charly#1362;
-// DESIGN D-STORE-3, D-STORE-7). A kind's Build handler puts the artifact's content blobs through
-// the host `put content` row and returns #BuildOutput{artifact: {form, digest}}. Before that
-// receipt is usable by any consumer, the stage driver records the reachable OCI image entry over
-// the host's image store with StoreKit's PublishIndex (the same index lock protocol the cleaner
-// uses): the entry's digest equals the returned artifact digest and every referenced blob must
-// already be in the store. A failed or cancelled publication returns an error and no artifact — the
-// previous ref stays unchanged (D-LAW-5: no bare digest ever reaches a consumer as a receipt).
-
-// publishBuiltArtifact records the reachable image entry for a Build reply on ref; the entry's
-// digest equals the artifact digest, and a mismatch is an error.
+// publishBuiltArtifact records a built image under ref in the image store of the host (D-STORE-3).
+// The digest of the entry equals the one of the artifact, and every blob it names is in the store. Otherwise it
+// returns an error and leaves ref unchanged. Only its tests call it.
 func publishBuiltArtifact(ctx context.Context, out spec.BuildOutput, ref string) error {
 	digest := string(out.Artifact.Digest)
 	if digest == "" {

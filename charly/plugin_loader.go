@@ -26,8 +26,8 @@ var packagedInstallExe = func() string {
 // packagedInstallDirs are the FHS bin dirs that own bakedPluginDir. The packaged install (the
 // charly candy's distro package) places the binary at /usr/bin/charly and bakes plugins to
 // /usr/lib/charly/plugins; a binary anywhere else is a dev/worktree build, and the FHS plugin
-// dir belongs to a DIFFERENT charly install whose plugins were built against a different API
-// version (issue #328).
+// dir belongs to a DIFFERENT charly install, whose plugins are built against the version of that
+// charly.
 var packagedInstallDirs = []string{"/usr/bin", "/usr/local/bin"}
 
 // packagedInstall reports whether the running charly binary is itself installed in the FHS
@@ -44,15 +44,13 @@ func packagedInstall() bool {
 	return false
 }
 
-// devPluginDirWarned gates the one-time warning in warnSkippedFHSPlugins so a dev binary does
-// not spam the warning on every invocation.
+// devPluginDirWarned makes warnSkippedFHSPlugins warn once per process.
 var devPluginDirWarned sync.Once
 
-// warnSkippedFHSPlugins emits a one-time loud warning when the running binary is a dev/worktree
+// warnSkippedFHSPlugins warns when the running binary is a dev/worktree
 // build (not installed at the FHS location) but the installed package's plugin dir exists with
-// baked plugins. The dev binary deliberately does NOT load them — they were built against a
-// different charly version (issue #328) — and the warning makes that skip visible instead of
-// silent.
+// baked plugins. The dev binary deliberately does NOT load them — they are built against the
+// version of the installed charly — and the warning names the directory it leaves out.
 func warnSkippedFHSPlugins() {
 	devPluginDirWarned.Do(func() {
 		entries, err := os.ReadDir(bakedPluginDir)

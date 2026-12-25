@@ -1,9 +1,8 @@
-// Package hostsvc is the host side of the one method-table service: the rows core serves to a
-// plugin on CHARLY_HOST_SOCKET (D-PROTO-1, D-PROTO-13, DESIGN §4.6).
+// Package hostsvc is the host side of the one method-table service: the host rows, which a
+// plugin reaches on CHARLY_HOST_SOCKET (D-PROTO-1, D-PROTO-13, DESIGN §4.6). Only the tests of this package start it.
 //
-// It is deliberately free of charly's package main so it compiles and is tested on its own while
-// the core's registration layer is ported: a Server answers the host rows from the pieces the
-// contract already defines — the `exec` row over a live spec.DeployExecutor, `get`/`put`/`commit`
+// It is deliberately free of charly's package main so it compiles and is tested on its own:
+// a Server answers the host rows from the pieces the contract defines — the `exec` row over a live spec.DeployExecutor, `get`/`put`/`commit`
 // over spec/statestore, `project`/`report`/`audit` through the callbacks the host wires.
 package hostsvc
 
@@ -22,15 +21,15 @@ import (
 	"github.com/opencharly/spec/statestore"
 )
 
-// Venues maps the identity a plugin's Executor carries (D-PROTO-12: host-issued, never a wire
-// choice) to the live venue executor of that dispatch. The old model threaded the executor per
-// dispatch; the exec row carries only the identity, so the host keeps this registry for the span
-// of a dispatch.
+// venueBinding is the executor of one identity.
 type venueBinding struct {
 	ex    spec.DeployExecutor
 	owner string // the capability key whose core call bound this venue
 }
 
+// Venues maps the identity a plugin's Executor carries (D-PROTO-12: host-issued, never a wire
+// choice) to the live venue executor of that dispatch. The exec row carries only the identity, so
+// this registry holds the executor for the span of a dispatch.
 type Venues struct {
 	mu     sync.RWMutex
 	byName map[string]venueBinding
@@ -73,7 +72,7 @@ type Server struct {
 
 	// Venues is the identity → live venue executor registry the `exec` row resolves against.
 	Venues *Venues
-	// Store serve `get`, `put` and `commit`; ScopeFor derives the caller's state scope from the
+	// Store serves `get`, `put` and `commit`; ScopeFor derives the caller's state scope from the
 	// request's call header. A nil scope denies (D-PROTO-12).
 	Store *statestore.Store
 	// ExecAllowed authorizes a caller to run an `exec` on identity through the venue owner
@@ -225,7 +224,8 @@ func (s *Server) Exec(stream pb.Charly_ExecServer) error {
 	return stream.Send(ef)
 }
 
-// runAsUserCapture captures stdout/stderr/exit of a script run as a named user (root included).
+// runAsUserCapture captures stdout/stderr/exit of a script run as root, or as the venue's own user
+// for any other name.
 // spec.DeployExecutor exposes a root run only as RunSystem (no capture), so the script's three
 // channels are written to temp files on the venue and read back with GetFile(asRoot).
 func runAsUserCapture(ctx context.Context, ex spec.DeployExecutor, script, runAs string) (stdout, stderr string, exit int, err error) {

@@ -6,7 +6,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// Tests for install_plan.go — the InstallPlan IR.
+// Tests for the InstallPlan IR of `spec`.
 //
 // These exercise the scope/venue/gate/reverse derivations on each step
 // kind, plus the StepsByVenue batching logic and GateEnabled matrix.
@@ -95,7 +95,7 @@ func TestSystemPackagesStepReverse(t *testing.T) {
 func TestBuilderStepScopeByBuilder(t *testing.T) {
 	// Scope is read from the step's data: a builder whose plugin declared an OS package output
 	// (aur's pac packages, BuilderStep.Package) installs at system scope; every other builder
-	// installs at user scope (opencharly/sdk#608 — never a word check).
+	// installs at user scope (never a word check).
 	pac := &spec.BuilderPackage{Format: "pac", Dir: "/tmp/aur-pkgs/c", Glob: "*.pkg.tar.zst"}
 	tests := []struct {
 		builder string
@@ -120,11 +120,9 @@ func TestBuilderStepScopeByBuilder(t *testing.T) {
 	}
 }
 
-// TestBuilderStepReverse proves BuilderStep.Reverse() is a PURE getter of PreResolvedReverse
-// (the externalization invariant): the per-builder reverse-op DERIVATION moved out-of-process to
-// kit.BuilderReverse (the build pre-pass invokes it via ops.OpReverse and stashes the result here), so
-// Reverse() must NOT recompute — it echoes the stashed ops with no registry/RPC. The derivation
-// itself is covered by plugin/kit/builder_test.go.
+// TestBuilderStepReverse proves BuilderStep.Reverse() is a PURE getter of PreResolvedReverse: the per-builder reverse-op DERIVATION is
+// kit.BuilderReverse of sdk (the build pre-pass invokes it via ops.OpReverse and stashes the result here), so
+// Reverse() must NOT recompute — it echoes the stashed ops with no registry/RPC.
 func TestBuilderStepReverse(t *testing.T) {
 	want := []spec.ReverseOp{{Kind: spec.ReverseOpPixiEnvRemove, Targets: []string{"default"}, Scope: spec.ScopeUser, Extra: map[string]string{"layer": "pre-commit"}}}
 	s := &spec.BuilderStep{
@@ -139,7 +137,7 @@ func TestBuilderStepReverse(t *testing.T) {
 	}
 
 	// A step with NO pre-resolved reverse (a custom candy builder, or a direct compile with no
-	// pre-pass) returns nil — Reverse() never derives from RawStageContext anymore.
+	// pre-pass) returns nil — Reverse() never derives from RawStageContext.
 	bare := &spec.BuilderStep{Builder: "aur", RawStageContext: map[string]any{"packages": []string{"x"}}}
 	if got := bare.Reverse(); got != nil {
 		t.Fatalf("Reverse() with no PreResolvedReverse = %+v, want nil (no in-proc derivation)", got)
@@ -320,7 +318,3 @@ func TestGateEnabledMatrix(t *testing.T) {
 		})
 	}
 }
-
-// TestExtractStringSliceHandlesBothShapes relocated to candy/plugin-fleet (#55 decoupling,
-// Batch A; consolidated with aur_replaces_test.go's TestExtractStringSlice_AurReplacesShape,
-// R3) — it asserted deploykit.ExtractStringSlice directly, zero charly dep.

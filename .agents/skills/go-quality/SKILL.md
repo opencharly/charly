@@ -6,11 +6,11 @@ description: |-
 
 # go-quality — checking & fixing charly Go source for project-rulebook compliance (`AGENTS.md`)
 
-The `charly/` CLI is one large `package main` (~570 files, ~169K LOC). This skill is the
+The `charly/` module has two packages, `main` and `internal/hostsvc`. This skill is the
 operational HOW for auditing it against the checkable subset of the project rulebook and driving the
-fixes. It owns the *tooling + method*; the rule definitions live in `/charly-internals:engineering-rules`
-(C4–C7) and `/charly-internals:root-cause-analyzer` (C1), the source map in `/charly-internals:go`, and landing in `/charly-internals:cutover-policy`
-+ `/charly-internals:git-workflow`.
+fixes. It owns the *tooling + method*. The rules are defined in `/charly-internals:engineering-rules`
+(C4–C7) and `/charly-internals:root-cause-analyzer` (C1). Work on the Go source is in `/charly-internals:go`, and
+landing is in `/charly-internals:cutover-policy` and `/charly-internals:git-workflow`.
 
 ## When to load
 
@@ -35,8 +35,8 @@ when a `*.go` change is about to be committed.
 4. **A mechanical repoint is proven by the compiler, never by the tool.** `gofmt -r` is not safe
    for composite-literal keys or shadowed locals; `go build`/`go vet` on the FULL final diff is
    the acceptance bar. The collision catalog is in `references/audit-and-fixes.md`.
-5. **C11 is a disposable bed, not a linter.** `go test` + `golangci-lint run` + bootstrap are
-   smoke; the gate is `charly check run <bed>`. The pre-commit hook only keeps the lint smoke
+5. **A linter does not prove a runtime change.** `go test` + `golangci-lint run` + bootstrap are
+   smoke: a change of what the binary does also owes a disposable bed, `charly check run <bed>` (C11). The pre-commit hook only keeps the lint smoke
    green at commit time. See `references/mutation-and-gates.md`.
 6. **Triage before you fix.** Every candidate finding is adversarially verified before a fix,
    and fixes land as large thematic cutovers, not per-finding. See `references/triage-and-cutovers.md`.
@@ -55,7 +55,7 @@ when a `*.go` change is about to be committed.
    commit — never blanket `--fix`, never per-finding churn (`references/triage-and-cutovers.md`,
    `references/audit-and-fixes.md`).
 4. **Run the pre-PR formatter and docstring gate** and re-run the audit (`references/audit-and-fixes.md`).
-5. **Pass the C11 bed gate on the committed tree** (`references/mutation-and-gates.md`).
+5. **For a runtime change, pass the C11 bed gate on the committed tree** (`references/mutation-and-gates.md`).
 
 ## When it goes wrong
 
@@ -84,6 +84,6 @@ when a `*.go` change is about to be committed.
 - `references/cold-read.md` — the reader tasks that prove this skill usable.
 - Cross-references: `/charly-internals:engineering-rules` (C4–C7, the WHAT),
   `/charly-internals:root-cause-analyzer` (C1), `/charly-internals:spike` (C2/RDD),
-  `/charly-internals:go` (the Go source map), `/charly-internals:guidance` (skill authoring),
+  `/charly-internals:go` (building and testing), `/charly-internals:guidance` (skill authoring),
   `/charly-internals:cutover-policy` + `/charly-internals:git-workflow` (landing),
   `/charly-check:check` (the C11 bed gate).

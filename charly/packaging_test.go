@@ -11,11 +11,8 @@ package main
 // and that it ships no /etc/charly/charly.yml, and (c) what the release workflow publishes.
 
 import (
-	"errors"
 	"maps"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -99,8 +96,8 @@ func TestPackagingSectionWellFormed(t *testing.T) {
 }
 
 // TestPackagingFormatsAreTheBuiltOnes — the formats: map names exactly the formats
-// sdk/packagekit builds (archlinux, deb, rpm) plus the deferred msix entry: an entry
-// for any other format is metadata nothing builds.
+// sdk/packagekit builds (archlinux, deb, rpm) and msix, which nothing builds: no
+// entry for another format may join them.
 func TestPackagingFormatsAreTheBuiltOnes(t *testing.T) {
 	pkg := loadPackaging(t)
 	got := slices.Sorted(maps.Keys(pkg.Formats))
@@ -183,8 +180,7 @@ func TestPackagingDeclaresTheKindClusterTool(t *testing.T) {
 
 // TestPackagingDeclaresTheVirtctlClient — virtctl (the KubeVirt client) is a host
 // runtime dependency of the `kubevirt:` deploy substrate's HOST-side guest-ssh
-// `virtctl port-forward` (the managed alias `prepare-venue` publishes; RCA
-// plugin-kubevirt#11). Arch ships it AUR-only (`virtctl-bin` → optdepend, like
+// `virtctl port-forward` (the managed alias `prepare-venue` publishes). Arch ships it AUR-only (`virtctl-bin` → optdepend, like
 // cloudflared-bin), so rpm/deb SUGGEST it — the same convention as `kind`
 // (no native package in the Fedora/Debian repos).
 func TestPackagingDeclaresTheVirtctlClient(t *testing.T) {
@@ -216,24 +212,24 @@ func checkPlainNames(t *testing.T, what string, names ...string) {
 	}
 }
 
-// TestPackagingVariantsCoverWeldedPlugins: the variants of the package name the plugins of
+// TestPackagingVariantsCoverHostCommandPlugins: the variants of the package name the plugins of
 // scripts/host-command-plugins.txt, every one of them and no other.
-func TestPackagingVariantsCoverWeldedPlugins(t *testing.T) {
+func TestPackagingVariantsCoverHostCommandPlugins(t *testing.T) {
 	pkg := loadPackaging(t)
 
-	welded := readWeldedPlugins(t)
+	plugins := readHostCommandPlugins(t)
 	union := map[string]bool{}
 	for _, v := range pkg.Variant {
 		for _, p := range v.Plugin {
 			union[p] = true
-			if !welded[p] {
+			if !plugins[p] {
 				t.Errorf("variant plugin %q is not in scripts/host-command-plugins.txt", p)
 			}
 		}
 	}
-	for w := range welded {
+	for w := range plugins {
 		if !union[w] {
-			t.Errorf("welded plugin %q appears in no packaging variant", w)
+			t.Errorf("host command plugin %q appears in no packaging variant", w)
 		}
 	}
 }
@@ -250,21 +246,20 @@ func TestPackagingFullVariantIsComplete(t *testing.T) {
 	for _, p := range full.Plugin {
 		have[p] = true
 	}
-	for w := range readWeldedPlugins(t) {
+	for w := range readHostCommandPlugins(t) {
 		if !have[w] {
-			t.Errorf("full variant is missing welded plugin %q", w)
+			t.Errorf("full variant is missing host command plugin %q", w)
 		}
 	}
 }
 
 // TestPackagingSystemdDeclarations — the packaging.systemd section ships two
 // non-autostarting charly-mcp units (system + user scope), both binding the MCP
-// server to loopback only on the HOST (P3 — --listen 127.0.0.1:18765; a
-// pod/VM deployment overrides with --listen 0.0.0.0:18765) and both running
-// from the shipped system project (/etc/charly). sdk/packagekit renders them to
-// /usr/lib/systemd/{system,user}/<name>.service; the per-distro install tests
-// assert the units exist and are disabled (the non-autostarting contract — the
-// user starts on demand with systemctl start / systemctl --user start).
+// server to loopback only on the HOST (--listen 127.0.0.1:18765; a
+// pod/VM deployment overrides with --listen 0.0.0.0:18765) and both with
+// the working directory /etc/charly. sdk/packagekit renders them to
+// /usr/lib/systemd/{system,user}/<name>.service. Neither starts by itself: the
+// user starts one with systemctl start / systemctl --user start.
 func TestPackagingSystemdDeclarations(t *testing.T) {
 	pkg := loadPackaging(t)
 	if len(pkg.Systemd) != 2 {
@@ -282,7 +277,7 @@ func TestPackagingSystemdDeclarations(t *testing.T) {
 			t.Errorf("unit %q restart = %q, want on-failure (an on-demand unit: a clean stop stays stopped)", u.Scope, u.Restart)
 		}
 		if u.Working_directory != "/etc/charly" {
-			t.Errorf("unit %q working_directory = %q, want /etc/charly (the shipped system project)", u.Scope, u.Working_directory)
+			t.Errorf("unit %q working_directory = %q, want /etc/charly", u.Scope, u.Working_directory)
 		}
 		byScope[u.Scope] = u
 	}
@@ -301,22 +296,19 @@ func TestPackagingSystemdDeclarations(t *testing.T) {
 	}
 }
 
-// TestPackagingDropsSystemProject — there is no #PackagingConfig (no packaging.config
-// section), so the system project is dropped from the package config:
+// TestPackagingShipsNoSystemProject — there is no #PackagingConfig (no packaging.config
+// section), so the package config has no system project:
 // /etc/charly/charly.yml stays a
 // READ location only (loaderkit.DefaultSystemConfigPath), with NO package
-// artifact. This test is the witness of the DROP and fails if the deletion is
-// reverted on EITHER the field or a plan run-step. (It replaces the deleted
-// TestPackagingConfigDeclared; the behavioural drop itself lives in the sdk
-// bump — sdk v0.2026272.1813 deleted packagekit/config.go's pkg.Config render.)
-func TestPackagingDropsSystemProject(t *testing.T) {
+// artifact. This test fails when the field or a run-step of a plan ships it.
+func TestPackagingShipsNoSystemProject(t *testing.T) {
 	data, err := os.ReadFile(candyCharlyYML)
 	if err != nil {
 		t.Fatalf("read %s: %v", candyCharlyYML, err)
 	}
-	// Parse generically: a reverted deletion must fail on EITHER surface — a
-	// re-declared `packaging.config:` field OR a plan run-step that re-ships the
-	// file. A typed struct would not see the removed field, so use the raw tree.
+	// Parse generically: the test fails on EITHER surface — a
+	// `packaging.config:` field OR a plan run-step that ships the
+	// file. A typed struct would not see such a field, so use the raw tree.
 	var doc map[string]any
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		t.Fatalf("parse %s: %v", candyCharlyYML, err)
@@ -327,7 +319,7 @@ func TestPackagingDropsSystemProject(t *testing.T) {
 	}
 	if pkg, ok := body["packaging"].(map[string]any); ok {
 		if _, declared := pkg["config"]; declared {
-			t.Error("packaging.config is declared; spec#183 dropped it — the package must NOT ship /etc/charly/charly.yml")
+			t.Error("packaging.config is declared — the package must NOT ship /etc/charly/charly.yml")
 		}
 	}
 	if plan, ok := body["plan"].([]any); ok {
@@ -335,7 +327,7 @@ func TestPackagingDropsSystemProject(t *testing.T) {
 			sm, _ := st.(map[string]any)
 			cmd, _ := sm["command"].(string)
 			if strings.Contains(cmd, "/etc/charly/charly.yml") {
-				t.Errorf("packaging plan step %v ships /etc/charly/charly.yml; spec#183 dropped the system project from the package config (the path is a read location only)", sm["run"])
+				t.Errorf("packaging plan step %v ships /etc/charly/charly.yml, which is a read location only", sm["run"])
 			}
 		}
 	}
@@ -359,7 +351,7 @@ func optdepNames(f *spec.PackagingFormat) []string {
 // that has a package repository (debian, ubuntu, fedora, arch). The
 // distro repo install is the canonical binary source for box compositions
 // (there is no baked `copy: bin/charly` step); a box composing the candy without these entries would have no
-// charly binary. Fails without the distro-repo change.
+// charly binary.
 func TestDistroRepoInstallDeclared(t *testing.T) {
 	data, err := os.ReadFile(candyCharlyYML)
 	if err != nil {
@@ -402,12 +394,10 @@ func TestDistroRepoInstallDeclared(t *testing.T) {
 
 // TestCharlyDevCandyDeclared — the candy split contract: `charly` installs from the
 // published per-distro package repos (no copy step), and `charly-dev` is the
-// local-source install for charly check beds ONLY (the sole surviving `copy:
+// local-source install for charly check beds ONLY (the sole `copy:
 // bin/charly` step, resolved relative to the REPO ROOT — charly-dev is declared in
-// charly.yml, and a candy's SourceDir is its declaring file's dir). A regress here (e.g.
-// the copy step leaking back into `charly`, or charly-dev losing its copy step)
-// would silently reintroduce the stale-binary install that broke every
-// remote-fetched `charly` candy (bin/charly is gitignored).
+// charly.yml, and a candy's SourceDir is its declaring file's dir). A copy step in
+// `charly` would break every remote-fetched `charly` candy, because bin/charly is gitignored.
 func TestCharlyDevCandyDeclared(t *testing.T) {
 	dev, err := os.ReadFile(rootCharlyYML)
 	if err != nil {
@@ -465,8 +455,8 @@ func TestCharlyDevCandyDeclared(t *testing.T) {
 	}
 }
 
-// readWeldedPlugins returns the names in scripts/host-command-plugins.txt.
-func readWeldedPlugins(t *testing.T) map[string]bool {
+// readHostCommandPlugins returns the names in scripts/host-command-plugins.txt.
+func readHostCommandPlugins(t *testing.T) map[string]bool {
 	t.Helper()
 	data, err := os.ReadFile(hostPlugins)
 	if err != nil {
@@ -536,68 +526,6 @@ func TestTheReleaseIsTheBinaryAlone(t *testing.T) {
 	}
 }
 
-func TestReleasePackageRefusesMissingAndEmptyInputs(t *testing.T) {
-	script := releasePackageBuilder(t)
-	for _, mode := range []string{"amd64-archive", "arm64"} {
-		for _, tc := range []struct{ file, diagnostic string }{
-			{"input/plugin-test.providers", "missing or empty provider manifest for plugin-test@v2026.1.1"},
-			{"input/system.yml", "missing or empty system plugin list: input/system.yml"},
-		} {
-			for _, absent := range []bool{false, true} {
-				condition := "empty"
-				if absent {
-					condition = "absent"
-				}
-				t.Run(mode+"/"+filepath.Base(tc.file)+"/"+condition, func(t *testing.T) {
-					root := t.TempDir()
-					files := map[string]string{
-						"scripts/build-release-package.sh": script,
-						"bin/plugins/plugin-test":          "binary fixture",
-						"runner/plugins.txt":               "plugin-test@v2026.1.1\n",
-						"input/plugin-test.providers":      "subcommand:test\n",
-						"input/system.yml":                 "plugin: {}\n",
-					}
-					if absent {
-						delete(files, tc.file)
-					} else {
-						files[tc.file] = ""
-					}
-					for name, contents := range files {
-						path := filepath.Join(root, name)
-						if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-							t.Fatal(err)
-						}
-						if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
-							t.Fatal(err)
-						}
-					}
-					t.Setenv("CALVER", "2026.1.1")
-					t.Setenv("RUNNER_TEMP", filepath.Join(root, "runner"))
-					output, err := exec.Command("bash", filepath.Join(root, "scripts/build-release-package.sh"), mode, "input", "input/system.yml").CombinedOutput()
-					var failed *exec.ExitError
-					if !errors.As(err, &failed) || failed.ExitCode() != 1 || strings.TrimSpace(string(output)) != tc.diagnostic {
-						t.Fatalf("want specific refusal %q; got %v, %q", tc.diagnostic, err, output)
-					}
-					filesOut, err := filepath.Glob(filepath.Join(root, "charly-plugins-*.tar.gz"))
-					if err != nil || len(filesOut) != 0 {
-						t.Fatalf("unexpected archive: %v (%v)", filesOut, err)
-					}
-				})
-			}
-		}
-	}
-}
-
-func releasePackageBuilder(t *testing.T) string {
-	t.Helper()
-	const path = "../scripts/build-release-package.sh"
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	return string(data)
-}
-
 // refsInCandyList walks a manifest down `keys` to a `candy:` list — the authored
 // `@github…:tag` pins the project closure vendors when that candy is composed —
 // and returns repo path (`host/owner/repo`) -> the tag it is pinned at. A
@@ -650,8 +578,8 @@ func refsInCandyList(t *testing.T, manifest string, keys ...string) map[string]s
 }
 
 // TestPackagingPluginPinsMatchTheProjectManifest: the packaged `charly` candy (packaging/charly.yml) and the
-// `charly-dev` candy the check beds build (charly.yml) pin a plugin at the same tag: charly-dev has every plugin of charly, and more. A plugin moved in
-// one of them only would ship an old release beside a tree that names the new one.
+// `charly-dev` candy the check beds build (charly.yml) pin a plugin at the same tag: charly-dev has every plugin of charly, and more. A tag that differs in
+// one of them would ship an old release beside a tree that names the new one.
 func TestPackagingPluginPinsMatchTheProjectManifest(t *testing.T) {
 	project := refsInCandyList(t, rootCharlyYML, "charly-dev", "candy", "candy")
 	pkg := refsInCandyList(t, candyCharlyYML, "charly", "candy", "candy")

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/opencharly/spec/calver"
+	"github.com/opencharly/spec/spec"
 )
 
 func TestCharlyVersion(t *testing.T) {
@@ -69,7 +70,7 @@ func TestComputeCalVerAt(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ComputeCalVerAt(tt.time)
+			got := spec.ComputeCalVerAt(tt.time)
 			if got != tt.expected {
 				t.Errorf("ComputeCalVerAt(%v) = %q, want %q", tt.time, got, tt.expected)
 			}
@@ -79,7 +80,7 @@ func TestComputeCalVerAt(t *testing.T) {
 
 func TestComputeCalVer(t *testing.T) {
 	// Just verify it returns something in the right format
-	version := ComputeCalVer()
+	version := spec.ComputeCalVer()
 	if version == "" {
 		t.Error("ComputeCalVer() returned empty string")
 	}
@@ -106,7 +107,7 @@ func TestParseCalVer(t *testing.T) {
 		{"2026.141.1530", true, 2026, 141, 1530},
 		{"2026.001.0000", true, 2026, 1, 0},
 		{"  2026.366.2359  ", true, 2026, 366, 2359}, // trimmed
-		{"4", false, 0, 0, 0},                        // legacy integer schema version
+		{"4", false, 0, 0, 0},                        // one number
 		{"", false, 0, 0, 0},
 		{"2026.141", false, 0, 0, 0},         // too few parts
 		{"2026.141.0015.30", false, 0, 0, 0}, // too many parts
@@ -115,7 +116,7 @@ func TestParseCalVer(t *testing.T) {
 		{"2026.367.0000", false, 0, 0, 0}, // day > 366
 		{"2026.141.2400", false, 0, 0, 0}, // hour > 23
 		{"1969.001.0000", false, 0, 0, 0}, // year < 1970
-		// EXTREMELY STRICT — non-canonical widths/forms are rejected (no back-compat):
+		// EXTREMELY STRICT — non-canonical widths/forms are rejected:
 		{"2026.45.0830", false, 0, 0, 0},  // day not 3-digit
 		{"2026.1.0000", false, 0, 0, 0},   // day not 3-digit
 		{"2026.001.830", false, 0, 0, 0},  // hhmm not 4-digit
@@ -200,7 +201,7 @@ func TestCalVerLess(t *testing.T) {
 	}{
 		{"2026.112.0522", "2026.114.1558", true},  // earlier day
 		{"2026.114.1558", "2026.114.2207", true},  // same day, earlier time
-		{"2026.141.1326", "2026.141.1530", true},  // drop-kdbx < calver-schema (HEAD)
+		{"2026.141.1326", "2026.141.1530", true},  // same day, earlier time
 		{"2026.141.1530", "2026.141.1530", false}, // equal is not less
 		{"2026.141.1530", "2026.141.1326", false}, // reverse
 		{"2025.366.2359", "2026.001.0000", true},  // year boundary

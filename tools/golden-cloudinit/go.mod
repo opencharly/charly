@@ -2,7 +2,7 @@ module github.com/opencharly/charly/tools/golden-cloudinit
 
 go 1.27.5
 
-require github.com/opencharly/sdk v0.2026357.242
+require github.com/opencharly/sdk v0.2026359.820
 
 require (
 	cuelang.org/go v0.18.0 // indirect
@@ -11,7 +11,7 @@ require (
 	github.com/goccy/go-yaml v1.19.3-0.20260407131736-edee2f91616c // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect
-	github.com/opencharly/spec v0.2026357.2100 // indirect
+	github.com/opencharly/spec v0.2026359.639 // indirect
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect

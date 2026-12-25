@@ -7,10 +7,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestSharedCacheMount_StableID / TestOwnedCacheMount_UIDInID / TestCacheMountID_StableAcrossInvocations
-// (buildkit.SharedCacheMount / OwnedCacheMount direct assertions) moved to
-// candy/plugin-build/cache_mount_test.go (#55 decoupling cone, Batch B).
-
 // TestRenderCacheMountsAuto_Mixed locks in the per-entry owned/shared split:
 // one builder (the AUR stage) declares the root pacman cache (shared/locked)
 // alongside user-writable build caches (makepkg SRCDEST, yay clones — owned),

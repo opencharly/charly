@@ -1,0 +1,51 @@
+# A fixture for the reshape of a PIPELINE by `charly migrate`.
+#
+# It has a `kind: pipeline` in the `stages:` grammar: the `kind:` of a stage is a VERB (`kind: agent`), beside
+# `concurrency: {lanes: N}`, with two stages that name no result of each other, which is the shape that a pooled
+# fan-out can be written for:
+#
+#   - the fixture as it is does NOT load (`stages:` / `concurrency: field not allowed`);
+#   - the document that migrate writes loads only with an intent label PLUS the verb key (`- run: assess` +
+#     `agent: …`), the fan-out in the lane arm (`lanes:` / `batch_size:` / `item_var:` / `steps:`) and no `type:`
+#     under `args:`. With the verb alone (`plan: [- agent: …]`) it does NOT load
+#     (`plan[0] has no intent keyword (run/check/agent-run/agent-check/include)`).
+#
+# The `kind: pipeline` WORD comes from a plugin, so the fixture pins its provider: without the
+# pin the loader refuses the entity with `no kind discriminator` BEFORE any plan-intent check
+# can run. The pin is FIXTURE DATA at a fixed tag and says nothing about the tag a consumer should use.
+#
+# Used by the bed check-migrate-local. NOT part of the repo's own manifest: `box validate`
+# walks candy/ and box/, never testdata/.
+migrate-pipeline-plugin:
+  candy:
+    description: |-
+      The pipeline engine, pinned for the migrate fixture: the `kind: pipeline` word is
+      plugin-provided, so the fixture project must carry its pin or the loader refuses the
+      entity before the plan-intent gate that this fixture exists to exercise can run.
+    candy:
+      - '@github.com/opencharly/plugin-pipeline/candy/plugin-pipeline:v2026.324.0037'
+    plan:
+      - check: the pinned pipeline plugin is registered as the pipeline kind's provider
+        command:
+          command: 'true'
+          in_container: false
+
+check-migrate-sample:
+  pipeline:
+    description: |-
+      A `kind: pipeline` entity in the `stages:` grammar (stages
+      whose `kind:` is a lifted verb, plus `concurrency: {lanes: N}`), with two
+      REF-INDEPENDENT stages.
+    concurrency: {lanes: 16}
+    stages:
+      - id: assess
+        kind: agent
+        skill: [omarchy-eval]
+        tools: [ledger]
+        max_turns: 4
+      - id: publish
+        kind: command
+        # The per-lane `$pr` reference is LOAD-BEARING for this fixture: it is what makes the
+        # reshape declare the pipeline's `args:`, where a `type:` is not allowed, and the arm rebinds the reference to the lane item.
+        command: 'test -d .check && echo $pr'
+        expect_exit: 0

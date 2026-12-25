@@ -1,13 +1,11 @@
 package main
 
-// cue_schema.go — the document schema of the contract, compiled once. Only the tests of this package
-// use it.
+// cue_schema_test.go — the document schema of the contract, compiled once for the tests of this package.
 //
 // THE BASE IS COMPOSED BY IMPORT (D-SCH-2).
 // `github.com/opencharly/spec/schema` is ONE CUE package in the `github.com/opencharly/spec` CUE
 // module, so the base is loaded as a CUE MODULE INSTANCE — that package, in that module, under the
-// language version the module declares — instead of every `schema/*.cue` body being concatenated
-// into one package-less compilation unit. Both halves travel with the spec Go module: the package
+// language version the module declares. Both halves travel with the spec Go module: the package
 // source (`schema.FS`) and the module that owns it (`specmodule.FS`, i.e. `cue.mod/module.cue`).
 // The instance is composed over an in-memory OVERLAY, so no checkout, no module-cache entry and
 // no host filesystem path is consulted at runtime.

@@ -14,12 +14,12 @@ import (
 // shouldReexecForHost returns true if charly should forward the current
 // invocation to a remote machine via SSH. False when:
 //   - cli.Host is empty
-//   - the top-level command path starts with one of the LocalOnly
-//     commands (settings, version, ssh) — these manage the LOCAL charly
+//   - the top-level command path starts with settings, version
+//     or ssh — these manage the LOCAL charly
 //     installation and must not be re-execed.
 //
 // `cmdPath` is the space-separated path reported by Kong (e.g.
-// "settings get", "check libvirt status").
+// "version", "settings <args>").
 func shouldReexecForHost(cli *CLI, cmdPath string) bool {
 	if cli.Host == "" {
 		return false

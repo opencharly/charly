@@ -34,5 +34,5 @@ run to a per-user cache (`~/.cache/charly-gate-lint/`) and creates the `TMPDIR`/
 subdirs there before running golangci-lint, so the lint never writes into a capped system
 temp dir. The constraint that motivates it — the per-command write cap, and the
 "parallel golangci-lint is running" message that is really an ENOENT on a missing
-`$TMPDIR` directory — is stated once in `/charly-internals:go` "Environment constraints —
-sandboxed /tmp + Go temp dirs"; see there for the diagnosis and the fix.
+`$TMPDIR` directory — is stated once in `/charly-internals:go`
+(its page `environment`); see there for the diagnosis and the fix.

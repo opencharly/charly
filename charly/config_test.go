@@ -7,7 +7,7 @@ import (
 )
 
 // TestResolveOpts_ShouldIncludeDisabled covers the scoping helper used by
-// ResolveBox / ResolveAllBox / validateBoxDAG. The scope semantics
+// ResolveBox / ResolveAllBox. The scope semantics
 // matter for `charly box build <name> --include-disabled` so widening the
 // working set doesn't surface unrelated disabled-image dep errors.
 func TestResolveOpts_ShouldIncludeDisabled(t *testing.T) {

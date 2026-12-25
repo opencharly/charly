@@ -1,6 +1,6 @@
 # Pruned GUEST PROJECT for the check-pkg-uninstall bed (eval-host-vm).
 #
-# The superproject `check-pkg-uninstall` bed (a top-level `vm: {from: eval-host-vm}`
+# This repository's `check-pkg-uninstall` bed (a top-level `vm: {from: eval-host-vm}`
 # deploy) delivers THIS file into the guest at /home/arch/eval-project and then runs
 # `charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`.
 # The GUEST's charly resolves THIS project via CHARLY_PROJECT_DIR (set in the
@@ -9,7 +9,7 @@
 # disposable guest, never on the user's workstation.
 #
 # WHY the inner bed has a ROOT + a deploy-level MEMBER:
-# RDD (proven live) — the bed runner classifies a top-level `local:` deploy as
+# the bed runner classifies a top-level `local:` deploy as
 # HostRooted (substrateTraits["local"] = {Venue: "shell"} → ExternalInPlaceVenue is
 # FALSE), so its OWN cleanup arm is `charly remove --purge`, which does NOT replay
 # reverse ops. A deploy-level MEMBER is torn down by `deploykit.TearDownMembers`,
@@ -22,11 +22,11 @@
 # ledger record is REFCOUNTED by DeployedBy, so two deploys of the SAME candy name
 # would leave the member's RemoveCandyDeployment with a non-zero refcount and skip
 # its reverse op entirely (the EXECUTE leg would silently not run). The member is
-# the pinned-charly fixture (its reverse op is the one under test); the root is a
+# the charly fixture (its reverse op is the one under test); the root is a
 # benign distinct candy whose own reverse op is never asserted.
 #
-# The RENDER/INSTALL assertions live on the inner bed ROOT's OWN plan because a
-# deploy-level member's plan is NOT surfaced to a deploy-scope check runner. The
+# The RENDER/INSTALL assertions live on the inner bed ROOT's OWN plan, because they
+# judge the whole guest and not the member alone. The
 # root plan reads the GLOBAL guest state (the per-bed ledger file + pacman's DB),
 # which includes the member's records.
 check-pkg-uninstall-root-candy:
@@ -55,7 +55,7 @@ check-pkg-uninstall-fixture:
             Fixture: installs charly from the published charly-arch repo via the
             `distro: arch. package:/repo:` path, so the deploy's teardown renders the pac
             `uninstall_template` and executes it. It also declares `curl`, which the guest
-            base ALREADY provides, so the same teardown proves the declared-minus-installed
+            base provides, so the same teardown proves the declared-minus-installed
             subtraction: `curl` must never appear in a recorded removal op,
             while the genuinely-installed `charly` must.
         distro:
@@ -68,7 +68,7 @@ check-pkg-uninstall-fixture:
                       server: "https://opencharly.github.io/charly-arch/amd64/"
                       key: "https://opencharly.github.io/charly-arch/charly.gpg"
         plan:
-            - check: the pinned charly package is present on the Arch deploy venue
+            - check: the charly package is present on the Arch deploy venue
               id: pkg-uninstall-fixture-installed
               exit_status: 0
               context:
@@ -98,16 +98,15 @@ check-pkg-uninstall-inner:
         disposable: true
         lifecycle: dev
         description: >-
-            Not runnable today, because no charly has `check`. Inner local bed, for a run INSIDE the disposable eval-host-vm guest by the guest's own
+            The binary of this tree cannot run this bed, because it has no `check`. Inner local bed, for a run INSIDE the disposable eval-host-vm guest by the guest's own
             charly (`charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`).
             The root composes a benign fixture; its deploy-level member
-            (check-pkg-uninstall-member) composes the EXACT-VERSION-PINNED charly fixture, so
+            (check-pkg-uninstall-member) composes the charly fixture, so
             `cleanup-members` replays the member's recorded package-remove reverse op via
             `charly deploy del` ON THE GUEST — executing the rendered uninstall template inside
             the disposable guest. The two checks below are the RENDER proof (the persisted member
-            `uninstall_cmd` is the BARE pacman command, NOT the version-pinned spec — this FAILS
-            on the pre-#667 template) and the INSTALL proof (`pacman -Q charly` reports the exact
-            pinned version).
+            `uninstall_cmd` is the pacman command that removes charly) and the INSTALL proof (`pacman -Q charly` reports the
+            installed version).
         install_opts:
             allow_repo_changes: true
         add_candy:
@@ -116,7 +115,7 @@ check-pkg-uninstall-inner:
             # builds it in-guest from the proxy-resolved sdk (mirrors check-local's add_candy).
             - '@github.com/opencharly/plugin-deploy-local/candy/plugin-deploy-local:v2026.347.1106'
         plan:
-            - check: the recorded uninstall_cmd is the bare package name — the production render path
+            - check: the recorded uninstall_cmd removes the package by its bare name — the production render path
               id: pkg-uninstall-render
               description: >-
                 recordDeploy rendered the pac uninstall_template via
@@ -137,7 +136,7 @@ check-pkg-uninstall-inner:
                     set -euo pipefail
                     # NOTE: no dollar-brace form anywhere in this file — the check-var
                     # expander treats it as a check variable and SKIPs the step when
-                    # unresolved (the exact cause of a prior SKIP).
+                    # unresolved.
                     LED="$CHARLY_DEPLOY_CONFIG"
                     if [ -z "$LED" ] || [ ! -f "$LED" ]; then
                       LED=$(ls -t /tmp/charly-bed-cfg-*/charly.yml 2>/dev/null | head -1 || true)
@@ -154,17 +153,17 @@ check-pkg-uninstall-inner:
                     # subtraction would be a no-op and the next assertion would pass for the
                     # wrong reason. Assert the pre-condition explicitly.
                     pacman -Q curl >/dev/null 2>&1 || { echo "curl is not present on the venue — the declared-minus-installed witness is vacuous" >&2; exit 1; }
-                    # The one assertion this leg exists for: a package the venue ALREADY had
+                    # The one assertion this leg exists for: a package the venue itself provides
                     # must never appear in a recorded removal op.
                     if grep -q 'uninstall_cmd:.*curl' "$LED"; then
-                      echo "curl was already present on the venue but still appears in a removal op — the teardown delta was NOT applied" >&2
+                      echo "the venue itself provides curl, but it appears in a removal op — the teardown delta was NOT applied" >&2
                       exit 1
                     fi
                     # Persist the rendered command durably IN THE GUEST (the per-bed ledger is
                     # removed at bed teardown) so the outer bed's evidence-harvest step can
-                    # retain it after this nested run returns.
-                    printf '%s\n' "$cmd" > /home/arch/pr667-render-cmd.txt
-                    grep -h 'uninstall_cmd:' "$LED" >> /home/arch/pr667-render-cmd.txt 2>/dev/null || true
+                    # keep it after this nested run returns.
+                    printf '%s\n' "$cmd" > /home/arch/pkg-uninstall-render-cmd.txt
+                    grep -h 'uninstall_cmd:' "$LED" >> /home/arch/pkg-uninstall-render-cmd.txt 2>/dev/null || true
                     echo "PKG-UNINSTALL-RENDER-OK"
                 in_container: false
             - check: the charly package is installed from the published repository
