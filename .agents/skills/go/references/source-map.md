@@ -47,6 +47,7 @@ plugin is documented in its own repository.
 | File | Purpose |
 |---|---|
 | `readiness_config.go` | The bounds `spec/exec` takes for its waits, read once |
+| `internal/repository/` | The files of a repository at a tag or a rev, fetched into the content store once (D-STORE-3, D-REF-11) |
 | `internal/pluginsgen/` | The generator of the built-in plugins' files, run by `scripts/bootstrap-charly.sh` |
 | `internal/builtinwords/` | Compares the plugins the binary carries with those D-PLUG-11 names. `release-binary.yml` publishes a binary only when it finds no difference |
 
