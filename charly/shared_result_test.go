@@ -113,15 +113,18 @@ func TestSharedWorkHasTheTimeOfTheCallThatBeganIt(t *testing.T) {
 		}
 		first, end := context.WithTimeout(t.Context(), time.Minute)
 		defer end()
+		firstEnd := make(chan error, 1)
 		go func() {
-			if _, err := w.get(first, "k", produce); !errors.Is(err, context.DeadlineExceeded) {
-				t.Errorf("the first call: %v", err)
-			}
+			_, err := w.get(first, "k", produce)
+			firstEnd <- err
 		}()
 		synctest.Wait()
 		begin := time.Now()
 		if left, err := w.get(t.Context(), "k", produce); left != 0 || err != nil || time.Since(begin) != time.Minute {
 			t.Errorf("the second call gets %s, %v after %s", left, err, time.Since(begin))
+		}
+		if err := <-firstEnd; !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the first call: %v", err)
 		}
 	})
 }
