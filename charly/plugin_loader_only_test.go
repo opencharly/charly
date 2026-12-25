@@ -1,18 +1,7 @@
 package main
 
-// plugin_loader_only_test.go — $CHARLY_PLUGIN_ONLY is the supported way to resolve
-// AS-IF-UNPACKAGED.
-//
-// bakedPluginDirs is a SEARCH PATH, and resolveCommandPluginBinary returns on the first baked
-// hit before the project is loaded at all. So on a host with the charly package installed, a
-// word that is baked into /usr/lib/charly/plugins masks the project's own declaration of that
-// word: `charly <word> --help` cannot distinguish "my project declares this" from "the
-// installed package provides it", and a project-path regression is invisible.
-//
-// $CHARLY_PLUGIN_DIR cannot express this — it PREPENDS, so the FHS path stays on the search no
-// matter what it is set to. Before $CHARLY_PLUGIN_ONLY the only way to observe the project path
-// was to mask the directory with a mount namespace (`bwrap --tmpfs /usr/lib/charly/plugins`),
-// which needs a host tool and root-ish privileges and cannot run in a unit test.
+// plugin_loader_only_test.go — $CHARLY_PLUGIN_ONLY takes the package's plugin directory out of the search, which
+// $CHARLY_PLUGIN_DIR alone does not.
 
 import (
 	"path/filepath"

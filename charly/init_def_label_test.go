@@ -2,73 +2,75 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
 	"text/template"
 
+	"go.yaml.in/yaml/v4"
+
 	"github.com/opencharly/spec/spec"
 )
 
-// TestInitDefLabel_EmbeddedVocabNonSparse proves the embedded build vocabulary's
-// supervisord init def carries non-trivial values — a sanity guard against a
-// vocab edit accidentally emptying Entrypoint/ManagementTool/ManagementCommands
-// (The bake(WriteLabels)→parse(ExtractMetadata) round-trip proof lives in
-// sdk/deploykit/init_def_label_test.go with a literal *spec.CapabilityInitDef
-// fixture.) The test calls spec.ProjectInitConfig directly (the canonical home, matching
-// loader_threaded.go's production call), so this file imports neither
-// sdk/loaderkit nor sdk/deploykit for it.
-func TestInitDefLabel_EmbeddedVocabNonSparse(t *testing.T) {
-	uf, err := embeddedDefaults()
+// initVocabulary reads the init systems of charly.yml, each with what it extends.
+func initVocabulary(t *testing.T) map[string]*spec.ResolvedInit {
+	t.Helper()
+	b, err := os.ReadFile("charly.yml")
 	if err != nil {
-		t.Fatalf("embeddedDefaults: %v", err)
+		t.Fatal(err)
 	}
-	ic := spec.ProjectInitConfig(uf, resolveInitConfigViaPlugin)
-	if ic == nil || ic.Init["supervisord"] == nil {
-		t.Fatal("embedded vocabulary missing supervisord init def")
+	var nodes map[string]yaml.Node
+	if err := yaml.Unmarshal(b, &nodes); err != nil {
+		t.Fatal(err)
 	}
-	def := ic.Init["supervisord"]
+	inits := map[string]*spec.ResolvedInit{}
+	for name, node := range nodes {
+		var entry struct {
+			Init *spec.ResolvedInit `yaml:"init"`
+		}
+		if node.Kind != yaml.MappingNode {
+			continue
+		}
+		if err := node.Decode(&entry); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if entry.Init != nil {
+			inits[name] = entry.Init
+		}
+	}
+	spec.ApplyInitExtends(inits)
+	return inits
+}
+
+// TestInitDefLabel_VocabNonSparse: supervisord has its entrypoint, its tool and its commands.
+func TestInitDefLabel_VocabNonSparse(t *testing.T) {
+	inits := initVocabulary(t)
+	if inits["supervisord"] == nil {
+		t.Fatal("charly.yml missing supervisord init def")
+	}
+	def := inits["supervisord"]
 
 	if len(def.Entrypoint) == 0 || def.ManagementTool == "" || len(def.ManagementCommands) == 0 {
-		t.Fatalf("embedded supervisord vocab unexpectedly sparse: %+v", def)
+		t.Fatalf("supervisord unexpectedly sparse: %+v", def)
 	}
 }
 
-// TestEmbeddedVocab_SystemdClaimsEveryUnitTypeItInstalls guards the pair that has to
-// stay consistent: the unit types systemd's candy_file: CLAIMS, and the types its
-// assembly_template actually COPIES and ENABLES.
-//
-// They were inconsistent by construction before. candy_file: listed only *.service
-// while the assembly hardcoded that same extension twice, so the pair agreed only
-// because both were frozen — a candy could not ship a .socket or .target at all, and
-// widening one side without the other would stage units the image never copies (or
-// enable a .slice, which is an error rather than a no-op).
-func TestEmbeddedVocab_SystemdClaimsEveryUnitTypeItInstalls(t *testing.T) {
-	uf, err := embeddedDefaults()
-	if err != nil {
-		t.Fatalf("embeddedDefaults: %v", err)
-	}
-	ic := spec.ProjectInitConfig(uf, resolveInitConfigViaPlugin)
-	if ic == nil {
-		t.Fatal("embedded vocabulary has no init config")
-	}
-	// The systemd FAMILY shares this claim/assembly pair: the machine init and the
-	// container variant author their assemblies separately (extends: shares only
-	// service_schema), so a widened candy_file: with a forgotten assembly edit is a
-	// real hazard in either entry.
+// TestVocab_SystemdClaimsEveryUnitTypeItInstalls: the unit types that candy_file claims are the ones that the
+// assembly copies and enables, for the systemd of a machine and of a container.
+func TestVocab_SystemdClaimsEveryUnitTypeItInstalls(t *testing.T) {
+	inits := initVocabulary(t)
 	for _, name := range []string{"systemd", "systemd-container"} {
 		t.Run(name, func(t *testing.T) {
-			def := ic.Init[name]
+			def := inits[name]
 			if def == nil {
-				t.Fatalf("embedded vocabulary missing %s init def", name)
+				t.Fatalf("charly.yml missing %s init def", name)
 			}
 
 			claimed := map[string]bool{}
 			for _, p := range def.CandyFiles {
 				claimed[strings.TrimPrefix(p, "*")] = true
 			}
-			// The service unit is the historical floor; the rest are what the widening added.
 			for _, ext := range []string{".service", ".socket", ".target"} {
 				if !claimed[ext] {
 					t.Errorf("%s candy_file: does not claim %s — a candy shipping one is "+
@@ -80,22 +82,13 @@ func TestEmbeddedVocab_SystemdClaimsEveryUnitTypeItInstalls(t *testing.T) {
 			if asm == "" {
 				t.Fatalf("%s declares no assembly_template", name)
 			}
-			// The staged-unit DIRECTORY is read from the assembly's own mount TARGET, not
-			// assumed to be /systemd: the target is an implementation detail that already
-			// had to move (BuildKit does not materialize a top-level /system* target —
-			// measured), and a test that pins the literal path breaks on a correct rename
-			// while proving nothing about the semantics.
+			// The directory of the units is the target of the mount in the assembly.
 			m := regexp.MustCompile(`target=(/[^,\s]+)`).FindStringSubmatch(asm)
 			if m == nil {
 				t.Fatalf("%s assembly declares no mount target directory: %s", name, asm)
 			}
 			unitDir := m[1]
-			// The target must NOT sit in the top-level /system* namespace: BuildKit
-			// does not materialize such a mount target, so the bind mounts nothing and
-			// the copy silently installs no units. This is the assertion that fails if
-			// either assembly's target is reverted to /systemd — the machine init's fix
-			// is a config line with no bed of its own in this repo, so this test is the
-			// gate that catches its reversion.
+			// BuildKit does not create a mount target that begins with /system, so the copy would find no units.
 			if strings.HasPrefix(unitDir, "/system") {
 				t.Errorf("%s mounts its units at %q, inside the top-level /system* namespace "+
 					"BuildKit does not materialize, so the assembly would copy no units", name, unitDir)
@@ -103,7 +96,7 @@ func TestEmbeddedVocab_SystemdClaimsEveryUnitTypeItInstalls(t *testing.T) {
 			// The copy must not be extension-specific: a claimed type the copy misses is
 			// staged into the build context and then dropped on the floor.
 			if strings.Contains(asm, "cp "+unitDir+"/*.service ") {
-				t.Error("the assembly still copies only *.service, so every other claimed unit " +
+				t.Error("the assembly copies only *.service, so every other claimed unit " +
 					"type is staged and then never installed")
 			}
 			// Enabling must cover the enableable claimed types...
@@ -127,31 +120,46 @@ func TestEmbeddedVocab_SystemdClaimsEveryUnitTypeItInstalls(t *testing.T) {
 	}
 }
 
-// TestEmbeddedVocab_SystemdContainerExtends pins the ONE production use of the
-// init vocabulary's `extends:` mechanism. The merge rule is zero-value
-// inheritance per FIELD of ResolvedInit (spec/spec/init_extends.go): a child's
-// non-empty field wins, an empty one inherits. Two consequences are asserted
-// here because both are silent when wrong:
-//
-//   - requires_capability is non-empty in the child, so it WINS. The container
-//     init must NOT inherit systemd:'s [preserve_user] — inheriting it would
-//     both gate the entry on an unrelated capability and let a non-root USER
-//     survive, which systemd refuses at PID 1 (exit 255 / start-limit-hit).
-//   - service_schema is inherited as ONE field, service_template included. A
-//     child that declares any part of service_schema wins the WHOLE field
-//     instead, and the emitted init def then carries an EMPTY service_template —
-//     every custom service entry fails to render against it.
-func TestEmbeddedVocab_SystemdContainerExtends(t *testing.T) {
-	uf, err := embeddedDefaults()
+// TestVocab_SystemdContainerEnablesPackagedSystemUnits: system_enable_template enables a unit that a package of the
+// distro brings. An empty one would give a bare `RUN`, which fails the build.
+func TestVocab_SystemdContainerEnablesPackagedSystemUnits(t *testing.T) {
+	inits := initVocabulary(t)
+	if inits["systemd-container"] == nil {
+		t.Fatal("charly.yml missing the systemd-container init def")
+	}
+	def := inits["systemd-container"]
+	if def.SystemEnableTemplate == "" {
+		t.Fatal("systemd-container declares no system_enable_template — a packaged " +
+			"system-scope service would never be enabled")
+	}
+	tmpl, err := template.New("system-enable").Parse(def.SystemEnableTemplate)
 	if err != nil {
-		t.Fatalf("embeddedDefaults: %v", err)
+		t.Fatalf("system_enable_template does not parse: %v", err)
 	}
-	ic := spec.ProjectInitConfig(uf, resolveInitConfigViaPlugin)
-	if ic == nil || ic.Init["systemd"] == nil || ic.Init["systemd-container"] == nil {
-		t.Fatal("embedded vocabulary missing systemd or systemd-container init def")
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, map[string]any{"Units": []string{"w38-packaged.service"}}); err != nil {
+		t.Fatalf("rendering system_enable_template: %v", err)
 	}
-	base := ic.Init["systemd"]
-	def := ic.Init["systemd-container"]
+	got := buf.String()
+	if !strings.Contains(got, "systemctl enable w38-packaged.service") {
+		t.Errorf("the rendered system-enable block does not enable the packaged unit:\n%s", got)
+	}
+	if strings.Contains(got, "RUN\n") {
+		t.Error("the rendered system-enable block emitted a bare RUN; an empty template " +
+			"would fail the build")
+	}
+}
+
+// TestVocab_SystemdContainerExtends: systemd-container takes the service schema of systemd, as one field, and keeps
+// its own requires_capability. With preserve_user of systemd, an image would keep a non-root user, which systemd
+// refuses as process 1.
+func TestVocab_SystemdContainerExtends(t *testing.T) {
+	inits := initVocabulary(t)
+	if inits["systemd"] == nil || inits["systemd-container"] == nil {
+		t.Fatal("charly.yml missing systemd or systemd-container init def")
+	}
+	base := inits["systemd"]
+	def := inits["systemd-container"]
 
 	if def.Extends != "" {
 		t.Errorf("systemd-container still carries extends=%q; the merge did not run", def.Extends)
@@ -182,105 +190,5 @@ func TestEmbeddedVocab_SystemdContainerExtends(t *testing.T) {
 	}
 	if def.ServiceSchema.ServiceTemplate != base.ServiceSchema.ServiceTemplate {
 		t.Error("systemd-container's service_template is not the inherited systemd: template")
-	}
-}
-
-// TestEmbeddedVocab_SystemdContainerEnablesPackagedSystemUnits exercises the
-// container init's system_enable_template. It is a SECOND enable path beside
-// assembly_template: the assembly enables candy-SHIPPED unit files, while this
-// template enables a distro-PACKAGED unit a service: entry names with
-// use_packaged. A template nobody renders is dead, and an EMPTY one emits a
-// bare `RUN` that fails the build, so both are asserted here rather than left
-// to a bed whose fixture may ship no packaged units.
-func TestEmbeddedVocab_SystemdContainerEnablesPackagedSystemUnits(t *testing.T) {
-	uf, err := embeddedDefaults()
-	if err != nil {
-		t.Fatalf("embeddedDefaults: %v", err)
-	}
-	ic := spec.ProjectInitConfig(uf, resolveInitConfigViaPlugin)
-	if ic == nil || ic.Init["systemd-container"] == nil {
-		t.Fatal("embedded vocabulary missing the systemd-container init def")
-	}
-	def := ic.Init["systemd-container"]
-	if def.SystemEnableTemplate == "" {
-		t.Fatal("systemd-container declares no system_enable_template — a packaged " +
-			"system-scope service would never be enabled")
-	}
-	// Render the authored template directly: the sdk mechanism kits are for
-	// PLUGINS, never the host (the import-purity gate), and this template reads
-	// only .Units, so text/template produces the same text the SDK renderer does.
-	tmpl, err := template.New("system-enable").Parse(def.SystemEnableTemplate)
-	if err != nil {
-		t.Fatalf("system_enable_template does not parse: %v", err)
-	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, map[string]any{"Units": []string{"w38-packaged.service"}}); err != nil {
-		t.Fatalf("rendering system_enable_template: %v", err)
-	}
-	got := buf.String()
-	if !strings.Contains(got, "systemctl enable w38-packaged.service") {
-		t.Errorf("the rendered system-enable block does not enable the packaged unit:\n%s", got)
-	}
-	if strings.Contains(got, "RUN\n") {
-		t.Error("the rendered system-enable block emitted a bare RUN; an empty template " +
-			"would fail the build")
-	}
-}
-
-// TestEmbeddedVocab_EveryServiceTemplateRendersACustomService renders a custom service
-// entry that sets every field through each embedded init's own service_template, with the
-// compiled-in init provider's render request — the request a deploy sends. A template
-// that reads a field spec.ServiceRenderContext does not carry fails every custom service
-// at deploy time, so it fails here instead.
-func TestEmbeddedVocab_EveryServiceTemplateRendersACustomService(t *testing.T) {
-	uf, err := embeddedDefaults()
-	if err != nil {
-		t.Fatalf("embeddedDefaults: %v", err)
-	}
-	ic := spec.ProjectInitConfig(uf, resolveInitConfigViaPlugin)
-	if ic == nil {
-		t.Fatal("embedded vocabulary has no init config")
-	}
-	rendered := 0
-	for name, def := range ic.Init {
-		if def == nil || def.ServiceSchema == nil || def.ServiceSchema.ServiceTemplate == "" {
-			continue
-		}
-		t.Run(name, func(t *testing.T) {
-			svc := &spec.Service{
-				Exec:        "/usr/local/bin/probe --serve",
-				Env:         map[string]string{"PROBE_MODE": "serve"},
-				After:       spec.NameSet{"network.target"},
-				Restart:     "on-failure",
-				StopTimeout: "30s",
-				User:        "probe",
-				WorkingDir:  "/var/lib/probe",
-				Scope:       "system",
-			}
-			ctx := spec.BuildServiceRenderContext("probe", svc, spec.ServiceRenderContext{Candy: "probe", SystemUnitDir: "/etc/systemd/system"})
-			out, err := invokeInitResolve(spec.InitResolveRequest{Render: &spec.ServiceRenderInput{Init: def.Raw, Ctx: ctx}})
-			if err != nil {
-				t.Fatalf("render a custom service through init %q: %v", name, err)
-			}
-			var reply spec.ServiceRenderReply
-			if err := json.Unmarshal(out, &reply); err != nil {
-				t.Fatalf("decode the render reply: %v", err)
-			}
-			if reply.Rendered == nil || reply.Rendered.UnitText == "" {
-				t.Fatalf("init %q rendered no unit for a custom service: %+v", name, reply.Rendered)
-			}
-			// An init with a unit path template places the unit; one without (supervisord)
-			// hands the fragment to its own assembly.
-			if def.ServiceSchema.UnitPathTemplate != "" && reply.Rendered.UnitPath == "" {
-				t.Fatalf("init %q has a unit path template and rendered no path", name)
-			}
-			if strings.Contains(reply.Rendered.UnitText, "<no value>") {
-				t.Fatalf("init %q rendered a field the render context lacks:\n%s", name, reply.Rendered.UnitText)
-			}
-		})
-		rendered++
-	}
-	if rendered == 0 {
-		t.Fatal("no embedded init carries a service_template, so nothing was rendered")
 	}
 }

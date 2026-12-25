@@ -8,7 +8,7 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// TestEmbeddedVocabHasNoFormatLevelInstallTemplate is the regression guard for the
+// TestVocabHasNoFormatLevelInstallTemplate is the regression guard for the
 // install_template → phase.install.container cutover: a format or builder def must carry
 // its container install recipe in `phase.install.container`, the phase: block's single
 // source of truth, never in the retired top-level `install_template:` field.
@@ -20,7 +20,7 @@ import (
 // appears legitimately at `format.<fmt>.local_pkg.install_template` and
 // `distro.bootloader.install_template`, which are different fields that were never part of
 // the cutover. A grep would flag every one of those.
-func TestEmbeddedVocabHasNoFormatLevelInstallTemplate(t *testing.T) {
+func TestVocabHasNoFormatLevelInstallTemplate(t *testing.T) {
 	for _, path := range []string{"charly.yml", "testdata/build.yml"} {
 		b, err := os.ReadFile(path)
 		if err != nil {

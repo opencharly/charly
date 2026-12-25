@@ -15,15 +15,19 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-var updatePackageInstallGolden = flag.Bool("update-package-install-golden", false, "rewrite testdata/package_install_render.golden from the embedded vocabulary")
+var updatePackageInstallGolden = flag.Bool("update-package-install-golden", false, "rewrite testdata/package_install_render.golden from the distro vocabulary")
 
-// packageInstallCells returns every distro format's install-phase template cell in the embedded
+// packageInstallCells returns every distro format's install-phase template cell in the distro
 // vocabulary, keyed `<distro>/<format>/<cell>`.
 func packageInstallCells(t *testing.T) map[string]string {
 	t.Helper()
 	var doc map[string]any
-	if err := yaml.Unmarshal(embeddedCharlyDefaults, &doc); err != nil {
-		t.Fatalf("parsing the embedded vocabulary: %v", err)
+	data, err := os.ReadFile("charly.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("parsing the distro vocabulary: %v", err)
 	}
 	cells := map[string]string{}
 	for name, node := range doc {
@@ -37,7 +41,7 @@ func packageInstallCells(t *testing.T) map[string]string {
 		}
 	}
 	if len(cells) == 0 {
-		t.Fatal("the embedded vocabulary declares no install-phase cells")
+		t.Fatal("the distro vocabulary declares no install-phase cells")
 	}
 	return cells
 }

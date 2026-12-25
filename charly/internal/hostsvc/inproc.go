@@ -1,12 +1,8 @@
 package hostsvc
 
-// inproc.go — a pb.CharlyClient over a compiled-in plugin's pb.CharlyServer.
-//
-// A compiled-in plugin is registered as a pb.CharlyServer (the same value an out-of-process plugin
-// serves through transport.Main). The host speaks to every plugin through the one pb.CharlyClient
-// interface, so this adapter is the bridge for the in-process placement: D-PROTO-3 — a compiled-in
-// plugin is called, validated and permitted exactly as a fetched one is. Unary rows call the
-// server directly; streaming rows run the server's streaming method over channels.
+// inproc.go — a pb.CharlyClient over a pb.CharlyServer in the same process. Unary rows call the
+// server directly; streaming rows run the server's streaming method over channels. Only the tests
+// of this package use it.
 
 import (
 	"context"
@@ -20,7 +16,7 @@ import (
 
 type inprocClient struct{ srv pb.CharlyServer }
 
-// NewInProcClient wraps a compiled-in plugin's server as the client the host calls it through.
+// NewInProcClient returns a client that calls srv in this process.
 func NewInProcClient(srv pb.CharlyServer) pb.CharlyClient { return &inprocClient{srv: srv} }
 
 func (c *inprocClient) Validate(ctx context.Context, in *pb.ValidateInput, _ ...grpc.CallOption) (*pb.ValidateOutput, error) {
@@ -53,6 +49,10 @@ func (c *inprocClient) Venue(ctx context.Context, in *pb.VenueInput, _ ...grpc.C
 func (c *inprocClient) Grant(ctx context.Context, in *pb.GrantInput, _ ...grpc.CallOption) (*pb.GrantOutput, error) {
 	return c.srv.Grant(ctx, in)
 }
+func (c *inprocClient) Forward(ctx context.Context, in *pb.ForwardInput, _ ...grpc.CallOption) (*pb.ForwardOutput, error) {
+	return c.srv.Forward(ctx, in)
+}
+
 func (c *inprocClient) Check(ctx context.Context, in *pb.CheckInput, _ ...grpc.CallOption) (*pb.CheckOutput, error) {
 	return c.srv.Check(ctx, in)
 }
@@ -71,8 +71,24 @@ func (c *inprocClient) Get(ctx context.Context, in *pb.GetInput, _ ...grpc.CallO
 func (c *inprocClient) Put(ctx context.Context, in *pb.PutInput, _ ...grpc.CallOption) (*pb.PutOutput, error) {
 	return c.srv.Put(ctx, in)
 }
+func (c *inprocClient) Read(ctx context.Context, in *pb.ReadInput, _ ...grpc.CallOption) (*pb.ReadOutput, error) {
+	return c.srv.Read(ctx, in)
+}
+func (c *inprocClient) Write(ctx context.Context, in *pb.WriteInput, _ ...grpc.CallOption) (*pb.WriteOutput, error) {
+	return c.srv.Write(ctx, in)
+}
 func (c *inprocClient) Project(ctx context.Context, in *pb.ProjectInput, _ ...grpc.CallOption) (*pb.ProjectOutput, error) {
 	return c.srv.Project(ctx, in)
+}
+func (c *inprocClient) Lease(ctx context.Context, in *pb.LeaseInput, _ ...grpc.CallOption) (*pb.LeaseOutput, error) {
+	return c.srv.Lease(ctx, in)
+}
+
+func (c *inprocClient) Closure(ctx context.Context, in *pb.ClosureInput, _ ...grpc.CallOption) (*pb.ClosureOutput, error) {
+	return c.srv.Closure(ctx, in)
+}
+func (c *inprocClient) Step(ctx context.Context, in *pb.StepInput, _ ...grpc.CallOption) (*pb.StepOutput, error) {
+	return c.srv.Step(ctx, in)
 }
 func (c *inprocClient) Report(ctx context.Context, in *pb.ReportInput, _ ...grpc.CallOption) (*pb.ReportOutput, error) {
 	return c.srv.Report(ctx, in)
@@ -83,7 +99,7 @@ func (c *inprocClient) Commit(ctx context.Context, in *pb.CommitInput, _ ...grpc
 func (c *inprocClient) Audit(ctx context.Context, in *pb.AuditInput, _ ...grpc.CallOption) (*pb.AuditOutput, error) {
 	return c.srv.Audit(ctx, in)
 }
-func (c *inprocClient) Describe(ctx context.Context, in *pb.Empty, _ ...grpc.CallOption) (*pb.Capabilities, error) {
+func (c *inprocClient) Describe(ctx context.Context, in *pb.Empty, _ ...grpc.CallOption) (*pb.DescribeOutput, error) {
 	return c.srv.Describe(ctx, in)
 }
 func (c *inprocClient) Shutdown(ctx context.Context, in *pb.Empty, _ ...grpc.CallOption) (*pb.Empty, error) {

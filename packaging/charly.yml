@@ -19,23 +19,17 @@ charly:
             - pod-virtualization.virtualization
             - '@github.com/opencharly/layer-gocryptfs:v2026.338.1038'
             - '@github.com/opencharly/layer-socat:v2026.348.1102'
-            # The four DETECTION-builders (pixi/npm/cargo/aur) are EXTERNAL out-of-process
-            # plugins; the candy de-submodule cutover (Phase 4) deleted their in-repo dirs, so
-            # they must be PINNED here for the connect path's pass-1 (the project's own candy
-            # closure) to vendor them by tag — a version-less remote ref would fall to the
-            # mutable default branch and hang on the freshness check.
+            # The four detection builders, pinned by tag.
             - '@github.com/opencharly/plugin-builder-pixi/candy/plugin-builder-pixi:v2026.342.1613'
             - '@github.com/opencharly/plugin-builder-npm/candy/plugin-builder-npm:v2026.342.1552'
             - '@github.com/opencharly/plugin-builder-cargo/candy/plugin-builder-cargo:v2026.342.1552'
             - '@github.com/opencharly/plugin-builder-aur/candy/plugin-builder-aur:v2026.342.1539'
-            # The example plugins the test fixtures + check beds host-build/connect by word ref —
-            # pinned here (post-cutover) so the project closure vendors them and the lazy-connect
-            # pass-1 finds them by word without a version-less remote fetch.
+            # The example plugins of the check beds and fixtures, pinned by tag.
             - '@github.com/opencharly/plugin-example-dispatch/candy/plugin-example-dispatch:v2026.347.0552'
             - '@github.com/opencharly/plugin-example-bootstrap/candy/plugin-example-bootstrap:v2026.341.1244'
             - '@github.com/opencharly/plugin-example-command/candy/plugin-example-command:v2026.341.1238'
             - '@github.com/opencharly/plugin-example-deploy/candy/plugin-example-deploy:v2026.342.1354'
-            - '@github.com/opencharly/plugin-example-external/candy/plugin-example-external:v2026.341.1711'
+            - '@github.com/opencharly/plugin-example-external/candy/plugin-example-external:v2026.351.0418'
             - '@github.com/opencharly/plugin-example-kind/candy/plugin-example-kind:v2026.347.0452'
             - '@github.com/opencharly/plugin-example-step/candy/plugin-example-step:v2026.342.1708'
             - '@github.com/opencharly/plugin-example-stepkind/candy/plugin-example-stepkind:v2026.338.0950'
@@ -273,13 +267,13 @@ charly:
                         cloudflared-bin: Cloudflare tunnels (AUR)
                         gvisor-tap-vsock: podman-machine networking — provides /usr/lib/podman/gvproxy (AUR)
                         nvidia-utils: nvidia-smi GPU detection + nvidia-ctk CDI generation (GPU targets only)
-                        kubectl: Kubernetes deploys + charly eval k8s probes + the `kindcluster` deploy substrate's workload apply (`kubectl apply -k`)
+                        kubectl: Kubernetes deploys + charly check k8s probes + the `kindcluster` deploy substrate's workload apply (`kubectl apply -k`)
                         helm: a Kubernetes deploy whose overlay carries helmCharts — plugin-kube renders it with `kubectl kustomize --enable-helm`, which runs the host's helm
                         kind: local Kubernetes-in-Docker clusters — the `kindcluster` deploy substrate (docker/podman/containerd engines)
                         virtctl-bin: the KubeVirt client — the `kubevirt:` deploy substrate manages the guest-ssh `virtctl port-forward` host-side (AUR; the upstream kubevirt/kubevirt release binary is the fallback)
                         libsecret: secret-tool CLI + pinentry-qt Secret Service passphrase auto-retrieval; the bundled plugin-secrets credential store uses the pure-Go go-keyring D-Bus client
                         dmidecode: SMBIOS inspection inside guests when debugging VM key-injection
-                        openbsd-netcat: remote virt-manager/virt-viewer SPICE console over qemu+ssh (charly eval spice connects directly without it)
+                        openbsd-netcat: remote virt-manager/virt-viewer SPICE console over qemu+ssh (charly check spice connects directly without it)
                         tesseract: OCR engine for the `artifact_contains_text:` check assertion (reads text out of a screenshot); needs a language pack too
                         tesseract-data-eng: English OCR data for `artifact_contains_text:` — tesseract without a language pack cannot read anything
                 rpm:

@@ -1,21 +1,9 @@
 package main
 
-// cue_schema.go — the KERNEL's composed document schema, kept for exactly two in-core mechanisms:
-// the plugin-schema SPLICE (plugin_loader.go unifies each plugin's served `schema_cue` onto this
-// base to gate its authored input) and the structural-kind VALUE gate (provider_kind_invoke.go's
-// validateKindValueCUE, which types a substrate/candy node's rich authored value against the
-// #<Kind>Value def its provider declares, read from the COMPOSED base & units value, before
-// threading it to the plugin). Both are clause-M kernel mechanisms — plugin loading and
-// prescan-dispatch — so the schema they consume stays here with them.
+// cue_schema.go — the document schema of the contract, compiled once. Only the tests of this package
+// use it.
 //
-// This file holds no kind→def table and no handle constructor: the loader owns its own compiled
-// schema (sdk/loaderkit/cue_schema.go), its CUE-validate entry points take no schema parameter, and
-// call sites reach the loader through requireProjectLoader() directly.
-//
-// The two copies never interoperate: a cue.Value is valid only within the cue.Context that built
-// it, and no call path mixes a value from one with a definition from the other.
-//
-// THE BASE IS COMPOSED BY IMPORT (the concat → package cutover: TODO 2.5, D-SCH-2, DESIGN §10.3).
+// THE BASE IS COMPOSED BY IMPORT (D-SCH-2).
 // `github.com/opencharly/spec/schema` is ONE CUE package in the `github.com/opencharly/spec` CUE
 // module, so the base is loaded as a CUE MODULE INSTANCE — that package, in that module, under the
 // language version the module declares — instead of every `schema/*.cue` body being concatenated
@@ -45,17 +33,12 @@ import (
 // diagnostic deterministic and free of machine-specific paths.
 const specModuleRoot = "/charly/spec-module"
 
-// cueSchemaCtx is the kernel's CUE context — the one every splice/ingest/Unify call on
-// sharedCueSchema must use. LAZY: composing the module instance costs ~39ms (measured on this
-// tree: 0.2ms to read the embedded overlay + 39ms to load and build the package), and a command
-// that touches neither the plugin splice nor a structural-kind value (`charly version`) must not
-// pay it.
+// cueSchemaCtx is the CUE context that every use of sharedCueSchema shares.
 var cueSchemaCtx = sync.OnceValue(func() *cue.Context { return cuecontext.New() })
 
 // sharedCueSchema is the base document schema composed by import: the `schema` package of the
 // `github.com/opencharly/spec` CUE module, loaded as a module instance and compiled in
-// cueSchemaCtx. A compose failure is a process invariant violation (panic): a command that reached
-// validation without a base schema would have nothing to validate against.
+// cueSchemaCtx. A compose failure is a process invariant violation (panic).
 var sharedCueSchema = sync.OnceValue(func() cue.Value {
 	v, err := composeBaseSchema()
 	if err != nil {
@@ -78,8 +61,8 @@ func composeBaseSchema() (cue.Value, error) {
 }
 
 // buildSpecModuleInstance loads ./schema out of an assembled module overlay. It is the ONE load
-// path — production passes the real overlay, and the parity test passes variants of it to prove a
-// change in the source is visible in the composed value.
+// path: the parity test passes variants of the overlay to prove that a change in the source is
+// visible in the composed value.
 func buildSpecModuleInstance(overlay map[string]load.Source) (cue.Value, error) {
 	instances := load.Instances([]string{"./schema"}, &load.Config{
 		Dir:     specModuleRoot,

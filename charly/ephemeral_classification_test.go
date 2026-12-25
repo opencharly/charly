@@ -29,14 +29,14 @@ func TestDeployNode_EphemeralImpliesDisposable(t *testing.T) {
 		{
 			name: "ephemeral block-form implies disposable",
 			node: spec.DeployNode{
-				Ephemeral: &spec.EphemeralLifetime{TTL: "30m"},
+				Ephemeral: &spec.Ephemeral{TTL: "30m"},
 			},
 			want: true,
 		},
 		{
 			name: "ephemeral with all defaults still implies disposable",
 			node: spec.DeployNode{
-				Ephemeral: &spec.EphemeralLifetime{},
+				Ephemeral: &spec.Ephemeral{},
 			},
 			want: true,
 		},
@@ -61,7 +61,7 @@ func TestDeployNode_EphemeralImpliesDisposable(t *testing.T) {
 }
 
 // TestDeployNode_IsEphemeral verifies the IsEphemeral check tracks
-// EphemeralLifetime presence.
+// Ephemeral presence.
 func TestDeployNode_IsEphemeral(t *testing.T) {
 	tests := []struct {
 		name string
@@ -69,8 +69,8 @@ func TestDeployNode_IsEphemeral(t *testing.T) {
 		want bool
 	}{
 		{name: "no block", node: spec.DeployNode{}, want: false},
-		{name: "block with ttl", node: spec.DeployNode{Ephemeral: &spec.EphemeralLifetime{TTL: "1h"}}, want: true},
-		{name: "block with empty fields", node: spec.DeployNode{Ephemeral: &spec.EphemeralLifetime{}}, want: true},
+		{name: "block with ttl", node: spec.DeployNode{Ephemeral: &spec.Ephemeral{TTL: "1h"}}, want: true},
+		{name: "block with empty fields", node: spec.DeployNode{Ephemeral: &spec.Ephemeral{}}, want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,44 +78,6 @@ func TestDeployNode_IsEphemeral(t *testing.T) {
 				t.Errorf("IsEphemeral() = %v, want %v", got, tt.want)
 			}
 		})
-	}
-}
-
-// TestEphemeralLifetime_EffectiveTTL covers the parsing + default.
-func TestEphemeralLifetime_EffectiveTTL(t *testing.T) {
-	tests := []struct {
-		name string
-		eph  *spec.EphemeralLifetime
-		want string
-	}{
-		{name: "nil → 0", eph: nil, want: "0s"},
-		{name: "empty → default 1h", eph: &spec.EphemeralLifetime{}, want: "1h0m0s"},
-		{name: "30m parses", eph: &spec.EphemeralLifetime{TTL: "30m"}, want: "30m0s"},
-		{name: "invalid → default", eph: &spec.EphemeralLifetime{TTL: "not-a-duration"}, want: "1h0m0s"},
-		{name: "negative → default", eph: &spec.EphemeralLifetime{TTL: "-5m"}, want: "1h0m0s"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := tt.eph.EffectiveTTL().String()
-			if got != tt.want {
-				t.Errorf("EffectiveTTL() = %s, want %s", got, tt.want)
-			}
-		})
-	}
-}
-
-// TestEphemeralLifetime_EffectiveNamingPattern covers the default fall-through.
-func TestEphemeralLifetime_EffectiveNamingPattern(t *testing.T) {
-	defaultPat := "{{.Source}}-eph-{{.UUID6}}"
-	if got := (*spec.EphemeralLifetime)(nil).EffectiveNamingPattern(); got != defaultPat {
-		t.Errorf("nil.EffectiveNamingPattern() = %q, want %q", got, defaultPat)
-	}
-	if got := (&spec.EphemeralLifetime{}).EffectiveNamingPattern(); got != defaultPat {
-		t.Errorf("empty.EffectiveNamingPattern() = %q, want %q", got, defaultPat)
-	}
-	custom := "test-{{.UUID6}}"
-	if got := (&spec.EphemeralLifetime{NamingPattern: custom}).EffectiveNamingPattern(); got != custom {
-		t.Errorf("custom.EffectiveNamingPattern() = %q, want %q", got, custom)
 	}
 }
 

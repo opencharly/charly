@@ -11,13 +11,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// testPacstrapMicroarchRe / testRenderPacstrapExtraConf / testRenderRuntimePacmanConf are thin
-// local ports of sdk/buildkit's pure, stdlib-only pacstrap renderers (build_helpers.go) — their
-// own correctness is ALREADY directly covered by sdk/buildkit/build_helpers_test.go
-// (TestRenderRuntimePacmanConf: nil/blank/verbatim/template/malformed-template cases). This
-// file's OWN test is a white-box check of charly's OWN production box/cachyos distro config
-// (LoadBuildConfigForBox), not of the renderers in isolation — mirroring the dedup already
-// applied to this file's sibling TestHostPlatform/TestRenderPacstrapExtraConf removals.
+// testPacstrapMicroarchRe, testRenderPacstrapExtraConf and testRenderRuntimePacmanConf copy the pure renderers of
+// sdk/buildkit, because core does not import the kits of the sdk.
 var testPacstrapMicroarchRe = regexp.MustCompile(`x86_64_v[0-9]+`)
 
 func testRenderPacstrapExtraConf(p *spec.Pacstrap) string {
@@ -64,41 +59,17 @@ func testRenderRuntimePacmanConf(p *spec.Pacstrap) (string, error) {
 	return b.String(), nil
 }
 
-// TestFilterImages / TestFilterImagesUnknown / TestFilterImagesIncludesBuilder /
-// TestFilterImagesIncludesBootstrapBuilder live in candy/plugin-fleet: they assert
-// deploykit.FilterBox directly, with zero charly coupling.
-
-// TestHostPlatform / TestRenderPacstrapExtraConf live in sdk/buildkit/build_helpers_test.go:
-// both assert buildkit.HostPlatform / buildkit.RenderPacstrapExtraConf against literal
-// fixtures (for RenderPacstrapExtraConf with sorted multi-token dedup and table-driven
-// nil/empty/plain/microarch cases), with zero charly coupling.
-
-// TestCachyosRuntimePacmanConf locks in the booted-guest /etc/pacman.conf the
-// cachyos pacstrap writes into the rootfs. Single-source guard: runtime_pacman_conf
-// is a TEMPLATE that derives its repo list from the one extra_repo source (no
-// second hand-maintained copy), so the install + runtime configs cannot drift.
-// Regression guard for the "config file /etc/pacman.conf could not be read"
-// deploy failure AND for the cachyos-extra HTML-stub repo (must be absent from
-// BOTH configs, by construction, now that extra_repo is the single source). This
-// test stays in charly — it is a white-box check of charly's OWN production
-// box/cachyos distro config (loaded via LoadBuildConfigForBox), not of the pure
-// buildkit render functions in isolation (those have their own coverage in
-// sdk/buildkit/build_helpers_test.go).
+// TestCachyosRuntimePacmanConf: the pacman.conf of a booted guest takes its repositories from extra_repo, the one
+// list of them. cachyos-extra is in neither configuration, because it serves no usable database.
 func TestCachyosRuntimePacmanConf(t *testing.T) {
-	distroCfg, _, _, err := LoadBuildConfigForBox(repoRootDir(t))
-	if err != nil {
-		t.Fatalf("LoadBuildConfigForBox: %v", err)
-	}
+	distroCfg, _ := buildVocabulary(t)
 	cachyos, ok := distroCfg.Distro["cachyos"]
 	if !ok || cachyos.Pacstrap == nil {
-		t.Fatal("cachyos distro / pacstrap missing from build.yml")
+		t.Fatal("cachyos distro / pacstrap missing from charly.yml")
 	}
-	// Single source: the runtime config must DERIVE its repos from extra_repo
-	// (template), not hardcode a second copy.
 	if !strings.Contains(cachyos.Pacstrap.RuntimePacmanConf, ".ExtraRepos") {
 		t.Errorf("runtime_pacman_conf must derive its repo list from extra_repo via {{ range .ExtraRepos }} (single source), got:\n%s", cachyos.Pacstrap.RuntimePacmanConf)
 	}
-	// Render it the way the bootstrap paths do.
 	rc, err := testRenderRuntimePacmanConf(cachyos.Pacstrap)
 	if err != nil {
 		t.Fatalf("renderRuntimePacmanConf: %v", err)
@@ -111,9 +82,6 @@ func TestCachyosRuntimePacmanConf(t *testing.T) {
 			t.Errorf("rendered runtime_pacman_conf missing %q:\n%s", want, rc)
 		}
 	}
-	// cachyos-extra serves no usable DB (HTML stub). Removed from the single
-	// extra_repo source, it must be absent from BOTH the rendered runtime config
-	// AND the install config — the drift this cutover eliminated.
 	if strings.Contains(rc, "cachyos-extra") {
 		t.Errorf("runtime_pacman_conf must NOT include cachyos-extra:\n%s", rc)
 	}

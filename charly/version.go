@@ -49,7 +49,7 @@ func CharlyVersion() string {
 // ComputeCalVer / ComputeCalVerAt delegate to spec: the computation lives in
 // spec (spec.ComputeCalVer) so candy/plugin-build's plugin-side RESOLVE stamps the SAME tag when the
 // host leaves req.Tag empty (R3, one source) AND charly core reaches it over its spec+proto-only
-// import surface. These charly-side names are retained for the ~14 host call sites.
+// import surface. Nothing in this program calls these two names.
 func ComputeCalVer() string {
 	return spec.ComputeCalVer()
 }

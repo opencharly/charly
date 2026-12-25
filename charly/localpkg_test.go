@@ -8,13 +8,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// The pure localpkg-mechanism tests (TransferAndInstallPkgs, VenueHasPkgManager,
-// ExecLocalPkgInstall, RenderLocalPkgImageInstall) live in
-// sdk/deploykit/localpkg_test.go — they exercise ONLY
-// deploykit.CandyModel/buildkit.ResolvedBox-adjacent SDK types, no
-// *Config/registry. The source-build half lives plugin-side, so the plugin builds the package.
-// What stays HERE needs the loader (LoadBuildConfigForBox).
-
 // TestCompileLocalPkgStep / TestBuildDeployPlanLocalPkgOrdering live in
 // candy/plugin-fleet — they assert
 // deploykit.CompileLocalPkgStep/BuildDeployPlan directly, zero charly dep.
@@ -33,25 +26,42 @@ import (
 // short-circuits before reading the def's fields) — it asserted deploykit.BuildDepPkgsOnHost
 // directly.
 
-// TestLocalPkgDef_RoundTripFromBuildYML proves the pac/rpm/deb formats in the
-// repo's build.yml carry a complete local_pkg block this code reads — guarding
-// the config-driven contract end to end. Loads the real build.yml.
-func TestLocalPkgDef_RoundTripFromBuildYML(t *testing.T) {
-	dc, _, _, err := LoadBuildConfigForBox(repoRootDir(t))
+// repoRootDir returns the nearest directory with a charly.yml, from the test's working directory up.
+func repoRootDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
 	if err != nil {
-		t.Fatalf("LoadBuildConfigForBox: %v", err)
+		t.Fatal(err)
 	}
+	for range 16 {
+		if _, err := os.Stat(filepath.Join(dir, spec.UnifiedFileName)); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	t.Skip("charly.yml not found walking up from test cwd")
+	return ""
+}
+
+// TestLocalPkgDef_RoundTripFromBuildYML: pac, rpm and deb each have a complete local_pkg, also for the distros
+// that inherit them.
+func TestLocalPkgDef_RoundTripFromBuildYML(t *testing.T) {
+	dc, _ := buildVocabulary(t)
 	check := func(distro, format string) {
 		d := dc.ResolveDistro([]string{distro})
 		if d == nil {
-			t.Fatalf("%s distro not found in build.yml", distro)
+			t.Fatalf("%s distro not found in charly.yml", distro)
 		}
 		fmtName, lp := d.LocalPkgFormat(format)
 		if fmtName != format || lp == nil {
 			t.Fatalf("%s %s format has no local_pkg block: fmt=%q lp=%#v", distro, format, fmtName, lp)
 		}
 		if lp.InstallTemplate == "" || lp.Probe == "" || lp.DownloadTemplate == "" {
-			t.Errorf("build.yml %s.%s.local_pkg is incomplete: %#v", distro, format, lp)
+			t.Errorf("charly.yml %s.%s.local_pkg is incomplete: %#v", distro, format, lp)
 		}
 	}
 	check("arch", "pac")
@@ -68,30 +78,4 @@ func TestLocalPkgDef_RoundTripFromBuildYML(t *testing.T) {
 			t.Error("ubuntu (inherits debian) should resolve the deb local_pkg block")
 		}
 	}
-}
-
-// repoRootDir walks up from the test's working dir to the directory containing
-// build.yml (the project root), so the round-trip test finds the real config
-// regardless of the package-test cwd.
-func repoRootDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for range 16 {
-		// The repo root holds the unified charly.yml entry point. build.yml is no
-		// longer a reliable marker — it's embedded in the binary, and the charly/
-		// source dir carries the embed-source build.yml.
-		if _, err := os.Stat(filepath.Join(dir, spec.UnifiedFileName)); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-	t.Skip("charly.yml not found walking up from test cwd; skipping round-trip")
-	return ""
 }

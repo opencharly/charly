@@ -8,20 +8,8 @@ package main
 // inert, so Kong falls back to deriving the flag from the FIELD NAME. Nothing
 // errors. The author writes an intent the binary discards.
 //
-// That cost real, published commands. `charly box new box --candy` and
-// `charly box write --from-stdin` were both documented on opencharly.ai and
-// both exited 80, because their fields (Candies, FromIn) derived --candies and
-// --from-in. `charly config --volume` and `charly secrets gpg setup
-// --skip-secret-service` were documented and broken the same way.
-//
 // This gate keeps every flag on `name:`: any `long:` key in any struct tag under
-// charly/ or in a compiled-in plugin module fails, with the file:line and the flag
-// Kong would ACTUALLY ship, so the author sees the divergence rather than
-// discovering it from a bug report.
-//
-// Scope is this repo's own Go tree (charly/) plus the module dir each compiled-in
-// plugin resolves to. The submodules carry no Kong grammar; a tag added there is that
-// repo's gate to add.
+// charly/ fails, with the file:line and the flag Kong would ACTUALLY ship.
 
 import (
 	"go/ast"
@@ -29,10 +17,8 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -41,19 +27,14 @@ import (
 )
 
 // kongGrammarTrees are the directories, relative to the repo root, that hold
-// this repo's Kong grammar structs. The compiled-in plugin grammars live in the standalone
-// plugin modules (proxy-pinned in charly/go.mod); this gate walks the charly tree AND the
-// module dir `go list -m` resolves for each compiled-in plugin.
+// this repo's Kong grammar structs.
 var kongGrammarTrees = []string{"charly"}
 
 // scanFloor guards against a VACUOUS pass. If the walk finds fewer than this
 // many `name:`-tagged fields, it did not read the tree it reports on — a moved
-// directory or a broken path would otherwise show up as a green test. It is calibrated to
-// the surface the walk reads on every runner: the charly tree holds 11 such fields and
-// the compiled-in plugin modules at their pinned versions hold none (`go list -m` resolves
-// 11 plugin module dirs, all without a `name:` tag). Older plugin versions that a module
-// cache may also hold are not read, so the result never depends on cache contents.
-const scanFloor = 8
+// directory or a broken path would otherwise show up as a green test. charly/main.go
+// holds that many.
+const scanFloor = 6
 
 func TestKongFlagTags_NoIgnoredLongTagSurvives(t *testing.T) {
 	root, err := filepath.Abs("..")
@@ -67,18 +48,8 @@ func TestKongFlagTags_NoIgnoredLongTagSurvives(t *testing.T) {
 	var offenders []string
 	nameTags, filesScanned := 0, 0
 
-	// The compiled-in plugin grammars live in the standalone plugin modules, proxy-pinned in
-	// charly/go.mod; `go list -m` resolves each compiled-in plugin module's dir and the walk
-	// scans exactly those dirs.
-	pluginTrees := pluginModuleGrammarTrees(t)
-
-	for _, tree := range append(kongGrammarTrees, pluginTrees...) {
-		// The plugin module trees are absolute paths from `go list -m`; the kongGrammarTrees are
-		// relative to the repo root.
-		base := tree
-		if !filepath.IsAbs(base) {
-			base = filepath.Join(root, base)
-		}
+	for _, tree := range kongGrammarTrees {
+		base := filepath.Join(root, tree)
 		err := filepath.WalkDir(base, func(path string, d fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr
@@ -144,8 +115,8 @@ func TestKongFlagTags_NoIgnoredLongTagSurvives(t *testing.T) {
 	}
 
 	if nameTags < scanFloor {
-		t.Fatalf("found only %d name:-tagged fields across %d files in %v and %d plugin module dirs — below the %d floor, so this gate did not read the Kong grammar and its pass would be vacuous",
-			nameTags, filesScanned, kongGrammarTrees, len(pluginTrees), scanFloor)
+		t.Fatalf("found only %d name:-tagged fields across %d files in %v — below the %d floor, so this gate did not read the Kong grammar and its pass would be vacuous",
+			nameTags, filesScanned, kongGrammarTrees, scanFloor)
 	}
 
 	if len(offenders) > 0 {
@@ -156,14 +127,6 @@ func TestKongFlagTags_NoIgnoredLongTagSurvives(t *testing.T) {
 
 // kongFlagName asks KONG what flag a field name yields, so the failure message
 // names the flag that would ACTUALLY ship rather than one this file predicts.
-// Kong's derivation is deliberately not reimplemented here: a hand-rolled model
-// of it is how the original defect was first mis-measured (a naive camelCase
-// regex inflated the divergence count from 15 to 35, because Kong keeps
-// consecutive capitals together — RunID is --run-id, not --r-u-n-i-d).
-//
-// A one-field struct is built at runtime and handed to kong.New; the derived
-// flag is read back off the model. Runs only when a violation is being
-// reported, so its cost never touches the passing path.
 func kongFlagName(field string) string {
 	if field == "" || !ast.IsExported(field) {
 		return "?"
@@ -183,50 +146,4 @@ func kongFlagName(field string) string {
 		}
 	}
 	return "?"
-}
-
-// pluginModuleGrammarTrees returns the on-disk dirs of the compiled-in plugin modules, resolved
-// by the Go tool itself (`go list -m`, run in this module): the tool honours GOMODCACHE, GOFLAGS
-// and a go.work file, and `go mod download` fetches a module the runner's cache does not hold yet,
-// so the result never depends on what an earlier step left in the cache. The plugin grammars live
-// in the standalone plugin modules; an inert `long:` tag in a compiled-in plugin's Kong grammar
-// fails the gate.
-func pluginModuleGrammarTrees(t *testing.T) []string {
-	t.Helper()
-	const pluginPrefix = "github.com/opencharly/plugin-"
-	list := func() (dirs map[string]string, missing []string) {
-		out, err := exec.Command("go", "list", "-m", "-f", "{{.Path}} {{.Dir}}", "all").Output()
-		if err != nil {
-			t.Fatalf("go list -m all: %v", err)
-		}
-		dirs = map[string]string{}
-		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			path, dir, _ := strings.Cut(strings.TrimSpace(line), " ")
-			if !strings.HasPrefix(path, pluginPrefix) {
-				continue
-			}
-			if dir == "" {
-				missing = append(missing, path)
-				continue
-			}
-			dirs[path] = dir
-		}
-		return dirs, missing
-	}
-	dirs, missing := list()
-	if len(missing) > 0 {
-		if out, err := exec.Command("go", append([]string{"mod", "download"}, missing...)...).CombinedOutput(); err != nil {
-			t.Fatalf("go mod download %v: %v\n%s", missing, err, out)
-		}
-		dirs, missing = list()
-		if len(missing) > 0 {
-			t.Fatalf("plugin modules still have no directory after go mod download: %v", missing)
-		}
-	}
-	out := make([]string, 0, len(dirs))
-	for _, d := range dirs {
-		out = append(out, d)
-	}
-	sort.Strings(out)
-	return out
 }

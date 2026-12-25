@@ -7,32 +7,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// These tests pin the target-dispatch unification for local deploys: every
-// surface that picks an executor for a `target: local` deployment now routes
-// through ONE selection (rootExecutorForDeployNode) and ONE chain case (the
-// `local` arm of AppendHopForFlatPath), instead of assuming a container. Each
-// test FAILS against the pre-cutover code (no helper; no `local` chain case).
-// The THIRD historical test in this file, TestResolveScoringChain_Local (pinning the AI
-// harness's scoring-chain resolver not fabricating an charly-<pod> container for a local
-// target), moved to candy/plugin-check/score_live_test.go's TestPluginResolveScoringChain_Local
-// (K1-unblock wave arm 3 — the scoring-chain resolver itself moved plugin-side).
-
-// stampTestDescents stamps the descent descriptor from the substrate's declared #DeployTraits
-// (via charly's own deployTraitsFor registry lookup + spec.StampDescent directly — #55 K4 cone3:
-// moved here, its only remaining charly caller, when the duplicate charly/deploy_chain_test.go was
-// deleted in favor of the already-relocated candy/plugin-fleet/deploy_chain_test.go twin), so a
-// DeployNode literal built directly in a test (bypassing the loader) runs against a
-// realistically-stamped node instead of tripping the nil-descent guard.
-func stampTestDescents(roots map[string]spec.DeployNode) map[string]spec.DeployNode {
-	out := make(map[string]spec.DeployNode, len(roots))
-	for k, v := range roots {
-		n := v
-		spec.StampDescent(&n, deployTraitsFor)
-		out[k] = n
-	}
-	return out
-}
-
+// TestRootExecutorForDeployNode pins which executor spec/exec picks for a `target: local` node.
 func TestRootExecutorForDeployNode(t *testing.T) {
 	// nil node → host shell.
 	if e, err := exec.RootExecutorForDeployNode(nil); err != nil {
@@ -84,9 +59,9 @@ func TestRootExecutorForDeployNode(t *testing.T) {
 // Pre-cutover, AppendHopForFlatPath had no `local` case → "unknown target".
 func TestResolveDeployChain_LocalNoHop(t *testing.T) {
 	roots := map[string]spec.DeployNode{
-		"workstation": {Target: "local"},
+		"workstation": {Target: "local", Descent: &spec.DescentDescriptor{Transport: "none"}},
 	}
-	node, chain, err := exec.ResolveDeployChain(stampTestDescents(roots), "workstation", exec.ShellExecutor{})
+	node, chain, err := exec.ResolveDeployChain(roots, "workstation", exec.ShellExecutor{})
 	if err != nil {
 		t.Fatalf("local node must resolve without error: %v", err)
 	}

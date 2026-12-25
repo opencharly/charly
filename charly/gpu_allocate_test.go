@@ -1,8 +1,6 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/opencharly/spec/spec"
@@ -55,51 +53,3 @@ func TestSelectGPUByVendor(t *testing.T) {
 		t.Error("expected no match on an empty report")
 	}
 }
-
-// The requiredGPUResource selection logic, and its coverage, live in
-// candy/plugin-vm/gpu_allocate.go.
-
-// TestResourceKind_Loads verifies a node-form resource: kind loads through the plugin
-// path (runPluginKind → uf.PluginKinds["resource"], validated against the served
-// #ResourceInput) and is read back into the typed map[string]*ResolvedResource by the
-// Resources() accessor — resource is a plugin kind (candy/plugin-resource), not a typed
-// core map.
-func TestResourceKind_Loads(t *testing.T) {
-	dir := t.TempDir()
-	doc := `
-nvidia-gpu:
-  resource:
-    gpu:
-      vendor: "0x10de"
-some-lock:
-  resource: {}
-`
-	if err := os.WriteFile(filepath.Join(dir, spec.UnifiedFileName), []byte(doc), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	uf, _, err := LoadUnified(dir)
-	if err != nil {
-		t.Fatalf("LoadUnified resource plugin kind: %v", err)
-	}
-	resources := resolveResources(uf)
-	if resources["nvidia-gpu"] == nil || resources["nvidia-gpu"].Gpu == nil ||
-		resources["nvidia-gpu"].Gpu.Vendor != "0x10de" {
-		t.Fatalf("resource nvidia-gpu did not parse: %#v", resources["nvidia-gpu"])
-	}
-	if resources["nvidia-gpu"].Gpu == nil {
-		t.Error("nvidia-gpu should carry a gpu selector")
-	}
-	if resources["some-lock"] == nil || resources["some-lock"].Gpu != nil {
-		t.Error("selector-less some-lock should carry no gpu selector")
-	}
-}
-
-// The root-wins name-keyed merge is mergePluginKindsMap — covered by
-// TestMergePluginKindsMap_NameKeyedOverride + the resource arm of
-// TestEmbeddedDefaults_AllVocabKindsOverridable.
-
-// The GPU auto-allocation coverage (TestVfioGpuToHostdevs / TestAutoAllocate_* /
-// TestWriteInstanceOverride_PreservesClassification) lives in candy/plugin-vm
-// with the `charly vm create` create pipeline (autoAllocateExclusiveGPUs +
-// vfioGpuToHostdevs + the instance-override persistence). Core keeps only the
-// resource-vocabulary predicates tested above.

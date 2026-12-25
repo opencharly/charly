@@ -1,48 +1,15 @@
-# The WELDED command plugins baked beside the charly binary at /usr/lib/charly/plugins
-# on every native package install (arch .pkg.tar.zst, fedora .rpm, debian .deb).
-#
-# Each is an out-of-process command:<word> (and, for a few, verb:<word>) plugin that
-# makes `charly <word>` dispatch to the hidden `__<word>` core command. They are NOT
-# compiled into charly (compiled_plugins: is verb/kind/step only), and they resolve
-# ONLY from bakedPluginDirs() = $CHARLY_PLUGIN_DIR + /usr/lib/charly/plugins. Without
-# them a package install would leave `charly doctor`/`clean`/`vm`/… unresolvable
-# project-less.
-#
-# SINGLE SOURCE (R3) for the welded plugin set. The release-binary workflow
-# (`.github/workflows/release-binary.yml`) builds every listed candy with
-# `GOWORK=off go build` and generates its `.providers` manifest via
-# `charly __plugin-providers <candy-dir>`, then publishes the tarball the distro
-# repos' packaging workflows bake into /usr/lib/charly/plugins. The `charly
-# release-package` plugin (sdk/packagekit) reads the `packaging:` section of
-# charly's packaging metadata (`packaging/charly.yml`) to select each variant's plugin
-# set, and `charly/packaging_test.go` asserts the variant sets cover exactly
-# these plugins.
-#
-# SINGLE-SDK COMPATIBILITY (R1): the shared charly-lib host (charlylib,
-# opencharly/sdk) links ONE SDK/spec across every listed plugin, so this set must
-# be mutually version-compatible: a plugin built against a symbol the linked
-# SDK/spec does not have breaks the whole host, where a per-plugin binary would
-# tolerate the skew.
-#
-# One `<name>@<tag>` per line; blank lines and `#` comments are ignored.
-#
-# The PIN is part of this file because each plugin lives in its own repo: the
-# release workflow clones `opencharly/<name>` at `<tag>` and builds `candy/<name>`
-# from that checkout. charly/go.mod is not a usable pin source here: it requires
-# only the compiled-in ones, and secrets, udev, mcp, review and pipeline are
-# command-only, so they have no require line.
-#
-# Bump a pin the way any other ref is bumped: to a MERGED tag, never a branch.
-plugin-secrets@v2026.342.1731
-plugin-udev@v2026.345.1125
+# The command plugins of the native packages, one `<name>@<tag>` per line. charly/packaging_test.go holds the
+# variants of packaging/charly.yml to this list. A tag is a merged release, never a branch.
+plugin-secrets@v2026.357.0404
+plugin-udev@v2026.348.1013
 plugin-preempt@v2026.341.1425
-plugin-feature@v2026.346.1521
+plugin-feature@v2026.348.1137
 plugin-vm@v2026.348.0137
-plugin-doctor@v2026.341.1449
-plugin-clean@v2026.346.1510
+plugin-doctor@v2026.351.0410
+plugin-clean@v2026.348.1117
 plugin-settings@v2026.341.1609
-plugin-candy@v2026.343.2159
+plugin-candy@v2026.357.0517
 plugin-mcp@v2026.347.1126
 
-plugin-review@v2026.352.0723
-plugin-pipeline@v2026.347.0251
+plugin-review@v2026.352.1224
+plugin-pipeline@v2026.348.1129

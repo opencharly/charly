@@ -3,6 +3,8 @@ package main
 import (
 	"testing"
 
+	"go.yaml.in/yaml/v4"
+
 	"github.com/opencharly/spec/spec"
 )
 
@@ -35,7 +37,7 @@ distro:
           components: "main"
 `
 	var dc spec.DistroConfig
-	if err := decodeViaCUEForTest(t, yamlText, &dc); err != nil {
+	if err := yaml.Unmarshal([]byte(yamlText), &dc); err != nil {
 		t.Fatalf("unmarshaling debootstrap distro: %v", err)
 	}
 	def, ok := dc.Distro["debian"]
@@ -100,7 +102,7 @@ distro:
       base_package: [linux-image-generic]
 `
 	var dc spec.DistroConfig
-	if err := decodeViaCUEForTest(t, yamlText, &dc); err != nil {
+	if err := yaml.Unmarshal([]byte(yamlText), &dc); err != nil {
 		t.Fatalf("unmarshaling: %v", err)
 	}
 	resolved := dc.ResolveDistro([]string{"ubuntu"})
@@ -124,10 +126,3 @@ distro:
 		t.Errorf("ubuntu should inherit bootloader from debian; got %+v", resolved.Bootloader)
 	}
 }
-
-// The TestBaseBootstrapPackages_* suite (DebootstrapDispatch / PacstrapStillWorks /
-// NilDistro) moved to candy/plugin-vm/vm_bootstrap_engine_test.go with baseBootstrapPackages
-// itself (P8b-rest: the VM-bootstrap disk-build engine moved into the plugin). The sibling
-// bootstrapPackagesForBox in charly/build.go (the box-build `from: builder:` path) is
-// unaffected by this move — untouched, still core, still (pre-existing, unrelated to this
-// cutover) without its own dedicated unit test.

@@ -1,159 +1,120 @@
 package main
 
 import (
+	"encoding/json"
+	"slices"
 	"testing"
+
+	"go.yaml.in/yaml/v4"
 
 	"github.com/opencharly/spec/spec"
 )
 
-// These tests pin the resolver-unification cutover: every command's
-// box/local name resolution must descend import namespaces through the ONE
-// namespace-aware mechanism (spec.SplitNamespaceRef / resolveBoxRef), instead
-// of a flat root-only `c.Box[name]` lookup that silently misses (or
-// truncates at) an imported namespace. Each test FAILS against the
-// pre-cutover code.
-
-// fixtureNamespacedProject writes a root project that imports a `sub`
-// namespace, with `app` (root, external fedora base) and `sub.widget`
-// (namespaced, external fedora base). `app` does NOT base off `sub.widget`, so
-// `sub.widget` is NOT reachable as a base — exercising the explicit-target and
-// direct-resolve paths rather than the base-reachability pull.
-func fixtureNamespacedProject(t *testing.T) (string, *spec.Config) {
-	t.Helper()
-	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", `import:
-  - sub: ./sub.yml
-fedora-os:
-  os:
-    description: Fedora OS.
-    family: fedora
-    package_manager: dnf
-    init: {container: supervisord, system: systemd}
-fedora-src:
-  source:
-    oci: quay.io/fedora/fedora:43
-    description: Fedora image.
-    os: fedora-os
-app:
-  description: app box
-  from: fedora-src
-`)
-	writeFixture(t, root, "sub.yml", `fedora-os:
-  os:
-    description: Fedora OS.
-    family: fedora
-    package_manager: dnf
-    init: {container: supervisord, system: systemd}
-fedora-src:
-  source:
-    oci: quay.io/fedora/fedora:43
-    description: Fedora image.
-    os: fedora-os
-widget:
-  description: widget box
-  from: fedora-src
-`)
-	uf, _, err := LoadUnified(root)
-	if err != nil {
-		t.Fatalf("LoadUnified: %v", err)
-	}
-	return root, uf.ProjectConfig()
-}
-
-// TestResolveImage_QualifiedDelegates moved to candy/plugin-build/box_resolve_test.go (#55
-// decoupling cone, Batch B, per orchestrator ruling): it asserts ResolveBox OUTPUT end to end
-// (namespace-delegation resolution + name/base fields) — resolver-capability coverage.
+// box is a box of a project, made from the box or image that from names.
+func box(from string) []byte { return []byte(`{"from": "` + from + `"}`) }
 
 // TestFindImageByLeaf covers the discovery dual used by ensure-image's
 // build-fallback: a bare basename (extracted from a full registry ref) must be
 // found wherever it lives — root or an imported namespace — and returned as the
 // qualified ref the build/resolve paths accept.
 func TestFindImageByLeaf(t *testing.T) {
-	_, cfg := fixtureNamespacedProject(t)
+	cfg := &spec.Config{
+		Box:        spec.BoxMap{"app": box("x")},
+		Namespaces: map[string]*spec.Config{"sub": {Box: spec.BoxMap{"widget": box("x")}}},
+	}
 
 	if got, ok := cfg.FindBoxByLeaf("app"); !ok || got != "app" {
-		t.Errorf("findBoxByLeaf(\"app\") = %q,%v; want \"app\",true (root hit, bare)", got, ok)
+		t.Errorf("FindBoxByLeaf(\"app\") = %q,%v; want \"app\",true (root hit, bare)", got, ok)
 	}
 	if got, ok := cfg.FindBoxByLeaf("widget"); !ok || got != "sub.widget" {
-		t.Errorf("findBoxByLeaf(\"widget\") = %q,%v; want \"sub.widget\",true (namespaced hit, qualified)", got, ok)
+		t.Errorf("FindBoxByLeaf(\"widget\") = %q,%v; want \"sub.widget\",true (namespaced hit, qualified)", got, ok)
 	}
 	if got, ok := cfg.FindBoxByLeaf("absent"); ok {
-		t.Errorf("findBoxByLeaf(\"absent\") = %q,true; want \"\",false", got)
+		t.Errorf("FindBoxByLeaf(\"absent\") = %q,true; want \"\",false", got)
 	}
 }
 
-// TestResolveAllImage_RequestedQualifiedTarget moved to candy/plugin-build/box_resolve_test.go
-// (#55 decoupling cone, Batch B, per orchestrator ruling): it asserts ResolveAllBox OUTPUT end to
-// end (explicit-request pull-in of a namespace-qualified target) — resolver-capability coverage.
+// TestImageNames: the names are sorted, and a disabled box is not among them.
+func TestImageNames(t *testing.T) {
+	cfg := &spec.Config{Box: spec.BoxMap{"b": box("x"), "a": box("x"), "disabled-image": []byte(`{"enabled": false}`)}}
+	if names := cfg.BoxNames(); !slices.Equal(names, []string{"a", "b"}) {
+		t.Errorf("BoxNames() = %v, want [a b]", names)
+	}
+}
 
-// TestWalkBaseChain_RootInternalOnly guards the shared collector iterator's
-// semantics: it follows ROOT-internal bases (so the 5 collectors keep walking
-// the full same-repo chain) but STOPS at a namespace-qualified base. A
-// namespaced base is a separately-built image that owns its own labels;
-// descending into it would double-count candies the consumer also lists directly
-// (the regression the id-uniqueness validator caught). Namespace descent is a
-// name-resolution concern, not a per-image collection concern.
+// TestResolveImageRef_Qualified: a plain name resolves in the project, a qualified one in its namespace.
+func TestResolveImageRef_Qualified(t *testing.T) {
+	sub := &spec.Config{Box: spec.BoxMap{"widget": box("fedora-src")}}
+	cfg := &spec.Config{Box: spec.BoxMap{"app": box("sub.widget")}, Namespaces: map[string]*spec.Config{"sub": sub}}
+	if _, _, ok := cfg.ResolveBoxRef("app"); !ok {
+		t.Error("bare ref 'app' did not resolve in root")
+	}
+	img, in, ok := cfg.ResolveBoxRef("sub.widget")
+	if !ok {
+		t.Fatal("qualified ref 'sub.widget' did not resolve")
+	}
+	if img.From != "fedora-src" {
+		t.Errorf("sub.widget from = %q, want fedora-src", img.From)
+	}
+	if in != sub {
+		t.Error("the qualified ref did not resolve in its namespace")
+	}
+}
+
+// TestWalkBaseChain_RootInternalOnly: the walk follows a base of the same project and stops at one of a namespace,
+// which is an image of its own.
 func TestWalkBaseChain_RootInternalOnly(t *testing.T) {
-	root := t.TempDir()
-	writeFixture(t, root, "charly.yml", `import:
-  - sub: ./sub.yml
-fedora-os:
-  os:
-    description: Fedora OS.
-    family: fedora
-    package_manager: dnf
-    init: {container: supervisord, system: systemd}
-fedora-src:
-  source:
-    oci: quay.io/fedora/fedora:43
-    description: Fedora image.
-    os: fedora-os
-parent:
-  description: parent box
-  from: fedora-src
-child:
-  description: child box
-  from: parent
-nschild:
-  description: namespaced child box
-  from: sub.widget
-`)
-	writeFixture(t, root, "sub.yml", `fedora-os:
-  os:
-    description: Fedora OS.
-    family: fedora
-    package_manager: dnf
-    init: {container: supervisord, system: systemd}
-fedora-src:
-  source:
-    oci: quay.io/fedora/fedora:43
-    description: Fedora image.
-    os: fedora-os
-widget:
-  description: widget box
-  from: fedora-src
-`)
-	uf, _, err := LoadUnified(root)
-	if err != nil {
-		t.Fatalf("LoadUnified: %v", err)
+	cfg := &spec.Config{
+		Box:        spec.BoxMap{"parent": box("fedora-src"), "child": box("parent"), "nschild": box("sub.widget")},
+		Namespaces: map[string]*spec.Config{"sub": {Box: spec.BoxMap{"widget": box("fedora-src")}}},
 	}
-	cfg := uf.ProjectConfig()
-
-	// Root-internal base IS followed.
-	if got := chainNames(cfg.WalkBaseChain("child")); len(got) != 2 || got[0] != "child" || got[1] != "parent" {
-		t.Errorf("walkBaseChain(\"child\") = %v; want [child, parent] (root-internal base followed)", got)
-	}
-	// Namespace-qualified base is NOT descended — the walk stops at the boundary
-	// so per-image collection doesn't double-count the separately-built base.
-	if got := chainNames(cfg.WalkBaseChain("nschild")); len(got) != 1 || got[0] != "nschild" {
-		t.Errorf("walkBaseChain(\"nschild\") = %v; want [nschild] (stops at namespaced base)", got)
+	for name, want := range map[string][]string{"child": {"child", "parent"}, "nschild": {"nschild"}} {
+		var got []string
+		for _, n := range cfg.WalkBaseChain(name) {
+			got = append(got, n.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("WalkBaseChain(%q) = %v; want %v", name, got, want)
+		}
 	}
 }
 
-func chainNames(nodes []spec.BaseChainNode) []string {
-	out := make([]string, len(nodes))
-	for i, n := range nodes {
-		out[i] = n.Name
+// TestProjectTemplates_NamespaceQualified: a cluster of an imported project is there under its qualified name only.
+func TestProjectTemplates_NamespaceQualified(t *testing.T) {
+	uf := &spec.UnifiedFile{Namespaces: map[string]*spec.UnifiedFile{"fedora": {
+		PluginKinds: map[string]map[string]json.RawMessage{"kubernetes": {"prod-cluster": []byte(`{"kubeconfig_context":"fedora-prod-ctx"}`)}},
+	}}}
+	tpl := uf.ProjectTemplates()
+	if tpl == nil {
+		t.Fatal("ProjectTemplates returned nil")
 	}
-	return out
+	if _, ok := tpl.Kubernetes["prod-cluster"]; ok {
+		t.Error("prod-cluster is visible without its namespace")
+	}
+	if len(tpl.Kubernetes["fedora.prod-cluster"]) == 0 {
+		t.Errorf("fedora.prod-cluster is missing or empty: %v", tpl.Kubernetes)
+	}
+}
+
+// TestProjectConfig: the project keeps the registry of its document and its boxes.
+func TestProjectConfig(t *testing.T) {
+	uf := &spec.UnifiedFile{Default: &spec.DocumentDefault{ImageRegistry: "r.example.com"}, Box: spec.BoxMap{"foo": box("alpine-src")}}
+	cfg := uf.ProjectConfig()
+	if cfg.Default == nil || cfg.Default.ImageRegistry != "r.example.com" {
+		t.Errorf("Default = %+v", cfg.Default)
+	}
+	if foo, _ := cfg.BoxConfig("foo"); foo.From != "alpine-src" {
+		t.Errorf("Box.foo.From = %q, want alpine-src", foo.From)
+	}
+}
+
+// TestNodeForm_KindNamedEntity: a box named like a kind is still a node.
+func TestNodeForm_KindNamedEntity(t *testing.T) {
+	var node yaml.Node
+	if err := yaml.Unmarshal([]byte("kubernetes:\n  description: kubernetes box\n  from: fedora\n"), &node); err != nil {
+		t.Fatal(err)
+	}
+	if shape, err := spec.ClassifyDoc(&node); err != nil || shape != spec.DocShapeNode {
+		t.Errorf("ClassifyDoc = %v (err %v), want DocShapeNode", shape, err)
+	}
 }

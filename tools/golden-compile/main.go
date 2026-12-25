@@ -1,15 +1,7 @@
-// Command golden-compile regenerates the golden fixture
-// charly/testdata/deploy_compile_parity_golden.json that
-// charly/deploy_compile_parity_test.go's TestDeployCompileParity_PluginRoundTrip compares its
-// live plugin-compiled output against.
-//
-// WHY THIS TOOL EXISTS: the parity test compares its live plugin-compiled output against a
-// checked-in golden file, so charly/ deploy_compile_parity_test.go never imports
-// github.com/opencharly/sdk/deploykit — charly-core's import-purity target (charly imports ONLY
-// spec + the proto/plugin-api wire contract, never an sdk mechanism kit). This tool computes that
-// ground truth OFFLINE, standalone (a separate module — mirrors the tools/gomod-canonical
-// precedent: its own go.mod, NOT part of the repo-root go.work), and writes it to the golden file
-// the charly-side test loads via plain encoding/json.
+// Command golden-compile writes charly/testdata/deploy_compile_parity_golden.json: the install
+// plans that sdk/deploykit's BuildDeployPlan compiles for three fixture candies. No test of this
+// repository reads the file, and the parity test that comments below name is not in the tree. The tool is its
+// own module, outside the repo-root go.work, because the core module imports no mechanism kit of the sdk.
 //
 // DETERMINISM: BuildDeployPlan is a pure function of (candy, ResolvedBox, HostContext) — it never
 // dials a plugin itself (see candy/plugin-fleet/install_build_test.go's
@@ -17,9 +9,9 @@
 // themselves pure, deterministic library functions, not live plugin RPCs:
 //   - the fedora/rpm distro vocabulary: candy/plugin-distro's OpResolve is a documented PURE
 //     field-copy (spec.Distro -> spec.ResolvedDistro, zero computation — see
-//     candy/plugin-distro/resolve.go) of the checked-in charly/charly.yml embedded vocabulary, so
+//     candy/plugin-distro/resolve.go) of the checked-in vocabulary charly/charly.yml, so
 //     this tool replicates that exact field-copy locally (resolveDistro below) instead of
-//     connecting the plugin, and loads the SAME charly/charly.yml the real project envelope reads.
+//     connecting the plugin, and loads charly/charly.yml itself.
 //   - the pixi builder's deploy-time context/reverse ops: candy/plugin-builder-pixi's
 //     OpCollectContext/OpReverse are thin dispatches to sdk/kit.BuilderCollectContext /
 //     sdk/kit.BuilderReverse (see candy/plugin-builder-pixi/plugin.go) — PUBLIC, pure functions
@@ -232,13 +224,13 @@ func collectBuilderContext(layer spec.CandyReader, img *buildkit.ResolvedBox, ne
 
 // buildParityImage constructs the hand-built fedora ResolvedBox the parity test needs (a real
 // builder config + fedora distro so the pixi builder step resolves), with its DistroDef read from
-// the REAL checked-in charly/charly.yml embedded vocabulary (via resolveDistro's pure field-copy
+// the REAL checked-in vocabulary charly/charly.yml (via resolveDistro's pure field-copy
 // replica below) rather than a synthetic literal, so its cache-mount/format data is byte-identical
 // to what the live resolved-project envelope (candy/plugin-build's resolveProjectEnvelope)
 // produces for the live side — otherwise the golden and the live comparison would diverge on data
 // neither side actually computes wrong.
 func buildParityImage(repoRoot string) (*buildkit.ResolvedBox, error) {
-	distroCfg, builderCfg, err := loadEmbeddedBuildVocabulary(repoRoot)
+	distroCfg, builderCfg, err := loadBuildVocabulary(repoRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -262,8 +254,7 @@ func buildParityImage(repoRoot string) (*buildkit.ResolvedBox, error) {
 	return img, nil
 }
 
-// loadEmbeddedBuildVocabulary reads charly/charly.yml (the tracked file //go:embed'd as charly's
-// binary-embedded default build vocabulary) DIRECTLY as plain YAML — bypassing
+// loadBuildVocabulary reads the build vocabulary charly/charly.yml DIRECTLY as plain YAML — bypassing
 // loaderkit.LoadUnified entirely. LoadUnified's WalkProject/MaterializeLoadedProject seams reach a
 // registered spec.ProjectWalker/spec.Materializer — a live provider-registry dependency this
 // standalone tool has no way to wire (no charly-core process, no plugin connections). That
@@ -280,17 +271,15 @@ func buildParityImage(repoRoot string) (*buildkit.ResolvedBox, error) {
 // field set for this purpose. The builder entries need no such copy at all: production's own
 // ProjectBuilderConfig decodes them PURELY (DecodePluginKindMap, no plugin dispatch), so a direct
 // spec.Builder unmarshal here is exactly that same pure decode.
-func loadEmbeddedBuildVocabulary(repoRoot string) (*spec.DistroConfig, *spec.BuilderConfig, error) {
+func loadBuildVocabulary(repoRoot string) (*spec.DistroConfig, *spec.BuilderConfig, error) {
 	path := filepath.Join(repoRoot, "charly", "charly.yml")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read %s: %w", path, err)
 	}
 
-	// A top-level entry is a plain map[string]yaml.Node first — charly.yml carries plenty of
-	// non-entity top-level keys (version, providers, compiled_plugins, install_hints, the various
-	// device/OVMF data tables, …) that are scalars or sequences, not {distro:}/{builder:} mapping
-	// nodes; only entries whose VALUE is itself a mapping node get a distro/builder decode attempt.
+	// charly.yml has top-level keys that declare neither a distro nor a builder (ovmf_paths, …). Each
+	// entry whose value is a mapping gets a distro/builder decode attempt.
 	var rootNodes map[string]yaml.Node
 	if err := yaml.Unmarshal(data, &rootNodes); err != nil {
 		return nil, nil, fmt.Errorf("parse %s: %w", path, err)
@@ -393,7 +382,10 @@ func loadRealCandy(repoRoot, name string) (spec.CandyReader, error) {
 	if err != nil {
 		return nil, err
 	}
-	m, v, _ := loaderkit.ScanInlineCandy(name, dir, &ly)
+	m, v, _, err := loaderkit.ScanInlineCandy(name, dir, &ly)
+	if err != nil {
+		return nil, err
+	}
 	return deploykit.NewSpecCandyModel(m, v), nil
 }
 

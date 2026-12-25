@@ -82,8 +82,8 @@ type Server struct {
 	// ScopeFor derives the state scope of the calling socket/plugin from the request's wire
 	// call header (D-PROTO-12); a nil callback denies.
 	ScopeFor func(ctx context.Context, headerJSON []byte) *statestore.Scope
-	// Relay forwards a row the host does not serve itself to the key's owner (relay.go); core
-	// implements it over its registry and the D-ROLE-7 permission checks.
+	// Relay forwards a row the host does not serve itself to the key's owner (relay.go). Nothing
+	// in core sets it.
 	Relay Relay
 	// OnProject, OnReport and OnAudit answer the three host rows core owns (DESIGN §4.6) — never
 	// relayed. Each receives the row's payload JSON and the call header JSON; a nil callback
@@ -317,14 +317,4 @@ func (s *Server) Commit(ctx context.Context, in *pb.CommitInput) (*pb.CommitOutp
 		return &pb.CommitOutput{ErrorJson: []byte(`{"code":"unavailable","message":"host has no state store"}`)}, nil
 	}
 	return s.Store.ServeCommit(s.scope(ctx, in.GetHeaderJson()), in)
-}
-
-// Describe answers with the rows this host serves (the capability vocabulary is core's; the
-// plugin-facing Describe of a host is its row set).
-func (s *Server) Describe(context.Context, *pb.Empty) (*pb.Capabilities, error) {
-	caps := make([]*pb.ProvidedCapability, 0, 7)
-	for _, w := range []string{"exec", "get", "put", "project", "report", "commit", "audit"} {
-		caps = append(caps, &pb.ProvidedCapability{Class: "host", Word: w})
-	}
-	return &pb.Capabilities{Provided: caps}, nil
 }
