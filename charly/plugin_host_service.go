@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/opencharly/sdk/auditkit"
+	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/spec"
@@ -29,8 +30,32 @@ func hostVenues() *hostsvc.Venues {
 	return hostVenuesInst
 }
 
-// hostStateStore is the store of the deployments' state, below the state root, opened at the first request for it.
-var hostStateStore = sync.OnceValues(statestore.OpenDefault)
+// hostStateStore is the store of the deployments' state, below the state root, with the content store of the cache
+// root (D-STORE-3). Both are opened at the first request for one.
+var hostStateStore = sync.OnceValues(openHostStore)
+
+func openHostStore() (*statestore.Store, error) {
+	state, err := statestore.OpenDefault()
+	if err != nil {
+		return nil, err
+	}
+	return withContentStore(state, storekit.OpenStore), nil
+}
+
+// withContentStore attaches the content store. State and records are served also when it does not open.
+func withContentStore(state *statestore.Store, open func(string) (*storekit.Store, error)) *statestore.Store {
+	content, err := open(storekit.ImageStoreName)
+	if err != nil {
+		return state.WithContent(closedContentStore{fmt.Errorf("%w: %w", statestore.ErrContentUnavailable, err)})
+	}
+	return state.WithContent(content)
+}
+
+// closedContentStore answers every request with why the store did not open.
+type closedContentStore struct{ err error }
+
+func (s closedContentStore) PutBlob([]byte) (string, error)  { return "", s.err }
+func (s closedContentStore) ReadBlob(string) ([]byte, error) { return nil, s.err }
 
 // coreHostServerFor is the host service of one plugin. Core knows by it who calls (D-PROTO-12).
 func coreHostServerFor(caller string) *hostsvc.Server {
@@ -46,6 +71,12 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		},
 		OnSecret: func(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error) {
 			return hostSecretRow(by(ctx), name, headerJSON)
+		},
+		OnPutSecret: func(ctx context.Context, name spec.Name, value spec.Base64, headerJSON []byte) (spec.Digest, error) {
+			return hostPutSecret(by(ctx), name, value, headerJSON)
+		},
+		OnConfig: func(ctx context.Context, headerJSON []byte) (spec.Opaque, error) {
+			return hostConfigRow(by(ctx), headerJSON)
 		},
 		Relay: func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 			return relayHostRow(by(ctx), row, key, payload, headerJSON)

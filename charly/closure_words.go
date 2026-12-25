@@ -11,6 +11,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -29,6 +30,7 @@ import (
 // the plugin, where its Go module stands; the copy the binary carries has none, for nothing is built of it.
 type servingPlugin struct {
 	Key     string
+	Of      string // the repository its words are named after, which each of its releases shares
 	Repo    string
 	Dir     string
 	Node    string
@@ -43,12 +45,23 @@ type servingPlugin struct {
 
 // stating is p with what the document of its repository repo states.
 func (p servingPlugin) stating(repo string, doc pluginRepoDoc) servingPlugin {
-	p.Module, p.Provide, p.Words, p.APIs, p.Rows, p.Secrets = doc.Module, doc.Keys, writtenKeys(repo, doc.Keys), doc.APIs, doc.Rows, doc.Secrets
+	p.Of, p.Module, p.Provide, p.Words, p.APIs, p.Rows, p.Secrets = repo, doc.Module, doc.Keys, writtenKeys(repo, doc.Keys), doc.APIs, doc.Rows, doc.Secrets
 	return p
 }
 
 // firstPartyOwner owns charly's own plugins, whose words are written without a namespace.
 const firstPartyOwner = "github.com/opencharly"
+
+// mayList refuses a plugin of another owner, of the repository repo, that lists `secret` or `local_document`: every
+// secret and the whole local document are charly's own commands' to write (D-SEC-4, D-DOC-4).
+func (p servingPlugin) mayList(repo string) error {
+	for _, row := range p.Rows {
+		if path.Dir(repo) != firstPartyOwner && (row == secretStore || row == "local_document") {
+			return fmt.Errorf("%s lists the row %s under `host`, which only charly's own plugins may", p.Key, row)
+		}
+	}
+	return nil
+}
 
 // writtenKeys are the keys a plugin serves as documents write them. A first-party repository is named for its
 // one word (D-PLUG-1), and only that word is written bare. Every other word is written under the plugin's
@@ -127,6 +140,8 @@ func resolveUse(s wordScope, builtin []servingPlugin, file string, w spec.WordUs
 
 func wordKey(w spec.WordUse) spec.Key { return spec.Key(w.Class + ":" + string(w.Word)) }
 
+var errUnserved = errors.New("is served by no plugin of this project's plugin closure, no built-in plugin and no plugin candy of its own: declare the plugin that owns it, or remove the word")
+
 // resolveWord returns the plugin that serves word in the scope, by the order of D-PLUG-8.
 // The word's repository is the one of any plugin known to serve it. The rev the order selects for
 // that repository serves the word or the word is an error: no other rev is put in its place.
@@ -174,5 +189,5 @@ func resolveWord(s wordScope, builtin []servingPlugin, word spec.Key) (servingPl
 			}
 		}
 	}
-	return servingPlugin{}, fmt.Errorf("is served by no plugin of this project's plugin closure, no built-in plugin and no plugin candy of its own: declare the plugin that owns it, or remove the word")
+	return servingPlugin{}, errUnserved
 }

@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/hostenv"
 	"github.com/opencharly/spec/spec"
 )
@@ -38,8 +39,14 @@ func secretsOf(n yaml.Node) map[spec.Name]spec.HostPath {
 	return secrets
 }
 
+// unreadable refuses a secret the plugin caller neither lists nor made.
+func unreadable(name spec.Name, caller string) error {
+	return callerror.Errorf("denied", "get secret %q: plugin %s neither made it nor lists it under `need:` or `use:` (D-ROLE-7)", name, caller)
+}
+
 // hostSecretRow answers `get secret`: a plugin reads the secrets its own candy lists (D-CAP-10), each from the
-// host file its `use:` entry names, or else from the secret driver the local document selects (D-SEC-1).
+// host file its `use:` entry names, or else from the secret driver the local document selects (D-SEC-1), and in a
+// call about a deployment of its own those it made (D-ROLE-7).
 func hostSecretRow(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error) {
 	call, err := servedCall(ctx, "get secret", headerJSON)
 	if err != nil {
@@ -51,11 +58,22 @@ func hostSecretRow(ctx context.Context, name spec.Name, headerJSON []byte) (spec
 	hostAuthMu.RLock()
 	src, listed := hostCallerSecrets[caller][name]
 	hostAuthMu.RUnlock()
-	if !listed {
-		return "", status.Errorf(codes.PermissionDenied, "denied: get secret %q: plugin %s does not list it under `need:` or `use:` (D-CAP-10)", name, caller)
-	}
 	if src == "" {
-		return readSecret(ctx, name)
+		if !listed && call.permitSecret() != nil {
+			return "", unreadable(name, caller)
+		}
+		driver, err := driverOf(ctx, secretStore)
+		if err != nil {
+			return "", fmt.Errorf("secret %q: %w", name, err)
+		}
+		if !listed {
+			if maker, err := secretMaker(driver, name); err != nil {
+				return "", err
+			} else if maker != call.pluginRepo() {
+				return "", unreadable(name, caller)
+			}
+		}
+		return readSecretFrom(ctx, driver, name)
 	}
 	file := hostenv.ExpandHostHome(string(src))
 	if !filepath.IsAbs(file) {
@@ -71,35 +89,13 @@ func hostSecretRow(ctx context.Context, name spec.Name, headerJSON []byte) (spec
 	return spec.Base64(base64.StdEncoding.EncodeToString(value)), nil
 }
 
-// readSecret reads a secret from the selected secret driver. The host selects it, so its plugin is the one the
-// local document resolves it to, inside a project too (D-DRV-1, D-PLUG-5).
-func readSecret(ctx context.Context, name spec.Name) (spec.Base64, error) {
-	local, err := localDocument()
-	if err != nil {
-		return "", err
-	}
-	host, err := openProject("", local, builtinPlugins, gitRepoSource, fetchProject)
-	if err != nil {
-		return "", err
-	}
-	driver, err := host.selectedDriver("secret")
-	if err != nil {
-		return "", err
-	}
-	key := spec.Key("driver:" + driver)
-	p, err := host.serving(key)
-	if err != nil {
-		return "", status.Errorf(codes.FailedPrecondition, "unmet: secret %q: the secret driver %s %v", name, driver, err)
-	}
-	prov, err := providerIn(ctx, p, "driver", driver)
-	if err != nil {
-		return "", err
-	}
+// readSecretFrom reads a secret from the selected secret driver.
+func readSecretFrom(ctx context.Context, driver provider, name spec.Name) (spec.Base64, error) {
 	payload, err := json.Marshal(spec.SecretKey{Name: name})
 	if err != nil {
 		return "", err
 	}
-	reply, err := callProvider(ctx, prov, "read", "", payload)
+	reply, err := callProvider(ctx, driver, "read", "", payload)
 	if err != nil {
 		return "", err
 	}
@@ -108,24 +104,64 @@ func readSecret(ctx context.Context, name spec.Name) (spec.Base64, error) {
 	return value.Value, err
 }
 
+// hostProject is the local document alone: what the host selects and sets stands in it, inside a project too (D-PLUG-5).
+func hostProject() (*projectRegistry, error) {
+	local, err := localDocument()
+	if err != nil {
+		return nil, err
+	}
+	return openProject("", local, builtinPlugins, gitRepoSource, fetchProject)
+}
+
+// driverOf is the driver the host selects for a subsystem, of the plugin the local document resolves it to (D-DRV-1).
+func driverOf(ctx context.Context, subsystem string) (provider, error) {
+	host, err := hostProject()
+	if err != nil {
+		return provider{}, err
+	}
+	word, err := host.selectedDriver(subsystem)
+	if err != nil {
+		return provider{}, err
+	}
+	p, err := host.serving(spec.Key("driver:" + word))
+	if err != nil {
+		if errors.Is(err, errUnserved) {
+			err = errors.New("is served by no built-in plugin and by none this document declares: declare its plugin here under `plugin:`, or select another driver")
+		}
+		return provider{}, callerror.Errorf("unmet", "%s: the %s driver %s %s", host.Scopes[0].Project.Key, subsystem, word, err)
+	}
+	return providerIn(ctx, p, "driver", word)
+}
+
+// hostField is what the local document r was opened on writes in one field of the host, judged by the schema (D-DOC-1),
+// nil when it writes none.
+func (r *projectRegistry) hostField(name string) (*yaml.Node, error) {
+	if err := r.parse(); err != nil {
+		return nil, err
+	}
+	root := r.Scopes[0].Project
+	for _, doc := range root.Docs {
+		if value := doc.Directives[name]; value != nil {
+			written := parsedDocument{File: doc.File, Directives: map[string]*yaml.Node{name: value}}
+			if err := written.judge(root.kinds); err != nil {
+				return nil, callerror.Errorf("invalid", "%s", err)
+			}
+			return value, nil
+		}
+	}
+	return nil, nil
+}
+
 // selectedDriver is the driver the local document r was opened on selects for a subsystem, its default when
 // the document selects none (D-DRV-1).
 func (r *projectRegistry) selectedDriver(subsystem string) (string, error) {
-	if err := r.parse(); err != nil {
+	drivers, err := r.hostField("driver")
+	if err != nil {
 		return "", err
 	}
-	root := r.Scopes[0].Project
-	drivers := root.kinds.document.LookupPath(cue.MakePath(cue.Str("driver").Optional()))
-	for _, f := range root.Files {
-		var document struct {
-			Driver map[string]string `yaml:"driver"`
-		}
-		if err := yaml.Unmarshal(f.Data, &document); err != nil {
-			return "", fmt.Errorf("%s: %w", f.Name, err)
-		}
-		for s, word := range document.Driver {
-			drivers = drivers.FillPath(cue.MakePath(cue.Str(s)), word)
-		}
+	if word := field(drivers, subsystem); word != nil {
+		return word.Value, nil
 	}
-	return drivers.LookupPath(cue.MakePath(cue.Str(subsystem))).String()
+	selected := cue.MakePath(cue.Str("driver").Optional(), cue.Str(subsystem))
+	return r.Scopes[0].Project.kinds.document.LookupPath(selected).String()
 }

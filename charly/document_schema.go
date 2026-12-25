@@ -81,6 +81,8 @@ func schemaDigest(source string, modules map[string]fs.FS) (digest [sha256.Size]
 	return [sha256.Size]byte(h.Sum(nil)), nil
 }
 
+var errNoModule = errors.New("it holds no CUE module")
+
 // moduleOf finds the CUE module of a plugin's tree and reads the path it declares and the names its
 // schema defines.
 func (p wordPlugin) moduleOf() (tree fs.FS, name string, defined map[string]bool, err error) {
@@ -96,7 +98,7 @@ func (p wordPlugin) moduleOf() (tree fs.FS, name string, defined map[string]bool
 		return nil
 	})
 	if err == nil && at == "" {
-		err = errors.New("it holds no CUE module")
+		err = errNoModule
 	}
 	if err != nil {
 		return nil, "", nil, err
