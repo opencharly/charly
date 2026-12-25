@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -103,6 +104,24 @@ func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
 	}
 }
 
+// TestADriverWithoutAPluginNamesTheLocalDocument (D-DRV-1, D-PLUG-5): a project's `plugin:` does not choose it.
+func TestADriverWithoutAPluginNamesTheLocalDocument(t *testing.T) {
+	config := writeTree(t, map[string]string{spec.UnifiedFileName: "driver: {secret: gpg}\n"})
+	t.Setenv("CHARLY_CONFIG_HOME", config)
+	before := builtinPlugins
+	t.Cleanup(func() { builtinPlugins = before })
+	builtinPlugins = schemaBuiltins()
+	_, err := driverOf(t.Context(), "secret")
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("driverOf = %v", err)
+	}
+	for _, part := range []string{filepath.Join(config, spec.UnifiedFileName) + ": the secret driver gpg is served by no built-in plugin", "`plugin:`"} {
+		if !strings.Contains(err.Error(), part) {
+			t.Errorf("%q does not say %q", err, part)
+		}
+	}
+}
+
 // TestTheHostSelectsADriver (D-DRV-1): the local document's word, one of its subsystem's drivers, or the default.
 func TestTheHostSelectsADriver(t *testing.T) {
 	for document, want := range map[string]string{
@@ -110,6 +129,7 @@ func TestTheHostSelectsADriver(t *testing.T) {
 		"driver: {pod: docker}\n":    "secret_service",
 		"driver: {secret: gpg}\n":    "gpg",
 		"driver: {secret: podman}\n": "",
+		"driver: {secrets: gpg}\n":   "",
 	} {
 		local := filepath.Join(writeTree(t, map[string]string{"charly.yml": document}), "charly.yml")
 		r, err := openProject("", local, schemaBuiltins(), repoSource{}, nil)
