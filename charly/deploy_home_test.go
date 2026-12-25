@@ -8,7 +8,7 @@ import (
 
 // D1: ResolveHome substitutes the token in every home-bearing field but leaves
 // OpStep cmd bodies alone (those shell-expand $HOME at runtime as the deploy
-// user, already correct on every venue). Idempotent.
+// user, which is right on every venue). Idempotent.
 func TestResolveHomeSubstitutesAcrossSteps(t *testing.T) {
 	plan := &spec.InstallPlan{Steps: []spec.InstallStep{
 		&spec.ShellHookStep{EnvVars: map[string]string{"P": "{{.Home}}/.npm-global"}, PathAdd: []string{"{{.Home}}/bin"}},

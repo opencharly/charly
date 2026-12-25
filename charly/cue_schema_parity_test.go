@@ -1,25 +1,16 @@
 package main
 
-// The concat → package cutover's proof (TODO 2.5, D-SCH-2, DESIGN §10.3).
+// The two ways to compose the base schema give the same schema (D-SCH-2).
 //
 // charly composes the base document schema by IMPORT: `github.com/opencharly/spec/schema` as a
-// CUE module instance (cue_schema_test.go), beside the concatenated form (`schemaconcat.ConcatSchema`).
-// The two forms must be the SAME SCHEMA, and that is asserted here as VALUE EQUALITY — every top-level
-// field of one, by name, rendered and compared against the other's — rather than as "a corpus of
-// documents validated the same way".
-//
-// Why equality rather than a corpus: it is practical (both forms compose in under a second) and
-// it is strictly STRONGER. Identical values mean identical verdicts on every document, including
-// every document no corpus holds; a corpus can only ever sample. The corpus arm is not dropped,
-// it is the rest of the suite: `cue_candy_test.go` validates the manifests this repo ships against
-// this same composed schema, and the loader tests load the repo's own project through it — so
-// `go test ./...` runs the real documents against the new composition.
+// CUE module instance (cue_schema_test.go). `schemaconcat.ConcatSchema` composes it by joining the text of
+// its files. The two must be the SAME SCHEMA, and that is asserted here as VALUE EQUALITY: every top-level
+// field of one, by name, rendered and compared against the other's. Identical values mean identical
+// verdicts on every document, where a corpus of documents can only sample.
 //
 // The comparison is proved SENSITIVE by the second test below: the same helper is handed a
-// module instance composed with one schema file removed, and it must report the difference. A
-// parity test that cannot fail is not a parity test — and "the package loader silently dropped a
-// file" is exactly the failure this cutover has already met once (`schema/_common.cue`, which CUE
-// excludes from a package load because of its leading `_`).
+// module instance composed without one schema file, and it must report the difference. The CUE package
+// loader leaves a file out without a word when its name begins with `_`, and this comparison finds that.
 
 import (
 	"path/filepath"
@@ -33,8 +24,8 @@ import (
 	"github.com/opencharly/spec/schemaconcat"
 )
 
-// concatBaseSchema composes the base the RETIRED way — the text concatenation charly compiled
-// before this cutover — so the change has an oracle it cannot influence. `exclude` is the
+// concatBaseSchema composes the base by joining the text of its files, which reads no CUE module and so is
+// independent of the other way. `exclude` is the
 // sensitivity arm's hook; pass nil for the real schema.
 func concatBaseSchema(t *testing.T, exclude func(string) bool) cue.Value {
 	t.Helper()
@@ -102,26 +93,26 @@ func baseSchemaDiff(t *testing.T, concat, composed cue.Value) []string {
 	return diff
 }
 
-// TestBaseSchemaImportMatchesConcatenation is THE cutover gate: the schema composed by import and
-// the schema the text concatenation produced are the same schema, field for field.
+// TestBaseSchemaImportMatchesConcatenation: the schema composed by import and the schema that joining the text
+// gives are the same schema, field for field.
 func TestBaseSchemaImportMatchesConcatenation(t *testing.T) {
-	old := concatBaseSchema(t, nil)
+	joined := concatBaseSchema(t, nil)
 	composed := sharedCueSchema()
 
-	fields := baseSchemaFields(t, old)
+	fields := baseSchemaFields(t, joined)
 	if len(fields) == 0 {
 		t.Fatal("the concatenated base schema carries no top-level fields")
 	}
 	t.Logf("compared %d top-level fields (definitions, hidden fields and regular fields)", len(fields))
-	if diff := baseSchemaDiff(t, old, composed); len(diff) != 0 {
-		t.Fatalf("the base schema composed by IMPORT differs from the concatenation it replaced (%d difference(s)) — the module instance is NOT the same schema the runtime validated against before:\n  %v",
+	if diff := baseSchemaDiff(t, joined, composed); len(diff) != 0 {
+		t.Fatalf("the base schema composed by IMPORT differs from the joined text (%d difference(s)):\n  %v",
 			len(diff), diff)
 	}
 }
 
-// TestBaseSchemaParityDetectsAMissingFile proves the comparison above can FAIL, and does so on the
-// failure this cutover is most exposed to: the package loader silently excluding a file. The
-// module instance is composed with `doc.cue` removed from the overlay and compared against the
+// TestBaseSchemaParityDetectsAMissingFile proves the comparison above can FAIL, and does so when the
+// package loader leaves out a file. The
+// module instance is composed without `doc.cue` in the overlay and compared against the
 // full concatenation; the difference must be reported.
 func TestBaseSchemaParityDetectsAMissingFile(t *testing.T) {
 	const dropped = "doc.cue"

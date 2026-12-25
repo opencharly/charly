@@ -180,8 +180,7 @@ func TestPackagingDeclaresTheKindClusterTool(t *testing.T) {
 
 // TestPackagingDeclaresTheVirtctlClient — virtctl (the KubeVirt client) is a host
 // runtime dependency of the `kubevirt:` deploy substrate's HOST-side guest-ssh
-// `virtctl port-forward` (the managed alias `prepare-venue` publishes; RCA
-// plugin-kubevirt#11). Arch ships it AUR-only (`virtctl-bin` → optdepend, like
+// `virtctl port-forward` (the managed alias `prepare-venue` publishes). Arch ships it AUR-only (`virtctl-bin` → optdepend, like
 // cloudflared-bin), so rpm/deb SUGGEST it — the same convention as `kind`
 // (no native package in the Fedora/Debian repos).
 func TestPackagingDeclaresTheVirtctlClient(t *testing.T) {
@@ -256,7 +255,7 @@ func TestPackagingFullVariantIsComplete(t *testing.T) {
 
 // TestPackagingSystemdDeclarations — the packaging.systemd section ships two
 // non-autostarting charly-mcp units (system + user scope), both binding the MCP
-// server to loopback only on the HOST (P3 — --listen 127.0.0.1:18765; a
+// server to loopback only on the HOST (--listen 127.0.0.1:18765; a
 // pod/VM deployment overrides with --listen 0.0.0.0:18765) and both with
 // the working directory /etc/charly. sdk/packagekit renders them to
 // /usr/lib/systemd/{system,user}/<name>.service; the per-distro install tests
@@ -299,13 +298,10 @@ func TestPackagingSystemdDeclarations(t *testing.T) {
 }
 
 // TestPackagingDropsSystemProject — there is no #PackagingConfig (no packaging.config
-// section), so the system project is dropped from the package config:
+// section), so the package config has no system project:
 // /etc/charly/charly.yml stays a
 // READ location only (loaderkit.DefaultSystemConfigPath), with NO package
-// artifact. This test is the witness of the DROP and fails if the deletion is
-// reverted on EITHER the field or a plan run-step. (It replaces the deleted
-// TestPackagingConfigDeclared; the behavioural drop itself lives in the sdk
-// bump — sdk v0.2026272.1813 deleted packagekit/config.go's pkg.Config render.)
+// artifact. This test fails when EITHER the field or a run-step of a plan brings it back.
 func TestPackagingDropsSystemProject(t *testing.T) {
 	data, err := os.ReadFile(candyCharlyYML)
 	if err != nil {
@@ -313,7 +309,7 @@ func TestPackagingDropsSystemProject(t *testing.T) {
 	}
 	// Parse generically: a reverted deletion must fail on EITHER surface — a
 	// re-declared `packaging.config:` field OR a plan run-step that re-ships the
-	// file. A typed struct would not see the removed field, so use the raw tree.
+	// file. A typed struct would not see such a field, so use the raw tree.
 	var doc map[string]any
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		t.Fatalf("parse %s: %v", candyCharlyYML, err)
@@ -585,8 +581,8 @@ func refsInCandyList(t *testing.T, manifest string, keys ...string) map[string]s
 }
 
 // TestPackagingPluginPinsMatchTheProjectManifest: the packaged `charly` candy (packaging/charly.yml) and the
-// `charly-dev` candy the check beds build (charly.yml) pin a plugin at the same tag: charly-dev has every plugin of charly, and more. A plugin moved in
-// one of them only would ship an old release beside a tree that names the new one.
+// `charly-dev` candy the check beds build (charly.yml) pin a plugin at the same tag: charly-dev has every plugin of charly, and more. A tag that differs in
+// one of them would ship an old release beside a tree that names the new one.
 func TestPackagingPluginPinsMatchTheProjectManifest(t *testing.T) {
 	project := refsInCandyList(t, rootCharlyYML, "charly-dev", "candy", "candy")
 	pkg := refsInCandyList(t, candyCharlyYML, "charly", "candy", "candy")

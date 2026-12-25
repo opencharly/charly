@@ -1,42 +1,8 @@
-# Canonical repo identity. After the 2026-06 box inversion main imports the five
-# active distro submodules (arch / cachyos / debian / fedora / ubuntu)
-# ONE-DIRECTIONALLY to reference their relocated boxes; the submodules no longer
-# import main as a namespace (they reach main's shared candies via @github refs),
-# so the former mutual cycle is dissolved. See /charly-internals:go.
+# The identity of this repository, by which others import it.
 repo: github.com/opencharly/charly
 import:
-    # After the 2026-06 box inversion main owns NO boxes — it imports the five
-    # active distro submodules ONE-DIRECTIONALLY to reference their relocated boxes
-    # in the inline check/vm/local/kubernetes orchestration below.
-    # The published-repo install beds that lived here — check-arch-repo /
-    # check-fedora-repo / check-debian-repo / check-ubuntu-repo
-    # and their fixture boxes / minimal cloud-image VM templates — moved to their
-    # owning packaging repos: the repo that publishes the package repo owns the bed.
-    # Each submodule owns its own base stack: arch + fedora + debian + ubuntu are
-    # self-contained (import: []) and cachyos imports the `arch` namespace; none
-    # imports main back (they reach main's shared candies via @github refs), so the
-    # former main↔cachyos / main↔fedora mutual cycles are dissolved.
-    # distro-arch: v2026.326.1455 is the release where `aur` is a ROUTED BUILDER rather
-    # than a box `build:` format (distro-arch#77, opencharly/sdk#608); its `arch-test`
-    # carries `build: [pac]`, which the spec this tree ships requires. An older pin is
-    # refused at load time (`#CandyValue.base: field not allowed` is the cascade of that
-    # `build:` disjunction), so this is a floor, not a preference.
+    # The distro repositories, for the boxes that the check deployments of this file use.
     - arch: '@github.com/opencharly/distro-arch:v2026.345.2235'
-    # cachyos is a FLOOR, not a ceiling: never pin it below v2026.281.1001 (that was the
-    # tag that dropped the retired `pod-openclaw` pins from the CachyOS refs list), but
-    # v2026.281.1001 itself carries a DEAD ref — its `box/crabbox-e2e/charly.yml` pins
-    # `pod-crabbox:v2026.274.0652`, a tag that no longer exists in that repo. This file's
-    # closure is resolved by anything that pins THIS repo, so the dead ref aborted the
-    # marketplace corpus regeneration org-wide (opencharly/marketplace#613: every
-    # `charly marketplace generate` and the daily refresh, 2026-11-10..14).
-    # v2026.318.1213's `box/crabbox-e2e` composes `pod-crabbox-coordinator:v2026.293.1003`
-    # instead (the distro-cachyos 2026.293.1743 fix), so the closure resolves.
-    # distro-cachyos: v2026.326.1804 carries its half of the same cutover — `aur` out of
-    # the boxes' `build:` lists, the `aur` route on its CDI base, and the imports this
-    # tree now pins (opencharly/distro-cachyos#232). An older pin's `charly-selftest`
-    # still carries `build: [pac, aur]`, which the spec this tree ships refuses.
-    # (charly#1236 advanced this same line to v2026.326.1724; 1804 is that release plus
-    # the cutover, so the newer tag subsumes it.)
     - cachyos: '@github.com/opencharly/distro-cachyos:v2026.343.1134'
     - debian: '@github.com/opencharly/distro-debian:v2026.342.1614'
     - fedora: '@github.com/opencharly/distro-fedora:v2026.350.2347'
@@ -255,8 +221,8 @@ charly-dev:
             charly CLI baked from the repo-root `bin/charly` that `scripts/bootstrap-charly.sh`
             produces, plus the composed VM / encrypted-storage / console-relay stack. This
             is the CHECK-BED variant of the `charly` candy: it exists so a disposable R10
-            bed always tests the code under development, and it is the ONLY place the
-            legacy local-binary `copy: bin/charly` install path survives.
+            bed always tests the code under development, and it is the ONLY candy that
+            installs a local binary, with `copy: bin/charly`.
             General-use boxes compose `charly` (which installs the binary from the published
             per-distro package repos — charly-{arch,fedora,ubuntu,debian}); this
             charly-dev candy is for charly check beds ONLY.
@@ -270,16 +236,9 @@ charly-dev:
             - pod-virtualization.virtualization
             - '@github.com/opencharly/layer-gocryptfs:v2026.338.1038'
             - '@github.com/opencharly/layer-socat:v2026.348.1102'
-            # The four detection builders, pinned by tag.
-            #
-            # These four — and mise — are pinned at the UNIFIED BUILDER releases
-            # (opencharly/sdk#608): a builder's install comes from its own OpResolve reply
-            # (`BuilderPackageOutput`), so a plugin older than that contract returns a payload
-            # with no package, the render copies the payload and installs nothing, and the
-            # image ships WITHOUT the package while the build stays green (opencharly/sdk#615,
-            # measured through a probe box: v2026.271.2317's reply left `yay-bin` copied to
-            # /tmp/aur-pkgs and never installed). Any future pin below these releases
-            # reintroduces that silent loss.
+            # The four detection builders, pinned by tag. A builder names the package to install in its reply
+            # (`BuilderPackageOutput`). A plugin without that field in its reply makes a build that succeeds and an
+            # image that lacks the package.
             - '@github.com/opencharly/plugin-builder-pixi/candy/plugin-builder-pixi:v2026.342.1613'
             - '@github.com/opencharly/plugin-builder-npm/candy/plugin-builder-npm:v2026.342.1552'
             - '@github.com/opencharly/plugin-builder-cargo/candy/plugin-builder-cargo:v2026.342.1552'
@@ -447,8 +406,8 @@ codex:
 # =============================================================================
 # kind: check — disposable, zero-host-side-effect R10 test beds.
 # =============================================================================
-# Each entry is a disposable deployment. **None of them runs today**: `charly check run <name>` is what runs one,
-# and no charly has `check`, neither this tree's binary nor the latest release. The texts in this file say what a run
+# Each entry is a disposable deployment. **None of them can run**: `charly check run <name>` is what runs one,
+# and no charly has `check`. The texts in this file say what a run
 # asks, and what it proves, once a charly serves the commands that its steps call. The sequence is build → check
 # box → deploy → check live → fresh update → tear down.
 #
@@ -1231,30 +1190,8 @@ check-sidecar-pod:
         plan:
             - check: command=charly status --json
               id: sidecar-pod-running
-              # Every executing `${CHARLY_BIN}` step in this bed pays charly's own project
-              # evaluation before it does its own work. Measured directly on THIS host, the
-              # step `shell-oneshot-roundtrip` costs 94.9s on a QUIET host.
-              #
-              # This bed's `plan:` is 13 steps — 7 `check:` and 6 `run:`. A check-live pass
-              # dispatches the 7 `check:` steps and SKIPS the 6 `run:` steps ("skipped —
-              # verify-only mode (mutating step)"), and all 7 `check:` steps invoke
-              # `${CHARLY_BIN}`. Six of the seven declared no `timeout:`, so each inherited the
-              # runner's per-attempt never-hang floor: measured, `shell-oneshot-roundtrip`
-              # PASSED in this bed's check-live phase and was killed in its check-live-rebuild
-              # phase after 2m0.023s — same tree, same binary. 94.9s under that floor is a
-              # 1.27x margin, so ordinary timing variation is enough; no roster-wide saturation
-              # is required to explain the kill.
-              #
-              # 300s is this bed's own budget (cf. sidecar-pod-roundtrip-final below): it makes
-              # the never-hang bound resolve to the authored value + 30s (330s, ~3x the measured
-              # cost) instead of the floor, and it advances opencharly/charly#650's recorded
-              # direction #1 — "give load-sensitive bed steps an explicit `timeout:`" — for six
-              # further members of that batch. The project-evaluation COST itself stays filed as
-              # opencharly/sdk#319 and opencharly/charly#650: it is load-sensitive (1112.7s at
-              # sustained pure-CPU load ~125), a regime this bed's own passing run
-              # (2026.278.1628) excludes by its own recorded phase durations — its two check
-              # phases took 543s and 589s for all 24 dispatched steps, so no step there could
-              # have cost 1112.7s. The budget is the bed's floor, never the cost's excuse.
+              # Each `${CHARLY_BIN}` step evaluates the project before its own work. Under load that takes
+              # longer than the runner's default limit for one attempt, so the steps of this bed name their own.
               timeout: 300s
               stdout:
                 - contains: '"kind": "pod"'
@@ -1304,9 +1241,6 @@ check-sidecar-pod:
                 in_container: false
             - check: charly shell -c runs a ONE-SHOT non-interactive command in the running pod. A failure either fails the exec or drops the echoed marker from stdout.
               id: shell-oneshot-roundtrip
-              # The measured kill that motivates this bed's budget note (see
-              # sidecar-pod-running above): PASSED in check-live, killed at 2m0.023s in
-              # check-live-rebuild — same tree, same binary.
               timeout: 300s
               exit_status: 0
               stdout:
@@ -1348,11 +1282,8 @@ check-sidecar-pod:
                 in_container: false
             - check: after remove→start the pod is running again — the round-trip's final assertion, proving the FULL consolidated pod-lifecycle-dispatch family (start/stop/shell/logs/update/remove/service) composes end-to-end, not just each verb in isolation.
               id: sidecar-pod-roundtrip-final
-              # Killed at the 120s per-attempt ceiling under the full 28-bed roster (~30-40
-              # containers resident; `charly status` fans out per-container), while green solo.
-              # 300s covers the measured worst case (2m0s kill point) with honest headroom. The
-              # underlying status fan-out COST is a separate concern, tracked as task #26 — this
-              # budget buys the bed correctness, it does not excuse the cost.
+              # `charly status` asks each container, so on a busy host it takes longer than the runner's default
+              # limit for one attempt.
               timeout: 300s
               exit_status: 0
               stdout:
@@ -1414,11 +1345,8 @@ check-pod-overlay:
         plan:
             - check: command=charly status --json
               id: pod-overlay-running
-              # Killed at the 120s per-attempt ceiling under the full 28-bed roster (~30-40
-              # containers resident; `charly status` fans out per-container), while green solo.
-              # 300s covers the measured worst case (2m0s kill point) with honest headroom. The
-              # underlying status fan-out COST is a separate concern, tracked as task #26 — this
-              # budget buys the bed correctness, it does not excuse the cost.
+              # `charly status` asks each container, so on a busy host it takes longer than the runner's default
+              # limit for one attempt.
               timeout: 300s
               stdout:
                 - contains: '"kind": "pod"'
@@ -1446,7 +1374,7 @@ check-pod-overlay:
 # (check/eval-host-project/), then runs `charly --host charly-check-local-vm check run
 # check-local` so the GUEST's charly applies check-local-layer to its OWN `host: local`
 # venue via the guest ShellExecutor. This PRESERVES the kind:local
-# ShellExecutor coverage (a nest-as-member move would drop it to NestedExecutor) while
+# ShellExecutor coverage (a nested member would have the NestedExecutor) while
 # confining every /etc + /tmp side-effect to the disposable guest. The delivery +
 # `charly --host` steps run HOST-SIDE (in_container: false; cwd = this project); the guest resolves the delivered project via CHARLY_PROJECT_DIR
 # (/etc/environment, pam_env). The guest builds the 2 out-of-tree plugins check-local
@@ -1463,7 +1391,7 @@ check-local-vm:
         ram: 2G
         lifecycle: dev
         description: >-
-            Not runnable today, because no charly has `check`. It asks whether a local deployment works with a guest as its host. The plan boots eval-host-vm, puts the project check/eval-host-project/charly.yml into it, and calls `charly --host charly-check-local-vm check run check-local`. The guest's charly then has to resolve the pinned candies and plugins, and to apply them to the guest only.
+            Not runnable: no charly has `check`. It asks whether a local deployment works with a guest as its host. The plan boots eval-host-vm, puts the project check/eval-host-project/charly.yml into it, and calls `charly --host charly-check-local-vm check run check-local`. The guest's charly then has to resolve the pinned candies and plugins, and to apply them to the guest only.
         add_candy:
             # Welded charly-dev (copy: bin/charly — the local-source install, charly check
             # beds only) so the guest has `charly` on PATH — the
@@ -1574,7 +1502,7 @@ check-group:
         ram: 2G
         lifecycle: dev
         description: >-
-            Not runnable today, because no charly has `check`. It asks whether a local member that stands inside a vm node, without `host:`, lands in the guest. check-group-member writes a marker, and the check for it stands in the member's own plan, because the plan of a composed candy never runs for a deployment without an image.
+            Not runnable: no charly has `check`. It asks whether a local member that stands inside a vm node, without `host:`, lands in the guest. check-group-member writes a marker, and the check for it stands in the member's own plan, because the plan of a composed candy never runs for a deployment without an image.
         # NESTED under the vm node (tree position) => the local: deploy lands INSIDE
         # the guest via kit.NestedExecutor. No `host:` field: the venue comes from the
         # parent. Precedent: box/arch check-arch-vm -> arch-host.
@@ -2227,7 +2155,7 @@ check-agent-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Not runnable today, because no charly has `check`. It asks whether the `agent:` catalog gives a command line that starts. The plan has a `check:` step for the deployment and an `agent-check:` step that an agent of the catalog has to answer.
+            Not runnable: no charly has `check`. It asks whether the `agent:` catalog gives a command line that starts. The plan has a `check:` step for the deployment and an `agent-check:` step that an agent of the catalog has to answer.
         plan:
             - check: command=true — the disposable host deploy is up
               id: agent-host-up
@@ -2256,7 +2184,7 @@ check-commands-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Not runnable today, because no charly has `check`. It asks whether `settings`, `candy`, `clean`, `box`, `status` and `reap-orphans` work on the host. This tree's binary has none of them by itself. The steps that write do so in a scratch project.
+            Not runnable: no charly has `check`. It asks whether `settings`, `candy`, `clean`, `box`, `status` and `reap-orphans` work on the host. This tree's binary has none of them by itself. The steps that write do so in a scratch project.
         plan:
             - check: command=charly settings list exits 0 and lists the resolved runtime-config keys (proving the settings command owns the get/set/list/reset/path grammar and its config)
               id: settings-list-runs
@@ -2429,12 +2357,8 @@ check-commands-local:
                 in_container: false
             - check: charly status exits 0 (table render) AND charly status --json exits 0 emitting a JSON array
               id: status-runs
-              # Killed at the 120s per-attempt ceiling under the full 28-bed roster (~30-40
-              # containers resident; `charly status` fans out per-container), while green solo.
-              # This step runs `charly status` TWICE, so it pays that fan-out twice over. 300s
-              # covers the measured worst case (2m0s kill point) with honest headroom. The
-              # underlying status fan-out COST is a separate concern, tracked as task #26 — this
-              # budget buys the bed correctness, it does not excuse the cost.
+              # `charly status` asks each container, so on a busy host it takes longer than the runner's default
+              # limit for one attempt.
               timeout: 300s
               exit_status: 0
               stdout:
@@ -2460,15 +2384,15 @@ check-commands-local:
 # with the retired `kind: pipeline` grammar (`stages:`, a lifted-verb `kind:`, `concurrency: {lanes: N}`) is copied to
 # a temp dir, migrated, and then loaded by `charly box validate`.
 #
-#   - a pre-#22 pin: the lifted verb is emitted as BARE step-level sugar
+#   - the wrong form: the lifted verb as BARE step-level sugar
 #     (`plan: [- agent: …]`) — validate answers `plan[0] has no intent keyword
 #     (run/check/agent-run/agent-check/include)`, rc=1;
-#   - a current pin: an intent label PLUS the verb key (`- run: assess` + `agent: …`), the
+#   - the right form: an intent label PLUS the verb key (`- run: assess` + `agent: …`), the
 #     fan-out wrapped in the pooled lane arm, and no invalid `args.type:` — validate answers
 #     `box validate: OK`, rc=0.
 #
 # The negative control is step 1: the RETIRED spelling is refused, naming BOTH retired keys.
-# Without it a fixture that already loaded would make every later assertion vacuous.
+# Without it a fixture that loads as it is would make every later assertion vacuous.
 # Does NOT prove: that a REAL pipeline executes (no venue is deployed — the lane arm's
 # runtime is plugin-lobster's, witnessed by its own beds), nor which plugin-pipeline tag a
 # consumer should pin (the fixture's own pin is fixture DATA at a fixed tag).
@@ -2494,7 +2418,7 @@ check-migrate-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Not runnable today, because no charly has `check`. It asks of `charly migrate` and a loader, which core does not have, whether the migrated document loads. Step 1 is the negative control: the retired pipeline spelling must be refused, with `stages: field not allowed` and `concurrency: field not allowed`. Step 2 migrates a copy of the fixture, checks its shape and loads it.
+            Not runnable: no charly has `check`. It asks of `charly migrate` and a loader, which core does not have, whether the migrated document loads. Step 1 is the negative control: the retired pipeline spelling must be refused, with `stages: field not allowed` and `concurrency: field not allowed`. Step 2 migrates a copy of the fixture, checks its shape and loads it.
         plan:
             - check: the committed fixture's RETIRED pipeline spelling is refused, naming both retired keys (the negative control)
               id: retired-grammar-is-refused
@@ -2591,7 +2515,7 @@ check-migrate-local:
                   grep -q '0 warnings, 0 errors' "$d/validate.log" || { echo "validate reported a warning"; cat "$d/validate.log"; exit 1; }
                   exit 0
 # =================================================================
-# check-preflight-local — R10 witness for the RELOCATED check-run image
+# check-preflight-local — R10 witness for the check-run image
 # PREFLIGHT (candy/plugin-check's pluginCheckRunPreflight).
 #
 # The preflight arm fires ONLY on the ITERATE path when the sandbox classifies
@@ -3247,21 +3171,19 @@ check-task:
     disposable: true
     lifecycle: dev
     description: >-
-      Not runnable today, because no charly has `check`. It asks whether `charly task`, which plugin-task serves, lists the declared tasks, and whether a `task:` step runs one: check-task-smoke writes and reads a marker.
+      Not runnable: no charly has `check`. It asks whether `charly task`, which plugin-task serves, lists the declared tasks, and whether a `task:` step runs one: check-task-smoke writes and reads a marker.
     plan:
       - check: command=charly task list enumerates the declared tasks (subcommand:task reads the host project)
         id: task-list-declared
         stdout:
           - contains: check-task-smoke
           - contains: mods-tidy
-          # The pin surface this change adds must be DECLARED and loadable: each
-          # string below can only be printed by the task entity that carries it, so
-          # the bed goes RED if the surface is missing (opencharly/charly#936).
+          # Each string below can only be printed by the task entity that carries it, so
+          # the bed goes RED if that entity is missing.
           - contains: MODE=currency asks whether every pin is at the tip of the branch its intent names
           # The advance half's own description must state its SCOPE and its TARGET:
           # the verb fast-forwards EVERY pin this repo declares, to the tip the remote
-          # serves for the ref each path's own .gitmodules entry names
-          # (opencharly/charly#1079).
+          # serves for the ref each path's own .gitmodules entry names.
           - contains: Fast-forward EVERY pin this repo declares
           - contains: to the tip the remote serves for the ref each path's own .gitmodules entry names
         context:
@@ -3397,7 +3319,7 @@ check-plugin-requires-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Not runnable today, because no charly has `check`. It asks whether the peers that a plugin declares are there for it. plugin-example-require declares verb:externalprobe and verb:exampledispatchpeer, and its verb examplerequire calls both. No plan names verb:exampledispatchpeer, so it can only come from the declaration.
+            Not runnable: no charly has `check`. It asks whether the peers that a plugin declares are there for it. plugin-example-require declares verb:externalprobe and verb:exampledispatchpeer, and its verb examplerequire calls both. No plan names verb:exampledispatchpeer, so it can only come from the declaration.
         plan:
             - check: the verb examplerequire calls both declared peers, verb:externalprobe and verb:exampledispatchpeer
               id: examplerequire-dispatches
@@ -3768,7 +3690,7 @@ check-kindcluster-lock:
 # (`curl`) is never recorded for removal while a genuinely installed one (`charly`)
 # is.
 #
-# SHAPE (RDD-proven): an OUTER `vm: {from: eval-host-vm}` bed delivers a pruned
+# SHAPE: an OUTER `vm: {from: eval-host-vm}` bed delivers a pruned
 # guest project (check/eval-host-project-pkg-uninstall/) into the disposable
 # guest and runs the INNER local bed there with `charly --host`. The inner bed's
 # ROOT is a trivial `local:` deploy and its DEPLOY-LEVEL member composes the
@@ -3789,7 +3711,7 @@ check-kindcluster-lock:
 # (EnsureCharlyInGuest) and `charly --host` (ReexecOverSSH →
 # EnsureCharlyInDeployVenue) both auto-deliver the active controller binary to a
 # versioned /tmp path in the guest, so /usr/bin stays free and the
-# "exists in filesystem" conflict the brief warned about cannot arise.
+# "exists in filesystem" conflict cannot arise.
 # =============================================================================
 check-pkg-uninstall:
     vm:
@@ -3832,8 +3754,7 @@ check-pkg-uninstall:
                 - runtime
               # The nested `check run` builds the guest's deploy:local plugin, installs
               # charly (its dep set is large), runs its own checks + fresh-rebuild, and
-              # tears down — measured ~4-5 min solo. 30m gives an honest ceiling above the
-              # default 6m never-hang floor (which killed the first attempt).
+              # tears down. That takes longer than the runner's default limit for one attempt.
               timeout: 30m
               exit_status: 0
               command:
@@ -3954,8 +3875,8 @@ check-kind-host-vm:
                     - check: the kind-host profile delivered the layer-kind toolchain INTO the eval VM guest (kind + kubectl + helm on PATH; the kind-engine-prepare preconditions + the node-image pin file present)
                       id: kind-host-tooling-in-guest
                       description: >-
-                        The Phase 5 profile actually applied to a host: the composed
-                        layer-kind toolchain landed in the GUEST, not on the user's
+                        The profile applied to a host: the composed
+                        layer-kind toolchain is in the GUEST, not on the user's
                         workstation.
                       stdout:
                         - contains: KIND-HOST-PROFILE-OK
@@ -3976,7 +3897,7 @@ check-kind-host-vm:
 # =============================================================================
 # charly-skill-shelf — the concept candy owning the charly CLI's own skills.
 #
-# WHY IT EXISTS (opencharly/sdk#434, keeper ruling): a `skill:` node's `owner:` must
+# WHY IT EXISTS: a `skill:` node's `owner:` must
 # name a CANDY. This repo's candies are the toolchain (`charly`, `charly-dev`), so a
 # skill about the CLI's own surface has no natural candy owner; this shelf is that
 # owner, the same shape opencharly/sdk and opencharly/spec use (`*-skill-shelf`).
@@ -4200,7 +4121,7 @@ check-nested-overlay:
         disposable: true
         lifecycle: dev
         description: >-
-            Not runnable today, because no charly has `check`. It guards the overlay build of a nested child pod: it deploys the fixture charly/testdata/nested-overlay from the host: the parent supplies its resolved volumes, and the child's add_candy overlay build must succeed ON THE HOST, because only a build that runs through the parent's venue is translated to it. It needs the network and nested rootless podman.
+            Not runnable: no charly has `check`. It guards the overlay build of a nested child pod: it deploys the fixture charly/testdata/nested-overlay from the host: the parent supplies its resolved volumes, and the child's add_candy overlay build must succeed ON THE HOST, because only a build that runs through the parent's venue is translated to it. It needs the network and nested rootless podman.
         plan:
             - check: the nested parent deploys and its child overlay builds through the parent's bind volumes
               id: nested-overlay-builds

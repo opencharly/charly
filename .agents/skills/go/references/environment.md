@@ -19,7 +19,7 @@ export TMPDIR=/var/tmp/g<2 chars> GOTMPDIR=/var/tmp/g<2 chars>
   (`GOTMPDIR`), podman's image copies and npm's compile cache (`TMPDIR`) are gigabytes of
   memory there.
 - **Short**, because both carry UNIX sockets and `sun_path` caps a socket path at 107 bytes:
-  a plugin program of a release serves at `$TMPDIR/plugin<random digits>`, and `t.TempDir()` roots under
+  a plugin server binds at `$TMPDIR/plugin<random digits>`, and `t.TempDir()` roots under
   `$GOTMPDIR` when it is set (`$TMPDIR` otherwise), where socket tests bind. The digit count
   varies, so a path near the budget fails intermittently — the same directory passes, then
   fails, unchanged.
@@ -62,9 +62,9 @@ words it serves, one `<class>:<word>` on a line. charly searches `$CHARLY_PLUGIN
 unknown: charly does not read the project for one.
 
 The package's directory is searched only by the installed charly. A binary you built leaves it out, so it needs
-`CHARLY_PLUGIN_DIR`. The latest release has the programs with their `.providers` files in
-`charly-plugins-linux-<arch>.tar.gz`. `CHARLY_PLUGIN_ONLY=1` leaves the package's directory out for the installed
-charly too; any other value does nothing.
+`CHARLY_PLUGIN_DIR` with a directory of your own: the program you built, and its `.providers` file beside it.
+`CHARLY_PLUGIN_ONLY=1` leaves the package's directory out for the installed charly too; any other value does
+nothing.
 
 ## A check bed whose guest runs the build under test
 

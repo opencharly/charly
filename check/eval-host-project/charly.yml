@@ -33,7 +33,7 @@ check-local:
         disposable: true
         lifecycle: dev
         description: >-
-            Not runnable today, because no charly has `check`. It asks whether a local
+            Not runnable: no charly has `check`. It asks whether a local
             deployment works INSIDE the disposable eval-host-vm guest (driven from
             the user's host by `charly --host`). Applies check-local-layer to the guest's
             own `host: local`, dropping /etc/check-local-marker in the GUEST, then runs host-side

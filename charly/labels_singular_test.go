@@ -6,7 +6,7 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// TestLabelConstantsAreSingular pins every renamed label const to its singular
+// TestLabelConstantsAreSingular pins the label constants to their singular
 // wire string. A regression to plural fails the suite — the contract guard.
 func TestLabelConstantsAreSingular(t *testing.T) {
 	pairs := []struct{ got, want string }{

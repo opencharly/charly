@@ -10,11 +10,11 @@ import (
 // deploy_node_test.go — tests for the tree of a DeployNode.
 
 // TestValidateDeploymentTree_AcceptsDottedIdentity: the deploy-identity grammar is
-// dot-LEGAL (spec#172, the unified-deploy-identity cutover). `.` joins the
+// dot-LEGAL. `.` joins the
 // namespace/member path (`charly.check-docs`) and `/` separates the optional instance
 // (`versa/ecovoyage`) — a namespaced deploy writes its dotted identity as the overlay
-// key, so a well-formed dotted key MUST be accepted (the old dot-ban poisoned the whole
-// overlay). A MALFORMED identity — an empty path segment (leading/trailing/doubled `.`)
+// key, so a well-formed dotted key MUST be accepted: one
+// refused key refuses the whole overlay. A MALFORMED identity — an empty path segment (leading/trailing/doubled `.`)
 // or an empty instance — stays rejected, citing the defect.
 func TestValidateDeploymentTree_AcceptsDottedIdentity(t *testing.T) {
 	deploy := map[string]spec.DeployNode{

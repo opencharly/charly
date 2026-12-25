@@ -9,7 +9,7 @@
 # disposable guest, never on the user's workstation.
 #
 # WHY the inner bed has a ROOT + a deploy-level MEMBER:
-# RDD (proven live) — the bed runner classifies a top-level `local:` deploy as
+# the bed runner classifies a top-level `local:` deploy as
 # HostRooted (substrateTraits["local"] = {Venue: "shell"} → ExternalInPlaceVenue is
 # FALSE), so its OWN cleanup arm is `charly remove --purge`, which does NOT replay
 # reverse ops. A deploy-level MEMBER is torn down by `deploykit.TearDownMembers`,
@@ -98,7 +98,7 @@ check-pkg-uninstall-inner:
         disposable: true
         lifecycle: dev
         description: >-
-            Not runnable today, because no charly has `check`. Inner local bed, for a run INSIDE the disposable eval-host-vm guest by the guest's own
+            Not runnable: no charly has `check`. Inner local bed, for a run INSIDE the disposable eval-host-vm guest by the guest's own
             charly (`charly --host charly-check-pkg-uninstall check run check-pkg-uninstall-inner`).
             The root composes a benign fixture; its deploy-level member
             (check-pkg-uninstall-member) composes the charly fixture, so

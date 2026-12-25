@@ -57,7 +57,7 @@ Each worktree builds its own `bin/charly`, and nothing is installed on the host 
 **What a build serves** is `version`, and the command of every plugin program that lies in a plugin directory
 (`/charly-internals:plugin`); `bin/charly --help` lists them. Core has no loader, so it reads no project. For any
 other command a text names, such as `charly task`, `charly box` or `charly check`, use the binary of the umbrella checkout,
-`<the umbrella>/charly/bin/charly`, which serves them; the latest release does not. If its `--help` does not list the
+`<the umbrella>/charly/bin/charly`, which serves them. If its `--help` does not list the
 command, run `bash scripts/bootstrap.sh` in `<the umbrella>`, which builds it again. Your own build can also run a
 command whose plugin program you give it (`references/environment.md`).
 

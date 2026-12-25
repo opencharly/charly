@@ -34,14 +34,11 @@ func TestNoSubstrateWordSwitchInDeployConsult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// P9: the gate ALSO covers the sdk/deploykit lib (the deploy Mechanism), not
+	// The gate ALSO covers the sdk/deploykit lib (the deploy Mechanism), not
 	// just charly-core — the descent/traits de-branching spans both. A regrown
 	// node.Target word-switch in the deploy chain/tree there must trip this too.
-	// The sdk is a PROXY-RESOLVED module since the sdk de-submodule cutover (there
-	// is no in-tree `../sdk` directory), so the source is located through the
-	// build's own module resolution — a stale `../sdk` glob would match NOTHING and
-	// silently drop the gate's sdk coverage (which is exactly how the C6
-	// deploy_state.go allowance rotted into a no-op).
+	// The sdk is a module of the build and not a directory of this tree, so its source is
+	// located through the build's own module resolution.
 	dkDir := sdkDeploykitSourceDir(t)
 	dkFiles, err := filepath.Glob(filepath.Join(dkDir, "*.go"))
 	if err != nil {
@@ -105,10 +102,7 @@ func TestNoSubstrateWordSwitchInDeployConsult(t *testing.T) {
 // sdkDeploykitSourceDir locates the deploykit package of the sdk contract module
 // this build resolves — the module cache dir for the pinned proxy version, or a
 // local directory when go.mod replaces the module (go list -m reports the
-// effective dir in both cases). The former `../sdk/deploykit` glob assumed an
-// in-tree sdk submodule; after the sdk de-submodule cutover that path no longer
-// exists, so the glob matched nothing and the gate silently lost its coverage of
-// the deploy Mechanism. A gate that scans nothing must not pass: every failure
+// effective dir in both cases). A gate that scans nothing must not pass: every failure
 // path here is a t.Fatal.
 func sdkDeploykitSourceDir(t *testing.T) string {
 	t.Helper()

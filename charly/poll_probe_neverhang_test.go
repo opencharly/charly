@@ -9,7 +9,7 @@ import (
 
 // TestResolvedReadiness_PerAttemptHeavyForPollHeavy proves PollHeavy conds get
 // the generous whole-pass per-attempt while every other class keeps the tight
-// single-probe per-attempt — the poll.go half of the load-robustness fix.
+// single-probe per-attempt.
 func TestResolvedReadiness_PerAttemptHeavyForPollHeavy(t *testing.T) {
 	var rr poll.ResolvedReadiness // zero value → all fallback constants
 	if rr.PerAttemptFor(poll.PollHeavy) != poll.ReadinessPerAttemptHeavyFallback {

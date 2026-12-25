@@ -1,9 +1,8 @@
 // Package hostsvc is the host side of the one method-table service: the rows core is to serve to a
 // plugin on CHARLY_HOST_SOCKET (D-PROTO-1, D-PROTO-13, DESIGN §4.6).
 //
-// It is deliberately free of charly's package main so it compiles and is tested on its own while
-// the core's registration layer is ported: a Server answers the host rows from the pieces the
-// contract already defines — the `exec` row over a live spec.DeployExecutor, `get`/`put`/`commit`
+// It is deliberately free of charly's package main so it compiles and is tested on its own:
+// a Server answers the host rows from the pieces the contract defines — the `exec` row over a live spec.DeployExecutor, `get`/`put`/`commit`
 // over spec/statestore, `project`/`report`/`audit` through the callbacks the host wires.
 package hostsvc
 

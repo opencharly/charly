@@ -5,7 +5,7 @@ import (
 )
 
 // TestVersionCmd_UnstampedReturnsError proves `charly version` exits non-zero (returns an error) on an
-// UNSTAMPED binary so scripts can gate on it, and stays clean (nil) when stamped (#74).
+// UNSTAMPED binary so scripts can gate on it, and stays clean (nil) when stamped.
 func TestVersionCmd_UnstampedReturnsError(t *testing.T) {
 	saved := BuildCalVer
 	defer func() { BuildCalVer = saved }()
