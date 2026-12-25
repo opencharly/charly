@@ -59,8 +59,13 @@ func hostSecretRow(ctx context.Context, name spec.Name, headerJSON []byte) (spec
 	src, listed := hostCallerSecrets[caller][name]
 	hostAuthMu.RUnlock()
 	if src == "" {
-		if !listed && call.permitSecret() != nil {
-			return "", unreadable(name, caller)
+		if !listed {
+			var refused *callerror.Error
+			if err := call.permitSecret(); errors.As(err, &refused) && refused.Said.Code == "denied" {
+				return "", unreadable(name, caller)
+			} else if err != nil {
+				return "", err
+			}
 		}
 		driver, err := driverOf(ctx, secretStore)
 		if err != nil {

@@ -35,6 +35,7 @@ plugin is documented in its own repository.
 | `plugin_host_service.go` | Core's answers to the rows, and the relay of an api's call to its owner (D-ROLE-3) |
 | `host_permit.go` | Whether a request is permitted at all, by the permissions `spec` gives its row in `schema/method_table.cue` and `schema/store.cue` (D-ROLE-7). Whether a plugin of another owner may list the row in its candy is decided when the project loads, by `mayList` in `closure_words.go` |
 | `api_messages.go` | The messages of an api, held to the module of the plugin that owns it (D-API-1) |
+| `call_nodes.go` | The nodes of a call: those of its project, then those of the local document as it stands (D-ROLE-7) |
 | `host_authorizer.go` | Who asks, and for which call of core (D-PROTO-12) |
 | `host_closure_row.go` | The `closure` row, and the walk over the declarations (D-PLUG-6) |
 | `host_secret_row.go` | The `secret` store of `get`: which secrets the caller may read, those its candy lists and those its plugin made (D-CAP-10, D-ROLE-7), and `driverOf`, the driver the local document selects for a subsystem, such as the secret driver (D-DRV-1) |

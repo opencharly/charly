@@ -207,18 +207,37 @@ func (pickyKind) Validate(_ context.Context, in *pb.ValidateInput, _ ...grpc.Cal
 	return &pb.ValidateOutput{Validate: reply}, err
 }
 
-// pickyCandies makes pickyKind serve the candies of this host.
-func pickyCandies(t *testing.T) {
+// Resolve says for which node it was asked.
+func (pickyKind) Resolve(_ context.Context, in *pb.ResolveInput, _ ...grpc.CallOption) (*pb.ResolveOutput, error) {
+	var asked spec.NodeInput
+	if err := json.Unmarshal(in.GetResolve(), &asked); err != nil {
+		return nil, err
+	}
+	return &pb.ResolveOutput{Resolve: fmt.Appendf(nil, `{"value":{"picked":%q},"digest":%q}`, asked.Identity, aDigest)}, nil
+}
+
+// hostPlugin is the built-in plugin of this host that serves key.
+func hostPlugin(t *testing.T, key spec.Key) servingPlugin {
 	t.Helper()
 	host, err := openProject("", filepath.Join(t.TempDir(), "charly.yml"), builtinPlugins, repoSource{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range host.builtins() {
-		if slices.Contains(p.Words, "kind:candy") {
-			running(t, p.Key, pickyKind{}, "kind:candy", "validate")
+		if slices.Contains(p.Words, key) {
+			return p
 		}
 	}
+	t.Fatalf("no built-in plugin serves %s", key)
+	return servingPlugin{}
+}
+
+func builtinCandy(t *testing.T) servingPlugin { return hostPlugin(t, "kind:candy") }
+
+// pickyCandies makes pickyKind serve the candies of this host.
+func pickyCandies(t *testing.T) {
+	t.Helper()
+	running(t, builtinCandy(t).Key, pickyKind{}, "kind:candy", "validate", "resolve")
 }
 
 // TestALocalDocumentIsJudgedWithItsImports (D-DOC-3): a node may name one of a repository the document imports,

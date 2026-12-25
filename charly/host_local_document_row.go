@@ -73,7 +73,7 @@ func hostPutLocalDocument(ctx context.Context, doc spec.LocalDocument, headerJSO
 	if err := unchangedSince(file, doc.Read); err != nil {
 		return "", err
 	}
-	if err := judgeLocalDocument(ctx, file, data); err != nil {
+	if _, err := loadLocalDocument(ctx, file, data); err != nil {
 		return "", callerror.Errorf("invalid", "the new local document does not load:\n%s", err)
 	}
 	return replaceLocalDocument(file, data, doc.Read)
@@ -121,20 +121,20 @@ func replaceLocalDocument(file string, data []byte, read spec.Digest) (digest sp
 	return spec.Digest(contentDigest(data)), nil
 }
 
-// judgeLocalDocument runs the stages up to Validate over data as the local document in file, with the
-// repositories it imports.
-func judgeLocalDocument(ctx context.Context, file string, data []byte) error {
+// loadLocalDocument runs the stages up to Validate over data as the local document in file, with the repositories
+// it imports.
+func loadLocalDocument(ctx context.Context, file string, data []byte) (*loadedProject, error) {
 	root, err := readProjectDocument(file, data, gitRepoSource, fetchProject)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	registered, err := registerProjects(root, builtinPlugins, gitRepoSource)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	loaded, err := registered.load(file, askKind)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return loaded.validate(ctx, nil)
+	return loaded, loaded.validate(ctx, nil)
 }

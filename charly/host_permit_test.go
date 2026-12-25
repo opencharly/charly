@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/opencharly/spec/spec"
@@ -15,19 +16,38 @@ func asking(t *testing.T, p servingPlugin, key, identity string) (context.Contex
 	t.Helper()
 	knowCaller(t, p)
 	id := t.Name() + "/" + p.Key + "/" + key
-	recordCoreCall(id, hostCoreCall{Key: key, Method: opRun, Project: "permit", Identity: identity, Context: t.Context()})
+	recordCoreCall(id, hostCoreCall{Key: key, Method: opRun, Identity: identity, Context: t.Context()})
 	t.Cleanup(func() { forgetCoreCall(id) })
 	return withHostCaller(context.Background(), p.Key), fmt.Appendf(nil, `{"call_id":%q}`, id)
 }
 
+// permitProject is a project of pods and vms, each kind served by a plugin of its own, on a host without a local document.
 func permitProject(t *testing.T) {
 	t.Helper()
-	recordProjectNodes("permit", map[string]bool{"web": true, "host": true, "host.app": true, "website": true})
-	recordDeploymentOwners("permit", map[string]string{"web": "pod@v1", "host": "vm@v1", "host.app": "pod@v1", "website": "vm@v1"})
-	t.Cleanup(func() {
-		recordProjectNodes("permit", nil)
-		recordDeploymentOwners("permit", nil)
-	})
+	deployments(t, map[spec.Ref]string{"web": "pod@v1", "host": "vm@v1", "host.app": "pod@v1", "website": "vm@v1"})
+}
+
+// deployments makes a project that has these deployments, each with the plugin that serves its kind, the validated
+// project of this process.
+func deployments(t *testing.T, served map[spec.Ref]string) {
+	t.Helper()
+	documentHost(t, "")
+	deployed(t, served)
+}
+
+// deployed makes that project on the host the test has.
+func deployed(t *testing.T, served map[spec.Ref]string) {
+	t.Helper()
+	p := &loadedProject{named: map[spec.Ref]*linkedNode{}}
+	for ref, plugin := range served {
+		kind, _, _ := strings.Cut(plugin, "@")
+		p.named[ref] = &linkedNode{
+			documentNode: &documentNode{Kind: kind}, Plugin: servingPlugin{Key: plugin},
+			Project: &project{kinds: kindTable{Kinds: map[string]kindRow{kind: {Deployment: true}}}},
+		}
+	}
+	outcome.Store(&loadOutcome{project: p})
+	t.Cleanup(func() { outcome.Store(nil) })
 }
 
 // TestARowIsPermittedByItsOwnWords (D-ROLE-7): each permission lets in the requests DESIGN gives it, and a row
@@ -145,7 +165,7 @@ func TestTheStateOfADeploymentIsItsKinds(t *testing.T) {
 
 // TestOnlyTheRunOfACommandStartsARow (D-ROLE-7): another method of the same command, such as its help, does not.
 func TestOnlyTheRunOfACommandStartsARow(t *testing.T) {
-	call := hostCoreCall{Key: "subcommand:run", Method: opRun, Project: "permit", Caller: "lists@v1"}
+	call := hostCoreCall{Key: "subcommand:run", Method: opRun, Context: t.Context(), Caller: "lists@v1"}
 	knowCaller(t, servingPlugin{Key: "lists@v1", Provide: []spec.Key{"subcommand:run"}, Rows: []spec.Word{"build"}})
 	if err := call.permit("build", spec.MethodPermits["build"], "web"); err != nil {
 		t.Errorf("the run of the command: %v", err)
@@ -162,8 +182,8 @@ func TestTheCallOfAnAPIHasThePermissionOfTheCallItServes(t *testing.T) {
 	permitProject(t)
 	knowCaller(t, servingPlugin{Key: "pod@v1", Provide: []spec.Key{"kind:pod"}})
 	knowCaller(t, servingPlugin{Key: "vm@v1", Provide: []spec.Key{"kind:vm", "api:sign"}, Rows: []spec.Word{"build"}})
-	served := hostCoreCall{Key: "kind:pod", Project: "permit", Caller: "pod@v1"}
-	api := hostCoreCall{Key: "api:sign", Project: "permit", Caller: "vm@v1", Serves: &served}
+	served := hostCoreCall{Key: "kind:pod", Context: t.Context(), Caller: "pod@v1"}
+	api := hostCoreCall{Key: "api:sign", Context: t.Context(), Caller: "vm@v1", Serves: &served}
 	for identity, permitted := range map[spec.Ref]bool{"web": true, "host": false} {
 		if err := api.permit("commit", spec.MethodPermits["commit"], identity); (err == nil) != permitted {
 			t.Errorf("commit for %s: %v", identity, err)
@@ -182,7 +202,7 @@ func TestTheCallOfAnAPIHasThePermissionOfTheCallItServes(t *testing.T) {
 func TestACommandThatListsNothingGetsOnlyWhatEveryCallMay(t *testing.T) {
 	permitProject(t)
 	knowCaller(t, servingPlugin{Key: "none@v1", Provide: []spec.Key{"subcommand:none"}})
-	call := hostCoreCall{Key: "subcommand:none", Method: opRun, Project: "permit", Caller: "none@v1"}
+	call := hostCoreCall{Key: "subcommand:none", Method: opRun, Context: t.Context(), Caller: "none@v1"}
 	for _, table := range []map[string][]string{spec.MethodPermits, spec.StorePermits} {
 		for row, permissions := range table {
 			if err := call.permit(row, permissions, ""); (err == nil) != slices.Contains(permissions, "always") {

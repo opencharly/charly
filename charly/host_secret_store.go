@@ -120,7 +120,7 @@ func changeSecret(ctx context.Context, row string, name spec.Name, headerJSON []
 }
 
 func (c hostCoreCall) reachesEverySecret() bool {
-	return c.authority().has("served_command", secretStore, "")
+	return c.authority().commands(secretStore)
 }
 
 func isNotFound(err error) bool {

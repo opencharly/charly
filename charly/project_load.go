@@ -160,6 +160,7 @@ func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs boo
 // store: they are asked again only when a document, a schema or the rev of a plugin is another (D-LOAD-4). A
 // load with a plugin of a working tree is not kept, for no rev says what that plugin is.
 func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) error {
+	ctx = context.WithValue(ctx, validatingKey{}, true)
 	var errs []error
 	for _, s := range p.Scopes {
 		for _, doc := range s.Project.Docs {

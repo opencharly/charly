@@ -24,8 +24,8 @@ func (c hostCoreCall) authority() hostCoreCall {
 func (c hostCoreCall) permit(row string, permissions []string, identity spec.Ref) error {
 	c = c.authority()
 	for _, permission := range permissions {
-		if c.has(permission, row, string(identity)) {
-			return nil
+		if permitted, err := c.has(permission, row, identity); permitted || err != nil {
+			return err
 		}
 	}
 	if len(permissions) == 0 {
@@ -50,28 +50,43 @@ func (c hostCoreCall) permitNode(row, word string, request []byte) error {
 	if err := c.permit(row, spec.MethodPermits[row], about.Identity); err != nil {
 		return err
 	}
-	project, err := projectOfCall(row)
+	_, n, err := c.node(row, about.Identity)
 	if err != nil {
 		return err
 	}
-	if n := project.named[about.Identity]; n == nil || string(n.word()) != word {
+	if n == nil || string(n.word()) != word {
 		return callerror.Errorf("denied", "%s: %q is no node of the kind %s (D-ROLE-7)", row, about.Identity, word)
 	}
 	return nil
 }
 
-func (c hostCoreCall) has(permission, row, identity string) bool {
+// has reports whether the call has a permission for a row, about the node identity. A request that names no node is
+// about none, so no document is loaded for it.
+func (c hostCoreCall) has(permission, row string, identity spec.Ref) (bool, error) {
 	switch permission {
 	case "always":
-		return true
+		return true, nil
 	case "project_node":
-		return hostNodeInCallProject(c.Project, identity)
+		if identity == "" {
+			return false, nil
+		}
+		_, n, err := c.node(row, identity)
+		return n != nil, err
 	case "own_deployment":
-		return c.ownsDeployment(func(deployment string) bool { return deployment == identity })
+		if identity == "" {
+			return false, nil
+		}
+		_, n, err := c.node(row, identity)
+		return n != nil && c.serves(n), err
 	case "served_command":
-		return strings.HasPrefix(c.Key, string(ClassCommand)+":") && c.Method == opRun && hostCallerListsRow(c.Caller, row)
+		return c.commands(row), nil
 	}
-	return false
+	return false, nil
+}
+
+// commands reports whether the call is the run of a command whose plugin's candy lists the row.
+func (c hostCoreCall) commands(row string) bool {
+	return strings.HasPrefix(c.Key, string(ClassCommand)+":") && c.Method == opRun && hostCallerListsRow(c.Caller, row)
 }
 
 // permitVenue judges a request that runs in the venue of a deployment. Beyond the permissions of its row, a
@@ -82,11 +97,17 @@ func (c hostCoreCall) permitVenue(row string, identity spec.Ref) error {
 		return nil
 	}
 	c = c.authority()
-	if !hostNodeInCallProject(c.Project, venue) {
-		return callerror.Errorf("denied", "%s of %q: it is no node of the project of the call (D-ROLE-7)", row, venue)
+	load, n, err := c.node(row, identity)
+	if err != nil {
+		return err
 	}
-	if c.ownsDeployment(func(deployment string) bool { return strings.HasPrefix(deployment, venue+".") }) {
-		return nil
+	if n == nil {
+		return callerror.Errorf("denied", "%s of %q: it is no node of the call (D-ROLE-7)", row, venue)
+	}
+	for ref, inner := range load.named {
+		if strings.HasPrefix(string(ref), venue+".") && c.serves(inner) {
+			return nil
+		}
 	}
 	return c.permit(row, spec.MethodPermits[row], identity)
 }
@@ -97,18 +118,8 @@ func (c hostCoreCall) observes(venue string) bool {
 	return venue != "" && venue == c.Identity && strings.HasPrefix(c.Key, string(ClassVerb)+":")
 }
 
-// ownsDeployment reports whether the plugin that serves the call serves the kind of a deployment of its project
-// that is meant.
-func (c hostCoreCall) ownsDeployment(meant func(deployment string) bool) bool {
-	hostAuthMu.RLock()
-	defer hostAuthMu.RUnlock()
-	for deployment, owner := range hostDeploymentOwner[c.Project] {
-		if owner == c.Caller && meant(deployment) {
-			return true
-		}
-	}
-	return false
-}
+// serves reports whether n is a deployment whose kind the plugin that serves the call serves.
+func (c hostCoreCall) serves(n *linkedNode) bool { return n.deployment() && n.Plugin.Key == c.Caller }
 
 // hostCallerListsRow reports whether the plugin's candy lists the row under `host`.
 func hostCallerListsRow(caller, row string) bool {

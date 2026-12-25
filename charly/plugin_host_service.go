@@ -259,7 +259,7 @@ func hostAuditRow(ctx context.Context, payload, headerJSON []byte) error {
 	return app.Append(call.ID, in.Event)
 }
 
-// hostProjectRow answers the `project` host row: the resolved value of a node of the call's project, for the
+// hostProjectRow answers the `project` host row: the resolved value of a node of the call, for the
 // plugin that serves the call (D-PROTO-12). A call made while the project is being validated has none yet, and one
 // made while a node is being resolved gets none: the request of `resolve` carries the values of the nodes it
 // references, and nodes that waited for each other's would never have one.
@@ -277,18 +277,18 @@ func hostProjectRow(ctx context.Context, payload, headerJSON []byte) ([]byte, er
 	if err := json.Unmarshal(payload, &in); err != nil {
 		return nil, callerror.Errorf("invalid", "project: %s", err)
 	}
-	project, err := projectOfCall("project")
+	load, n, err := call.node("project", in.Identity)
 	if err != nil {
 		return nil, err
 	}
+	if n == nil {
+		_, err = load.value(ctx, in.Identity) // it names the nearest one
+		return nil, callerror.Errorf("denied", "project: %s", err)
+	}
 	if err := call.permit("project", spec.MethodPermits["project"], in.Identity); err != nil {
-		if project.named[in.Identity] == nil {
-			_, err = project.value(ctx, in.Identity) // it names the nearest one
-			return nil, callerror.Errorf("denied", "project: %s", err)
-		}
 		return nil, err
 	}
-	value, err := project.value(ctx, in.Identity)
+	value, err := load.value(ctx, in.Identity)
 	if err != nil {
 		return nil, fmt.Errorf("project: %w", err)
 	}

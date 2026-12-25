@@ -65,6 +65,19 @@ var thisLoad = sync.OnceValues(func() (*loadedProject, error) {
 	return loaded, err
 })
 
+// noProjectError says that a directory is in no project, which a command may be started in (D-PLUG-5).
+type noProjectError struct{ dir string }
+
+func (e noProjectError) Error() string {
+	return fmt.Sprintf("%s is in no project: no %s with `repo:` stands in it or above it", e.dir, spec.UnifiedFileName)
+}
+
+// outsideProject says whether this process was started in no project.
+func outsideProject() bool {
+	done, none := outcome.Load(), noProjectError{}
+	return done != nil && errors.As(done.err, &none)
+}
+
 func loadThis(ctx context.Context) (*loadedProject, error) {
 	registered, err := thisProject()
 	if err != nil {
@@ -76,21 +89,12 @@ func loadThis(ctx context.Context) (*loadedProject, error) {
 	}
 	if registered.Scopes[0].Project.Key == local {
 		dir, err := os.Getwd()
-		return nil, errors.Join(err, fmt.Errorf("%s is in no project: no %s with `repo:` stands in it or above it", dir, spec.UnifiedFileName))
+		return nil, errors.Join(err, noProjectError{dir})
 	}
 	loaded, err := registered.load(local, askKind)
 	if err != nil {
 		return nil, err
 	}
-	nodes, owners := map[string]bool{}, map[string]string{}
-	for ref, n := range loaded.named {
-		nodes[string(ref)] = true
-		if n.deployment() {
-			owners[string(ref)] = n.Plugin.Key
-		}
-	}
-	recordProjectNodes(string(loaded.Digest), nodes)
-	recordDeploymentOwners(string(loaded.Digest), owners)
 	setActiveProjectDigest(string(loaded.Digest))
 	store, err := storekit.OpenStore(loadStoreName)
 	if err != nil {
