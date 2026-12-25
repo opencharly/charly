@@ -21,18 +21,14 @@ func TestAuthorizeHostRow(t *testing.T) {
 	recordCoreCall("c-verb", hostCoreCall{Key: "verb:kube", Project: "proj", Identity: "web", Context: t.Context()})
 	recordCoreCall("c-host", hostCoreCall{Key: "host:core", Project: "proj", Identity: "web", Context: t.Context()})
 	recordCoreCall("c-api", hostCoreCall{Key: "api:build", Project: "proj", Identity: "web", Context: t.Context()})
-	hostAuthMu.Lock()
-	hostCallerCaps["plugin-check"] = map[string]bool{"verb:kube": true, "host:core": true, "api:build": true, "kind:vm": true}
-	hostCallerCaps["other"] = map[string]bool{"api:build": true}
-	hostAuthMu.Unlock()
+	check := servingPlugin{Key: "plugin-check", Provide: []spec.Key{"verb:kube", "host:core", "api:build", "kind:vm"}}
+	knowCaller(t, check)
+	knowCaller(t, servingPlugin{Key: "other", Provide: []spec.Key{"api:build"}})
 	t.Cleanup(func() {
 		hostAuthMu.Lock()
 		delete(hostCoreCalls, "c-verb")
 		delete(hostCoreCalls, "c-host")
 		delete(hostCoreCalls, "c-api")
-		delete(hostCallerAPIs, "plugin-check")
-		delete(hostCallerCaps, "plugin-check")
-		delete(hostCallerCaps, "other")
 		delete(hostProjectNodes, "proj")
 		hostAuthMu.Unlock()
 	})
@@ -51,9 +47,8 @@ func TestAuthorizeHostRow(t *testing.T) {
 	if _, err := authorizeHostRow(withHostCaller(t.Context(), "plugin-check"), "call", "api:build", []byte(`{"key":"api:build","project":"proj"}`), nil); err == nil {
 		t.Fatal("a plugin-asserted call without a core record must be denied (D-PROTO-12)")
 	}
-	hostAuthMu.Lock()
-	hostCallerAPIs["plugin-check"] = map[string]bool{"build": true}
-	hostAuthMu.Unlock()
+	check.APIs = []spec.Word{"build"}
+	knowCaller(t, check)
 	if _, err := authorizeHostRow(withHostCaller(t.Context(), "plugin-check"), "call", "api:build", apiHdr, nil); err != nil {
 		t.Errorf("a listed api key must be permitted: %v", err)
 	}

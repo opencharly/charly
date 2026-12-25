@@ -11,6 +11,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -51,11 +52,11 @@ func (p servingPlugin) stating(repo string, doc pluginRepoDoc) servingPlugin {
 // firstPartyOwner owns charly's own plugins, whose words are written without a namespace.
 const firstPartyOwner = "github.com/opencharly"
 
-// mayList refuses a plugin of another owner, of the repository repo, that lists a store only commands reach: every
+// mayList refuses a plugin of another owner, of the repository repo, that lists `secret` or `local_document`: every
 // secret and the whole local document are charly's own commands' to write (D-SEC-4, D-DOC-4).
 func (p servingPlugin) mayList(repo string) error {
 	for _, row := range p.Rows {
-		if path.Dir(repo) != firstPartyOwner && slices.Contains(spec.StorePermits[string(row)], "served_command") {
+		if path.Dir(repo) != firstPartyOwner && (row == secretStore || row == "local_document") {
 			return fmt.Errorf("%s lists the row %s under `host`, which only charly's own plugins may", p.Key, row)
 		}
 	}
@@ -139,6 +140,8 @@ func resolveUse(s wordScope, builtin []servingPlugin, file string, w spec.WordUs
 
 func wordKey(w spec.WordUse) spec.Key { return spec.Key(w.Class + ":" + string(w.Word)) }
 
+var errUnserved = errors.New("is served by no plugin of this project's plugin closure, no built-in plugin and no plugin candy of its own: declare the plugin that owns it, or remove the word")
+
 // resolveWord returns the plugin that serves word in the scope, by the order of D-PLUG-8.
 // The word's repository is the one of any plugin known to serve it. The rev the order selects for
 // that repository serves the word or the word is an error: no other rev is put in its place.
@@ -186,5 +189,5 @@ func resolveWord(s wordScope, builtin []servingPlugin, word spec.Key) (servingPl
 			}
 		}
 	}
-	return servingPlugin{}, fmt.Errorf("is served by no plugin of this project's plugin closure, no built-in plugin and no plugin candy of its own: declare the plugin that owns it, or remove the word")
+	return servingPlugin{}, errUnserved
 }

@@ -35,6 +35,8 @@ func TestAPluginReadsItsOwnSection(t *testing.T) {
 		"no document":        {"", section, `{"config":{"image":3}}`, codes.OK},
 		"another field":      {"section: {keep-all: {imago: 5}}\n", section, "", codes.InvalidArgument},
 		"another type":       {"section: {keep-all: {image: many}}\n", section, "", codes.InvalidArgument},
+		"no name":            {"section: {keep_all: {image: 5}}\n", section, "", codes.InvalidArgument},
+		"no mapping":         {"section: 7\n", section, "", codes.InvalidArgument},
 		"it takes none":      {"section: {other: {token: x}}\n", `#KeepAllType: {}`, `{"config":{}}`, codes.OK},
 		"given all the same": {"section: {keep-all: {image: 5}}\n", `#KeepAllType: {}`, "", codes.InvalidArgument},
 	} {

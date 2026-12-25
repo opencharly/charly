@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -25,6 +26,8 @@ type keyring struct {
 	mu   sync.Mutex
 	held map[spec.Name]spec.Base64
 	fail error
+	// looked runs in a `read` that has looked for its secret and has not answered.
+	looked func()
 }
 
 func (k *keyring) Read(_ context.Context, in *pb.ReadInput, _ ...grpc.CallOption) (*pb.ReadOutput, error) {
@@ -36,8 +39,11 @@ func (k *keyring) Read(_ context.Context, in *pb.ReadInput, _ ...grpc.CallOption
 		return nil, k.fail
 	}
 	k.mu.Lock()
-	defer k.mu.Unlock()
 	value, ok := k.held[key.Name]
+	k.mu.Unlock()
+	if k.looked != nil {
+		k.looked()
+	}
 	if !ok {
 		return nil, callerror.Answer(callerror.Errorf("not_found", "no secret %q", key.Name))
 	}
@@ -147,22 +153,28 @@ func TestAPluginStoresASecret(t *testing.T) {
 	}
 }
 
-// TestOnePluginGetsAFreeName: of two plugins that store a secret under one free name at once, one is refused.
+// TestOnePluginGetsAFreeName: while core finds a name free for one plugin, no other gets it. The second plugin asks
+// inside the driver's `read` for the first, between that check and the write, so it always comes at the wrong moment.
 func TestOnePluginGetsAFreeName(t *testing.T) {
 	k := &keyring{held: map[spec.Name]spec.Base64{}}
 	selectsKeyring(t, k)
 	vm, _, pod, _, _, _ := makesSecretCallers(t)
-	for i := range 20 {
-		name := spec.Name(fmt.Sprintf("free-%d", i))
-		var both sync.WaitGroup
-		results := make([]error, 2)
-		for at, by := range []secretCaller{vm, pod} {
-			both.Go(func() { results[at] = by.put(t, name, by.key) })
-		}
-		both.Wait()
-		if a, b := status.Code(results[0]), status.Code(results[1]); a == b || a != codes.OK && b != codes.OK {
-			t.Errorf("%s: the two get %v and %v", name, results[0], results[1])
-		}
+	var meanwhile error
+	k.looked = func() {
+		k.looked = nil
+		ctx, header := pod.ctx(t)
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		_, meanwhile = hostPutSecret(ctx, "free", "cG9k", header)
+	}
+	if err := vm.put(t, "free", "vm"); err != nil {
+		t.Fatal(err)
+	}
+	if status.Code(meanwhile) != codes.Unavailable || !strings.Contains(meanwhile.Error(), "secret.lock") {
+		t.Errorf("the second plugin gets %v, want to wait for the lock until its request ends", meanwhile)
+	}
+	if err := pod.put(t, "free", "pod"); status.Code(err) != codes.PermissionDenied || k.held["free"] != "dm0=" {
+		t.Errorf("the second plugin asks again: %v; the driver holds %q", err, k.held["free"])
 	}
 }
 
@@ -201,5 +213,33 @@ func TestThePutRowReachesTheSecretDriver(t *testing.T) {
 	}
 	if want := `{"digest":"` + contentDigest([]byte("one")) + `"}`; string(out.GetPut()) != want || k.held["wire"] != "b25l" {
 		t.Errorf("put answers %s, want %s; the driver holds %q", out.GetPut(), want, k.held["wire"])
+	}
+}
+
+// TestACallerOfNoRepositoryIsRefused (D-ROLE-7, D-PROTO-14): a secret nobody made is never the own one of a plugin
+// whose repository core does not know, and such a plugin has no records and no section.
+func TestACallerOfNoRepositoryIsRefused(t *testing.T) {
+	k := &keyring{held: map[spec.Name]spec.Base64{"by-hand": "aGFuZA=="}}
+	selectsKeyring(t, k)
+	_, _, _, _, _, _ = makesSecretCallers(t)
+	nobody := secretCaller{key: "nobody@v1", call: "put-nobody"}
+	p := servingPlugin{Key: nobody.key, Provide: []spec.Key{"kind:vm"}}
+	recordHostCaller(p) // knowCaller would fill in a repository
+	t.Cleanup(func() { forgetCaller(p) })
+	recordCoreCall(nobody.call, hostCoreCall{Key: "kind:vm", Method: "realize", Project: aProject, Identity: "guest", Context: t.Context()})
+	t.Cleanup(func() { forgetCoreCall(nobody.call) })
+	recordDeploymentOwners(aProject, map[string]string{"guest": nobody.key})
+	ctx, header := nobody.ctx(t)
+	if err := nobody.put(t, "by-hand", "taken"); status.Code(err) != codes.PermissionDenied || k.held["by-hand"] != "aGFuZA==" {
+		t.Errorf("put secret: %v; the driver holds %q", err, k.held["by-hand"])
+	}
+	if value, err := hostSecretRow(ctx, "by-hand", header); status.Code(err) != codes.PermissionDenied || value != "" {
+		t.Errorf("get secret: %q, %v", value, err)
+	}
+	if section, err := hostConfigRow(ctx, header); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("get config: %v, %v", section, err)
+	}
+	if scope := hostCallScope(ctx, "get", header); scope != nil {
+		t.Errorf("a scope with the records of %q", scope.RecordPlugin)
 	}
 }

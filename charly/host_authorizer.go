@@ -167,6 +167,9 @@ func servedCall(ctx context.Context, row string, headerJSON []byte) (hostCoreCal
 	if rec.Caller == "" || !hostCallerProvides(rec.Caller, rec.Key) {
 		return hostCoreCall{}, callerror.Errorf("denied", "%s: caller %q does not serve the call's key %s", row, rec.Caller, rec.Key)
 	}
+	if rec.pluginRepo() == "" {
+		return hostCoreCall{}, callerror.Errorf("denied", "%s: caller %q is of no repository, which says what is its own (D-PLUG-1)", row, rec.Caller)
+	}
 	return rec, nil
 }
 

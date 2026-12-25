@@ -414,10 +414,10 @@ func TestABareWordNamesThePluginThatServesIt(t *testing.T) {
 // secret, or the whole local document, so a plugin of another owner that lists one does not load.
 func TestOnlyFirstPartyListsTheHostsOwnStores(t *testing.T) {
 	const doc = "ask:\n  module: m\n  provide: {subcommand: {ask: {}}}\n  use: {host: {%s: {}}}\n"
-	for _, row := range []string{"secret", "local_document", "exec"} {
+	for _, row := range []string{"secret", "local_document", "node", "exec"} {
 		files := map[string]string{"charly.yml": fmt.Sprintf(doc, row)}
 		src := wordSource(t, map[string]map[string]string{"github.com/acme/plugin-ask:v1": files, "github.com/opencharly/plugin-ask:v1": files})
-		for owner, refused := range map[string]bool{"acme": row != "exec", "opencharly": false} {
+		for owner, refused := range map[string]bool{"acme": row == "secret" || row == "local_document", "opencharly": false} {
 			for form, project := range map[string]map[string]string{
 				"declared": {"charly.yml": "plugin: {ask: '@github.com/" + owner + "/plugin-ask:v1'}\n"},
 				"its own":  {"charly.yml": "repo: " + owner + "/plugin-ask\n" + files["charly.yml"]},

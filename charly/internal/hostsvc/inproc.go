@@ -93,6 +93,18 @@ func (c *inprocClient) Step(ctx context.Context, in *pb.StepInput, _ ...grpc.Cal
 func (c *inprocClient) Report(ctx context.Context, in *pb.ReportInput, _ ...grpc.CallOption) (*pb.ReportOutput, error) {
 	return c.srv.Report(ctx, in)
 }
+func (c *inprocClient) List(ctx context.Context, in *pb.ListInput, _ ...grpc.CallOption) (*pb.ListOutput, error) {
+	return c.srv.List(ctx, in)
+}
+func (c *inprocClient) Delete(ctx context.Context, in *pb.DeleteInput, _ ...grpc.CallOption) (*pb.DeleteOutput, error) {
+	return c.srv.Delete(ctx, in)
+}
+func (c *inprocClient) Enumerate(ctx context.Context, in *pb.EnumerateInput, _ ...grpc.CallOption) (*pb.EnumerateOutput, error) {
+	return c.srv.Enumerate(ctx, in)
+}
+func (c *inprocClient) Erase(ctx context.Context, in *pb.EraseInput, _ ...grpc.CallOption) (*pb.EraseOutput, error) {
+	return c.srv.Erase(ctx, in)
+}
 func (c *inprocClient) Commit(ctx context.Context, in *pb.CommitInput, _ ...grpc.CallOption) (*pb.CommitOutput, error) {
 	return c.srv.Commit(ctx, in)
 }

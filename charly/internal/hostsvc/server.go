@@ -227,7 +227,7 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	}
 	var key spec.StoreKeyWire
 	if err := json.Unmarshal(in.GetGet(), &key); err != nil {
-		return nil, callerror.Errorf("invalid", "get: %s", err)
+		return nil, callerror.Errorf("invalid", "get: #StoreKey: %s", err)
 	}
 	if key.Secret != "" {
 		return s.getSecret(ctx, key.Secret, in.GetHeaderJson())
@@ -275,7 +275,7 @@ func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error
 	}
 	var put spec.PutInputWire
 	if err := json.Unmarshal(in.GetPut(), &put); err != nil {
-		return nil, callerror.Errorf("invalid", "put: %s", err)
+		return nil, callerror.Errorf("invalid", "put: #PutInput: %s", err)
 	}
 	if name, named := put.Key.(string); named && put.Secret != "" {
 		return s.putSecret(ctx, spec.Name(name), put.Secret, in.GetHeaderJson())

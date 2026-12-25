@@ -125,29 +125,43 @@ func driverOf(ctx context.Context, subsystem string) (provider, error) {
 	}
 	p, err := host.serving(spec.Key("driver:" + word))
 	if err != nil {
-		return provider{}, callerror.Errorf("unmet", "the %s driver %s %s", subsystem, word, err)
+		if errors.Is(err, errUnserved) {
+			err = errors.New("is served by no built-in plugin and by none this document declares: declare its plugin here under `plugin:`, or select another driver")
+		}
+		return provider{}, callerror.Errorf("unmet", "%s: the %s driver %s %s", host.Scopes[0].Project.Key, subsystem, word, err)
 	}
 	return providerIn(ctx, p, "driver", word)
+}
+
+// hostField is what the local document r was opened on writes in one field of the host, judged by the schema (D-DOC-1),
+// nil when it writes none.
+func (r *projectRegistry) hostField(name string) (*yaml.Node, error) {
+	if err := r.parse(); err != nil {
+		return nil, err
+	}
+	root := r.Scopes[0].Project
+	for _, doc := range root.Docs {
+		if value := doc.Directives[name]; value != nil {
+			written := parsedDocument{File: doc.File, Directives: map[string]*yaml.Node{name: value}}
+			if err := written.judge(root.kinds); err != nil {
+				return nil, callerror.Errorf("invalid", "%s", err)
+			}
+			return value, nil
+		}
+	}
+	return nil, nil
 }
 
 // selectedDriver is the driver the local document r was opened on selects for a subsystem, its default when
 // the document selects none (D-DRV-1).
 func (r *projectRegistry) selectedDriver(subsystem string) (string, error) {
-	if err := r.parse(); err != nil {
+	drivers, err := r.hostField("driver")
+	if err != nil {
 		return "", err
 	}
-	root := r.Scopes[0].Project
-	drivers := root.kinds.document.LookupPath(cue.MakePath(cue.Str("driver").Optional()))
-	for _, f := range root.Files {
-		var document struct {
-			Driver map[string]string `yaml:"driver"`
-		}
-		if err := yaml.Unmarshal(f.Data, &document); err != nil {
-			return "", fmt.Errorf("%s: %w", f.Name, err)
-		}
-		for s, word := range document.Driver {
-			drivers = drivers.FillPath(cue.MakePath(cue.Str(s)), word)
-		}
+	if word := field(drivers, subsystem); word != nil {
+		return word.Value, nil
 	}
-	return drivers.LookupPath(cue.MakePath(cue.Str(subsystem))).String()
+	selected := cue.MakePath(cue.Str("driver").Optional(), cue.Str(subsystem))
+	return r.Scopes[0].Project.kinds.document.LookupPath(selected).String()
 }

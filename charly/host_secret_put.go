@@ -105,12 +105,7 @@ func lockSecrets(ctx context.Context) (func() error, error) {
 	return release, nil
 }
 
-// madeSecret is core's record of who made a secret, under the secret's name.
-type madeSecret struct {
-	Maker string `json:"maker"`
-}
-
-// secretMakers is the scope of these records. Each secret driver has names of its own (D-SEC-4).
+// secretMakers is the scope of core's own records of who made a secret, each under the secret's name. Each secret driver has names of its own (D-SEC-4).
 func secretMakers(driver provider) *statestore.Scope {
 	return &statestore.Scope{RecordPlugin: "core " + string(driver.key)}
 }
@@ -120,7 +115,7 @@ func recordSecretMaker(driver provider, name spec.Name, maker string) error {
 	if err != nil {
 		return err
 	}
-	put, err := json.Marshal(map[string]any{"key": name, "record": madeSecret{maker}})
+	put, err := json.Marshal(map[string]any{"key": name, "record": spec.Opaque{"maker": maker}})
 	if err != nil {
 		return err
 	}
@@ -146,11 +141,16 @@ func secretMaker(driver provider, name spec.Name) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var made struct {
-		Record madeSecret `json:"record"`
+	var made spec.StoreValueWire
+	if err := json.Unmarshal(out.GetGet(), &made); err != nil {
+		return "", err
 	}
-	err = json.Unmarshal(out.GetGet(), &made)
-	return made.Record.Maker, err
+	if made.Record != nil {
+		if maker, ok := (*made.Record)["maker"].(string); ok && maker != "" {
+			return maker, nil
+		}
+	}
+	return "", callerror.Errorf("internal", "secret %q: core's record of it names no plugin", name)
 }
 
 func contentDigest(data []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(data)) }

@@ -11,7 +11,6 @@ import (
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/schemacompose"
 	"github.com/opencharly/spec/spec"
-	"go.yaml.in/yaml/v4"
 )
 
 // hostConfigRow answers `get` of `config`: the section of the local document that is the calling plugin's own
@@ -64,21 +63,16 @@ func writtenSection(word spec.Name) (spec.Opaque, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := host.parse(); err != nil {
+	sections, err := host.hostField("section")
+	if err != nil {
 		return nil, err
 	}
-	for _, f := range host.Scopes[0].Project.Files {
-		var document struct {
-			Section map[spec.Name]spec.Opaque `yaml:"section"`
-		}
-		if err := yaml.Unmarshal(f.Data, &document); err != nil {
-			return nil, fmt.Errorf("%s: %w", f.Name, err)
-		}
-		if section := document.Section[word]; section != nil {
-			return section, nil
-		}
+	written := field(sections, string(word))
+	if written == nil {
+		return nil, nil
 	}
-	return nil, nil
+	var section spec.Opaque
+	return section, written.Decode(&section)
 }
 
 // sectionSchema is the definition of the plugin's section, which does not exist when its module has none.
