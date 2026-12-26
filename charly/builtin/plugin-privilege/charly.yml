@@ -1,0 +1,8 @@
+repo: opencharly/plugin-privilege
+
+plugin-privilege:
+    description: |-
+        The capability type `privilege`: rights beyond those of an ordinary user.
+    module: github.com/opencharly/plugin-privilege
+    provide:
+        type: {privilege: {}}
