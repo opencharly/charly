@@ -249,6 +249,13 @@ func TestAListIsReadByTheTypeOfItsElements(t *testing.T) {
 		{"l: *false | bool\n// B.\nb: *false | bool\n_one: true & !(l & b)", "--l --b", ""},
 		{"l?: ([\"x\"] | [int, int]) & list.MinItems(2)", "--l b", ""},
 		{"l?: [string, bool]", "", ""},
+		{"b: *(l+1) | int\n// L.\nl?: int", "--b 9", `{"b":9}`},
+		{"b: *(l+1) | int\n// L.\nl!: int", "--b 9 --l 1", `{"b":9,"l":1}`},
+		{"n?: int\n// L.\nl?: int & >n & (int | bool)", "--l 3 --n 2", `{"l":3,"n":2}`},
+		{"l!: [*\"a\" | string, ...string]", "--l b", `{"l":["b"]}`},
+		{"l?: ([...bool] | [...string]) & list.MinItems(1)", "", ""},
+		{"l?: [...string] & [...(string | bool)] & list.MinItems(1)", "", `{}`},
+		{"l?: [...(string | int)] & [...int]", "--l 3", `{"l":[3]}`},
 		{"n!: int\n// L.\nl?: [...(int & <n)]", "--l 3 --n 2", ""},
 		{"n?: int\n// L.\nl?: bool\nif n != _|_ {l: true}", "--n 1", ""},
 		{"b!: \"q\" | \"r\"\n// L.\nl?: string\nif b == \"q\" {late!: string}", "--b q", ""},
@@ -288,6 +295,34 @@ func TestAListIsReadByTheTypeOfItsElements(t *testing.T) {
 				t.Errorf("%s, %q: %v, in the words of CUE", c.argument, c.line, err)
 			}
 		}
+	}
+}
+
+// TestWhatIsWrongIsSaidInTheWordsTyped: by the names on the command line, and never in the words of CUE.
+func TestWhatIsWrongIsSaidInTheWordsTyped(t *testing.T) {
+	for _, c := range []struct{ argument, line, err string }{
+		{"b?: string\n// L.\nl: *b | string", "", "it needs --l <l>"},
+		{"l!: string\n// M.\nm: *\"\\(l).log\" | string", "", "it needs --l <l>"},
+		{"b: *false | bool\n// L.\nl?: string\nif b {l!: string}", "--b", "it needs --l <l>"},
+		{"l?: [...int] & list.UniqueItems()", "--l 1 --l 1", "--l: a list of these 2 is not what it takes, [...int]"},
+		{"b?: int & >l\n// L.\nl?: int", "--b 1 --l 2", `--b: "1" is not what it takes, int & >2`},
+		{"l?: ([...int] & list.MinItems(2)) | [\"all\"]", "--l 1", `--l: "1" is not what it takes, [...int] & list.MinItems(2) or ["all"]`},
+	} {
+		definition, err := defined(t, "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close({\n// B.\n"+c.argument+"})}\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := definition.read(strings.Fields(c.line)); err == nil || err.Error() != c.err {
+			t.Errorf("%s, %q: %v, want %s", c.argument, c.line, err, c.err)
+		}
+	}
+}
+
+// TestAListOfWordsMayHaveARule: a definition that is a list `args` is one with a rule on it too (D-PLUG-9).
+func TestAListOfWordsMayHaveARule(t *testing.T) {
+	definition, err := defined(t, "// It.\n#XSubcommand: {args!: [...string] & list.MinItems(1)}\n")
+	if err != nil || definition.Open.Deadline != openDeadline || len(definition.Rows) > 0 {
+		t.Errorf("%+v, %v", definition, err)
 	}
 }
 

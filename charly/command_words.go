@@ -301,7 +301,7 @@ func (a commandArgument) list(given givenValue) (any, error) {
 			}
 			values = append(values, value)
 		}
-		if err == nil && len(values) == len(first) && allows(a.Type, asCUE(values)) {
+		if err == nil && len(values) == len(first) {
 			return values, nil
 		}
 	}
