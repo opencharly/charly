@@ -82,6 +82,7 @@ func documentsOf(t *testing.T, files map[string]string, repos map[string]map[str
 // TestADocumentThatWritesAWordOfTwoRevsIsAnswered (D-PROTO-17, D-PLUG-8): the load refuses a word whose plugin the
 // closure reaches at two revs, and a command that ends this needs the references of the very document that writes it.
 func TestADocumentThatWritesAWordOfTwoRevsIsAnswered(t *testing.T) {
+	t.Parallel()
 	beam := func(fields string) map[string]string {
 		return map[string]string{
 			"charly.yml":         "it: {module: m, provide: {kind: {beam: {}}}}\n",
@@ -157,6 +158,7 @@ func twoRevs(word string, revs ...string) (tools string, repos map[string]map[st
 // TestADocumentIsReadWithEveryChoiceOfRevs (D-PROTO-17, D-PLUG-8): the project can choose the rev of one plugin apart
 // from that of another, and what a document writes can be right at one of these choices only.
 func TestADocumentIsReadWithEveryChoiceOfRevs(t *testing.T) {
+	t.Parallel()
 	beams, repos := twoRevs("beam", "old?: schema.#RepositoryRef", "new?: schema.#RepositoryRef")
 	rays, more := twoRevs("ray", "old?: schema.#RepositoryRef", "new?: schema.#RepositoryRef")
 	maps.Copy(repos, more)
@@ -211,28 +213,33 @@ func TestManyPluginsAtTwoRevsAreRead(t *testing.T) {
 // TestADocumentWithAWordOfABrokenRevIsRefused (D-PROTO-17): whether its value is a reference there cannot be told, and an
 // answer would lack it without a word.
 func TestADocumentWithAWordOfABrokenRevIsRefused(t *testing.T) {
+	t.Parallel()
 	const whole, broken, verb = "old?: schema.#Text", "old?: schema.#NoSuchThing", "the word is a verb"
 	for _, revs := range [][]string{{broken, whole}, {whole, broken}, {broken, whole, verb}, {broken, verb, whole}, {verb, broken, whole}} {
-		tools, repos := twoRevs("beam", revs...)
-		documents, _ := documentsOf(t, map[string]string{
-			"charly.yml":            "repo: acme/shop\ndiscover: [box]\nplugin: {" + tools + "}\n",
-			"box/writes/charly.yml": "a: {beam: {description: d, old: '@github.com/acme/a:v1'}}\n",
-			"box/other/charly.yml":  "b: {description: d}\n",
-		}, repos)
-		if said := refusalOf(documents.Report, "box/writes/charly.yml"); !strings.Contains(said, "NoSuchThing") {
-			t.Errorf("%v: the refusal is %q", revs, said)
-		}
-		if got := reported(t, documents.Report); !strings.Contains(got, "box/writes/charly.yml refused invalid\n  1:1 a beam\n") {
-			t.Errorf("%v: the documents:\n%s", revs, got)
-		}
-		if said := refusalOf(documents.Report, "box/other/charly.yml"); said != "" {
-			t.Errorf("%v: a document without the word is refused: %s", revs, said)
-		}
+		t.Run(strings.Join(revs, ","), func(t *testing.T) {
+			t.Parallel()
+			tools, repos := twoRevs("beam", revs...)
+			documents, _ := documentsOf(t, map[string]string{
+				"charly.yml":            "repo: acme/shop\ndiscover: [box]\nplugin: {" + tools + "}\n",
+				"box/writes/charly.yml": "a: {beam: {description: d, old: '@github.com/acme/a:v1'}}\n",
+				"box/other/charly.yml":  "b: {description: d}\n",
+			}, repos)
+			if said := refusalOf(documents.Report, "box/writes/charly.yml"); !strings.Contains(said, "NoSuchThing") {
+				t.Errorf("%v: the refusal is %q", revs, said)
+			}
+			if got := reported(t, documents.Report); !strings.Contains(got, "box/writes/charly.yml refused invalid\n  1:1 a beam\n") {
+				t.Errorf("%v: the documents:\n%s", revs, got)
+			}
+			if said := refusalOf(documents.Report, "box/other/charly.yml"); said != "" {
+				t.Errorf("%v: a document without the word is refused: %s", revs, said)
+			}
+		})
 	}
 }
 
 // TestADocumentSaysWhyTheKindCandyIsMissing (D-PROTO-17): the reason is that of the plugin which cannot be read.
 func TestADocumentSaysWhyTheKindCandyIsMissing(t *testing.T) {
+	t.Parallel()
 	documents, _ := documentsOf(t, map[string]string{
 		"charly.yml": "repo: acme/shop\nplugin: {candy: '@github.com/opencharly/plugin-candy:v9'}\nweb: {description: d}\n",
 	}, nil)
@@ -243,6 +250,7 @@ func TestADocumentSaysWhyTheKindCandyIsMissing(t *testing.T) {
 
 // TestAReferenceAMergeKeyBringsInIsOne: the load decodes it as if it stood there, and fetches it.
 func TestAReferenceAMergeKeyBringsInIsOne(t *testing.T) {
+	t.Parallel()
 	documents, _ := documentsOf(t, map[string]string{
 		"charly.yml": "repo: acme/shop\nimport:\n  <<: {lib: '@github.com/acme/lib:v1'}\nplugin:\n  <<: [{one: '@github.com/acme/plugin-one:v1'}, {two: '@github.com/acme/plugin-two:v1'}]\n",
 	}, map[string]map[string]string{"github.com/acme/lib:v1": {"charly.yml": "repo: acme/lib\n"}})
@@ -267,6 +275,7 @@ func TestAReferenceAMergeKeyBringsInIsOne(t *testing.T) {
 // TestAMergeKeyIsNoDirective: every key of a document that is no directive names a node (DESIGN's heading "Parse rules",
 // step 2). So a document with a merge key at its top is refused, and lacks no reference without a word.
 func TestAMergeKeyIsNoDirective(t *testing.T) {
+	t.Parallel()
 	for _, doc := range []string{
 		"repo: acme/shop\n<<: {plugin: {tool: '@github.com/acme/plugin-tool:v1'}}\n",
 		"<<: {repo: acme/shop, plugin: {tool: '@github.com/acme/plugin-tool:v1'}}\n",
@@ -292,6 +301,13 @@ func TestTheProjectOfADocumentThatCannotBeRead(t *testing.T) {
 	})
 	if root, err := projectRoot(filepath.Join(top, "box/bad/sub")); root != top || err != nil {
 		t.Errorf("below a document of the project: %q, %v", root, err)
+	}
+	if err := os.Mkdir(filepath.Join(top, "box/hidden"), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(top, "box/hidden"), 0o755) })
+	if root, err := projectRoot(filepath.Join(top, "box/bad")); root != "" || err == nil || !strings.Contains(err.Error(), "box/hidden") {
+		t.Errorf("beside a directory that cannot be read: %q, %v", root, err)
 	}
 	if root, err := projectRoot(filepath.Join(top, "other")); root != "" || err == nil || !strings.Contains(err.Error(), "other") {
 		t.Errorf("below what may be another project: %q, %v", root, err)
@@ -336,6 +352,7 @@ func TestAnAnswerLacksNoDocument(t *testing.T) {
 // TestTheDocumentsSayWhereTheyWriteThings (D-PROTO-17): every node by its identity and every repository reference, in
 // a project that does not load, and nothing of an import. Columns count characters.
 func TestTheDocumentsSayWhereTheyWriteThings(t *testing.T) {
+	t.Parallel()
 	rev := strings.Repeat("ab", 20)
 	documents, loads := documentsOf(t, map[string]string{
 		"charly.yml": `repo: acme/shop
@@ -415,6 +432,7 @@ box/d/charly.yml
 // TestADocumentIsRefusedForWhatItWrites (D-PROTO-17): one that is not YAML, one Parse refuses, and one with a word
 // whose schema core cannot have. The others of the same project are answered in full.
 func TestADocumentIsRefusedForWhatItWrites(t *testing.T) {
+	t.Parallel()
 	const lamp, inlet = "light: {description: d, step: [{check: lit, glow: {lit: true}}]}\n", "door: {inlet: {}}\n"
 	const pod = "app: {pod: {description: d, from: web}}\n"
 	root := func(repo, directives string) string {
@@ -535,7 +553,7 @@ func TestADocumentIsRefusedForWhatItWrites(t *testing.T) {
 		"an import whose `plugin:` is no mapping": {
 			root:  "import: {lib: '@github.com/acme/lib:v1'}\n",
 			repos: map[string]map[string]string{"github.com/acme/lib:v1": {"charly.yml": "repo: acme/lib\nplugin: 7\n"}},
-			docs:  map[string]string{"writes": pod, "good": "web: {description: d, inner: {description: d}}\n", "dotted": "x: {tool.box: {description: d}}\n", "plain": "y: {beam: {description: d}}\n", "field": "z: {description: d, tool.box: {description: d}}\n"},
+			docs:  map[string]string{"writes": pod, "good": "web: {description: d, inner: {description: d}}\n", "dotted": "x: {tool.box: {description: d}}\n", "plain": "y: {beam: {description: d}}\n", "field": "z: {description: d, tool.box: {description: d}}\n", "hyphen": "v: {my-inner: {description: d}}\n"},
 			want:  map[string]string{"writes": `import "lib": line 2: plugin:`, "plain": `import "lib": line 2: plugin:`, "field": `import "lib": line 2: plugin:`, "dotted": `import "lib": line 2: plugin:`},
 		},
 		"a root that writes a name twice": {
@@ -556,6 +574,7 @@ func TestADocumentIsRefusedForWhatItWrites(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			files := map[string]string{"charly.yml": root(c.own, c.root)}
 			for doc, data := range c.docs {
 				files["box/"+doc+"/charly.yml"] = data
@@ -583,6 +602,7 @@ func TestADocumentIsRefusedForWhatItWrites(t *testing.T) {
 
 // TestAnErrorOfAProjectIsSaidOnce: whatever else is wrong with the project, each error is in the answer, and none twice.
 func TestAnErrorOfAProjectIsSaidOnce(t *testing.T) {
+	t.Parallel()
 	_, err := documentsOf(t, map[string]string{
 		"charly.yml":       "repo: acme/shop\ndiscover: [box]\nimport: {lib: '@github.com/acme/lib:v9'}\nplugin: {tool: '@github.com/acme/plugin-tool:v1', pod: [1]}\nweb: {description: d}\nweb: {description: d}\n",
 		"box/a/charly.yml": "a: [\n",
@@ -602,6 +622,7 @@ func TestAnErrorOfAProjectIsSaidOnce(t *testing.T) {
 
 // TestAPlaceIsTheSameWhateverEndsALine (D-PROTO-17).
 func TestAPlaceIsTheSameWhateverEndsALine(t *testing.T) {
+	t.Parallel()
 	const doc = "repo: acme/shop\nplugin:\n  none: !!str \n\n    '@github.com/acme/none:v1'\n"
 	for _, text := range []string{doc, strings.ReplaceAll(doc, "\n", "\r\n")} {
 		documents, _ := documentsOf(t, map[string]string{"charly.yml": text}, nil)

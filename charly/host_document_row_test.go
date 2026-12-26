@@ -8,10 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -85,14 +85,14 @@ func TestACommandLearnsTheNewestReleaseFromItsHost(t *testing.T) {
 	})
 	t.Setenv("CHARLY_REPO_OVERRIDE", "acme/plugin-tool="+writeTree(t, map[string]string{"charly.yml": commandDoc("tool")})+
 		",git.example.org/acme/plugin-none="+t.TempDir()+",acme/plugin-gone="+t.TempDir())
+	var mu sync.Mutex
 	var asked []string
 	before := newestRelease
 	t.Cleanup(func() { newestRelease = before })
-	newestRelease = func(ctx context.Context, repo string) (string, error) {
+	newestRelease = func(_ context.Context, repo string) (string, error) {
+		mu.Lock()
 		asked = append(asked, repo)
-		if _, ok := grpc.Method(ctx); !ok {
-			t.Error("the host is asked outside the request")
-		}
+		mu.Unlock()
 		switch repo {
 		case "github.com/acme/plugin-tool":
 			return "v2026.350.0001", nil
@@ -101,19 +101,25 @@ func TestACommandLearnsTheNewestReleaseFromItsHost(t *testing.T) {
 		}
 		return "", errors.New("the host does not answer")
 	}
+	var together sync.WaitGroup
 	for range 2 {
-		if value, err := host.Get(ctx, spec.StoreKeyWire{Release: "acme/plugin-tool"}); err != nil || value.Release != "v2026.350.0001" {
-			t.Fatalf("%+v, %v", value, err)
-		}
+		together.Go(func() {
+			if value, err := host.Get(ctx, spec.StoreKeyWire{Release: "acme/plugin-tool"}); err != nil || value.Release != "v2026.350.0001" {
+				t.Errorf("%+v, %v", value, err)
+			}
+		})
 	}
 	for repo, want := range map[spec.Repo]codes.Code{
 		"git.example.org/acme/plugin-none": codes.NotFound, "acme/plugin-gone": codes.Unavailable, "acme/shop": codes.Unavailable,
 		"acme/refused": codes.PermissionDenied, "acme/unnamed": codes.PermissionDenied,
 	} {
-		if _, err := host.Get(ctx, spec.StoreKeyWire{Release: repo}); status.Code(err) != want {
-			t.Errorf("%s: %v; want %s", repo, err, want)
-		}
+		together.Go(func() {
+			if _, err := host.Get(ctx, spec.StoreKeyWire{Release: repo}); status.Code(err) != want {
+				t.Errorf("%s: %v; want %s", repo, err, want)
+			}
+		})
 	}
+	together.Wait()
 	if len(asked) != 5 {
 		t.Errorf("the hosts were asked %q", asked)
 	}
@@ -176,8 +182,41 @@ func TestARequestThatEndedSaysSo(t *testing.T) {
 	}
 }
 
-// TestAFetchEndsWithTheRequestItIsFor (D-PROTO-8): the host of a plugin and that of an import never answer.
-func TestAFetchEndsWithTheRequestItIsFor(t *testing.T) {
+// TestARequestEndsWithTheCallItIsMadeFor (D-PROTO-8): a request has no more time than what is left of its call.
+func TestARequestEndsWithTheCallItIsMadeFor(t *testing.T) {
+	_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}\n"})
+	t.Setenv("GIT_CONFIG_GLOBAL", silentHost(t))
+	made, _ := exec.CallHeaderFromContext(asking)
+	header, err := json.Marshal(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := filepath.Join(t.TempDir(), "charly")
+	t.Setenv("CHARLY_CONFIG_HOME", local)
+	if err := os.MkdirAll(local, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(local, "charly.yml"), []byte("plugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`{"document":{}}`, `{"release":"acme/shop"}`, `{"config":{}}`} {
+		call, over := context.WithTimeout(t.Context(), time.Second)
+		recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: call})
+		start := time.Now()
+		_, err := coreHostServerFor("plugin-asker").Get(t.Context(), &pb.GetInput{Get: []byte(key), HeaderJson: header})
+		over()
+		if status.Code(err) != codes.DeadlineExceeded {
+			t.Errorf("%s: %v, want the end of the call", key, err)
+		}
+		if took := time.Since(start); took > 15*time.Second { // git itself gives up after 30
+			t.Errorf("%s went on for %s", key, took)
+		}
+	}
+}
+
+// silentHost is a git configuration in which the host silent.example.org never answers.
+func silentHost(t *testing.T) string {
+	t.Helper()
 	silent, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +226,12 @@ func TestAFetchEndsWithTheRequestItIsFor(t *testing.T) {
 	if err := os.WriteFile(config, []byte("[url \"http://"+silent.Addr().String()+"/\"]\n\tinsteadOf = https://silent.example.org/\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	return config
+}
+
+// TestAFetchEndsWithTheRequestItIsFor (D-PROTO-8): the host of a plugin and that of an import never answer.
+func TestAFetchEndsWithTheRequestItIsFor(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", silentHost(t))
 	for _, names := range []string{"plugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}", "import: {lib: '@silent.example.org/acme/lib:v1'}"} {
 		_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n" + names + "\n"})
 		made, _ := exec.CallHeaderFromContext(asking)

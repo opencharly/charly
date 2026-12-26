@@ -14,9 +14,12 @@ import (
 // hostDocumentRow answers `get document`: where the documents of the call's project write their nodes and repository
 // references, whether or not the project loads (D-PROTO-17).
 func hostDocumentRow(ctx context.Context, headerJSON []byte) ([]spec.DocumentReport, error) {
-	if _, err := permitStore(ctx, "document", headerJSON); err != nil {
+	call, err := permitStore(ctx, "document", headerJSON)
+	if err != nil {
 		return nil, err
 	}
+	ctx, end := call.within(ctx)
+	defer end()
 	documents, err := documentsOfThisProject(ctx, "document")
 	return documents.Report, err
 }
@@ -24,9 +27,12 @@ func hostDocumentRow(ctx context.Context, headerJSON []byte) ([]spec.DocumentRep
 // hostReleaseRow answers `get release`: the newest release of a repository that the call's project names, as its host
 // lists it at the time of the request (D-PROTO-18).
 func hostReleaseRow(ctx context.Context, repo spec.Repo, headerJSON []byte) (spec.Release, error) {
-	if _, err := permitStore(ctx, "release", headerJSON); err != nil {
+	call, err := permitStore(ctx, "release", headerJSON)
+	if err != nil {
 		return "", err
 	}
+	ctx, end := call.within(ctx)
+	defer end()
 	documents, err := documentsOfThisProject(ctx, "release")
 	if err != nil {
 		return "", err

@@ -109,11 +109,13 @@ func (r *Repositories) At(ctx context.Context, ref Reference) (Files, error) {
 		}
 		select {
 		case <-a.done:
+			if !a.ended {
+				return a.files, a.err
+			}
 		case <-ctx.Done():
-			return Files{}, fmt.Errorf("%s:%s: %w", ref.Repo, ref.At, ctx.Err())
 		}
-		if !a.ended || ctx.Err() != nil {
-			return a.files, a.err
+		if err := ctx.Err(); err != nil {
+			return Files{}, fmt.Errorf("%s:%s: %w", ref.Repo, ref.At, err)
 		}
 	}
 }
@@ -126,11 +128,12 @@ func (r *Repositories) ask(ctx context.Context, ref Reference, a *answer) {
 		a.files = files
 		return
 	}
-	if ended := ctx.Err(); ended != nil {
-		a.ended, err = true, ended
+	if ctx.Err() != nil {
+		a.ended = true
 		r.mu.Lock()
 		delete(r.known, ref)
 		r.mu.Unlock()
+		return
 	}
 	a.err = fmt.Errorf("%s:%s: %w", ref.Repo, ref.At, err)
 }

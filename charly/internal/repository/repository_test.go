@@ -347,3 +347,18 @@ func TestAFetchEndsWithTheCallThatAskedForIt(t *testing.T) {
 		t.Errorf("a later call: %v", err)
 	}
 }
+
+// TestAWaitingCallEndsForItsOwnReason: also when the call it waited beside ended before it.
+func TestAWaitingCallEndsForItsOwnReason(t *testing.T) {
+	r := newHost(t).run(false)
+	ended := &answer{done: make(chan struct{}), ended: true}
+	close(ended.done)
+	r.known[Reference{repo, "main"}] = ended
+	ctx, end := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer end()
+	for range 100 { // both have ended, and either may be seen first
+		if _, err := r.At(ctx, Reference{repo, "main"}); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("it ended with %v", err)
+		}
+	}
+}
