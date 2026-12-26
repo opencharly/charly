@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -359,6 +360,30 @@ func TestAPutWritesOnlyUnderTheLock(t *testing.T) {
 	}
 	if beside, err := os.ReadDir(filepath.Dir(file)); err != nil || len(beside) != 1 {
 		t.Errorf("beside the document: %v, %v", beside, err)
+	}
+}
+
+// endedUnnoticed is a context that is over, and whose channel nobody has looked at yet.
+type endedUnnoticed struct{ context.Context }
+
+func (endedUnnoticed) Done() <-chan struct{} { return nil }
+func (endedUnnoticed) Err() error            { return context.Canceled }
+
+// TestAFreeLockIsNotForACallThatIsOver (D-PROTO-8): the lock can become free just as the call ends. Then the call does
+// not go on, and keeps no lock.
+func TestAFreeLockIsNotForACallThatIsOver(t *testing.T) {
+	documentHost(t, "")
+	if release, err := lockHost(endedUnnoticed{t.Context()}, "local_document"); release != nil || status.Code(callerror.Answer(err)) != codes.Canceled {
+		t.Fatalf("a call that is over gets the lock: %v", err)
+	}
+	brief, end := context.WithTimeout(t.Context(), 5*time.Second)
+	defer end()
+	release, err := lockHost(brief, "local_document")
+	if err != nil {
+		t.Fatalf("the lock was kept: %v", err)
+	}
+	if err := release(); err != nil {
+		t.Error(err)
 	}
 }
 

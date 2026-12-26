@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -35,6 +36,9 @@ func lockHost(ctx context.Context, what string) (release func() error, err error
 	case h := <-got:
 		if h.err != nil {
 			return nil, callerror.Errorf("unavailable", "%s: %s", what, h.err)
+		}
+		if over := ctx.Err(); over != nil { // it was free just as the call ended
+			return nil, errors.Join(fmt.Errorf("%s: %w", what, over), h.release())
 		}
 		return h.release, nil
 	case <-ctx.Done():

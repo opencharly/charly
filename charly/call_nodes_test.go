@@ -138,6 +138,33 @@ func TestAValidateFindsNodesAndNoValue(t *testing.T) {
 	}
 }
 
+// TestAPutIsJudgedByTheNewDocument (D-ROLE-7): a kind that asks while a new local document is validated finds the nodes
+// of that one, and none that only the document in its place has.
+func TestAPutIsJudgedByTheNewDocument(t *testing.T) {
+	const document = "base: {source: {url: 'https://example.com/x'}}\nstore: {description: d, from: base}\n%s: {pod: {description: d, from: store}}\n"
+	documentHost(t, fmt.Sprintf(document, "old"))
+	running(t, builtinCandy(t).Key, pickyKind{}, "kind:candy", "validate")
+	running(t, hostPlugin(t, "kind:source").Key, pickyKind{}, "kind:source", "validate")
+	pod := hostPlugin(t, "kind:pod")
+	kind := &askingKind{caller: pod.Key, about: []spec.Ref{"new", "old"}}
+	knowCaller(t, servingPlugin{Key: pod.Key, Provide: []spec.Key{"kind:pod"}})
+	running(t, pod.Key, kind, "kind:pod", "validate")
+	c := aWriter(t)
+	_, read, err := c.get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.put(fmt.Sprintf(document, "new"), read); err != nil {
+		t.Fatal(err)
+	}
+	if len(kind.state) != 1 {
+		t.Fatalf("the kind was asked %d times, want once", len(kind.state))
+	}
+	if said := kind.state[0]; said["new"] != nil || status.Code(said["old"]) != codes.PermissionDenied {
+		t.Errorf("while the new document is judged: %v", said)
+	}
+}
+
 // TestALocalDocumentIsLoadedAgainWhenAnImportChanges (D-LOAD-4): its own bytes are the same.
 func TestALocalDocumentIsLoadedAgainWhenAnImportChanges(t *testing.T) {
 	inUse(t)
@@ -161,22 +188,31 @@ func TestALocalDocumentIsLoadedAgainWhenAnImportChanges(t *testing.T) {
 }
 
 // TestADriverReachesTheDeploymentsItDrives (D-ROLE-7, D-DRV-1): the plugin of the driver the host selects has the state
-// and the venue of a deployment as the plugin of its kind does, and that of another driver has neither.
+// and the venue of a deployment as the plugin of its kind does, and that of another driver has neither. The driver of a cluster has those of what is written inside it.
 func TestADriverReachesTheDeploymentsItDrives(t *testing.T) {
-	documentHost(t, "driver: {pod: podman}\n")
+	documentHost(t, "driver: {pod: podman, kubernetes: kind}\n")
 	driving := func(word, definition string) servingPlugin {
 		p := builtinOf(schemaPlugin(word, definition+": {}\n", spec.Key("driver:"+word)))
 		builtinPlugins = append(builtinPlugins, p)
 		return servingPlugin{Key: p.Repo + "@" + string(p.Rev), Provide: []spec.Key{spec.Key("driver:" + word)}}
 	}
 	selected, other := driving("podman", "#PodmanDriver"), driving("docker", "#DockerDriver")
-	deployed(t, map[spec.Ref]string{"web": "pod@v1", "web.inner": "pod@v1", "host": "vm@v1"})
+	cluster := driving("kind", "#KindDriver")
+	deployed(t, map[spec.Ref]string{
+		"web": "pod@v1", "web.inner": "pod@v1", "host": "vm@v1",
+		"cluster": "kubernetes@v1", "cluster.app": "pod@v1", "cluster.vm": "vm@v1",
+	})
+	named := outcome.Load().project.named
+	for _, ref := range []spec.Ref{"cluster.app", "cluster.vm"} {
+		named[ref].Parent = named["cluster"]
+	}
 	for _, c := range []struct {
 		by    servingPlugin
 		owned map[spec.Ref]bool
 	}{
-		{selected, map[spec.Ref]bool{"web": true, "web.inner": true, "host": false, "nowhere": false}},
+		{selected, map[spec.Ref]bool{"web": true, "web.inner": true, "host": false, "nowhere": false, "cluster": false, "cluster.app": false}},
 		{other, map[spec.Ref]bool{"web": false, "web.inner": false, "host": false}},
+		{cluster, map[spec.Ref]bool{"web": false, "host": false, "cluster": true, "cluster.app": true, "cluster.vm": true}},
 	} {
 		key := string(c.by.Provide[0])
 		ctx, header := asking(t, c.by, key, "")

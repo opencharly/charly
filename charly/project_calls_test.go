@@ -279,8 +279,9 @@ func TestACommandLearnsItsDirectoryAndProject(t *testing.T) {
 		if root != "" {
 			want += `,"repo_root":"` + filepath.Join(top, root) + `"`
 		}
-		if string(raw) != want+"}" {
-			t.Errorf("in %s the command gets %s, want %s}", dir, raw, want)
+		want += "}"
+		if string(raw) != want {
+			t.Errorf("in %s the command gets %s, want %s", dir, raw, want)
 		}
 	}
 	t.Chdir(filepath.Join(top, "broken"))
