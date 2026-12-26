@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -53,7 +54,7 @@ func TestClosureOfWalksDeclarationsUnderOverride(t *testing.T) {
 	writeDoc(t, foo, "plugin-foo:\n  module: github.com/opencharly/plugin-foo\n  provide:\n    kind: {foo: {}}\n    verb: {foo: {}}\n")
 	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box+",github.com/opencharly/plugin-foo="+foo)
 
-	out, err := closureOf(walked(t, "plugin:\n  box: '@github.com/opencharly/plugin-box:v2026.1.1'\n  foo: '@github.com/opencharly/plugin-foo:v2026.1.1'\n", nil), nil, gitRepoSource)
+	out, err := closureOf(walked(t, "plugin:\n  box: '@github.com/opencharly/plugin-box:v2026.1.1'\n  foo: '@github.com/opencharly/plugin-foo:v2026.1.1'\n", nil), nil, gitRepoSource(t.Context()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +98,7 @@ func TestAnOverrideServesABuiltinWithoutAProject(t *testing.T) {
 
 // TestClosureOfEmptyIsAnEmptyList answers a project with no plugin with an initialized empty list.
 func TestClosureOfEmptyIsAnEmptyList(t *testing.T) {
-	out, err := closureOf(walked(t, "", nil), nil, gitRepoSource)
+	out, err := closureOf(walked(t, "", nil), nil, gitRepoSource(t.Context()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +116,7 @@ func TestClosureOfWalksTheImportsUnderTheirNamespace(t *testing.T) {
 	writeDoc(t, box, "plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide:\n    subcommand: {box: {}}\n")
 	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box)
 	lib := walked(t, "plugin:\n  box: '@github.com/opencharly/plugin-box:v2026.1.1'\n", nil)
-	out, err := closureOf(walked(t, "", map[string]*project{"lib": lib}), nil, gitRepoSource)
+	out, err := closureOf(walked(t, "", map[string]*project{"lib": lib}), nil, gitRepoSource(t.Context()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +228,7 @@ func treesSource(trees, revs map[string]string) repoSource {
 
 // projectClosure is the closure of the project at root.
 func projectClosure(root string, builtin []builtinPlugin) (spec.ClosureOutput, error) {
-	r, err := openProject(root, filepath.Join(root, "none.yml"), builtin, gitRepoSource, fetchProject)
+	r, err := openProject(root, filepath.Join(root, "none.yml"), builtin, gitRepoSource(context.Background()), fetchProject(context.Background()))
 	if err != nil {
 		return spec.ClosureOutput{}, err
 	}

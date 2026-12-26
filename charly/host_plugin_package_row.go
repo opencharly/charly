@@ -82,7 +82,10 @@ func hostPluginPackageRow(ctx context.Context, headerJSON []byte) (spec.PluginPa
 	if err != nil {
 		return nil, callerror.Errorf("invalid", "%s: %s", store, err)
 	}
-	out, err := pluginPackages(root, local, family, builtinPlugins, gitRepoSource, fetchProject)
+	out, err := pluginPackages(root, local, family, builtinPlugins, gitRepoSource(ctx), fetchProject(ctx))
+	if ended := ctx.Err(); ended != nil {
+		return nil, fmt.Errorf("%s: %w", store, ended)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", store, err)
 	}

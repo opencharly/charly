@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -71,13 +72,15 @@ type project struct {
 type projectFetch func(repo, at string) (dir, key string, err error)
 
 // fetchProject reads a repository from its fetch in the store, or from the working tree an authorized
-// override names, which every reference to the repository shares (D-REF-9).
-func fetchProject(repo, at string) (dir, key string, err error) {
-	if dir, overridden, err := repoOverrideRootFor(repo); err != nil || overridden {
-		return dir, pluginKey(repo, overrideKey), err
+// override names, which every reference to the repository shares (D-REF-9). A fetch ends with ctx.
+func fetchProject(ctx context.Context) projectFetch {
+	return func(repo, at string) (dir, key string, err error) {
+		if dir, overridden, err := repoOverrideRootFor(repo); err != nil || overridden {
+			return dir, pluginKey(repo, overrideKey), err
+		}
+		dir, rev, err := repositoryFiles(ctx, repo, at)
+		return dir, pluginKey(repo, string(rev)), err
 	}
-	dir, rev, err := repositoryFiles(repo, at)
-	return dir, pluginKey(repo, string(rev)), err
 }
 
 // projectReader reads the projects of one load. A project is read once, whatever names it.

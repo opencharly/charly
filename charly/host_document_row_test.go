@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -15,6 +18,7 @@ import (
 	"github.com/opencharly/charly/charly/internal/repository"
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/spec/exec"
+	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -135,5 +139,75 @@ func TestACommandLearnsTheNewestReleaseFromItsHost(t *testing.T) {
 	}
 	if _, err := host.Get(ctx, spec.StoreKeyWire{Release: "acme/plugin-tool"}); status.Code(err) != codes.PermissionDenied {
 		t.Errorf("a repository no document names any more: %v", err)
+	}
+}
+
+// TestARequestThatEndedSaysSo (D-PROTO-8): and does not blame the host of the repository for it.
+func TestARequestThatEndedSaysSo(t *testing.T) {
+	_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n"})
+	server := coreHostServerFor("plugin-asker")
+	made, _ := exec.CallHeaderFromContext(asking)
+	header, err := json.Marshal(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := newestRelease
+	t.Cleanup(func() { newestRelease = before })
+	newestRelease = func(ctx context.Context, _ string) (string, error) {
+		<-ctx.Done()
+		return "", errors.New("git was killed")
+	}
+	for want, end := range map[codes.Code]func(context.Context) (context.Context, context.CancelFunc){
+		codes.Canceled: func(ctx context.Context) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(ctx)
+			time.AfterFunc(time.Second, cancel)
+			return ctx, cancel
+		},
+		codes.DeadlineExceeded: func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return context.WithTimeout(ctx, time.Second)
+		},
+	} {
+		ctx, over := end(t.Context())
+		_, err := server.Get(ctx, &pb.GetInput{Get: []byte(`{"release":"acme/shop"}`), HeaderJson: header})
+		over()
+		if status.Code(err) != want {
+			t.Errorf("the answer is %v, want %s", err, want)
+		}
+	}
+}
+
+// TestAFetchEndsWithTheRequestItIsFor (D-PROTO-8): the host of a plugin and that of an import never answer.
+func TestAFetchEndsWithTheRequestItIsFor(t *testing.T) {
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = silent.Close() })
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(config, []byte("[url \"http://"+silent.Addr().String()+"/\"]\n\tinsteadOf = https://silent.example.org/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
+	for _, names := range []string{"plugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}", "import: {lib: '@silent.example.org/acme/lib:v1'}"} {
+		_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n" + names + "\n"})
+		knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"get"}})
+		made, _ := exec.CallHeaderFromContext(asking)
+		header, err := json.Marshal(made)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, store := range []string{"document", "plugin_package"} {
+			ctx, over := context.WithTimeout(t.Context(), time.Second)
+			start := time.Now()
+			_, err = coreHostServerFor("plugin-asker").Get(ctx, &pb.GetInput{Get: []byte(`{"` + store + `":{}}`), HeaderJson: header})
+			over()
+			if status.Code(err) != codes.DeadlineExceeded {
+				t.Errorf("%s: %s: %v, want the end of the request", store, names, err)
+			}
+			if took := time.Since(start); took > 15*time.Second { // git itself gives up after 30
+				t.Errorf("%s: %s: the request went on for %s", store, names, took)
+			}
+		}
 	}
 }

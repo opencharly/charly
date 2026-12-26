@@ -22,7 +22,7 @@ func hostConfigRow(ctx context.Context, headerJSON []byte) (spec.Opaque, error) 
 		return nil, err
 	}
 	word := pluginWord(call.pluginRepo())
-	written, err := writtenSection(word)
+	written, err := writtenSection(ctx, word)
 	if err != nil {
 		return nil, err
 	}
@@ -55,8 +55,8 @@ func hostConfigRow(ctx context.Context, headerJSON []byte) (spec.Opaque, error) 
 }
 
 // writtenSection is what the local document writes for the plugin with this word, nil when it writes nothing.
-func writtenSection(word spec.Name) (spec.Opaque, error) {
-	host, err := hostProject()
+func writtenSection(ctx context.Context, word spec.Name) (spec.Opaque, error) {
+	host, err := hostProject(ctx)
 	if err != nil {
 		return nil, err
 	}
