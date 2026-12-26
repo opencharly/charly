@@ -1,0 +1,8 @@
+repo: opencharly/plugin-endpoint
+
+plugin-endpoint:
+    description: |-
+        The capability type `endpoint`: a port that the content of a node serves, by name.
+    module: github.com/opencharly/plugin-endpoint
+    provide:
+        type: {endpoint: {}}

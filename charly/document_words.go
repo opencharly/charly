@@ -96,7 +96,7 @@ func (w schemaWalk) written(n *yaml.Node, fields []cue.Value) {
 func (w schemaWalk) value(n *yaml.Node, forms []cue.Value) {
 	n = resolved(n)
 	if slices.ContainsFunc(forms, isDriver) {
-		for _, driver := range entries(n) {
+		for _, driver := range entriesAndMerged(n) {
 			w.saw("driver", driver)
 		}
 		return
@@ -131,23 +131,21 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 			w.step(n)
 		}
 		// A step is the alternative of its intent (D-LOAD-5).
-		for key := range w.keys(n) {
+		for key := range entriesAndMerged(n) {
 			verbs = verbs || key.Value == checkIntent
 			if step, ok := w.table.steps[key.Value]; ok {
 				forms = shapesOf([]cue.Value{step})
 			}
 		}
 	}
-	for key, value := range entries(n) {
-		if w.scalar != nil && key.Tag == mergeTag {
-			for _, from := range merged(value) {
-				w.mapping(from, forms)
-			}
-			continue
-		}
+	for key, value := range entriesAndMerged(n) {
 		common, ok := w.table.checkField[key.Value]
 		if verbs && !ok {
 			w.saw("verb", key)
+			w.field = key.Value
+			if input, ok := w.table.verbs[key.Value]; ok {
+				w.written(value, []cue.Value{input})
+			}
 			continue
 		}
 		if types && key.Value == string(ClassHost) {
@@ -159,7 +157,7 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 		}
 		if types {
 			w.saw("type", key)
-			for name := range entries(resolved(value)) {
+			for name := range entriesAndMerged(resolved(value)) {
 				if w.table.driverTypes[key.Value] {
 					w.saw("driver", name)
 				}
@@ -169,7 +167,7 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 		fields := fieldsOf(forms, key.Value)
 		if w.scalar != nil && len(fields) == 0 {
 			// A name no entry can have is one more error of the load, and its value stands where an entry's does.
-			fields = fieldsOf(forms, "a")
+			fields = entriesOf(forms)
 		}
 		if verbs {
 			fields = []cue.Value{common}
@@ -196,7 +194,7 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 // mergeTag is what the parser says of the key `<<`, which takes the entries of another mapping in.
 const mergeTag = "!!merge"
 
-// merged are the mappings a merge key brings in, one or a list of them. The load decodes each as if it stood where the
+// merged are the mappings a merge key brings in, one or a list of them. What each writes counts as if it stood where the
 // key does.
 func merged(value *yaml.Node) []*yaml.Node {
 	if value.Kind == yaml.MappingNode {
@@ -209,21 +207,21 @@ func merged(value *yaml.Node) []*yaml.Node {
 	return from
 }
 
-// keys are the keys of a mapping, and for a walk that follows merge keys those which they bring in too.
-func (w schemaWalk) keys(n *yaml.Node) iter.Seq[*yaml.Node] {
-	return func(yield func(*yaml.Node) bool) { w.eachKey(n, yield) }
+// entriesAndMerged are the entries of a mapping, and those which a merge key brings in.
+func entriesAndMerged(n *yaml.Node) iter.Seq2[*yaml.Node, *yaml.Node] {
+	return func(yield func(key, value *yaml.Node) bool) { eachEntry(n, yield) }
 }
 
-func (w schemaWalk) eachKey(n *yaml.Node, yield func(*yaml.Node) bool) bool {
+func eachEntry(n *yaml.Node, yield func(key, value *yaml.Node) bool) bool {
 	for key, value := range entries(n) {
-		if w.scalar == nil || key.Tag != mergeTag {
-			if !yield(key) {
+		if key.Tag != mergeTag {
+			if !yield(key, value) {
 				return false
 			}
 			continue
 		}
 		for _, from := range merged(value) {
-			if !w.eachKey(from, yield) {
+			if !eachEntry(from, yield) {
 				return false
 			}
 		}
@@ -235,7 +233,7 @@ func (w schemaWalk) eachKey(n *yaml.Node, yield func(*yaml.Node) bool) bool {
 // that role; what it provides are the plugin's own, which it names without its namespace (D-PLUG-7). An api it uses may
 // have no owner (D-API-2).
 func (w schemaWalk) roleWords(role string, value *yaml.Node) {
-	for name := range entries(resolved(value)) {
+	for name := range entriesAndMerged(resolved(value)) {
 		if w.field != "provide" && (w.field != "use" || role != string(ClassAPI)) {
 			w.saw(role, name)
 		}
@@ -328,6 +326,23 @@ func fieldsOf(forms []cue.Value, name string) []cue.Value {
 				break
 			}
 		}
+	}
+	return out
+}
+
+// entriesOf is what each of forms declares for the names it does not know.
+func entriesOf(forms []cue.Value) []cue.Value {
+	var out []cue.Value
+	for _, form := range forms {
+		declared, err := declaredFields(form)
+		if err != nil {
+			continue // it is no struct, and has no entries
+		}
+		name := "a"
+		for _, known := declared[name]; known; _, known = declared[name] {
+			name += "a"
+		}
+		out = append(out, fieldsOf([]cue.Value{form}, name)...)
 	}
 	return out
 }

@@ -15,6 +15,9 @@ require (
 	github.com/opencharly/plugin-device v0.2026357.751
 	github.com/opencharly/plugin-doc v0.2026357.418
 	github.com/opencharly/plugin-driver-api v0.2026360.342
+	github.com/opencharly/plugin-endpoint v0.2026360.341
+	github.com/opencharly/plugin-env v0.2026360.336
+	github.com/opencharly/plugin-gpu v0.2026360.411
 	github.com/opencharly/plugin-harness v0.2026360.352
 	github.com/opencharly/plugin-hook v0.2026357.408
 	github.com/opencharly/plugin-init v0.2026357.356
@@ -24,6 +27,7 @@ require (
 	github.com/opencharly/plugin-os v0.2026357.411
 	github.com/opencharly/plugin-outbound v0.2026360.342
 	github.com/opencharly/plugin-parameter v0.2026357.749
+	github.com/opencharly/plugin-pipeline v0.2026360.129
 	github.com/opencharly/plugin-privilege v0.2026360.329
 	github.com/opencharly/plugin-secret v0.2026360.305
 	github.com/opencharly/plugin-skill v0.2026358.1520

@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"iter"
 	"maps"
@@ -16,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/opencharly/charly/charly/internal/repository"
 	"github.com/opencharly/spec/spec"
@@ -412,48 +411,49 @@ func (d *pluginRepoDoc) read(tree fs.FS, name, label string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: reading its document: %w", label, err)
 	}
+	root, err := readYAML(at, data)
+	if err != nil {
+		return nil, err
+	}
+	var raw map[string]yaml.Node
+	if err := root.Decode(&raw); err != nil {
+		return nil, fmt.Errorf("%s: decoding: %w", at, err)
+	}
 	var discover []string
-	for dec := yaml.NewDecoder(bytes.NewReader(data)); ; {
-		var raw map[string]yaml.Node
-		if err := dec.Decode(&raw); errors.Is(err, io.EOF) {
-			return discover, nil
-		} else if err != nil {
-			return nil, fmt.Errorf("%s: decoding: %w", at, err)
+	for _, k := range slices.Sorted(maps.Keys(raw)) {
+		v := raw[k]
+		if name == spec.UnifiedFileName && (k == "plugin" || k == "discover") {
+			into := any(&d.Plugin)
+			if k == "discover" {
+				into = &discover
+			}
+			if err := v.Decode(into); err != nil {
+				return nil, fmt.Errorf("%s: decoding its %s: %w", at, k, err)
+			}
+			continue
 		}
-		for _, k := range slices.Sorted(maps.Keys(raw)) {
-			v := raw[k]
-			if name == spec.UnifiedFileName && (k == "plugin" || k == "discover") {
-				into := any(&d.Plugin)
-				if k == "discover" {
-					into = &discover
-				}
-				if err := v.Decode(into); err != nil {
-					return nil, fmt.Errorf("%s: decoding its %s: %w", at, k, err)
-				}
-				continue
+		m := manifestOf(v).Module
+		if m == "" {
+			continue
+		}
+		if d.Module != "" && d.Module != m {
+			return nil, fmt.Errorf("%s: node %q names the module %s and another node names %s, and a repository holds one plugin", at, k, m, d.Module)
+		}
+		if d.Packages, err = packagesOf(v); err != nil {
+			return nil, fmt.Errorf("%s: decoding the packages of %s: %w", at, k, err)
+		}
+		d.Module, d.Dir = m, path.Dir(name)
+		d.Keys = append(d.Keys, provideOf(v)...)
+		d.APIs = append(d.APIs, listedUnder(v, "api")...)
+		d.Rows = append(d.Rows, listedUnder(v, "host")...)
+		for name, src := range secretsOf(v) {
+			if d.Secrets == nil {
+				d.Secrets = map[spec.Name]spec.HostPath{}
 			}
-			m := manifestOf(v).Module
-			if m == "" {
-				continue
-			}
-			if d.Module != "" && d.Module != m {
-				return nil, fmt.Errorf("%s: node %q names the module %s and another node names %s, and a repository holds one plugin", at, k, m, d.Module)
-			}
-			if d.Packages, err = packagesOf(v); err != nil {
-				return nil, fmt.Errorf("%s: decoding the packages of %s: %w", at, k, err)
-			}
-			d.Module, d.Dir = m, path.Dir(name)
-			d.Keys = append(d.Keys, provideOf(v)...)
-			d.APIs = append(d.APIs, listedUnder(v, "api")...)
-			d.Rows = append(d.Rows, listedUnder(v, "host")...)
-			for name, src := range secretsOf(v) {
-				if d.Secrets == nil {
-					d.Secrets = map[spec.Name]spec.HostPath{}
-				}
-				d.Secrets[name] = src
-			}
+			d.Secrets[name] = src
 		}
 	}
+	return discover, nil
 }
 
 // discoveredDocuments lists every document the entries of a `discover:` reach, sorted, each once (D-LOAD-7).
@@ -509,7 +509,7 @@ func ofProject(tree fs.FS, dir string) (bool, error) {
 	if dir == "." {
 		return true, nil
 	}
-	if at, err := fs.Lstat(tree, dir); errors.Is(err, fs.ErrNotExist) || err == nil && !at.IsDir() {
+	if at, err := fs.Lstat(tree, dir); errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || err == nil && !at.IsDir() {
 		return false, nil
 	} else if err != nil {
 		return false, err

@@ -373,7 +373,7 @@ func TestRepositoryDocumentsAreTheDiscoveredOnesToo(t *testing.T) {
 		"below the directory":     {map[string]string{"charly.yml": "discover: [candy]\n", "candy/a/x/charly.yml": manifest}, []spec.Key{"verb:x"}, ""},
 		"in the directory itself": {map[string]string{"charly.yml": "discover: [candy]\n", "candy/charly.yml": manifest}, []spec.Key{"verb:x"}, ""},
 		"a scan with settings":    {map[string]string{"charly.yml": "discover: [{path: candy, recursive: true}]\n", "candy/x/charly.yml": manifest}, nil, "decoding its discover"},
-		"the second document":     {map[string]string{"charly.yml": "discover: [candy]\n", "candy/x/charly.yml": "s: {skill: {}}\n---\n" + manifest}, []spec.Key{"verb:x"}, ""},
+		"two documents in a file": {map[string]string{"charly.yml": "discover: [candy]\n", "candy/x/charly.yml": "s: {skill: {}}\n---\n" + manifest}, nil, "a second document begins"},
 		"not named by a scan":     {map[string]string{"charly.yml": "discover: [candy]\n", "candy/charly.yml": "s: {skill: {}}\n", "other/x/charly.yml": manifest}, nil, ""},
 		"a build directory":       {map[string]string{"charly.yml": "discover: [candy]\n", "candy/.build/x/charly.yml": manifest}, []spec.Key{"verb:x"}, ""},
 		"two scans of one place":  {map[string]string{"charly.yml": "discover: [candy, candy/x]\n", "candy/x/charly.yml": manifest}, []spec.Key{"verb:x"}, ""},
