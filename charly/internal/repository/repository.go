@@ -138,7 +138,8 @@ func (r *Repositories) resolve(ref Reference) (string, error) {
 	if revForm.MatchString(ref.At) {
 		return ref.At, nil
 	}
-	key := "repository/" + ref.Repo + ":" + ref.At
+	name := ref.Repo + ":" + ref.At
+	key := storekit.KeyOf("repository", name)
 	rev, ok, err := r.stored(key)
 	if err != nil && (!r.refresh || !errors.Is(err, storekit.ErrDamaged)) {
 		return "", err
@@ -161,7 +162,7 @@ func (r *Repositories) resolve(ref Reference) (string, error) {
 	}
 	_, err = r.store.PutEntry(storekit.Entry{
 		Key: key, MediaType: mediaTypeRev, Payload: payload,
-		Annotations: map[string]string{storekit.AnnotationCreated: time.Now().UTC().Format(time.RFC3339)},
+		Annotations: map[string]string{storekit.AnnotationRefName: name, storekit.AnnotationCreated: time.Now().UTC().Format(time.RFC3339)},
 	})
 	return rev, err
 }
@@ -225,7 +226,8 @@ func askHost(url, tag string) (string, error) {
 
 // files is the stored tree of a rev.
 func (r *Repositories) files(repo, rev string) (string, error) {
-	key := "repository/" + repo + "@" + rev
+	name := repo + "@" + rev
+	key := storekit.KeyOf("repository", name)
 	entry, ok, err := r.store.LookupEntry(key)
 	if ok && r.refresh { // a commit never changes, but its files may be damaged here
 		ok, err = r.store.IntactTree(entry.Tree)
@@ -268,7 +270,9 @@ func (r *Repositories) files(repo, rev string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, err = r.store.PutEntry(storekit.Entry{Key: key, MediaType: mediaTypeFiles, Tree: tree})
+	_, err = r.store.PutEntry(storekit.Entry{
+		Key: key, MediaType: mediaTypeFiles, Tree: tree, Annotations: map[string]string{storekit.AnnotationRefName: name},
+	})
 	return tree, err
 }
 

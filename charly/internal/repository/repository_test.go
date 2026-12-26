@@ -307,9 +307,12 @@ func TestTheEntryOfATagSaysWhenItWasAsked(t *testing.T) {
 	h := newHost(t)
 	r := h.run(false)
 	h.want(r, "main", h.git(repo, "rev-parse", "HEAD"), "first")
-	entry, ok, err := r.store.LookupEntry("repository/" + repo + ":main")
+	entry, ok, err := r.store.LookupEntry(storekit.KeyOf("repository", repo+":main"))
 	if err != nil || !ok {
 		t.Fatalf("the entry of the tag: %t, %v", ok, err)
+	}
+	if name := entry.Annotations[storekit.AnnotationRefName]; name != repo+":main" {
+		t.Errorf("the entry is of %q", name)
 	}
 	at, err := time.Parse(time.RFC3339, entry.Annotations[storekit.AnnotationCreated])
 	if err != nil || time.Since(at) > time.Hour {
