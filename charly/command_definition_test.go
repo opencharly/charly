@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -207,6 +208,12 @@ func TestAListIsReadByTheTypeOfItsElements(t *testing.T) {
 		{"l?: [\"a\", ...string]", "", `{}`},
 		{"l!: [\"a\", ...string]", "--l a", `{"l":["a"]}`},
 		{"b!: string\n// L.\nl?: *b | string", "--b q", ""},
+		{"b: *\"q\" | string\n// L.\nl?: *b | string", "--b r", `{"b":"r","l":"r"}`},
+		{"b: *\"q\" | string\n// L.\nl: *\"\\(b).log\" | string", "--b r", `{"b":"r","l":"r.log"}`},
+		{"b: *\"q\" | string\n// L.\nl?: *\"\\(b).log\" | string", "", `{"b":"q","l":"q.log"}`},
+		{"b: *\"q\" | string\n// L.\nl?: *[b] | [...string]", "--b r", `{"b":"r","l":["r"]}`},
+		{"b: *\"q\" | string\n// L.\nl: b", "--b r", `{"b":"r","l":"r"}`},
+		{"l?: [...(*\"image\" | \"disk\")]", "--l disk", `{"l":["disk"]}`},
 		{"b!: string\n// L.\nl: *[b] | [...string]", "--b q", ""},
 		{"l?: [...int] | [...number]", "--l 1.5", `{"l":[1.5]}`},
 		{"l?: [int, ...string]", "--l 1 --l a", `{"l":[1,"a"]}`},
@@ -225,6 +232,19 @@ func TestAListIsReadByTheTypeOfItsElements(t *testing.T) {
 		} else if err != nil {
 			t.Logf("%s, %q: %v", c.argument, c.line, err)
 		}
+	}
+}
+
+// TestALongListIsReadInOneStep: a shell writes every file of a directory for a `*`.
+func TestALongListIsReadInOneStep(t *testing.T) {
+	definition, err := defined(t, cmdDefinition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	begun := time.Now()
+	call, err := definition.read(append([]string{"--user", "me", "web", "ls"}, slices.Repeat([]string{"file"}, 5000)...))
+	if tool, _ := call.Config["tool"].([]any); err != nil || len(tool) != 5001 || time.Since(begun) > 20*time.Second {
+		t.Errorf("%d words, %v, in %s", len(tool), err, time.Since(begun))
 	}
 }
 

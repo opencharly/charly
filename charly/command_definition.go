@@ -250,7 +250,8 @@ func hasMark(v cue.Value) bool {
 		ast.Walk(source, func(n ast.Node) bool {
 			unary, ok := n.(*ast.UnaryExpr)
 			marked = marked || ok && unary.Op == token.MUL
-			return true
+			_, list := n.(*ast.ListLit) // a mark in it is one of its elements
+			return !list
 		}, nil)
 	}
 	return marked

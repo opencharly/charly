@@ -180,6 +180,9 @@ func (a commandArgument) value(words ...string) (any, error) {
 			return nil, fmt.Errorf("%s is not UTF-8", quoted[i])
 		}
 	}
+	if a.List && a.allows(asCUE(words)) { // in one step, for a list can be long
+		return words, nil
+	}
 	values := make([]any, 0, len(words))
 	for i, word := range words {
 		forms := []any{word, numberOr(word, ""), numberOr(word, ".0")} // a float is no integer in CUE
@@ -229,7 +232,7 @@ func asCUE(value any, unknown ...int) cue.Value {
 	return ctx.CompileBytes(data)
 }
 
-// config is every argument by its name: those typed, and the defaults of the others.
+// config is every argument by its name: those typed, and the defaults of the others, which may depend on what is typed.
 func (r *commandReader) config() (spec.Opaque, error) {
 	var missing []string
 	for _, a := range r.row.Fields {
@@ -248,14 +251,22 @@ func (r *commandReader) config() (spec.Opaque, error) {
 		case ok:
 		case a.flag():
 			r.typed[a.Name] = false
-		case a.Default.Exists():
-			r.typed[a.Name] = a.Default
 		case a.Required:
 			missing = append(missing, r.row.typedAs(a))
 		}
 	}
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("it needs %s", strings.Join(missing, " and "))
+	}
+	it, err := r.row.Argument.Unify(asCUE(r.typed)).Fields(cue.Optional(true))
+	if err != nil {
+		return nil, err
+	}
+	for it.Next() {
+		name := it.Selector().Unquoted()
+		if _, ok := r.typed[name]; !ok && writtenDefault(it.Value()).Exists() {
+			r.typed[name] = writtenDefault(it.Value())
+		}
 	}
 	filled := r.row.Argument.Unify(asCUE(r.typed))
 	if err := filled.Validate(cue.Concrete(true), cue.Final()); err != nil {
