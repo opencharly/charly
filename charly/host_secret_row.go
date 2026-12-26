@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 
 	"cuelang.org/go/cue"
 	"go.yaml.in/yaml/v4"
@@ -16,7 +15,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/opencharly/spec/callerror"
-	"github.com/opencharly/spec/hostenv"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -75,11 +73,11 @@ func hostSecretRow(ctx context.Context, name spec.Name, headerJSON []byte) (spec
 		}
 		return readSecretFrom(ctx, driver, name)
 	}
-	file := hostenv.ExpandHostHome(string(src))
-	if !filepath.IsAbs(file) {
-		return "", status.Errorf(codes.Internal, "secret %q: %s has no root on this host", name, src)
+	file, err := onHost(src)
+	if err != nil {
+		return "", fmt.Errorf("secret %q: %w", name, err)
 	}
-	value, err := os.ReadFile(file)
+	value, err := os.ReadFile(string(file))
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", status.Errorf(codes.FailedPrecondition, "unmet: secret %q: this host has no %s", name, src)
 	}
