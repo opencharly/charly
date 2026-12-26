@@ -1,12 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"regexp"
 	"slices"
-	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
@@ -30,6 +31,9 @@ func (d commandDefinition) read(words []string) (commandCall, error) {
 	if row == nil {
 		if at := slices.IndexFunc(words, asksForHelp); at >= 0 || len(words) == 0 {
 			return commandCall{Help: d.help(words[:max(at, 0)])}, nil
+		}
+		if strings.HasPrefix(words[0], "-") {
+			return commandCall{}, fmt.Errorf("its subcommand is typed first, before %s", words[0])
 		}
 		return commandCall{}, fmt.Errorf("it has no subcommand %q", strings.Join(words, " "))
 	}
@@ -86,7 +90,12 @@ func (r *commandReader) next(words []string) ([]string, error) {
 		if r.row.Rest == "" {
 			return nil, fmt.Errorf("%q is one word too many", word)
 		}
-		r.typed[r.row.Rest] = append([]string{word}, words...)
+		rest, _ := r.row.argument(r.row.Rest)
+		for _, word := range append([]string{word}, words...) {
+			if err := r.set(rest, rest.Name, word); err != nil {
+				return nil, err
+			}
+		}
 		return nil, nil
 	}
 	a, _ := r.row.argument(r.place[0])
@@ -110,18 +119,23 @@ func (r *commandReader) option(word string, words []string) ([]string, error) {
 		if given {
 			return nil, fmt.Errorf("%s takes no value", name)
 		}
-		r.typed[r.row.Fields[i].Name] = true
-		return words, nil
+		return words, r.keep(r.row.Fields[i].Name, name, true)
 	}
 	if !given {
 		if len(words) == 0 {
 			return nil, fmt.Errorf("%s needs a value", name)
+		}
+		if strings.HasPrefix(words[0], "-") {
+			return nil, fmt.Errorf("%s needs a value, and %s is an option: a value that starts with - is typed %s=%s", name, words[0], name, words[0])
 		}
 		value, words = words[0], words[1:]
 	}
 	if i < 0 {
 		if !slices.Contains(outputFormats, value) {
 			return nil, fmt.Errorf("%s: it is %s, not %q", name, strings.Join(outputFormats, " or "), value)
+		}
+		if r.format != "" {
+			return nil, fmt.Errorf("%s is typed twice", name)
 		}
 		r.format = value
 		return words, nil
@@ -140,29 +154,51 @@ func (r *commandReader) set(a commandArgument, typedAs, word string) error {
 		r.typed[a.Name] = append(list, value)
 		return nil
 	}
-	if _, twice := r.typed[a.Name]; twice {
+	return r.keep(a.Name, typedAs, value)
+}
+
+// keep keeps the value of an argument that is no list, which is typed once.
+func (r *commandReader) keep(argument, typedAs string, value any) error {
+	if _, twice := r.typed[argument]; twice {
 		return fmt.Errorf("%s is typed twice", typedAs)
 	}
-	r.typed[a.Name] = value
+	r.typed[argument] = value
 	return nil
 }
 
-// value is a word as a value of the argument's type: a text, or where that is none a number.
+// writtenNumber is a number as CUE and JSON both write one.
+var writtenNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?$`)
+
+// value is a word as a value of the argument's type: a text, or where that is none a number, which stays as it is
+// written, however long.
 func (a commandArgument) value(word string) (any, error) {
-	kind := a.Type.IncompleteKind()
-	allowed := func(v any) bool { return a.Type.Unify(cuecontext.New().Encode(v)).Err() == nil }
-	if kind&cue.StringKind != 0 && allowed(word) {
+	if !utf8.ValidString(word) {
+		return nil, fmt.Errorf("%q is not UTF-8", word)
+	}
+	if a.allows(word) {
 		return word, nil
 	}
-	if kind&cue.NumberKind != 0 {
-		if n, err := strconv.ParseInt(word, 10, 64); err == nil && allowed(n) {
-			return n, nil
-		}
-		if n, err := strconv.ParseFloat(word, 64); err == nil && allowed(n) {
-			return n, nil
+	if writtenNumber.MatchString(word) {
+		for _, number := range []json.Number{json.Number(word), json.Number(word + ".0")} { // a float is no integer in CUE
+			if a.allows(number) {
+				return number, nil
+			}
 		}
 	}
 	return nil, fmt.Errorf("%q is not what it takes, %v", word, a.Type)
+}
+
+// allows says whether the argument can be the value.
+func (a commandArgument) allows(value any) bool { return a.Type.Unify(asCUE(value)).Validate() == nil }
+
+// asCUE is a value of the command line in CUE. It goes by JSON, in which a number has all its digits.
+func asCUE(value any) cue.Value {
+	data, err := json.Marshal(value)
+	ctx := cuecontext.New()
+	if err != nil {
+		return ctx.CompileString("_|_")
+	}
+	return ctx.CompileBytes(data)
 }
 
 // config is every argument by its name: those typed, and the defaults of the others.
@@ -174,6 +210,8 @@ func (r *commandReader) config() (spec.Opaque, error) {
 		}
 		if a.flag() {
 			r.typed[a.Name] = false
+		} else if a.Default.Exists() {
+			r.typed[a.Name] = a.Default
 		}
 		if a.Required {
 			missing = append(missing, r.row.typedAs(a))
@@ -182,7 +220,7 @@ func (r *commandReader) config() (spec.Opaque, error) {
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("it needs %s", strings.Join(missing, " and "))
 	}
-	filled := r.row.Argument.Unify(cuecontext.New().Encode(r.typed))
+	filled := r.row.Argument.Unify(asCUE(r.typed))
 	if err := filled.Validate(cue.Concrete(true), cue.Final()); err != nil {
 		return nil, err
 	}
@@ -191,7 +229,9 @@ func (r *commandReader) config() (spec.Opaque, error) {
 		return nil, err
 	}
 	var config spec.Opaque
-	return config, errors.Join(json.Unmarshal(data, &config))
+	exact := json.NewDecoder(bytes.NewReader(data))
+	exact.UseNumber()
+	return config, exact.Decode(&config)
 }
 
 // typedAs is how an argument is written on the command line, in help and in errors.
@@ -215,10 +255,14 @@ func (d commandDefinition) help(path []string) string {
 		words := append([]string{"charly", d.Word}, row.Path...)
 		options := false
 		for _, a := range row.Fields {
+			if a.Required && row.asOption(a.Name) {
+				words = append(words, row.typedAs(a))
+				continue
+			}
 			options = options || row.asOption(a.Name)
 		}
 		if options {
-			words = append(words, "[options]")
+			words = slices.Insert(words, 2+len(row.Path), "[options]")
 		}
 		for _, name := range append(slices.Clone(row.Place), row.Rest) {
 			if a, ok := row.argument(name); ok && a.Required {
@@ -231,11 +275,15 @@ func (d commandDefinition) help(path []string) string {
 	}
 	var rows []commandRow
 	for _, row := range d.Rows {
+		if slices.Equal(row.Path, path) {
+			rows = []commandRow{row}
+			break
+		}
 		if len(row.Path) >= len(path) && slices.Equal(row.Path[:len(path)], path) {
 			rows = append(rows, row)
 		}
 	}
-	if len(rows) != 1 {
+	if len(rows) != 1 || len(path) == 0 && len(rows[0].Path) > 0 {
 		if len(rows) == 0 {
 			rows = d.Rows
 		}
@@ -254,8 +302,8 @@ func (d commandDefinition) help(path []string) string {
 
 // about is the documentation of the argument, with its default.
 func (a commandArgument) about() string {
-	if v, ok := a.Type.Default(); ok && !a.flag() && !a.List {
-		return fmt.Sprintf("%s\nIts default is %v.", a.Text, v)
+	if a.Default.Exists() && !a.flag() {
+		return fmt.Sprintf("%s\nIts default is %v.", a.Text, a.Default)
 	}
 	return a.Text
 }

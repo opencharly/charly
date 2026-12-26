@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
+
+	"github.com/alecthomas/kong"
 
 	"github.com/opencharly/spec/spec"
 )
@@ -14,18 +17,22 @@ func withCommands(definitions, document string) map[string]string {
 	return map[string]string{
 		"charly.yml":         document,
 		"cue.mod/module.cue": "module: \"example.com/commands@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
-		"schema/command.cue": "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n_name: schema.#Name\n" + definitions,
+		"schema/command.cue": "package schema\n\nimport (\n\t\"list\"\n\t\"github.com/opencharly/spec/schema\"\n)\n\n_name: schema.#Name\n_max: list.MaxItems(9)\n" + definitions,
 	}
+}
+
+func filesOf(files map[string]string) fstest.MapFS {
+	tree := fstest.MapFS{}
+	for name, text := range files {
+		tree[name] = &fstest.MapFile{Data: []byte(text)}
+	}
+	return tree
 }
 
 // defined is the definition of the one command word x.
 func defined(t *testing.T, definition string) (commandDefinition, error) {
 	t.Helper()
-	return definedCommand(schemaPlugin("x", definition, "subcommand:x").serving(), "x")
-}
-
-func (p wordPlugin) serving() servingPlugin {
-	return servingPlugin{Key: p.Label, Tree: p.Tree, Words: p.Keys}
+	return definedCommand(servingPlugin{Key: "x", Tree: filesOf(withCommands(definition, "")), Words: []spec.Key{"subcommand:x"}}, "x")
 }
 
 const boxDefinition = `
@@ -61,6 +68,12 @@ const boxDefinition = `
 		job?: int & >0
 		// A share of the memory, or all.
 		memory?: number | "all"
+		// A label it gets, no more than two.
+		label?: [...string] & list.MaxItems(2)
+		// Where it is built.
+		platform: *["host"] | [...string]
+		// How it is packed.
+		pack?: *"zstd" | "gzip"
 		// Only show the steps.
 		dry_run: *false | bool
 	}), place: ["box"]}
@@ -90,6 +103,10 @@ func TestACommandLineIsReadByItsDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	num, err := defined(t, "// Add.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: {\n// N.\nn?: int\n// F.\nf?: float\n// P.\npart?: [...number]}, rest: \"part\"}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		definition      commandDefinition
 		line, want, err string
@@ -100,11 +117,26 @@ func TestACommandLineIsReadByItsDefinition(t *testing.T) {
 		{definition: box, line: "new", want: `{"new":{}}`},
 		{definition: box, line: "reconcile", want: `{"reconcile":{"check":false}}`},
 		{definition: box, line: "reconcile a --check b", want: `{"reconcile":{"check":true,"repository":["a","b"]}}`},
-		{definition: box, line: "build web", want: `{"build":{"box":"web","dry_run":false,"form":"image"}}`},
-		{definition: box, line: "build --dry-run --form disk --tag x --tag=y=z --job 3 web --format json", want: `{"build":{"box":"web","dry_run":true,"form":"disk","job":3,"tag":["x","y=z"]}}`, format: "json"},
-		{definition: box, line: "build web --memory all --format=text", want: `{"build":{"box":"web","dry_run":false,"form":"image","memory":"all"}}`, format: "text"},
-		{definition: box, line: "build web --memory 0.5", want: `{"build":{"box":"web","dry_run":false,"form":"image","memory":0.5}}`},
+		{definition: box, line: "build web", want: `{"build":{"box":"web","dry_run":false,"form":"image","pack":"zstd","platform":["host"]}}`},
+		{definition: box, line: "build --dry-run --form disk --tag x --tag=y=z --job 3 web --format json", want: `{"build":{"box":"web","dry_run":true,"form":"disk","job":3,"pack":"zstd","platform":["host"],"tag":["x","y=z"]}}`, format: "json"},
+		{definition: box, line: "build web --memory all --format=text", want: `{"build":{"box":"web","dry_run":false,"form":"image","memory":"all","pack":"zstd","platform":["host"]}}`, format: "text"},
+		{definition: box, line: "build web --memory 0.5", want: `{"build":{"box":"web","dry_run":false,"form":"image","memory":0.5,"pack":"zstd","platform":["host"]}}`},
 		{definition: cmd, line: "web --user root ls --all -l --user x", want: `{"deployment":"web","tool":["ls","--all","-l","--user","x"],"user":"root"}`},
+		{definition: box, line: "build web --job 9007199254740993", want: `{"build":{"box":"web","dry_run":false,"form":"image","job":9007199254740993,"pack":"zstd","platform":["host"]}}`},
+		{definition: box, line: "build web --memory=-0.12345678901234567890123", want: `{"build":{"box":"web","dry_run":false,"form":"image","memory":-0.12345678901234567890123,"pack":"zstd","platform":["host"]}}`},
+		{definition: box, line: "build web --platform arm --pack gzip --tag=--dry-run", want: `{"build":{"box":"web","dry_run":false,"form":"image","pack":"gzip","platform":["arm"],"tag":["--dry-run"]}}`},
+		{definition: num, line: "-4 3", err: "it has no option -4"},
+		{definition: num, line: "--f 2 --n=-4 3 5e1 -4", want: `{"f":2.0,"n":-4,"part":[3,5E+1,-4]}`},
+		{definition: num, line: "3 x", err: `part: "x" is not what it takes, number`},
+		{definition: num, line: "--n 007", err: `--n: "007" is not what it takes, int`},
+		{definition: num, line: "--n 1.5", err: `--n: "1.5" is not what it takes, int`},
+		{definition: num, line: "--f inf", err: `--f: "inf" is not what it takes, float`},
+		{definition: box, line: "build web --tag --dry-run", err: "--tag needs a value, and --dry-run is an option: a value that starts with - is typed --tag=--dry-run"},
+		{definition: box, line: "build web --label a --label b --label c", err: "label"},
+		{definition: box, line: "build w\xffb", err: "is not UTF-8"},
+		{definition: box, line: "build web --dry-run --dry-run", err: "--dry-run is typed twice"},
+		{definition: box, line: "build web --format json --format text", err: "--format is typed twice"},
+		{definition: box, line: "--format json build web", err: "its subcommand is typed first, before --format"},
 		{definition: box, line: "build web --dry_run", err: "it has no option --dry_run"},
 		{definition: box, line: "build --box web", err: "it has no option --box"},
 		{definition: box, line: "build web -d", err: "it has no option -d"},
@@ -155,6 +187,11 @@ func TestADefinitionThatBreaksARuleIsALoadError(t *testing.T) {
 		row("argument: {\n// R.\nformat?: string}"):                                                                 "the argument format is the option --format",
 		row("argument: {\n// R.\nhelp?: bool}"):                                                                     "the argument help is the option --help",
 		row("argument: {\n// S.\ns?: {b: string}}"):                                                                 "the argument s is a struct, which no word can be",
+		row("argument: {\n// S.\ns?: [string, int]}"):                                                               "the argument s is a list whose elements have no one type",
+		row("argument: {\n// S.\ns?: bool | \"auto\"}"):                                                             "the argument s is a bool or something else",
+		row("argument: {\n// S.\ns?: true}"):                                                                        "the argument s is a bool that is always the same",
+		row("argument: {\n// S.\ns: *true | bool}"):                                                                 "the argument s is true by default",
+		row("argument: {\n// S.\ns!: *\"a\" | string}"):                                                             "the argument s has a default, and has to be typed",
 		row("argument: {" + a + "}, place: [\"b\"]"):                                                                "the argument b of `place` is not defined",
 		row("argument: {\n// F.\nf?: bool}, place: [\"f\"]"):                                                        "the argument f of `place` is a bool",
 		row("argument: {" + a + list + "}, place: [\"l\", \"a\"]"):                                                  "the argument l of `place` is a list, and not the last one typed",
@@ -172,6 +209,7 @@ func TestADefinitionThatBreaksARuleIsALoadError(t *testing.T) {
 	for name, definition := range map[string]string{
 		"an argument typed by place may have the name of an option of charly": row("argument: {\n// D.\ndir!: string}, place: [\"dir\"]"),
 		"the rest may too":                   row("argument: {\n// H.\nhost?: [...string]}, rest: \"host\""),
+		"a subcommand may be named deadline": "// It.\n#XSubcommand: schema.#CommandTable & {\n// D.\ndeadline: {deadline: \"1m\", argument: {}}}\n",
 		"one with a default is not required": row("argument: {\n// B.\nb: *\"x\" | string\n// C.\nc?: string}, place: [\"b\", \"c\"]"),
 	} {
 		if _, err := defined(t, definition); err != nil {
@@ -214,6 +252,17 @@ func TestHelpIsTheDocComments(t *testing.T) {
 --memory <memory>
   A share of the memory, or all.
 
+--label <label>
+  A label it gets, no more than two.
+
+--platform <platform>
+  Where it is built.
+  Its default is ["host"].
+
+--pack <pack>
+  How it is packed.
+  Its default is "zstd".
+
 --dry-run
   Only show the steps.
 `
@@ -232,16 +281,56 @@ charly x build [options] <box>
   Build a box.
   It takes a while.
 `
-	for line, want := range map[string]string{"build --help": build, "build web -h --nonsense": build, "--help": all, "": all, "gone --help": all, "new project --help": "charly x new project <dir>\n  Start a project.\n\n<dir>\n  Where it goes.\n"} {
+	for line, want := range map[string]string{"build --help": build, "build web -h --nonsense": build, "--help": all, "": all, "gone --help": all, "new --help": "charly x new [<what>]\n  Start something else.\n\n<what>\n  What it is.\n", "new project --help": "charly x new project <dir>\n  Start a project.\n\n<dir>\n  Where it goes.\n"} {
 		if call, err := box.read(strings.Fields(line)); err != nil || call.Help != want {
 			t.Errorf("%q: %v\n%s", line, err, call.Help)
 		}
 	}
-	if call, err := cmd.read([]string{"--help"}); err != nil || !strings.HasPrefix(call.Help, "charly x [options] <deployment> <tool>...\n  Run a tool in a deployment.\n") {
+	if call, err := cmd.read([]string{"--help"}); err != nil || !strings.HasPrefix(call.Help, "charly x --user <user> <deployment> <tool>...\n  Run a tool in a deployment.\n") {
 		t.Errorf("%v\n%s", err, call.Help)
 	}
 	if call, err := cmd.read(strings.Fields("web --user root git --help")); err != nil || call.Help != "" {
 		t.Errorf("the help of the tool: %v\n%s", err, call.Help)
+	}
+}
+
+// TestOneSubcommandIsHelpedLikeSeveral: the word has a summary, and its subcommand an entry.
+func TestOneSubcommandIsHelpedLikeSeveral(t *testing.T) {
+	one, err := defined(t, "// Look.\n#XSubcommand: schema.#CommandTable & {\n// At it.\nat: {deadline: \"1m\", argument: {}}}\n")
+	if call, wrong := one.read(nil); err != nil || wrong != nil || call.Help != "charly x — Look.\n\ncharly x at\n  At it.\n" {
+		t.Errorf("%v, %v\n%s", err, wrong, call.Help)
+	}
+}
+
+// TestCharlysHelpIsThatOfTheDefinitions (D-SCH-4): in the list of the commands, and for one named after `--help`.
+func TestCharlysHelpIsThatOfTheDefinitions(t *testing.T) {
+	src := wordSource(t, map[string]map[string]string{
+		"github.com/opencharly/plugin-x:v1": withCommands(boxDefinition+"#OldSubcommand: {args!: [...string]}\n", "x:\n  module: example.com/x\n  provide: {subcommand: {x: {}, old: {}}}\n"),
+	})
+	dir := writeTree(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: {x: '@github.com/opencharly/plugin-x:v1'}\n"})
+	r, err := openProject(dir, filepath.Join(t.TempDir(), "charly.yml"), nil, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line, wants := range map[string][]string{
+		"--help":       {"Work with boxes.", "x.old, a command of a plugin"},
+		"--help x":     {"charly x — Work with boxes.", "charly x new project <dir>"},
+		"--help x.old": {"Usage: charly x.old"},
+	} {
+		var cli CLI
+		var commands map[string]pluginCommand
+		var out strings.Builder
+		cli.Plugins, commands = pluginCommands(r)
+		parser, err := kong.New(&cli, kong.Name("charly"), kong.Writers(&out, &out), kong.Exit(func(int) {}), kong.Help(commandHelp(commands)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = parser.Parse(strings.Fields(line))
+		for _, want := range wants {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("charly %s lacks %q:\n%s", line, want, out.String())
+			}
+		}
 	}
 }
 
@@ -263,7 +352,7 @@ func TestACommandStartsWithWhatItsDefinitionSays(t *testing.T) {
 		runs                       int32
 		err                        string
 	}{
-		{word: "x", line: "x build web", format: "text", config: `{"build":{"box":"web","dry_run":false,"form":"image"}}`, deadline: "2159", runs: 1},
+		{word: "x", line: "x build web", format: "text", config: `{"build":{"box":"web","dry_run":false,"form":"image","pack":"zstd","platform":["host"]}}`, deadline: "2159", runs: 1},
 		{word: "x", line: "x reconcile", format: "json", config: `{"reconcile":{"check":false}}`, deadline: "59", sent: "json", runs: 1},
 		{word: "x", line: "x reconcile --format text", format: "json", config: `{"reconcile":{"check":false}}`, deadline: "59", runs: 1},
 		{word: "x.tool", line: "x.tool web --user me ls -l", format: "text", config: `{"deployment":"web","tool":["ls","-l"],"user":"me"}`, deadline: "863", runs: 1},

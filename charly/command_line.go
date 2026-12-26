@@ -14,7 +14,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// coreOptions are the options of charly itself. They stand before the command, for every command.
+// coreOptions are the options of charly itself. They stand before the command, for every command; `--format` may stand
+// after it too.
 type coreOptions struct {
 	// Host runs the command on another machine over SSH:
 	//

@@ -39,6 +39,7 @@ type commandArgument struct {
 	Name     string
 	Text     string
 	Type     cue.Value // of one word: for a list, of its elements
+	Default  cue.Value // what it is when it is not typed, if its definition says so
 	List     bool
 	Required bool
 }
@@ -129,7 +130,8 @@ func commandDefinitionOf(word string, v, row, table cue.Value) (commandDefinitio
 		}
 		return def, err
 	}
-	_, single := fields["deadline"]
+	deadline, single := fields["deadline"]
+	single = single && deadline.IncompleteKind() == cue.StringKind // a subcommand may have that name
 	form, name := table, "#CommandTable"
 	if single {
 		form, name = row, "#CommandRow"
@@ -213,16 +215,55 @@ func deadlineOf(v cue.Value) (time.Duration, error) {
 func commandArgumentOf(name cue.Selector, v cue.Value) commandArgument {
 	a := commandArgument{Name: name.Unquoted(), Text: comment(v), Type: v, List: v.IncompleteKind() == cue.ListKind}
 	if a.List {
-		a.Type = v.LookupPath(cue.MakePath(cue.AnyIndex))
+		a.Type = elementOf(v)
 	}
-	_, defaulted := v.Default()
+	byDefault, ok := v.Default()
+	if size, err := byDefault.Len().Int64(); a.List && err == nil && size == 0 {
+		ok = false // what CUE says of every open list; one that is not typed is left out
+	}
+	if ok && byDefault.Validate(cue.Concrete(true)) == nil {
+		a.Default = byDefault
+	}
 	a.Required = !a.flag() && (name.ConstraintType() == cue.RequiredConstraint ||
-		name.ConstraintType() != cue.OptionalConstraint && !defaulted && !v.IsConcrete())
+		name.ConstraintType() != cue.OptionalConstraint && !a.Default.Exists() && !v.IsConcrete())
 	return a
+}
+
+// elementOf is the type of the elements of a list, or none if they have no one type. That of a list with a default is
+// in the part of it that is open.
+func elementOf(list cue.Value) cue.Value {
+	of := list.LookupPath(cue.MakePath(cue.AnyIndex))
+	if _, parts := list.Expr(); !of.Exists() {
+		for _, part := range parts {
+			if e := part.LookupPath(cue.MakePath(cue.AnyIndex)); e.Exists() {
+				of = e
+			}
+		}
+	}
+	return of
 }
 
 // typedKinds are the kinds of a value that a word of the command line can be.
 const typedKinds = cue.StringKind | cue.NumberKind
+
+// wrong says why no word of the command line gives the argument every value it can have, or nothing.
+func (a commandArgument) wrong() string {
+	switch kind := a.Type.IncompleteKind(); {
+	case a.List && kind == cue.BottomKind:
+		return "is a list whose elements have no one type"
+	case !a.flag() && kind&typedKinds == 0:
+		return fmt.Sprintf("is a %v, which no word can be", kind)
+	case !a.flag() && kind&cue.BoolKind != 0:
+		return "is a bool or something else, and an option without a value is a bool alone"
+	case a.flag() && (!a.allows(true) || !a.allows(false)):
+		return "is a bool that is always the same"
+	case a.flag() && a.Default.Exists() && fmt.Sprint(a.Default) == "true":
+		return "is true by default, and a bool is false until it is typed"
+	case a.Default.Exists() && a.Required:
+		return "has a default, and has to be typed"
+	}
+	return ""
+}
 
 // check says which rules of D-CLI-8 the row breaks.
 func (r commandRow) check() error {
@@ -234,8 +275,8 @@ func (r commandRow) check() error {
 		if a.Text == "" {
 			fail(a.Name, "has no doc comment")
 		}
-		if !a.flag() && a.Type.IncompleteKind()&typedKinds == 0 {
-			fail(a.Name, "is a %v, which no word can be", a.Type.IncompleteKind())
+		if wrong := a.wrong(); wrong != "" {
+			fail(a.Name, "%s", wrong)
 		}
 		if r.asOption(a.Name) && slices.Contains(coreOptionNames, a.option()) {
 			fail(a.Name, "is the option %s, and charly itself has one of that name", a.option())
