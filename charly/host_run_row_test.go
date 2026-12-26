@@ -445,16 +445,17 @@ func TestAStartedCommandEndsWithTheCallThatAskedForIt(t *testing.T) {
 	client, ctx, dir := askingForCommands(t)
 	made, _ := exec.CallHeaderFromContext(ctx)
 	ended := make(chan struct{})
+	call, over := context.WithCancel(t.Context())
+	defer over()
 	running(t, "github.com/opencharly/plugin-x@b0", overSocket(t, streamServer{run: func(stream pb.Charly_RunServer) error {
+		over() // the call that asked ends while the command runs
 		<-stream.Context().Done()
 		close(ended)
 		return stream.Context().Err()
 	}}), "subcommand:old", "run")
-	call, over := context.WithTimeout(t.Context(), time.Second)
-	defer over()
 	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: call})
-	if _, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`"}`); status.Code(err) != codes.DeadlineExceeded {
-		t.Errorf("%v, want the end of the call", err)
+	if _, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`"}`); status.Code(err) != codes.Canceled {
+		t.Errorf("%v, want the end of the call that asked", err)
 	}
 	select {
 	case <-ended:
