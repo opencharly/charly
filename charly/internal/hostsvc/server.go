@@ -92,6 +92,8 @@ type Server struct {
 	// them Store refuses the row by its name.
 	OnDocument func(ctx context.Context, headerJSON []byte) ([]spec.DocumentReport, error)
 	OnRelease  func(ctx context.Context, repo spec.Repo, headerJSON []byte) (spec.Release, error)
+	// OnPluginPackage answers the `plugin_package` store of `get` (D-PROTO-23).
+	OnPluginPackage func(ctx context.Context, headerJSON []byte) (spec.PluginPackageSet, error)
 	// Relay answers a row a plugin sent for the key of another one (relay.go).
 	Relay Relay
 	// OnProject, OnClosure, OnLease, OnStep, OnReport and OnAudit answer the six host rows core owns
@@ -246,6 +248,9 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	case key.Release != "" && s.OnRelease != nil:
 		release, err := s.OnRelease(ctx, key.Release, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{Release: release}, err)
+	case key.PluginPackage != nil && s.OnPluginPackage != nil:
+		packages, err := s.OnPluginPackage(ctx, in.GetHeaderJson())
+		return entry(spec.StoreValueWire{PluginPackage: &packages}, err)
 	}
 	store, scope, err := s.state(ctx, "get", in.GetHeaderJson())
 	if err != nil {

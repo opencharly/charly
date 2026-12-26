@@ -295,13 +295,14 @@ func sortedKeys(m map[string]spec.RepositoryRef) []string {
 // pluginRepoDoc is what the closure reads from a plugin's repository document: the plugins it
 // declares for itself and the registry keys its nodes provide.
 type pluginRepoDoc struct {
-	Dir     string // of the document that states the plugin, below the repository
-	Plugin  map[string]spec.RepositoryRef
-	Module  spec.Module
-	Keys    []spec.Key
-	APIs    []spec.Word                 // what its candy needs or uses under `api:` (D-CAP-5)
-	Rows    []spec.Word                 // and under `host:` (D-ROLE-7)
-	Secrets map[spec.Name]spec.HostPath // and under `secret:` (D-CAP-10)
+	Dir      string // of the document that states the plugin, below the repository
+	Plugin   map[string]spec.RepositoryRef
+	Module   spec.Module
+	Keys     []spec.Key
+	APIs     []spec.Word                 // what its candy needs or uses under `api:` (D-CAP-5)
+	Rows     []spec.Word                 // and under `host:` (D-ROLE-7)
+	Secrets  map[spec.Name]spec.HostPath // and under `secret:` (D-CAP-10)
+	Packages candyPackages               // the OS packages it runs on (D-CANDY-6)
 }
 
 // pluginManifest is what a node says of the plugin it is: its Go module, its keys and the apis it calls.
@@ -435,6 +436,9 @@ func (d *pluginRepoDoc) read(tree fs.FS, name, label string) ([]string, error) {
 			}
 			if d.Module != "" && d.Module != m {
 				return nil, fmt.Errorf("%s: node %q names the module %s and another node names %s, and a repository holds one plugin", at, k, m, d.Module)
+			}
+			if d.Packages, err = packagesOf(v); err != nil {
+				return nil, fmt.Errorf("%s: decoding the packages of %s: %w", at, k, err)
 			}
 			d.Module, d.Dir = m, path.Dir(name)
 			d.Keys = append(d.Keys, provideOf(v)...)

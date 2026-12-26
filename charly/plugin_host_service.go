@@ -90,6 +90,9 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnRelease: func(ctx context.Context, repo spec.Repo, headerJSON []byte) (spec.Release, error) {
 			return hostReleaseRow(by(ctx), repo, headerJSON)
 		},
+		OnPluginPackage: func(ctx context.Context, headerJSON []byte) (spec.PluginPackageSet, error) {
+			return hostPluginPackageRow(by(ctx), headerJSON)
+		},
 		Relay: func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 			return relayHostRow(by(ctx), row, key, payload, headerJSON)
 		},
