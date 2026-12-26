@@ -1,0 +1,8 @@
+repo: opencharly/plugin-network
+
+plugin-network:
+    description: |-
+        The capability type `network`: a network that several deployments share.
+    module: github.com/opencharly/plugin-network
+    provide:
+        type: {network: {}}

@@ -1,0 +1,8 @@
+repo: opencharly/plugin-storage
+
+plugin-storage:
+    description: |-
+        The capability type `storage`: disk space that a node is given.
+    module: github.com/opencharly/plugin-storage
+    provide:
+        type: {storage: {}}
