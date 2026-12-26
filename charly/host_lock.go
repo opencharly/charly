@@ -1,0 +1,48 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"time"
+
+	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/lock"
+	"github.com/opencharly/spec/storeroot"
+)
+
+// lockHost holds what of this host, a store that every charly writes, until release. The lock is a file of the state
+// root (D-LAW-6). The wait for another holder ends with ctx, whose end is then the answer (D-PROTO-8).
+func lockHost(ctx context.Context, what string) (release func() error, err error) {
+	state, err := storeroot.Dir(storeroot.RootState)
+	if err != nil {
+		return nil, err
+	}
+	wait := openDeadline
+	if deadline, bounded := ctx.Deadline(); bounded {
+		wait = time.Until(deadline) + time.Second // ctx ends first
+	}
+	type held struct {
+		release func() error
+		err     error
+	}
+	got := make(chan held, 1)
+	go func() {
+		release, err := lock.AcquireFileLockWithin(filepath.Join(state, what+".lock"), true, wait)
+		got <- held{release, err}
+	}()
+	select {
+	case h := <-got:
+		if h.err != nil {
+			return nil, callerror.Errorf("unavailable", "%s: %s", what, h.err)
+		}
+		return h.release, nil
+	case <-ctx.Done():
+		go func() {
+			if h := <-got; h.err == nil {
+				_ = h.release()
+			}
+		}()
+		return nil, fmt.Errorf("%s: another charly holds it: %w", what, ctx.Err())
+	}
+}

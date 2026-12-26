@@ -36,7 +36,7 @@ func init() {
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-dbus", Rev: "68334da6a6c82109dbd2b10f55ffc1b601e88a2b", Tag: "v2026.359.2049", Tree: builtinTree("plugin-dbus")}, cp_plugin_dbus.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-device", Rev: "b933ff4c65da3c25a8bcbacf959b785e5bc7c800", Tag: "v2026.357.0751", Tree: builtinTree("plugin-device")}, cp_plugin_device.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-doc", Rev: "43d62cbc8ceaf3726aced05ca416d8095dad5340", Tag: "v2026.357.0418", Tree: builtinTree("plugin-doc")}, cp_plugin_doc.NewServer())
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-harness", Rev: "6fc1099f15342023ba221214dbabe62a5cf4372f", Tag: "v2026.358.1143", Tree: builtinTree("plugin-harness")}, cp_plugin_harness.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-harness", Rev: "2199da61ea644cc99f4e80e38bcb34d1a3fd3ba2", Tag: "v2026.360.0352", Tree: builtinTree("plugin-harness")}, cp_plugin_harness.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-hook", Rev: "b284d930e0d5d76ddf4380a532697b323768956c", Tag: "v2026.357.0408", Tree: builtinTree("plugin-hook")}, cp_plugin_hook.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-init", Rev: "99f8e27ec08685dd926b3db50bab57d32bedcba3", Tag: "v2026.357.0356", Tree: builtinTree("plugin-init")}, cp_plugin_init.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-os", Rev: "ded87f4033af768f5656c63ef4fd55ab4cfbae3f", Tag: "v2026.357.0411", Tree: builtinTree("plugin-os")}, cp_plugin_os.NewServer())

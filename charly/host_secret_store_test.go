@@ -252,7 +252,7 @@ func TestOnePluginGetsAFreeName(t *testing.T) {
 	if err := vm.put(t, "free", "vm"); err != nil {
 		t.Fatal(err)
 	}
-	if status.Code(meanwhile) != codes.Unavailable || !strings.Contains(meanwhile.Error(), "secret.lock") {
+	if status.Code(callerror.Answer(meanwhile)) != codes.DeadlineExceeded || !strings.Contains(meanwhile.Error(), "another charly holds it") {
 		t.Errorf("the second plugin gets %v, want to wait for the lock until its request ends", meanwhile)
 	}
 	if err := pod.put(t, "free", "pod"); status.Code(err) != codes.PermissionDenied || k.held["free"] != "dm0=" {

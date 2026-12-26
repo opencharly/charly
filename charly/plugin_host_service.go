@@ -271,6 +271,9 @@ func hostProjectRow(ctx context.Context, payload, headerJSON []byte) ([]byte, er
 	if whileResolving(call.Context) {
 		return nil, callerror.Errorf("unmet", "project: a node is being resolved, and the request of `resolve` holds the values it may use")
 	}
+	if len(loadsInValidation(call.Context)) > 0 {
+		return nil, callerror.Errorf("unmet", "project: no node has a value while nodes are validated (D-ROLE-8)")
+	}
 	ctx, end := call.within(ctx)
 	defer end()
 	var in spec.ProjectInput

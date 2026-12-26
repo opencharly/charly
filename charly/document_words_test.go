@@ -16,17 +16,21 @@ func schemaBuiltins() []builtinPlugin {
 	scope := schemaScope()
 	out := make([]builtinPlugin, 0, len(scope))
 	for _, p := range scope {
-		manifest := p.Label + ":\n  module: m\n  provide:\n"
-		for _, key := range p.Keys {
-			role, word, _ := strings.Cut(string(key), ":")
-			manifest += "    " + role + ": {" + word + ": {}}\n"
-		}
-		tree := maps.Clone(p.Tree.(fstest.MapFS))
-		tree["charly.yml"] = &fstest.MapFile{Data: []byte(manifest)}
-		repo := "github.com/opencharly/" + p.Label
-		out = append(out, builtinPlugin{Repo: repo, Rev: revOf(p.Label), Tag: "v2026.001.0000", Tree: tree})
+		out = append(out, builtinOf(p))
 	}
 	return out
+}
+
+// builtinOf is p as a built-in plugin, with a manifest that provides its words.
+func builtinOf(p wordPlugin) builtinPlugin {
+	manifest := p.Label + ":\n  module: m\n  provide:\n"
+	for _, key := range p.Keys {
+		role, word, _ := strings.Cut(string(key), ":")
+		manifest += "    " + role + ": {" + word + ": {}}\n"
+	}
+	tree := maps.Clone(p.Tree.(fstest.MapFS))
+	tree["charly.yml"] = &fstest.MapFile{Data: []byte(manifest)}
+	return builtinPlugin{Repo: "github.com/opencharly/" + p.Label, Rev: revOf(p.Label), Tag: "v2026.001.0000", Tree: tree}
 }
 
 // TestADocumentsWordsStandWhereTheSchemaHasThem: a kind, a verb, a capability type and a driver are found

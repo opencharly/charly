@@ -19,7 +19,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/opencharly/spec/lock"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -88,6 +87,8 @@ func documentHost(t *testing.T, content string) string {
 	t.Helper()
 	dir := writeTree(t, map[string]string{"charly.yml": content})
 	t.Setenv("CHARLY_CONFIG_HOME", dir)
+	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	before := builtinPlugins
 	builtinPlugins = schemaBuiltins()
 	t.Cleanup(func() { builtinPlugins = before })
@@ -297,53 +298,100 @@ func TestAPutFindsWhatAnotherWroteMeanwhile(t *testing.T) {
 	holds(t, file, other)
 }
 
-// TestAPutWritesOnlyUnderTheLock (D-PROTO-19): while another one holds the lock, a put gives up and writes nothing.
+// TestAnInvalidPutAfterAnotherIsAConflict (D-PROTO-19): the one who wrote meanwhile comes first, so the command is told
+// to read again and not that its own document is wrong.
+func TestAnInvalidPutAfterAnotherIsAConflict(t *testing.T) {
+	const other = "driver: {secret: gpg}\n"
+	file := documentHost(t, "driver: {}\n")
+	running(t, builtinCandy(t).Key, meanwhile{do: func() {
+		if err := os.WriteFile(file, []byte(other), 0o600); err != nil {
+			t.Error(err)
+		}
+	}}, "kind:candy", "validate", "resolve")
+	c := aWriter(t)
+	_, read, err := c.get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.put("mine: {description: wrong}\n", read); status.Code(err) != codes.Aborted {
+		t.Errorf("a document its kind refuses, after another one wrote: %v, want a conflict", err)
+	}
+	holds(t, file, other)
+}
+
+// lasting makes ctx the context of the call the plugin serves.
+func (c documentCaller) lasting(ctx context.Context) {
+	c.t.Helper()
+	var header spec.CallHeader
+	if err := json.Unmarshal(c.header, &header); err != nil {
+		c.t.Fatal(err)
+	}
+	recordCoreCall(string(header.CallID), hostCoreCall{Key: "subcommand:migrate", Method: opRun, Context: ctx})
+}
+
+// TestAPutWritesOnlyUnderTheLock (D-PROTO-8, D-PROTO-19): a put waits for the one that holds the lock only as long as
+// its own call lasts, and then writes nothing. The lock is no file beside the document (D-LAW-6).
 func TestAPutWritesOnlyUnderTheLock(t *testing.T) {
-	before := documentLockWait
-	documentLockWait = 50 * time.Millisecond
-	t.Cleanup(func() { documentLockWait = before })
 	file := documentHost(t, "driver: {}\n")
 	c := aWriter(t)
 	_, read, err := c.get()
 	if err != nil {
 		t.Fatal(err)
 	}
-	release, err := lock.AcquireFileLock(file+".lock", true)
+	release, err := lockHost(t.Context(), "local_document")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.put("port_range: {from: 41000, to: 42000}\n", read); status.Code(err) != codes.Unavailable {
-		t.Errorf("a put while another one holds the lock: %v, want unavailable", err)
+	const next = "port_range: {from: 41000, to: 42000}\n"
+	brief, end := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer end()
+	c.lasting(brief)
+	if _, err := c.put(next, read); status.Code(err) != codes.DeadlineExceeded {
+		t.Errorf("a put while another one holds the lock: %v, want deadline", err)
 	}
 	holds(t, file, "driver: {}\n")
 	if err := release(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.put("port_range: {from: 41000, to: 42000}\n", read); err != nil {
+	c.lasting(t.Context())
+	if _, err := c.put(next, read); err != nil {
 		t.Errorf("a put after the lock is free: %v", err)
+	}
+	if beside, err := os.ReadDir(filepath.Dir(file)); err != nil || len(beside) != 1 {
+		t.Errorf("beside the document: %v, %v", beside, err)
 	}
 }
 
-// TestAPutEndsWithItsCall: no kind is asked about a document of a command that is over.
+// endingKind is a kind whose call ends while it judges a node, and that stops with it.
+type endingKind struct {
+	pickyKind
+	end func()
+}
+
+func (k endingKind) Validate(ctx context.Context, _ *pb.ValidateInput, _ ...grpc.CallOption) (*pb.ValidateOutput, error) {
+	k.end()
+	<-ctx.Done()
+	return nil, status.FromContextError(ctx.Err()).Err()
+}
+
+// TestAPutEndsWithItsCall (D-PROTO-8): the answer says that the call is over, whether its kind was judging the document
+// then or not, and not that the document is wrong.
 func TestAPutEndsWithItsCall(t *testing.T) {
 	file := documentHost(t, "")
-	pickyCandies(t)
 	c := aWriter(t)
 	_, read, err := c.get()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var header spec.CallHeader
-	if err := json.Unmarshal(c.header, &header); err != nil {
-		t.Fatal(err)
+	during, end := context.WithCancel(t.Context())
+	running(t, builtinCandy(t).Key, endingKind{end: end}, "kind:candy", "validate", "resolve")
+	for _, when := range []string{"while its kind judges", "before"} {
+		c.lasting(during)
+		if _, err := c.put("mine: {description: d}\n", read); status.Code(err) != codes.Canceled {
+			t.Errorf("a put of a call that ends %s: %v, want cancelled", when, err)
+		}
+		holds(t, file, "")
 	}
-	over, end := context.WithCancel(t.Context())
-	end()
-	recordCoreCall(string(header.CallID), hostCoreCall{Key: "subcommand:migrate", Method: opRun, Context: over})
-	if _, err := c.put("mine: {description: d}\n", read); err == nil || !strings.Contains(err.Error(), "canceled") {
-		t.Errorf("a put of a call that is over: %v", err)
-	}
-	holds(t, file, "")
 }
 
 // TestAHostWithoutALocalDocument: it reads as an empty one, and a put creates it for its owner alone.

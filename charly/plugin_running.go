@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 
 	"github.com/opencharly/sdk/buildcache"
-	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/storeroot"
@@ -96,11 +95,7 @@ func loadThis(ctx context.Context) (*loadedProject, error) {
 		return nil, err
 	}
 	setActiveProjectDigest(string(loaded.Digest))
-	store, err := storekit.OpenStore(loadStoreName)
-	if err != nil {
-		return nil, err
-	}
-	return loaded, loaded.validate(ctx, store)
+	return loaded, loaded.validateKept(ctx)
 }
 
 // projectOfCall is the validated project of this process, for a request of a plugin that needs a node of it.

@@ -38,7 +38,7 @@ func deployments(t *testing.T, served map[spec.Ref]string) {
 // deployed makes that project on the host the test has.
 func deployed(t *testing.T, served map[spec.Ref]string) {
 	t.Helper()
-	p := &loadedProject{named: map[spec.Ref]*linkedNode{}}
+	p := &loadedProject{named: map[spec.Ref]*linkedNode{}, projectRegistry: &projectRegistry{Scopes: []*projectScope{{Project: &project{Key: "deployed"}}}}}
 	for ref, plugin := range served {
 		kind, _, _ := strings.Cut(plugin, "@")
 		p.named[ref] = &linkedNode{

@@ -77,7 +77,10 @@ func (c hostCoreCall) has(permission, row string, identity spec.Ref) (bool, erro
 			return false, nil
 		}
 		_, n, err := c.node(row, identity)
-		return n != nil && c.serves(n), err
+		if n == nil || err != nil {
+			return false, err
+		}
+		return c.serves(n)
 	case "served_command":
 		return c.commands(row), nil
 	}
@@ -105,8 +108,11 @@ func (c hostCoreCall) permitVenue(row string, identity spec.Ref) error {
 		return callerror.Errorf("denied", "%s of %q: it is no node of the call (D-ROLE-7)", row, venue)
 	}
 	for ref, inner := range load.named {
-		if strings.HasPrefix(string(ref), venue+".") && c.serves(inner) {
-			return nil
+		if !strings.HasPrefix(string(ref), venue+".") {
+			continue
+		}
+		if serves, err := c.serves(inner); serves || err != nil {
+			return err
 		}
 	}
 	return c.permit(row, spec.MethodPermits[row], identity)
@@ -118,8 +124,41 @@ func (c hostCoreCall) observes(venue string) bool {
 	return venue != "" && venue == c.Identity && strings.HasPrefix(c.Key, string(ClassVerb)+":")
 }
 
-// serves reports whether n is a deployment whose kind the plugin that serves the call serves.
-func (c hostCoreCall) serves(n *linkedNode) bool { return n.deployment() && n.Plugin.Key == c.Caller }
+// serves reports whether n is a deployment whose kind or driver the plugin that serves the call serves.
+// Core records no driver that realized a deployment, so its driver is the one its subsystem selects (D-DRV-1).
+func (c hostCoreCall) serves(n *linkedNode) (bool, error) {
+	if !n.deployment() || n.Plugin.Key == c.Caller {
+		return n.deployment(), nil
+	}
+	if !hostCallerDrives(c.Caller) {
+		return false, nil
+	}
+	driver, _, err := selectedPlugin(n.subsystem())
+	return driver.Key == c.Caller, err
+}
+
+// clusterSubsystem is the subsystem whose driver also drives the pods and vms written inside its nodes (D-DRV-1).
+const clusterSubsystem = "kubernetes"
+
+// subsystem is the one whose driver drives the deployment n.
+func (n *linkedNode) subsystem() string {
+	if n.Parent != nil && n.Parent.word() == clusterSubsystem {
+		return clusterSubsystem
+	}
+	return string(n.word())
+}
+
+// hostCallerDrives reports whether the plugin serves a driver.
+func hostCallerDrives(caller string) bool {
+	hostAuthMu.RLock()
+	defer hostAuthMu.RUnlock()
+	for capability := range hostCallerCaps[caller] {
+		if strings.HasPrefix(capability, "driver:") {
+			return true
+		}
+	}
+	return false
+}
 
 // hostCallerListsRow reports whether the plugin's candy lists the row under `host`.
 func hostCallerListsRow(caller, row string) bool {

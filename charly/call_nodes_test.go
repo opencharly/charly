@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -82,39 +84,110 @@ func TestOutsideAProjectTheLocalDocumentAnswers(t *testing.T) {
 	}
 }
 
-// askingKind is a kind that asks core for a node, and for the state of one, while it validates.
+// askingKind is a kind that asks core for the value of a node, and for the state of some, while it validates.
 type askingKind struct {
 	pb.CharlyClient
 	caller string
-	said   []error
+	about  []spec.Ref
+	value  []error
+	state  []map[spec.Ref]error
 }
 
 func (k *askingKind) Validate(_ context.Context, in *pb.ValidateInput, _ ...grpc.CallOption) (*pb.ValidateOutput, error) {
 	ctx := withHostCaller(context.Background(), k.caller)
-	_, err := hostProjectRow(ctx, []byte(`{"identity":"mine"}`), in.GetHeaderJson())
-	call, served := servedCall(ctx, "get", in.GetHeaderJson())
-	k.said = append(k.said, err, errors.Join(served, call.permit("get", spec.StorePermits["state"], "mine")))
+	_, err := hostProjectRow(ctx, fmt.Appendf(nil, `{"identity":%q}`, k.about[0]), in.GetHeaderJson())
+	k.value = append(k.value, err)
+	call, err := servedCall(ctx, "get", in.GetHeaderJson())
+	said := map[spec.Ref]error{}
+	for _, ref := range k.about {
+		said[ref] = errors.Join(err, call.permit("get", spec.StorePermits["state"], ref))
+	}
+	k.state = append(k.state, said)
 	return &pb.ValidateOutput{Validate: []byte(`{"diagnostic":[]}`)}, nil
 }
 
-// TestAValidateFindsNoNode (D-ROLE-8): no node has a value for a plugin that serves a `validate`. It is told so at once,
-// also when the document being validated is the one it would be found in.
-func TestAValidateFindsNoNode(t *testing.T) {
+// TestAValidateFindsNodesAndNoValue (D-ROLE-7, D-ROLE-8): a plugin that serves a `validate` has the state of its own
+// deployments, of the load being validated too, and is told at once that no node has a value yet.
+func TestAValidateFindsNodesAndNoValue(t *testing.T) {
+	documentHost(t, "base: {source: {url: 'https://example.com/x'}}\nstore: {description: d, from: base}\nmine: {pod: {description: d, from: store}}\n")
+	running(t, builtinCandy(t).Key, pickyKind{}, "kind:candy", "validate")
+	running(t, hostPlugin(t, "kind:source").Key, pickyKind{}, "kind:source", "validate")
+	pod := hostPlugin(t, "kind:pod")
+	kind := &askingKind{caller: pod.Key, about: []spec.Ref{"mine", "ours", "store", "nowhere"}}
+	knowCaller(t, servingPlugin{Key: pod.Key, Provide: []spec.Key{"kind:pod"}})
+	running(t, pod.Key, kind, "kind:pod", "validate")
+	project, _ := loadOf(t, "ours: {pod: {description: d, from: lib.base}}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	project.ask = askKind
+	t.Cleanup(func() { outcome.Store(nil) })
+	outcome.Store(nil)
+	if err := project.validate(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(kind.state) != 2 { // the pod of the project, and that of the local document, loaded for the first question
+		t.Fatalf("the kind was asked %d times, want 2", len(kind.state))
+	}
+	for i, said := range kind.state {
+		if err := kind.value[i]; status.Code(callerror.Answer(err)) != codes.FailedPrecondition || !strings.Contains(err.Error(), "while nodes are validated") {
+			t.Errorf("the value of a node while validating: %v", err)
+		}
+		for ref, own := range map[spec.Ref]bool{"mine": true, "ours": true, "store": false, "nowhere": false} {
+			if err := said[ref]; (err == nil) != own {
+				t.Errorf("the state of %s while validating: %v", ref, err)
+			}
+		}
+	}
+}
+
+// TestALocalDocumentIsLoadedAgainWhenAnImportChanges (D-LOAD-4): its own bytes are the same.
+func TestALocalDocumentIsLoadedAgainWhenAnImportChanges(t *testing.T) {
 	inUse(t)
-	documentHost(t, "mine: {description: here}\n")
-	candy := builtinCandy(t)
-	kind := &askingKind{caller: candy.Key}
-	knowCaller(t, servingPlugin{Key: candy.Key, Provide: []spec.Key{"kind:candy"}})
-	running(t, candy.Key, kind, "kind:candy", "validate")
-	if _, n, err := (hostCoreCall{Context: t.Context()}).node("project", "mine"); err != nil || n == nil {
-		t.Fatalf("mine = %v, %v", n, err)
+	lib := writeTree(t, map[string]string{"charly.yml": "repo: acme/lib\ntool: {description: a tool}\n"})
+	documentHost(t, "import: {lib: {path: "+lib+"}}\nmine: {description: d, require: [lib.tool]}\n")
+	pickyCandies(t)
+	call := hostCoreCall{Context: t.Context()}
+	first, n, err := call.node("project", "lib.tool")
+	if err != nil || n == nil {
+		t.Fatalf("lib.tool = %v, %v", n, err)
 	}
-	if len(kind.said) == 0 {
-		t.Fatal("the kind was not asked")
+	if again, _, err := call.node("project", "mine"); err != nil || again != first {
+		t.Errorf("nothing changed, and it is another load: %v", err)
 	}
-	for _, err := range kind.said {
-		if err == nil || !strings.Contains(err.Error(), "while nodes are validated") {
-			t.Errorf("a request made while validating: %v", err)
+	if err := os.WriteFile(filepath.Join(lib, "charly.yml"), []byte("repo: acme/lib\ntool: {description: a tool}\nnew: {description: d}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, n, err := call.node("project", "lib.new"); err != nil || n == nil {
+		t.Errorf("a node the import has now: %v, %v", n, err)
+	}
+}
+
+// TestADriverReachesTheDeploymentsItDrives (D-ROLE-7, D-DRV-1): the plugin of the driver the host selects has the state
+// and the venue of a deployment as the plugin of its kind does, and that of another driver has neither.
+func TestADriverReachesTheDeploymentsItDrives(t *testing.T) {
+	documentHost(t, "driver: {pod: podman}\n")
+	driving := func(word, definition string) servingPlugin {
+		p := builtinOf(schemaPlugin(word, definition+": {}\n", spec.Key("driver:"+word)))
+		builtinPlugins = append(builtinPlugins, p)
+		return servingPlugin{Key: p.Repo + "@" + string(p.Rev), Provide: []spec.Key{spec.Key("driver:" + word)}}
+	}
+	selected, other := driving("podman", "#PodmanDriver"), driving("docker", "#DockerDriver")
+	deployed(t, map[spec.Ref]string{"web": "pod@v1", "web.inner": "pod@v1", "host": "vm@v1"})
+	for _, c := range []struct {
+		by    servingPlugin
+		owned map[spec.Ref]bool
+	}{
+		{selected, map[spec.Ref]bool{"web": true, "web.inner": true, "host": false, "nowhere": false}},
+		{other, map[spec.Ref]bool{"web": false, "web.inner": false, "host": false}},
+	} {
+		key := string(c.by.Provide[0])
+		ctx, header := asking(t, c.by, key, "")
+		scope := hostCallScope(ctx, "get", header)
+		for ref, owned := range c.owned {
+			if scope.OwnsKind(ref) != owned {
+				t.Errorf("%s: the state of %s is its own = %v", key, ref, !owned)
+			}
+			if _, _, err := hostExecCall(ctx, ref, header); (err == nil) != owned {
+				t.Errorf("%s: exec in %s: %v", key, ref, err)
+			}
 		}
 	}
 }
