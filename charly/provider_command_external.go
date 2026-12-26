@@ -122,23 +122,28 @@ func (c pluginCommand) call(format string) (commandCall, error) {
 }
 
 // commandHelp prints the help charly gives for `--help` before the command word: that of a command by its definition, and
-// in the list of the commands what each definition says it is (D-SCH-4).
+// in the list of the commands what each definition says it is (D-SCH-4). A definition that is a list `args` says nothing
+// to a person: its plugin has the help.
 func commandHelp(commands map[string]pluginCommand) kong.HelpPrinter {
+	read := func(node *kong.Node) (commandDefinition, bool) {
+		c, ok := commands[node.Name]
+		if !ok || c.Err != nil {
+			return commandDefinition{}, false
+		}
+		definition, err := definedCommand(c.Plugin, c.word)
+		return definition, err == nil && len(definition.Rows) > 0
+	}
 	return func(options kong.HelpOptions, ctx *kong.Context) error {
 		if asked := ctx.Selected(); asked != nil {
-			if c, ok := commands[asked.Name]; ok && c.Err == nil {
-				if definition, err := definedCommand(c.Plugin, c.word); err == nil && len(definition.Rows) > 0 {
-					_, err := fmt.Fprint(ctx.Stdout, definition.help(nil))
-					return err
-				}
+			if definition, ok := read(asked); ok {
+				_, err := fmt.Fprint(ctx.Stdout, definition.help(nil))
+				return err
 			}
 			return kong.DefaultHelpPrinter(options, ctx)
 		}
 		for _, node := range ctx.Model.Children {
-			if c, ok := commands[node.Name]; ok && c.Err == nil {
-				if definition, err := definedCommand(c.Plugin, c.word); err == nil && definition.Summary != "" {
-					node.Help = definition.Summary
-				}
+			if definition, ok := read(node); ok {
+				node.Help = definition.Summary
 			}
 		}
 		return kong.DefaultHelpPrinter(options, ctx)

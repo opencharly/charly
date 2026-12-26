@@ -305,7 +305,7 @@ func TestOneSubcommandIsHelpedLikeSeveral(t *testing.T) {
 // TestCharlysHelpIsThatOfTheDefinitions (D-SCH-4): in the list of the commands, and for one named after `--help`.
 func TestCharlysHelpIsThatOfTheDefinitions(t *testing.T) {
 	src := wordSource(t, map[string]map[string]string{
-		"github.com/opencharly/plugin-x:v1": withCommands(boxDefinition+"#OldSubcommand: {args!: [...string]}\n", "x:\n  module: example.com/x\n  provide: {subcommand: {x: {}, old: {}}}\n"),
+		"github.com/opencharly/plugin-x:v1": withCommands(boxDefinition+"// #OldSubcommand is for whoever writes it.\n#OldSubcommand: {args!: [...string]}\n", "x:\n  module: example.com/x\n  provide: {subcommand: {x: {}, old: {}}}\n"),
 	})
 	dir := writeTree(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: {x: '@github.com/opencharly/plugin-x:v1'}\n"})
 	r, err := openProject(dir, filepath.Join(t.TempDir(), "charly.yml"), nil, src, nil)
