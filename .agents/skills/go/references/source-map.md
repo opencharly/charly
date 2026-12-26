@@ -10,6 +10,8 @@ plugin is documented in its own repository.
 | `main.go` | The order of a run: the directory of `-C`, `--host`, the project, the grammar, the command |
 | `command_line.go` | The options of `charly` itself, the directory a command runs in, and the root of its project (D-PROTO-16) |
 | `provider_command_external.go` | The grammar of every command a plugin serves, and its `run` call |
+| `command_definition.go` | A command's definition, read from the module of its plugin, and the load errors of one that breaks a rule (D-CLI-8) |
+| `command_words.go` | What is typed after a command word, read by that definition into the arguments of the call, and the help |
 | `host_exec.go` | `--host`: the same command on another machine |
 | `cli_model_cmd.go` | `charly __cli-model`: the assembled command tree as JSON, for the docs and MCP generators |
 | `version.go` | The CalVer the build stamps |
