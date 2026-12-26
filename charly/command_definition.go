@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/cuecontext"
+	"cuelang.org/go/cue/token"
 	"github.com/opencharly/spec/schemacompose"
 )
 
@@ -231,15 +233,27 @@ func isList(v cue.Value) bool {
 	return (op == cue.AndOp || op == cue.OrOp) && slices.ContainsFunc(parts, isList)
 }
 
-// writtenDefault is what the definition says a value is when it is not typed. CUE says of every open list that it is [],
-// which nobody wrote.
+// writtenDefault is what the definition says a value is when it is not typed. A value that can be nothing else is no
+// default, nor is what CUE says of an open list, that it ends where its fixed elements do.
 func writtenDefault(v cue.Value) cue.Value {
 	byDefault, _ := v.Default()
-	size, err := byDefault.Len().Int64()
-	if !complete(byDefault) || err == nil && size == 0 && v.LookupPath(cue.MakePath(cue.AnyIndex)).Exists() {
+	if !complete(byDefault) || byDefault.Subsume(v, cue.Raw()) == nil || v.LookupPath(cue.MakePath(cue.AnyIndex)).Exists() {
 		return cue.Value{}
 	}
 	return byDefault
+}
+
+// hasMark says whether the definition of a value marks a default, whatever that is.
+func hasMark(v cue.Value) bool {
+	marked := false
+	if source := v.Source(); source != nil {
+		ast.Walk(source, func(n ast.Node) bool {
+			unary, ok := n.(*ast.UnaryExpr)
+			marked = marked || ok && unary.Op == token.MUL
+			return true
+		}, nil)
+	}
+	return marked
 }
 
 // typedKinds are the kinds of a value that a word of the command line can be.
@@ -259,12 +273,14 @@ func (a commandArgument) wrong() string {
 		return fmt.Sprintf("is a %v, which no word can be", kind)
 	case !a.flag() && kind&cue.BoolKind != 0:
 		return "is a bool or something else, and an option without a value is a bool alone"
-	case a.flag() && (!a.allows(true) || !a.allows(false)):
+	case a.flag() && (!a.allows(asCUE(true)) || !a.allows(asCUE(false))):
 		return "is a bool that is always the same"
 	case a.flag() && a.Default.Exists() && fmt.Sprint(a.Default) == "true":
 		return "is true by default, and a bool is false until it is typed"
 	case a.Default.Exists() && a.Required:
 		return "has a default, and has to be typed"
+	case !a.Default.Exists() && hasMark(a.Type):
+		return "has a default that is no value by itself"
 	}
 	return ""
 }

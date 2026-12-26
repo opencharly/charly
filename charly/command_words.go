@@ -171,8 +171,8 @@ func (r *commandReader) keep(argument, typedAs string, value any) error {
 // writtenNumber is a number as CUE and JSON both write one.
 var writtenNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?$`)
 
-// value is what was typed as a value of the argument's type, a list for all its words: texts, or where the type has none
-// numbers, which stay as they are written, however long.
+// value is what was typed as a value of the argument's type, a list for all its words. Each is a text, or where the
+// type has none a number, which stays as it is written, however long.
 func (a commandArgument) value(words ...string) (any, error) {
 	quoted := make([]string, len(words))
 	for i, word := range words {
@@ -180,22 +180,24 @@ func (a commandArgument) value(words ...string) (any, error) {
 			return nil, fmt.Errorf("%s is not UTF-8", quoted[i])
 		}
 	}
-	for _, form := range []func(string) any{
-		func(word string) any { return word },
-		func(word string) any { return numberOr(word, "") },
-		func(word string) any { return numberOr(word, ".0") }, // a float is no integer in CUE
-	} {
-		values := make([]any, len(words))
-		for i, word := range words {
-			values[i] = form(word)
+	values := make([]any, 0, len(words))
+	for i, word := range words {
+		forms := []any{word, numberOr(word, ""), numberOr(word, ".0")} // a float is no integer in CUE
+		fits := slices.IndexFunc(forms, func(form any) bool {
+			if !a.List {
+				return a.allows(asCUE(form))
+			}
+			return a.allows(asCUE(append(values, form), len(words)-i-1))
+		})
+		if fits < 0 {
+			return nil, fmt.Errorf("%s is not what it takes, %v", strings.Join(quoted, ", "), a.Type)
 		}
-		if a.List && a.allows(values) {
-			return values, nil
-		} else if !a.List && a.allows(values[0]) {
-			return values[0], nil
-		}
+		values = append(values, forms[fits])
 	}
-	return nil, fmt.Errorf("%s is not what it takes, %v", strings.Join(quoted, ", "), a.Type)
+	if a.List {
+		return values, nil
+	}
+	return values[0], nil
 }
 
 // numberOr is the number that the word is, an integer with fraction behind it, or the word itself if it is none.
@@ -210,23 +212,30 @@ func numberOr(word, fraction string) any {
 }
 
 // allows says whether the argument can be the value.
-func (a commandArgument) allows(value any) bool { return a.Type.Unify(asCUE(value)).Validate() == nil }
+func (a commandArgument) allows(value cue.Value) bool { return a.Type.Unify(value).Validate() == nil }
 
-// asCUE is a value of the command line in CUE. It goes by JSON, in which a number has all its digits.
-func asCUE(value any) cue.Value {
+// asCUE is a value of the command line in CUE, a list with as many unknown elements behind it. It goes by JSON, in which
+// a number has all its digits.
+func asCUE(value any, unknown ...int) cue.Value {
 	data, err := json.Marshal(value)
 	ctx := cuecontext.New()
 	if err != nil {
 		return ctx.CompileString("_|_")
 	}
-	return ctx.CompileBytes(bytes.ReplaceAll(data, []byte("\ufeff"), []byte(`\ufeff`))) // CUE takes no such character in its text
+	data = bytes.ReplaceAll(data, []byte("\ufeff"), []byte(`\ufeff`)) // CUE takes no such character in its text
+	for _, n := range unknown {
+		data = append(bytes.TrimSuffix(data, []byte("]")), strings.Repeat(", _", n)+"]"...)
+	}
+	return ctx.CompileBytes(data)
 }
 
-// config is every argument by its name: those typed, and the defaults of the others, one of which may be what another
-// argument is.
+// config is every argument by its name: those typed, and the defaults of the others.
 func (r *commandReader) config() (spec.Opaque, error) {
+	var missing []string
 	for _, a := range r.row.Fields {
-		if words, ok := r.typed[a.Name].([]string); ok {
+		typed, ok := r.typed[a.Name]
+		switch words, list := typed.([]string); {
+		case list:
 			name := a.Name
 			if r.row.asOption(name) {
 				name = a.option()
@@ -236,28 +245,12 @@ func (r *commandReader) config() (spec.Opaque, error) {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
 			r.typed[a.Name] = value
-		} else if _, ok := r.typed[a.Name]; !ok && a.flag() {
+		case ok:
+		case a.flag():
 			r.typed[a.Name] = false
-		}
-	}
-	it, err := r.row.Argument.Unify(asCUE(r.typed)).Fields(cue.Optional(true))
-	if err != nil {
-		return nil, err
-	}
-	defaults := map[string]cue.Value{}
-	for it.Next() {
-		if byDefault := writtenDefault(it.Value()); byDefault.Exists() {
-			defaults[it.Selector().Unquoted()] = byDefault
-		}
-	}
-	var missing []string
-	for _, a := range r.row.Fields {
-		if _, ok := r.typed[a.Name]; ok {
-			continue
-		}
-		if byDefault, ok := defaults[a.Name]; ok {
-			r.typed[a.Name] = byDefault
-		} else if a.Required {
+		case a.Default.Exists():
+			r.typed[a.Name] = a.Default
+		case a.Required:
 			missing = append(missing, r.row.typedAs(a))
 		}
 	}
