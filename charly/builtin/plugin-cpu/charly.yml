@@ -1,0 +1,8 @@
+repo: opencharly/plugin-cpu
+
+plugin-cpu:
+    description: |-
+        The capability type `cpu`: processor cores that a node is given.
+    module: github.com/opencharly/plugin-cpu
+    provide:
+        type: {cpu: {}}

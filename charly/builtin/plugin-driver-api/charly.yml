@@ -1,0 +1,8 @@
+repo: opencharly/plugin-driver-api
+
+plugin-driver-api:
+    description: |-
+        The capability type `driver_api`: the programming interface of a driver, such as `podman`.
+    module: github.com/opencharly/plugin-driver-api
+    provide:
+        type: {driver_api: {}}

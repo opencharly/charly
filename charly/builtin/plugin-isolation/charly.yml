@@ -1,0 +1,8 @@
+repo: opencharly/plugin-isolation
+
+plugin-isolation:
+    description: |-
+        The capability type `isolation`: a boundary around the node, or the means to draw one inside it.
+    module: github.com/opencharly/plugin-isolation
+    provide:
+        type: {isolation: {}}

@@ -1,0 +1,8 @@
+repo: opencharly/plugin-memory
+
+plugin-memory:
+    description: |-
+        The capability type `memory`: memory that a node is given.
+    module: github.com/opencharly/plugin-memory
+    provide:
+        type: {memory: {}}
