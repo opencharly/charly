@@ -59,8 +59,13 @@ func hostSecretRow(ctx context.Context, name spec.Name, headerJSON []byte) (spec
 	src, listed := hostCallerSecrets[caller][name]
 	hostAuthMu.RUnlock()
 	if src == "" {
-		if !listed && call.permitSecret() != nil {
-			return "", unreadable(name, caller)
+		if !listed {
+			var refused *callerror.Error
+			if err := call.permitSecret(); errors.As(err, &refused) && refused.Said.Code == "denied" {
+				return "", unreadable(name, caller)
+			} else if err != nil {
+				return "", err
+			}
 		}
 		driver, err := driverOf(ctx, secretStore)
 		if err != nil {
@@ -113,24 +118,34 @@ func hostProject() (*projectRegistry, error) {
 	return openProject("", local, builtinPlugins, gitRepoSource, fetchProject)
 }
 
-// driverOf is the driver the host selects for a subsystem, of the plugin the local document resolves it to (D-DRV-1).
+// driverOf is the driver the host selects for a subsystem, running.
 func driverOf(ctx context.Context, subsystem string) (provider, error) {
-	host, err := hostProject()
+	p, word, err := selectedPlugin(subsystem)
 	if err != nil {
 		return provider{}, err
 	}
+	return providerIn(ctx, p, "driver", word)
+}
+
+// selectedPlugin is the plugin of the driver the host selects for a subsystem, as the local document resolves it, and
+// the driver's word (D-DRV-1).
+func selectedPlugin(subsystem string) (servingPlugin, string, error) {
+	host, err := hostProject()
+	if err != nil {
+		return servingPlugin{}, "", err
+	}
 	word, err := host.selectedDriver(subsystem)
 	if err != nil {
-		return provider{}, err
+		return servingPlugin{}, "", err
 	}
 	p, err := host.serving(spec.Key("driver:" + word))
 	if err != nil {
 		if errors.Is(err, errUnserved) {
 			err = errors.New("is served by no built-in plugin and by none this document declares: declare its plugin here under `plugin:`, or select another driver")
 		}
-		return provider{}, callerror.Errorf("unmet", "%s: the %s driver %s %s", host.Scopes[0].Project.Key, subsystem, word, err)
+		return servingPlugin{}, "", callerror.Errorf("unmet", "%s: the %s driver %s %s", host.Scopes[0].Project.Key, subsystem, word, err)
 	}
-	return providerIn(ctx, p, "driver", word)
+	return p, word, nil
 }
 
 // hostField is what the local document r was opened on writes in one field of the host, judged by the schema (D-DOC-1),

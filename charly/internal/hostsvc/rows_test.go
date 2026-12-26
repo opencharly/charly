@@ -2,6 +2,7 @@ package hostsvc
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	pb "github.com/opencharly/spec/proto"
@@ -50,5 +51,18 @@ func TestInProcClientServesTheClosureAndStepRows(t *testing.T) {
 	}
 	if out, err := c.Step(context.Background(), &pb.StepInput{}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("the in-process client must reach the step row, unserved: err=%v out=%v", err, out)
+	}
+}
+
+// TestAHostWithoutALocalDocument (D-PROTO-19): get and put answer `unavailable`.
+func TestAHostWithoutALocalDocument(t *testing.T) {
+	client := overWire(t, &Server{})
+	header := []byte(aHeader)
+	_, get := client.Get(t.Context(), &pb.GetInput{Get: []byte(`{"local_document":{}}`), HeaderJson: header})
+	_, put := client.Put(t.Context(), &pb.PutInput{Put: []byte(`{"key":{},"local_document":{"content":"","read":"sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}}`), HeaderJson: header})
+	for _, err := range []error{get, put} {
+		if status.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), "serves no local document") {
+			t.Errorf("%v, want unavailable", err)
+		}
 	}
 }

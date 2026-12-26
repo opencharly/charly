@@ -155,11 +155,21 @@ func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs boo
 	return spec.Digest(fmt.Sprintf("sha256:%x", h.Sum(nil))), revs, nil
 }
 
+// validateKept validates the load, unless the store of loads has it as valid already (D-LOAD-4).
+func (p *loadedProject) validateKept(ctx context.Context) error {
+	store, err := storekit.OpenStore(loadStoreName)
+	if err != nil {
+		return err
+	}
+	return p.validate(ctx, store)
+}
+
 // validate judges every node by its schema and has its kind judge it by the rules a schema cannot state,
 // and reports all they find together (DESIGN's heading "Validation"). What the kinds say of a load is kept in
 // store: they are asked again only when a document, a schema or the rev of a plugin is another (D-LOAD-4). A
 // load with a plugin of a working tree is not kept, for no rev says what that plugin is.
 func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) error {
+	ctx = context.WithValue(ctx, validatingKey{}, append(slices.Clone(loadsInValidation(ctx)), p))
 	var errs []error
 	for _, s := range p.Scopes {
 		for _, doc := range s.Project.Docs {
@@ -350,7 +360,7 @@ func (p *loadedProject) value(ctx context.Context, ref spec.Ref) (spec.Resolved,
 		for _, name := range known {
 			names[string(name)] = true
 		}
-		return spec.Resolved{}, fmt.Errorf("the project has no node %q%s", ref, nearest(string(ref), names))
+		return spec.Resolved{}, fmt.Errorf("no node is named %q%s", ref, nearest(string(ref), names))
 	}
 	return p.resolveNode(ctx, n)
 }
