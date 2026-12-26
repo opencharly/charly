@@ -315,3 +315,16 @@ func TestASweepTakesNoRepository(t *testing.T) {
 	}
 	stop()
 }
+
+// TestTwoRevsStandBesideEachOther: a project and its plugin may use two revs of one repository in the same run.
+func TestTwoRevsStandBesideEachOther(t *testing.T) {
+	h := newHost(t)
+	first := h.git(repo, "rev-parse", "HEAD")
+	second := h.commit(repo, "second")
+	r := h.run(false)
+	one := h.want(r, first, first, "first")
+	h.want(r, second, second, "second")
+	if got, err := os.ReadFile(filepath.Join(one.Dir, "f")); err != nil || string(got) != "first" {
+		t.Errorf("the files of the first rev after the second was asked for: %q, %v", got, err)
+	}
+}

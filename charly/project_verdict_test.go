@@ -15,7 +15,7 @@ import (
 func TestASweepTakesNoVerdict(t *testing.T) {
 	store := storekit.OpenStoreDir(filepath.Join(t.TempDir(), "store"))
 	stop := sweeptest.Start(t, store)
-	for n := range 60 {
+	for n := range 400 {
 		warning := fmt.Sprint("warning ", n)
 		if err := record(store, spec.Digest("sha256:load"), loadVerdict{Warning: []string{warning}}); err != nil {
 			t.Fatal(err)
@@ -52,5 +52,22 @@ func TestADamagedVerdictIsMadeAgain(t *testing.T) {
 	}
 	if verdict, err := recalled(store, "sha256:load"); err != nil || verdict == nil || verdict.Warning[0] != "a warning" {
 		t.Errorf("the new one: %v, %v", verdict, err)
+	}
+}
+
+func TestEachLoadHasItsOwnVerdict(t *testing.T) {
+	store := storekit.OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+	for _, load := range []spec.Digest{"sha256:one", "sha256:two"} {
+		if err := record(store, load, loadVerdict{Warning: []string{string(load)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, load := range []spec.Digest{"sha256:one", "sha256:two"} {
+		if verdict, err := recalled(store, load); err != nil || verdict == nil || verdict.Warning[0] != string(load) {
+			t.Errorf("%s: %v, %v", load, verdict, err)
+		}
+	}
+	if verdict, err := recalled(store, "sha256:three"); err != nil || verdict != nil {
+		t.Errorf("a load nobody judged: %v, %v", verdict, err)
 	}
 }

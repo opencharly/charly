@@ -82,3 +82,21 @@ func TestStateIsServedWithoutAContentStore(t *testing.T) {
 		}
 	}
 }
+
+// TestTheHostStoreOpensWithoutAContentStore: a user without a home has no cache root, and still has the state.
+func TestTheHostStoreOpensWithoutAContentStore(t *testing.T) {
+	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
+	for _, name := range []string{"HOME", "XDG_CACHE_HOME", "CHARLY_CACHE_HOME", "CHARLY_CACHE_DIR"} {
+		t.Setenv(name, "")
+	}
+	if _, err := storekit.Open(); err == nil {
+		t.Fatal("the content store opened, so this test shows nothing")
+	}
+	st, err := openHostStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Put(spec.StateKey{Identity: "app", Name: "marker"}, spec.Opaque{"value": "kept"}); err != nil {
+		t.Error(err)
+	}
+}
