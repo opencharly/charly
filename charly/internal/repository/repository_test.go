@@ -164,7 +164,8 @@ func TestARefreshMendsWhatIsDamaged(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dgst := range blobs {
-		if content, err := store.ReadBlob(dgst); err != nil || strings.Contains(string(content), `"schemaVersion"`) || strings.Contains(string(content), `"key"`) {
+		content, err := store.ReadBlob(dgst)
+		if err != nil || strings.Contains(string(content), `"schemaVersion"`) || strings.Contains(string(content), `"key"`) {
 			continue // what the index names: without it there is no entry
 		}
 		path, err := store.BlobPath(dgst)
@@ -173,6 +174,11 @@ func TestARefreshMendsWhatIsDamaged(t *testing.T) {
 		}
 		if err := errors.Join(os.Chmod(path, 0o600), os.WriteFile(path, []byte("damaged"), 0o600)); err != nil {
 			t.Fatal(err)
+		}
+		if string(content) == first {
+			if _, err := h.run(false).At(Reference{repo, release}); err == nil || !strings.Contains(err.Error(), "--refresh") {
+				t.Errorf("a damaged rev without a refresh: %v", err)
+			}
 		}
 		h.want(h.run(true), release, first, "first")
 		if ok, err := store.Intact(dgst); err != nil || !ok {

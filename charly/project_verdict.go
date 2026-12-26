@@ -74,10 +74,14 @@ func addFile(add func(...string), dir, name string) {
 // verdictKey is the key of what the kinds said about a load.
 func verdictKey(digest spec.Digest) string { return "load/" + string(digest) }
 
-// recalled is the verdict the store holds for a load of this digest, nil when it holds none.
+// recalled is the verdict the store holds for a load of this digest, nil when it holds none or a damaged one: the
+// kinds are asked again then, and record mends the file.
 func recalled(store *storekit.Store, digest spec.Digest) (*loadVerdict, error) {
 	entry, found, err := store.LookupEntry(verdictKey(digest))
 	if err != nil || !found {
+		return nil, err
+	}
+	if whole, err := store.Intact(entry.Payload); err != nil || !whole {
 		return nil, err
 	}
 	data, err := store.ReadBlob(entry.Payload)

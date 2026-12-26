@@ -147,7 +147,10 @@ func (r *Repositories) resolve(ref Reference) (string, error) {
 	}
 	if ok {
 		rev, err := r.store.ReadBlob(entry.Payload)
-		return string(rev), err
+		if err != nil {
+			return "", fmt.Errorf("%w; --refresh asks for the tag again", err)
+		}
+		return string(rev), nil
 	}
 	rev, err := askHost(r.url(ref.Repo), ref.At)
 	if err != nil {
