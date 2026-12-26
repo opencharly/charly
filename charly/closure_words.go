@@ -29,23 +29,25 @@ import (
 // it and its node name, which Dir and Node give apart. Dir is the directory of the document that states
 // the plugin, where its Go module stands; the copy the binary carries has none, for nothing is built of it.
 type servingPlugin struct {
-	Key     string
-	Of      string // the repository its words are named after, which each of its releases shares
-	Repo    string
-	Dir     string
-	Node    string
-	Module  spec.Module
-	Tree    fs.FS
-	Provide []spec.Key
-	Words   []spec.Key
-	APIs    []spec.Word                 // it needs or uses
-	Rows    []spec.Word                 // of core it needs or uses
-	Secrets map[spec.Name]spec.HostPath // it needs or uses, with the host file its candy names
+	Key      string
+	Of       string // the repository its words are named after, which each of its releases shares
+	Repo     string
+	Dir      string
+	Node     string
+	Module   spec.Module
+	Tree     fs.FS
+	Provide  []spec.Key
+	Words    []spec.Key
+	APIs     []spec.Word                 // it needs or uses
+	Rows     []spec.Word                 // of core it needs or uses
+	Secrets  map[spec.Name]spec.HostPath // it needs or uses, with the host file its candy names
+	Packages candyPackages               // the OS packages it runs on
 }
 
 // stating is p with what the document of its repository repo states.
 func (p servingPlugin) stating(repo string, doc pluginRepoDoc) servingPlugin {
 	p.Of, p.Module, p.Provide, p.Words, p.APIs, p.Rows, p.Secrets = repo, doc.Module, doc.Keys, writtenKeys(repo, doc.Keys), doc.APIs, doc.Rows, doc.Secrets
+	p.Packages = doc.Packages
 	return p
 }
 

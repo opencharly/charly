@@ -31,11 +31,11 @@ type commandRow struct {
 	Path     []string // the words typed after the command word; none for a word that is one command
 	Text     string
 	Deadline time.Duration
+	Mutates  bool
 	Argument cue.Value
 	Fields   []commandArgument // in the order of the definition
 	Place    []string
 	Rest     string
-	Mutates  bool
 }
 
 // commandArgument is an argument of a command.
@@ -262,7 +262,7 @@ func commandArgumentOf(name cue.Selector, v cue.Value) commandArgument {
 	a := commandArgument{Name: name.Unquoted(), Text: comment(v), Type: v, List: cueKind(v) == cue.ListKind, Default: writtenDefault(v)}
 	required := name.ConstraintType() == cue.RequiredConstraint
 	a.Always = !required && name.ConstraintType() != cue.OptionalConstraint
-	a.Required = !a.flag() && (required || a.Always && !complete(v) && !hasMark(v))
+	a.Required = required || !a.flag() && a.Always && !complete(v) && !hasMark(v)
 	return a
 }
 
@@ -347,6 +347,8 @@ func (a commandArgument) wrong() string {
 		return fmt.Sprintf("is a %v, which no word can be", kind)
 	case !a.flag() && kind&cue.BoolKind != 0:
 		return "is a bool or something else, and an option without a value is a bool alone"
+	case a.flag() && a.Required:
+		return "is a bool that has to be typed, and a bool is false until it is typed"
 	case a.flag() && (!allows(a.Type, asCUE(true)) || !allows(a.Type, asCUE(false))):
 		return "is a bool that is always the same"
 	case a.flag() && a.Default.Exists() && fmt.Sprint(a.Default) == "true":
@@ -404,6 +406,9 @@ func (r commandRow) check() error {
 			fail(name, "of `place` is required, and stands after %s, which is not", optional)
 		case !a.Required:
 			optional = name
+		}
+		if i == 0 && r.Mutates && len(referenceKinds([]cue.Value{a.Type})) > 0 {
+			fail(name, "of `place` names the deployment the command mutates, and core holds no lock of a deployment for a command (D-DEP-4)")
 		}
 	}
 	if r.Rest != "" {

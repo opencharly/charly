@@ -64,7 +64,7 @@ func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
 	driver := &secretDriver{}
 	running(t, pluginKey(keyring.Repo, "b0"), driver, "driver:secret_service", "read")
 
-	recordCoreCall("c-secret", hostCoreCall{Key: "subcommand:ask", Project: "", Identity: "", Context: t.Context()})
+	recordCoreCall("c-secret", hostCoreCall{Key: "subcommand:ask", Identity: "", Context: t.Context()})
 	t.Cleanup(func() {
 		hostAuthMu.Lock()
 		delete(hostCoreCalls, "c-secret")

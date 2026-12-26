@@ -193,9 +193,9 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 		`#Args & {what: =~"^a"}`: {
 			`{"$defs":{"Form":{"enum":["x","y"]}},"additionalProperties":false,"properties":{"form":{"$ref":"#/$defs/Form","type":"string","default":"x","description":"F."},"what":{"type":"string","pattern":"^a","description":"W."}},"required":["what"],"type":"object"}`,
 			map[string]string{`{"what":"a"}`: `{"what":"a","form":"x"}`, `{"what":"b"}`: `what: "b" is not what it takes`}},
-		"{\n// Q.\nq!: bool\n// R.\nr: bool\n// S.\ns?: bool}": {
-			`{"additionalProperties":false,"properties":{"q":{"type":"boolean","default":false,"description":"Q."},"r":{"type":"boolean","default":false,"description":"R."},"s":{"type":"boolean","default":false,"description":"S."}},"required":[],"type":"object"}`,
-			map[string]string{`{}`: `{"q":false,"r":false,"s":false}`, `{"s":true}`: `{"q":false,"r":false,"s":true}`, `{"q":"yes"}`: "q: \"yes\" is not what it takes"}},
+		"{\n// R.\nr: bool\n// S.\ns?: bool}": {
+			`{"additionalProperties":false,"properties":{"r":{"type":"boolean","default":false,"description":"R."},"s":{"type":"boolean","default":false,"description":"S."}},"required":[],"type":"object"}`,
+			map[string]string{`{}`: `{"r":false,"s":false}`, `{"s":true}`: `{"r":false,"s":true}`, `{"s":"yes"}`: "s: \"yes\" is not what it takes"}},
 		"{\n// R.\nratio?: float\n// N.\nnear: *3 | int\n// L.\nlist?: [...int]\n// T.\ntext?: string}": {
 			`{"additionalProperties":false,"properties":{"ratio":{"type":"number","description":"R."},"near":{"type":"integer","default":3,"description":"N."},"list":{"type":"array","items":{"type":"integer"},"description":"L."},"text":{"type":"string","description":"T."}},"required":[],"type":"object"}`,
 			map[string]string{

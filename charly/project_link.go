@@ -25,6 +25,7 @@ type linkedNode struct {
 	Taken    bool                   // no document writes it: it stands here because it stands in a source
 	Refs     []nodeReference
 	Resolved *yaml.Node // the body with every default applied (D-DEF-3)
+	cleared  [][]any    // the places of an explicit null that cleared a field (D-DEF-5)
 }
 
 // nodeReference is one written reference and the node it names.
@@ -48,7 +49,12 @@ func kindOf(made []*linkedNode) string {
 // word is the word of the kind's registry key: what a document writes, less the namespace of a plugin outside
 // the first-party set (D-PLUG-7).
 func (n *linkedNode) word() spec.Word {
-	return spec.Word(n.Kind[strings.LastIndexByte(n.Kind, '.')+1:])
+	return bareWord(n.Kind)
+}
+
+// bareWord is a word as its registry key has it.
+func bareWord(written string) spec.Word {
+	return spec.Word(written[strings.LastIndexByte(written, '.')+1:])
 }
 
 func (n *linkedNode) at() string { return fmt.Sprintf("%s:%d", n.File, n.Line) }
