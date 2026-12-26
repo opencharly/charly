@@ -198,7 +198,7 @@ func asCUE(value any) cue.Value {
 	if err != nil {
 		return ctx.CompileString("_|_")
 	}
-	return ctx.CompileBytes(data)
+	return ctx.CompileBytes(bytes.ReplaceAll(data, []byte("\ufeff"), []byte(`\ufeff`))) // CUE takes no such character in its text
 }
 
 // config is every argument by its name: those typed, and the defaults of the others.

@@ -217,27 +217,55 @@ func commandArgumentOf(name cue.Selector, v cue.Value) commandArgument {
 	if a.List {
 		a.Type = elementOf(v)
 	}
-	byDefault, ok := v.Default()
-	if size, err := byDefault.Len().Int64(); a.List && err == nil && size == 0 {
-		ok = false // what CUE says of every open list; one that is not typed is left out
-	}
-	if ok && byDefault.Validate(cue.Concrete(true)) == nil {
+	if byDefault, ok := v.Default(); ok && (!a.List || isChoice(v)) && complete(byDefault) { // CUE says of every open list that it is [] by default
 		a.Default = byDefault
 	}
 	a.Required = !a.flag() && (name.ConstraintType() == cue.RequiredConstraint ||
-		name.ConstraintType() != cue.OptionalConstraint && !a.Default.Exists() && !v.IsConcrete())
+		name.ConstraintType() != cue.OptionalConstraint && !complete(v))
 	return a
 }
 
-// elementOf is the type of the elements of a list, or none if they have no one type. That of a list with a default is
-// in the part of it that is open.
+// complete says whether a value is one without a word of the command line.
+func complete(v cue.Value) bool { return v.Validate(cue.Concrete(true), cue.Final()) == nil }
+
+// isChoice says whether a list is one of several, which is how a definition writes a default.
+func isChoice(list cue.Value) bool {
+	list = cue.Dereference(list)
+	if list.LookupPath(cue.MakePath(cue.AnyIndex)).Exists() {
+		return false
+	}
+	op, parts := list.Expr()
+	return op == cue.OrOp || op == cue.NoOp || op == cue.AndOp && slices.ContainsFunc(parts, isChoice)
+}
+
+// elementOf is the type of the elements of a list, or none if they have no one type. A list with a default, or with a
+// rule on it, has parts, and its elements are those of its parts.
 func elementOf(list cue.Value) cue.Value {
-	of := list.LookupPath(cue.MakePath(cue.AnyIndex))
-	if _, parts := list.Expr(); !of.Exists() {
-		for _, part := range parts {
-			if e := part.LookupPath(cue.MakePath(cue.AnyIndex)); e.Exists() {
-				of = e
+	list = cue.Dereference(list)
+	if of := list.LookupPath(cue.MakePath(cue.AnyIndex)); of.Exists() {
+		for i := 0; list.LookupPath(cue.MakePath(cue.Index(i))).Exists(); i++ {
+			if of.Subsume(list.LookupPath(cue.MakePath(cue.Index(i)))) != nil {
+				return cue.Value{}
 			}
+		}
+		return of
+	}
+	var of cue.Value
+	op, parts := list.Expr()
+	for _, part := range parts {
+		part = cue.Dereference(part)
+		each := part.LookupPath(cue.MakePath(cue.AnyIndex))
+		if op != cue.NoOp && !each.Exists() {
+			each = elementOf(part)
+		}
+		switch {
+		case !each.Exists():
+		case !of.Exists() || op == cue.OrOp && each.Subsume(of) == nil:
+			of = each
+		case op == cue.AndOp:
+			of = of.Unify(each)
+		case of.Subsume(each) != nil:
+			return cue.Value{}
 		}
 	}
 	return of

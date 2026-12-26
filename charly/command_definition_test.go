@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/alecthomas/kong"
 
@@ -163,6 +164,39 @@ func TestACommandLineIsReadByItsDefinition(t *testing.T) {
 		got, _ := json.Marshal(call.Config)
 		if err != nil || string(got) != c.want || call.Format != c.format {
 			t.Errorf("%q: %s, format %q, %v, want %s", c.line, got, call.Format, err, c.want)
+		}
+	}
+}
+
+// TestAListIsReadByTheTypeOfItsElements, however its definition is put together.
+func TestAListIsReadByTheTypeOfItsElements(t *testing.T) {
+	for _, c := range []struct{ argument, line, want string }{
+		{"l?: [...string]", "", `{}`},
+		{"l: [...string]", "", `{"l":[]}`},
+		{"l: *[] | [...string]", "", `{"l":[]}`},
+		{"l?: *[] | [...string]", "", `{"l":[]}`},
+		{"l?: *[] | [...string]", "--l a", `{"l":["a"]}`},
+		{"l: #Tags", "", `{"l":["a"]}`},
+		{"l: #Tags", "--l b --l c", `{"l":["b","c"]}`},
+		{"l: (*[\"a\"] | [...string]) & list.MaxItems(2)", "--l b", `{"l":["b"]}`},
+		{"l: #Tags & [...schema.#Name]", "--l B", ""},
+		{"l?: [...string] | [...int]", "", ""},
+		{"l?: [...int] | [...number]", "--l 1.5", `{"l":[1.5]}`},
+		{"l?: [int, ...string]", "", ""},
+		{"l: [string, ...string]", "", ""},
+		{"l: [string, ...string]", "--l a", `{"l":["a"]}`},
+		{"l?: [...string]", "--l=\ufeffa", "{\"l\":[\"\ufeffa\"]}"},
+	} {
+		definition, err := defined(t, "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: {\n// L.\n"+c.argument+"}}\n#Tags: *[\"a\"] | [...string]\n")
+		var call commandCall
+		if err == nil {
+			call, err = definition.read(strings.Fields(c.line))
+		}
+		got, _ := json.Marshal(call.Config)
+		if c.want == "" && (err == nil || !strings.Contains(err.Error(), "l")) || c.want != "" && (err != nil || string(got) != c.want) {
+			t.Errorf("%s, %q: %s, %v, want %q", c.argument, c.line, got, err, c.want)
+		} else if err != nil {
+			t.Logf("%s, %q: %v", c.argument, c.line, err)
 		}
 	}
 }
@@ -331,6 +365,34 @@ func TestCharlysHelpIsThatOfTheDefinitions(t *testing.T) {
 				t.Errorf("charly %s lacks %q:\n%s", line, want, out.String())
 			}
 		}
+	}
+}
+
+// TestTheDeadlineOfACommandIsThatOfItsCall (D-PROTO-8): the time its plugin takes to be there is no part of it.
+func TestTheDeadlineOfACommandIsThatOfItsCall(t *testing.T) {
+	src := wordSource(t, map[string]map[string]string{
+		"github.com/opencharly/plugin-x:v1": withCommands("// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1s\", argument: {}}\n", "x:\n  module: example.com/x\n  provide: {subcommand: {x: {}}}\n"),
+	})
+	dir := writeTree(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: {x: '@github.com/opencharly/plugin-x:v1'}\n"})
+	r, err := openProject(dir, filepath.Join(t.TempDir(), "charly.yml"), nil, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	const name = "github.com/opencharly/plugin-x@v1"
+	plugin := &recordingCommand{}
+	running(t, name, overSocket(t, plugin), "subcommand:x", "run")
+	all := &plugins.instances
+	all.mu.Lock()
+	there := all.byKey[name].done
+	all.byKey[name].done = make(chan struct{})
+	starting := all.byKey[name].done
+	all.mu.Unlock()
+	<-there
+	time.AfterFunc(1500*time.Millisecond, func() { close(starting) })
+	command, _ := parsedCommand(t, r, "x")
+	if err := dispatchCommand(command, "text"); err != nil || plugin.runs.Load() != 1 {
+		t.Errorf("%v, after %d runs", err, plugin.runs.Load())
 	}
 }
 
