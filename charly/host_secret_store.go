@@ -7,16 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
-	"time"
 
 	"github.com/opencharly/spec/callerror"
-	"github.com/opencharly/spec/lock"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
-	"github.com/opencharly/spec/storeroot"
 )
 
 const secretStore = "secret"
@@ -120,7 +116,7 @@ func changeSecret(ctx context.Context, row string, name spec.Name, headerJSON []
 }
 
 func (c hostCoreCall) reachesEverySecret() bool {
-	return c.authority().has("served_command", secretStore, "")
+	return c.authority().commands(secretStore)
 }
 
 func isNotFound(err error) bool {
@@ -151,21 +147,7 @@ func (c hostCoreCall) mayReplace(ctx context.Context, driver provider, name spec
 
 // lockSecrets holds the secrets of this host, so that no other `put` comes between a check and the write it allows.
 // A driver may wait for a person to unlock it, so the wait is as long as the request has.
-func lockSecrets(ctx context.Context) (func() error, error) {
-	state, err := storeroot.Dir(storeroot.RootState)
-	if err != nil {
-		return nil, err
-	}
-	wait := openDeadline
-	if deadline, ok := ctx.Deadline(); ok {
-		wait = time.Until(deadline)
-	}
-	release, err := lock.AcquireFileLockWithin(filepath.Join(state, "secret.lock"), true, wait)
-	if err != nil {
-		return nil, callerror.Errorf("unavailable", "secret: %s", err)
-	}
-	return release, nil
-}
+func lockSecrets(ctx context.Context) (func() error, error) { return lockHost(ctx, "secret") }
 
 // secretMakers is the scope of core's own records of who made a secret, each under the secret's name. Each secret driver has names of its own (D-SEC-4).
 func secretMakers(driver provider) *statestore.Scope {

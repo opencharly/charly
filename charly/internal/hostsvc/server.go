@@ -88,6 +88,9 @@ type Server struct {
 	OnDeleteSecret func(ctx context.Context, name spec.Name, headerJSON []byte) error
 	// OnConfig gives the section of the local document that is the caller's own (D-STORE-2); a nil callback gives none.
 	OnConfig func(ctx context.Context, headerJSON []byte) (spec.Opaque, error)
+	// OnGetLocalDocument and OnPutLocalDocument answer the `local_document` store (D-PROTO-19).
+	OnGetLocalDocument func(ctx context.Context, headerJSON []byte) (spec.LocalDocument, error)
+	OnPutLocalDocument func(ctx context.Context, doc spec.LocalDocument, headerJSON []byte) (spec.Digest, error)
 	// Relay answers a row a plugin sent for the key of another one (relay.go).
 	Relay Relay
 	// OnProject, OnClosure, OnLease, OnStep, OnReport and OnAudit answer the six host rows core owns
@@ -236,6 +239,9 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	if key.Secret != "" {
 		return s.getSecret(ctx, key.Secret, in.GetHeaderJson())
 	}
+	if key.LocalDocument != nil {
+		return s.getLocalDocument(ctx, in.GetHeaderJson())
+	}
 	store, scope, err := s.state(ctx, "get", in.GetHeaderJson())
 	if err != nil {
 		return nil, err
@@ -272,6 +278,30 @@ func (s *Server) putSecret(ctx context.Context, name spec.Name, value spec.Base6
 	return &pb.PutOutput{Put: out}, err
 }
 
+func (s *Server) getLocalDocument(ctx context.Context, headerJSON []byte) (*pb.GetOutput, error) {
+	if s.OnGetLocalDocument == nil {
+		return nil, callerror.Errorf("unavailable", "host serves no local document")
+	}
+	doc, err := s.OnGetLocalDocument(ctx, headerJSON)
+	if err != nil {
+		return nil, callerror.Answer(err)
+	}
+	out, err := json.Marshal(spec.StoreValueWire{LocalDocument: &doc})
+	return &pb.GetOutput{Get: out}, err
+}
+
+func (s *Server) putLocalDocument(ctx context.Context, doc spec.LocalDocument, headerJSON []byte) (*pb.PutOutput, error) {
+	if s.OnPutLocalDocument == nil {
+		return nil, callerror.Errorf("unavailable", "host serves no local document")
+	}
+	digest, err := s.OnPutLocalDocument(ctx, doc, headerJSON)
+	if err != nil {
+		return nil, callerror.Answer(err)
+	}
+	out, err := json.Marshal(spec.PutOutput{Digest: digest})
+	return &pb.PutOutput{Put: out}, err
+}
+
 // Put answers the `put` row: one store write, in the caller's scope.
 func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error) {
 	if err := checkRequest("put", in.GetHeaderJson(), in.GetPut()); err != nil {
@@ -283,6 +313,9 @@ func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error
 	}
 	if name, named := put.Key.(string); named && put.Secret != "" {
 		return s.putSecret(ctx, spec.Name(name), put.Secret, in.GetHeaderJson())
+	}
+	if put.LocalDocument != nil {
+		return s.putLocalDocument(ctx, *put.LocalDocument, in.GetHeaderJson())
 	}
 	store, scope, err := s.state(ctx, "put", in.GetHeaderJson())
 	if err != nil {

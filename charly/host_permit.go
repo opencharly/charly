@@ -1,8 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/opencharly/charly/charly/internal/hostsvc"
@@ -24,8 +27,8 @@ func (c hostCoreCall) authority() hostCoreCall {
 func (c hostCoreCall) permit(row string, permissions []string, identity spec.Ref) error {
 	c = c.authority()
 	for _, permission := range permissions {
-		if c.has(permission, row, string(identity)) {
-			return nil
+		if permitted, err := c.has(permission, row, identity); permitted || err != nil {
+			return err
 		}
 	}
 	if len(permissions) == 0 {
@@ -50,28 +53,46 @@ func (c hostCoreCall) permitNode(row, word string, request []byte) error {
 	if err := c.permit(row, spec.MethodPermits[row], about.Identity); err != nil {
 		return err
 	}
-	project, err := projectOfCall(row)
+	_, n, err := c.node(row, about.Identity)
 	if err != nil {
 		return err
 	}
-	if n := project.named[about.Identity]; n == nil || string(n.word()) != word {
+	if n == nil || string(n.word()) != word {
 		return callerror.Errorf("denied", "%s: %q is no node of the kind %s (D-ROLE-7)", row, about.Identity, word)
 	}
 	return nil
 }
 
-func (c hostCoreCall) has(permission, row, identity string) bool {
+// has reports whether the call has a permission for a row, about the node identity. A request that names no node is
+// about none, so no document is loaded for it.
+func (c hostCoreCall) has(permission, row string, identity spec.Ref) (bool, error) {
 	switch permission {
 	case "always":
-		return true
+		return true, nil
 	case "project_node":
-		return hostNodeInCallProject(c.Project, identity)
+		if identity == "" {
+			return false, nil
+		}
+		_, n, err := c.node(row, identity)
+		return n != nil, err
 	case "own_deployment":
-		return c.ownsDeployment(func(deployment string) bool { return deployment == identity })
+		if identity == "" {
+			return false, nil
+		}
+		_, n, err := c.node(row, identity)
+		if n == nil {
+			return false, err
+		}
+		return c.serves(n)
 	case "served_command":
-		return strings.HasPrefix(c.Key, string(ClassCommand)+":") && c.Method == opRun && hostCallerListsRow(c.Caller, row)
+		return c.commands(row), nil
 	}
-	return false
+	return false, nil
+}
+
+// commands reports whether the call is the run of a command whose plugin's candy lists the row.
+func (c hostCoreCall) commands(row string) bool {
+	return strings.HasPrefix(c.Key, string(ClassCommand)+":") && c.Method == opRun && hostCallerListsRow(c.Caller, row)
 }
 
 // permitVenue judges a request that runs in the venue of a deployment. Beyond the permissions of its row, a
@@ -82,13 +103,29 @@ func (c hostCoreCall) permitVenue(row string, identity spec.Ref) error {
 		return nil
 	}
 	c = c.authority()
-	if !hostNodeInCallProject(c.Project, venue) {
-		return callerror.Errorf("denied", "%s of %q: it is no node of the project of the call (D-ROLE-7)", row, venue)
+	load, n, err := c.node(row, identity)
+	if err != nil {
+		return err
 	}
-	if c.ownsDeployment(func(deployment string) bool { return strings.HasPrefix(deployment, venue+".") }) {
+	if n == nil {
+		return callerror.Errorf("denied", "%s of %q: it is no node of the call (D-ROLE-7)", row, venue)
+	}
+	var unknown error // the driver of an inner one that nothing serves, which matters only when no other one permits it
+	for _, ref := range slices.Sorted(maps.Keys(load.named)) {
+		if !strings.HasPrefix(string(ref), venue+".") {
+			continue
+		}
+		serves, err := c.serves(load.named[ref])
+		if serves {
+			return nil
+		}
+		unknown = cmp.Or(unknown, err)
+	}
+	refused := c.permit(row, spec.MethodPermits[row], identity)
+	if refused == nil {
 		return nil
 	}
-	return c.permit(row, spec.MethodPermits[row], identity)
+	return cmp.Or(unknown, refused)
 }
 
 // observes reports whether the call is a check that observes venue.
@@ -97,13 +134,34 @@ func (c hostCoreCall) observes(venue string) bool {
 	return venue != "" && venue == c.Identity && strings.HasPrefix(c.Key, string(ClassVerb)+":")
 }
 
-// ownsDeployment reports whether the plugin that serves the call serves the kind of a deployment of its project
-// that is meant.
-func (c hostCoreCall) ownsDeployment(meant func(deployment string) bool) bool {
+// serves reports whether n is a deployment whose kind or driver the plugin that serves the call serves.
+// Core records no driver that realized a deployment, so its driver is the one its subsystem selects (D-DRV-1).
+func (c hostCoreCall) serves(n *linkedNode) (bool, error) {
+	if !n.deployment() || n.Plugin.Key == c.Caller {
+		return n.deployment(), nil
+	}
+	if !hostCallerDrives(c.Caller) {
+		return false, nil
+	}
+	driver, _, err := selectedPlugin(n.subsystem())
+	return driver.Key == c.Caller, err
+}
+
+// subsystem is the one whose driver drives the deployment n: that of its kind's word, or that of the deployment it is
+// written in, whose row names the inner kinds its driver drives itself (D-DRV-1).
+func (n *linkedNode) subsystem() string {
+	if n.Parent != nil && !n.IsBeside && slices.Contains(n.Parent.Project.kinds.Kinds[n.Parent.Kind].Drive, string(n.word())) {
+		return n.Parent.subsystem()
+	}
+	return string(n.word())
+}
+
+// hostCallerDrives reports whether the plugin serves a driver.
+func hostCallerDrives(caller string) bool {
 	hostAuthMu.RLock()
 	defer hostAuthMu.RUnlock()
-	for deployment, owner := range hostDeploymentOwner[c.Project] {
-		if owner == c.Caller && meant(deployment) {
+	for capability := range hostCallerCaps[caller] {
+		if strings.HasPrefix(capability, "driver:") {
 			return true
 		}
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ const parseTestSchema = `package document
 }
 #Document: {repo?: string, import?: {...}, discover?: [...string]}
 _deploymentKind: {
-	pod: {admit: ["vm", "agent"], beside: ["pod"]}
+	pod: {admit: ["vm", "agent"], beside: ["pod"], drive: ["agent"]}
 	vm: {admit: [], beside: ["pod"]}
 }
 _#InnerNode: {vm: {vm!: {from!: string}}, agent: {agent!: {from!: string}}}
@@ -91,6 +92,15 @@ func TestParseDocumentSortsFieldsFromNodes(t *testing.T) {
 		if form := strings.Join(forms, "; "); form != want {
 			t.Errorf("%s: %s, want %s", doc, form, want)
 		}
+	}
+}
+
+// TestAKindSaysWhichInnerNodesItsDriverDrives (D-DRV-1): core has it from the row, and of a kind that says nothing it
+// has nothing.
+func TestAKindSaysWhichInnerNodesItsDriverDrives(t *testing.T) {
+	kinds := parseTestTable(t).Kinds
+	if pod, vm := kinds["pod"].Drive, kinds["vm"].Drive; !slices.Equal(pod, []string{"agent"}) || len(vm) != 0 {
+		t.Errorf("a pod's driver drives %v, a vm's %v", pod, vm)
 	}
 }
 

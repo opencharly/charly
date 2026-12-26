@@ -120,18 +120,18 @@ func TestExecRefusesAnEmptyText(t *testing.T) {
 
 // TestAMessageIsReadStrictly, a request and an answer alike, and what is no JSON never ends core (D-PROTO-6).
 func TestAMessageIsReadStrictly(t *testing.T) {
-	for name, message := range map[string]string{
-		"nothing":            ``,
-		"cut off":            `{"diagnostic":[`,
-		"more after it":      `{"diagnostic":[]} {}`,
-		"no UTF-8":           "{\"diagnostic\":[{\"severity\":\"error\",\"message\":\"\xff\"}]}",
-		"a field twice":      `{"diagnostic":[],"diagnostic":[]}`,
-		"one inside twice":   `{"diagnostic":[{"severity":"error","message":"a","message":"a"}]}`,
-		"twice, one escaped": `{"diagnostic":[],"\u0064iagnostic":[]}`,
+	for name, c := range map[string]struct{ message, want string }{
+		"nothing":            {``, "no valid JSON"},
+		"cut off":            {`{"diagnostic":[`, "no valid JSON, or a field twice at /diagnostic"},
+		"more after it":      {`{"diagnostic":[]} {}`, "more than one JSON value"},
+		"no UTF-8":           {"{\"diagnostic\":[{\"severity\":\"error\",\"message\":\"\xff\"}]}", "no valid JSON, or a field twice at /diagnostic/0/message"},
+		"a field twice":      {`{"diagnostic":[],"diagnostic":[]}`, "no valid JSON, or a field twice at /diagnostic"},
+		"one inside twice":   {`{"diagnostic":[{"severity":"error","message":"a","message":"a"}]}`, "no valid JSON, or a field twice at /diagnostic/0/message"},
+		"twice, one escaped": {`{"diagnostic":[],"\u0064iagnostic":[]}`, "no valid JSON, or a field twice at /diagnostic"},
 	} {
-		for direction, err := range map[string]error{"request": CheckInput("get", []byte(message)), "answer": CheckOutput("validate", []byte(message))} {
-			if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "no valid JSON, or a field twice") {
-				t.Errorf("%s, %s: %v", name, direction, err)
+		for direction, err := range map[string]error{"request": CheckInput("get", []byte(c.message)), "answer": CheckOutput("validate", []byte(c.message))} {
+			if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), ": "+c.want) {
+				t.Errorf("%s, %s: %v; want %q", name, direction, err, c.want)
 			}
 		}
 	}

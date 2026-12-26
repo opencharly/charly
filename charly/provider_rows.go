@@ -38,7 +38,7 @@ const (
 )
 
 // noProjectDigest is the project digest of a call made without a project (D-PLUG-5): the digest of
-// no document. It names no loaded project, so it grants a plugin nothing.
+// no document.
 var noProjectDigest = fmt.Sprintf("sha256:%x", sha256.Sum256(nil))
 
 // callHeader is the header of a call core makes, checked against its definition before it is sent (D-PROTO-6,
@@ -84,7 +84,7 @@ func callServing(ctx context.Context, serves *hostCoreCall, prov provider, metho
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	recordCoreCall(string(header.CallID), hostCoreCall{
-		Key: string(prov.key), Method: method, Project: currentProjectDigest(), Identity: string(identity), Context: ctx, Serves: serves,
+		Key: string(prov.key), Method: method, Identity: string(identity), Context: ctx, Serves: serves,
 	})
 	defer forgetCoreCall(string(header.CallID))
 	return callProviderRow(ctx, prov, method, payload, raw)

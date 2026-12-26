@@ -58,7 +58,7 @@ func TestTheCallOfAnAPIGoesToItsOwner(t *testing.T) {
 	knowCaller(t, servingPlugin{Key: caller, Provide: []spec.Key{"subcommand:user"}, APIs: []spec.Word{"image_load"}})
 	served, end := context.WithTimeout(t.Context(), time.Minute)
 	defer end()
-	recordCoreCall("c1", hostCoreCall{Key: "subcommand:user", Method: opRun, Project: "proj", Context: served})
+	recordCoreCall("c1", hostCoreCall{Key: "subcommand:user", Method: opRun, Context: served})
 	t.Cleanup(func() { forgetCoreCall("c1") })
 	ctx, header := withHostCaller(t.Context(), caller), []byte(`{"call_id":"c1","key":"api:image_load"}`)
 
@@ -97,8 +97,6 @@ func TestARequestAboutANodeNeverGoesOn(t *testing.T) {
 	web := inUse(t).named["web"]
 	running(t, web.Plugin.Key, refusingOwner{t: t}, "kind:candy", opResolve)
 	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:user"}}, "subcommand:user", "")
-	recordProjectNodes("permit", map[string]bool{"web": true})
-	t.Cleanup(func() { recordProjectNodes("permit", nil) })
 	for name, c := range map[string]struct {
 		row, key, request string
 		code              codes.Code
@@ -116,6 +114,10 @@ func TestARequestAboutANodeNeverGoesOn(t *testing.T) {
 			t.Errorf("%s: %s, %v; want %s: %s", name, out, err, c.code, c.want)
 		}
 	}
+	builds, header := asking(t, servingPlugin{Key: "builds@v1", Provide: []spec.Key{"subcommand:builds"}, Rows: []spec.Word{opBuild}}, "subcommand:builds", "")
+	if out, err := relayHostRow(builds, opBuild, "kind:candy", []byte(`{"identity":"absent","form":"image"}`), header); status.Code(callerror.Answer(err)) != codes.PermissionDenied || !strings.Contains(err.Error(), `"absent" is no node of the kind candy`) {
+		t.Errorf("a command that may build, about no node: %s, %v", out, err)
+	}
 }
 
 // TestHostCallScopeOwnsDeploymentKind drives the real ScopeFor wiring over statestore: the plugin
@@ -129,11 +131,10 @@ func TestHostCallScopeOwnsDeploymentKind(t *testing.T) {
 		delete(hostCallerCaps, "plugin-substrate")
 		delete(hostCallerAPIs, "plugin-other")
 		delete(hostCallerCaps, "plugin-other")
-		delete(hostDeploymentOwner, aProject)
 		hostAuthMu.Unlock()
 	})
-	recordDeploymentOwners(aProject, map[string]string{"app": "plugin-substrate"})
-	recordCoreCall("55555555555555555555555555555555", hostCoreCall{Key: "kind:pod", Project: aProject, Identity: "app", Context: t.Context()})
+	deployments(t, map[spec.Ref]string{"app": "plugin-substrate"})
+	recordCoreCall("55555555555555555555555555555555", hostCoreCall{Key: "kind:pod", Identity: "app", Context: t.Context()})
 	callHeader := []byte(`{"call_id":"55555555555555555555555555555555","key":"kind:pod","project":"` + aProject + `","deadline":"60s","grace":"10s"}`)
 	knowCaller(t, servingPlugin{Key: "plugin-substrate", Provide: []spec.Key{"kind:pod"}})
 	// A plugin outside the first-party set may serve the same word, below its namespace (D-PLUG-7).
@@ -211,11 +212,10 @@ func TestHostStoreRowsOverHostSocketCarryCallHeader(t *testing.T) {
 		delete(hostCallerCaps, "plugin-owner")
 		delete(hostCallerAPIs, "plugin-other-sock")
 		delete(hostCallerCaps, "plugin-other-sock")
-		delete(hostDeploymentOwner, aProject)
 		hostAuthMu.Unlock()
 	})
-	recordDeploymentOwners(aProject, map[string]string{"app": "plugin-owner"})
-	recordCoreCall("66666666666666666666666666666666", hostCoreCall{Key: "kind:pod", Project: aProject, Identity: "app", Context: t.Context()})
+	deployments(t, map[spec.Ref]string{"app": "plugin-owner"})
+	recordCoreCall("66666666666666666666666666666666", hostCoreCall{Key: "kind:pod", Identity: "app", Context: t.Context()})
 	knowCaller(t, servingPlugin{Key: "plugin-owner", Provide: []spec.Key{"kind:pod"}})
 	knowCaller(t, servingPlugin{Key: "plugin-other-sock", Provide: []spec.Key{"kind:vm"}})
 
@@ -284,7 +284,7 @@ func TestAReportedEventIsShown(t *testing.T) {
 // plugin serves, leaves no record.
 func TestAnAuditRecordNeedsTheCallItIsAbout(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	recordCoreCall("c-audit", hostCoreCall{Key: "kind:pod", Project: "proj", Identity: "app", Context: t.Context()})
+	recordCoreCall("c-audit", hostCoreCall{Key: "kind:pod", Identity: "app", Context: t.Context()})
 	t.Cleanup(func() { forgetCoreCall("c-audit") })
 	knowCaller(t, servingPlugin{Key: "audits@v1", Provide: []spec.Key{"kind:pod"}})
 	knowCaller(t, servingPlugin{Key: "other@v1", Provide: []spec.Key{"kind:vm"}})
