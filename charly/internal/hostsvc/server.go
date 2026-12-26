@@ -88,12 +88,16 @@ type Server struct {
 	OnDeleteSecret func(ctx context.Context, name spec.Name, headerJSON []byte) error
 	// OnConfig gives the section of the local document that is the caller's own (D-STORE-2); a nil callback gives none.
 	OnConfig func(ctx context.Context, headerJSON []byte) (spec.Opaque, error)
-	// OnDocument and OnRelease answer the `document` and `release` stores of `get` (D-PROTO-17, D-PROTO-18); without
-	// them Store refuses the row by its name.
+	// OnDocument, OnNode and OnRelease answer the `document`, `node` and `release` stores of `get` (D-PROTO-17,
+	// D-PROTO-21, D-PROTO-18); without them Store refuses the row by its name.
 	OnDocument func(ctx context.Context, headerJSON []byte) ([]spec.DocumentReport, error)
+	OnNode     func(ctx context.Context, key spec.NodeKey, headerJSON []byte) (spec.NodeSet, error)
 	OnRelease  func(ctx context.Context, repo spec.Repo, headerJSON []byte) (spec.Release, error)
 	// OnHostPath answers the `host_path` store of `get` (D-PROTO-24).
 	OnHostPath func(ctx context.Context, path spec.HostPath, headerJSON []byte) (spec.Directory, error)
+	// OnGetLocalDocument and OnPutLocalDocument answer the `local_document` store (D-PROTO-19).
+	OnGetLocalDocument func(ctx context.Context, headerJSON []byte) (spec.LocalDocument, error)
+	OnPutLocalDocument func(ctx context.Context, doc spec.LocalDocument, headerJSON []byte) (spec.Digest, error)
 	// OnPluginPackage answers the `plugin_package` store of `get` (D-PROTO-23).
 	OnPluginPackage func(ctx context.Context, headerJSON []byte) (spec.PluginPackageSet, error)
 	// Relay answers a row a plugin sent for the key of another one (relay.go).
@@ -107,6 +111,11 @@ type Server struct {
 	OnStep    func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)
 	OnReport  func(ctx context.Context, payload, headerJSON []byte) error
 	OnAudit   func(ctx context.Context, payload, headerJSON []byte) error
+	// OnLog answers the `log` row a plugin sends for the driver of a node (D-ROLE-7, D-PROTO-10) — never relayed. It
+	// receives the key the call header names, the caller's #LogRequest and the call header; each #Stream arm goes to
+	// send and the answer is the row's output, which the stream's last frame carries alone (D-PROTO-1). A nil
+	// callback answers the row `unavailable`.
+	OnLog func(ctx context.Context, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error)
 }
 
 func chunkFrame(streamName string, data []byte) (*pb.TerminalFrame, error) {
@@ -247,6 +256,9 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	case key.Document != nil && s.OnDocument != nil:
 		documents, err := s.OnDocument(ctx, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{Document: &documents}, err)
+	case key.Node != nil && s.OnNode != nil:
+		nodes, err := s.OnNode(ctx, *key.Node, in.GetHeaderJson())
+		return entry(spec.StoreValueWire{Node: &nodes}, err)
 	case key.Release != "" && s.OnRelease != nil:
 		release, err := s.OnRelease(ctx, key.Release, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{Release: release}, err)
@@ -256,6 +268,9 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	case key.PluginPackage != nil && s.OnPluginPackage != nil:
 		packages, err := s.OnPluginPackage(ctx, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{PluginPackage: &packages}, err)
+	}
+	if key.LocalDocument != nil {
+		return s.getLocalDocument(ctx, in.GetHeaderJson())
 	}
 	store, scope, err := s.state(ctx, "get", in.GetHeaderJson())
 	if err != nil {
@@ -298,6 +313,30 @@ func (s *Server) putSecret(ctx context.Context, name spec.Name, value spec.Base6
 	return &pb.PutOutput{Put: out}, err
 }
 
+func (s *Server) getLocalDocument(ctx context.Context, headerJSON []byte) (*pb.GetOutput, error) {
+	if s.OnGetLocalDocument == nil {
+		return nil, callerror.Errorf("unavailable", "host serves no local document")
+	}
+	doc, err := s.OnGetLocalDocument(ctx, headerJSON)
+	if err != nil {
+		return nil, callerror.Answer(err)
+	}
+	out, err := json.Marshal(spec.StoreValueWire{LocalDocument: &doc})
+	return &pb.GetOutput{Get: out}, err
+}
+
+func (s *Server) putLocalDocument(ctx context.Context, doc spec.LocalDocument, headerJSON []byte) (*pb.PutOutput, error) {
+	if s.OnPutLocalDocument == nil {
+		return nil, callerror.Errorf("unavailable", "host serves no local document")
+	}
+	digest, err := s.OnPutLocalDocument(ctx, doc, headerJSON)
+	if err != nil {
+		return nil, callerror.Answer(err)
+	}
+	out, err := json.Marshal(spec.PutOutput{Digest: digest})
+	return &pb.PutOutput{Put: out}, err
+}
+
 // Put answers the `put` row: one store write, in the caller's scope.
 func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error) {
 	if err := checkRequest("put", in.GetHeaderJson(), in.GetPut()); err != nil {
@@ -309,6 +348,9 @@ func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error
 	}
 	if name, named := put.Key.(string); named && put.Secret != "" {
 		return s.putSecret(ctx, spec.Name(name), put.Secret, in.GetHeaderJson())
+	}
+	if put.LocalDocument != nil {
+		return s.putLocalDocument(ctx, *put.LocalDocument, in.GetHeaderJson())
 	}
 	store, scope, err := s.state(ctx, "put", in.GetHeaderJson())
 	if err != nil {

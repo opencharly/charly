@@ -116,6 +116,26 @@ func (r *projectReader) read(dir, key string, fetched bool) (*project, error) {
 		}
 	}
 	p.Unread = append(p.Unread, p.Head.Open...)
+	errs = append(errs, r.imports(p, fetched))
+	return p, errors.Join(errs...)
+}
+
+// readProjectDocument reads the project that data, as the one document in file, writes, and every project its
+// imports reach.
+func readProjectDocument(file string, data []byte, src repoSource, fetch projectFetch) (*project, error) {
+	p := &project{Key: file, Dir: filepath.Dir(file), Imports: map[string]*project{}}
+	var err error
+	if p.Head, err = readHead(data); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	p.Files = []projectFile{{Name: filepath.Base(file), Data: data}}
+	reader := &projectReader{src: src, fetch: fetch, known: map[string]*project{file: p}}
+	return p, reader.imports(p, false)
+}
+
+// imports reads every project the head of p imports.
+func (r *projectReader) imports(p *project, fetched bool) error {
+	var errs []error
 	r.src.prepare(func(yield func(spec.RepositoryRef) bool) {
 		for _, e := range p.Head.Import { // a directory has no reference
 			if !yield(e.Ref) {
@@ -126,7 +146,7 @@ func (r *projectReader) read(dir, key string, fetched bool) (*project, error) {
 	for _, namespace := range slices.Sorted(maps.Keys(p.Head.Import)) {
 		imported, err := r.importOf(p, p.Head.Import[namespace], fetched)
 		of := func(err error) error {
-			return fmt.Errorf("%s: import %q: %w", filepath.Join(dir, spec.UnifiedFileName), namespace, err)
+			return fmt.Errorf("%s: import %q: %w", filepath.Join(p.Dir, spec.UnifiedFileName), namespace, err)
 		}
 		if err != nil {
 			errs = append(errs, of(err))
@@ -140,7 +160,7 @@ func (r *projectReader) read(dir, key string, fetched bool) (*project, error) {
 			p.Unread = append(p.Unread, of(err))
 		}
 	}
-	return p, errors.Join(errs...)
+	return errors.Join(errs...)
 }
 
 // repository reads the project a repository reference names (D-REF-3).

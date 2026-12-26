@@ -18,9 +18,9 @@ import (
 // every other key that is no kind, such as a direct verb check, is denied.
 func TestAuthorizeHostRow(t *testing.T) {
 	nodePayload, _ := json.Marshal(spec.NodeInput{Identity: "web", Body: spec.Opaque{}, Reference: map[string]spec.Resolved{}})
-	recordCoreCall("c-verb", hostCoreCall{Key: "verb:kube", Project: "proj", Identity: "web", Context: t.Context()})
-	recordCoreCall("c-host", hostCoreCall{Key: "host:core", Project: "proj", Identity: "web", Context: t.Context()})
-	recordCoreCall("c-api", hostCoreCall{Key: "api:build", Project: "proj", Identity: "web", Context: t.Context()})
+	recordCoreCall("c-verb", hostCoreCall{Key: "verb:kube", Identity: "web", Context: t.Context()})
+	recordCoreCall("c-host", hostCoreCall{Key: "host:core", Identity: "web", Context: t.Context()})
+	recordCoreCall("c-api", hostCoreCall{Key: "api:build", Identity: "web", Context: t.Context()})
 	check := servingPlugin{Key: "plugin-check", Provide: []spec.Key{"verb:kube", "host:core", "api:build", "kind:vm"}}
 	knowCaller(t, check)
 	knowCaller(t, servingPlugin{Key: "other", Provide: []spec.Key{"api:build"}})
@@ -29,7 +29,6 @@ func TestAuthorizeHostRow(t *testing.T) {
 		delete(hostCoreCalls, "c-verb")
 		delete(hostCoreCalls, "c-host")
 		delete(hostCoreCalls, "c-api")
-		delete(hostProjectNodes, "proj")
 		hostAuthMu.Unlock()
 	})
 
@@ -79,23 +78,21 @@ func TestAPluginMayCallTheApisItsCandyLists(t *testing.T) {
 	}
 }
 
-// inUse makes a project of one box the validated project of this process, for the length of the test.
+// inUse makes a project of one box the validated project of this process, on a host without a local document, for the
+// length of the test.
 func inUse(t *testing.T) *loadedProject {
 	t.Helper()
+	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
 	p, _ := loadOf(t, "web: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
 	outcome.Store(&loadOutcome{project: p})
-	recordProjectNodes("used", map[string]bool{"web": true})
-	t.Cleanup(func() {
-		outcome.Store(nil)
-		recordProjectNodes("used", nil)
-	})
+	t.Cleanup(func() { outcome.Store(nil) })
 	return p
 }
 
 // TestTheProjectRowAnswersANode (D-PROTO-2, DESIGN's heading "Resolution"): a node of the project comes back as its kind
 // resolved it, one that is none of its nodes is refused, and so is every node until the project is valid.
 func TestTheProjectRowAnswersANode(t *testing.T) {
-	recordCoreCall("c-proj", hostCoreCall{Key: "kind:pod", Project: "used", Identity: "app", Context: t.Context()})
+	recordCoreCall("c-proj", hostCoreCall{Key: "kind:pod", Identity: "app", Context: t.Context()})
 	knowCaller(t, servingPlugin{Key: "demo@v1", Provide: []spec.Key{"kind:pod"}})
 	t.Cleanup(func() {
 		hostAuthMu.Lock()
@@ -124,7 +121,7 @@ func TestAResolveGetsNoOtherValue(t *testing.T) {
 	p := inUse(t)
 	knowCaller(t, servingPlugin{Key: "demo@v1", Provide: []spec.Key{"kind:candy"}})
 	p.ask = func(ctx context.Context, _ servingPlugin, _, _ string, _ spec.Ref, _, _ any) error {
-		recordCoreCall("c-resolve", hostCoreCall{Key: "kind:candy", Project: "proj", Identity: "web", Context: ctx})
+		recordCoreCall("c-resolve", hostCoreCall{Key: "kind:candy", Identity: "web", Context: ctx})
 		defer forgetCoreCall("c-resolve")
 		_, err := hostProjectRow(withHostCaller(t.Context(), "demo@v1"), []byte(`{"identity":"web"}`), []byte(`{"call_id":"c-resolve"}`))
 		return err
@@ -146,7 +143,7 @@ func TestWhatAPluginAsksForEndsWithItsCall(t *testing.T) {
 	}
 	call, end := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer end()
-	recordCoreCall("c-short", hostCoreCall{Key: "kind:candy", Project: "used", Identity: "web", Context: call})
+	recordCoreCall("c-short", hostCoreCall{Key: "kind:candy", Identity: "web", Context: call})
 	t.Cleanup(func() { forgetCoreCall("c-short") })
 	header := []byte(`{"call_id":"c-short"}`)
 	request, cancel := context.WithTimeout(withHostCaller(t.Context(), "demo@v1"), 30*time.Second)

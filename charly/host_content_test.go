@@ -21,7 +21,7 @@ func contentCaller(t *testing.T, st *statestore.Store) (*sdk.Executor, context.C
 	t.Helper()
 	const id = "77777777777777777777777777777777"
 	knowCaller(t, servingPlugin{Key: "source@v1", Provide: []spec.Key{"kind:source"}})
-	recordCoreCall(id, hostCoreCall{Key: "kind:source", Project: aProject, Identity: "app", Context: t.Context()})
+	recordCoreCall(id, hostCoreCall{Key: "kind:source", Identity: "app", Context: t.Context()})
 	t.Cleanup(func() { forgetCoreCall(id) })
 	return scopeHost(t, st, "source@v1"), exec.ContextWithCallHeader(t.Context(), exec.CallHeader{
 		CallID: id, Key: "kind:source", Project: aProject, Deadline: "60s", Grace: "10s",
