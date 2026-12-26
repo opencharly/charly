@@ -1,0 +1,8 @@
+repo: opencharly/plugin-gpu
+
+plugin-gpu:
+    description: |-
+        The capability type `gpu`: a graphics card of the host that a node is given.
+    module: github.com/opencharly/plugin-gpu
+    provide:
+        type: {gpu: {}}
