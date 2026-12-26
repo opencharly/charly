@@ -42,6 +42,15 @@ var thisProject = sync.OnceValues(func() (*projectRegistry, error) {
 	return openProject(root, local, builtinPlugins, gitRepoSource(context.Background()), fetchProject(context.Background()))
 })
 
+// projectOfCommands is the project whose commands this process has: thisProject, or the built-in plugins alone when that
+// cannot be read, and then unread says why.
+func projectOfCommands() (registered *projectRegistry, unread, err error) {
+	if registered, unread = thisProject(); unread != nil {
+		registered, err = builtinsAlone(builtinPlugins)
+	}
+	return registered, unread, err
+}
+
 // builtinsAlone registers the built-in plugins without a project. An override of the repository of one still
 // serves its words (D-REF-9).
 func builtinsAlone(builtin []builtinPlugin) (*projectRegistry, error) {

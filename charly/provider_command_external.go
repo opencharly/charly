@@ -83,17 +83,26 @@ func dispatchCommand(c pluginCommand, format string) error {
 		_, err := fmt.Fprint(os.Stdout, call.Help)
 		return err
 	}
-	_, _ = thisLoad()
-	prov, err := providerIn(context.Background(), c.Plugin, ClassCommand, c.word)
+	directory, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("command %q: %w", typedName(c.word), err)
 	}
-	params, err := commandRunParams(c.word, call)
+	_, _ = thisLoad()
+	return c.run(context.Background(), call, directory)
+}
+
+// run calls the plugin of the command, in a call that ends with ctx, and at the command's own deadline.
+func (c pluginCommand) run(ctx context.Context, call commandCall, directory string) error {
+	prov, err := providerIn(ctx, c.Plugin, ClassCommand, c.word)
+	if err != nil {
+		return fmt.Errorf("command %q: %w", typedName(c.word), err)
+	}
+	params, err := commandRunParams(c.word, call, directory)
 	if err != nil {
 		return err
 	}
 	// The deadline is that of the call: building and starting the plugin is no part of it (D-PROTO-8).
-	ctx, cancel := context.WithTimeout(context.Background(), call.Row.Deadline)
+	ctx, cancel := context.WithTimeout(ctx, call.Row.Deadline)
 	defer cancel()
 	if _, err := callProvider(ctx, prov, opRun, "", params); err != nil {
 		return fmt.Errorf("command %q: %w", typedName(c.word), err)
@@ -109,7 +118,7 @@ func (c pluginCommand) call(format string) (commandCall, error) {
 	if err != nil {
 		return commandCall{}, err
 	}
-	call := commandCall{Config: spec.Opaque{"args": append([]string{}, c.args()...)}, Row: &commandRow{Deadline: definition.Open}} // without arguments an empty list, never null
+	call := commandCall{Config: spec.Opaque{"args": append([]string{}, c.args()...)}, Row: &definition.Open} // without arguments an empty list, never null
 	if len(definition.Rows) > 0 {
 		if call, err = definition.read(c.args()); err != nil {
 			return call, fmt.Errorf("command %q: %w (`charly %s --help` says what it takes)", name, err, name)
@@ -152,11 +161,7 @@ func commandHelp(commands map[string]pluginCommand) kong.HelpPrinter {
 
 // commandRunParams is the #RunInput of a command: its arguments, the directory it runs in and the root of the
 // project that is in. The plugin runs elsewhere, so it knows neither by itself (D-PROTO-16).
-func commandRunParams(word string, call commandCall) ([]byte, error) {
-	directory, err := os.Getwd()
-	if err != nil {
-		return nil, fmt.Errorf("command %q: %w", typedName(word), err)
-	}
+func commandRunParams(word string, call commandCall, directory string) ([]byte, error) {
 	root, err := projectRoot(directory)
 	if err != nil {
 		return nil, fmt.Errorf("command %q: %w", typedName(word), err)

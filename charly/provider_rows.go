@@ -173,7 +173,7 @@ func invokeRowRaw(ctx context.Context, client pb.CharlyClient, row string, paylo
 			return client.Unbind(ctx, &pb.UnbindInput{Unbind: payload, HeaderJson: hdr})
 		}, (*pb.UnbindOutput).GetErrorJson, (*pb.UnbindOutput).GetUnbind)
 	case opRun:
-		return nil, runTerminalRow(ctx, client, hdr, payload, hostTerminal())
+		return nil, runTerminalRow(ctx, client, hdr, payload, terminalOf(ctx))
 	}
 	return nil, errors.New("it is no method core sends")
 }

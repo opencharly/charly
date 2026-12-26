@@ -87,13 +87,13 @@ func run() int {
 	var cli CLI
 	// The plugins of the project bring its commands, so it is read before the command line is parsed. When it
 	// cannot be read, only the commands of the built-in plugins are there.
-	registered, unread := thisProject()
+	registered, unread, err := projectOfCommands()
 	if unread != nil {
 		fmt.Fprintf(os.Stderr, "charly: only the built-in commands are here, because the project cannot be read: %v\n", unread)
-		if registered, unread = builtinsAlone(builtinPlugins); unread != nil {
-			fmt.Fprintf(os.Stderr, "charly: %v\n", unread)
-			return 1
-		}
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "charly: %v\n", err)
+		return 1
 	}
 	var commands map[string]pluginCommand
 	cli.Plugins, commands = pluginCommands(registered)
@@ -125,7 +125,6 @@ func run() int {
 	// Remove the temporary files that a killed charly left behind (spec proc SweepStaleTemps).
 	proc.SweepStaleTemps()
 
-	var err error
 	if command, ok := typedCommand(ctx.Command(), commands); ok {
 		err = dispatchCommand(command, cli.Format)
 	} else {

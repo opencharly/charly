@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -54,10 +55,38 @@ func (d commandDefinition) read(words []string) (commandCall, error) {
 	if err != nil {
 		return commandCall{}, err
 	}
-	if len(row.Path) > 0 {
-		config = spec.Opaque{strings.Join(row.Path, " "): config}
+	return commandCall{Row: row, Config: row.named(config), Format: r.format}, nil
+}
+
+// named is the arguments of the row as its plugin gets them: under the words of a subcommand.
+func (r commandRow) named(config spec.Opaque) spec.Opaque {
+	if len(r.Path) == 0 {
+		return config
 	}
-	return commandCall{Row: row, Config: config, Format: r.format}, nil
+	return spec.Opaque{strings.Join(r.Path, " "): config}
+}
+
+// started is the call that a plugin asks for with the arguments by name, checked as one that is typed (D-PROTO-25).
+func (d commandDefinition) started(config spec.Opaque) (commandCall, error) {
+	calls := d.calls()
+	row, arguments := &calls[0], map[string]any(config)
+	if len(row.Path) > 0 {
+		names := slices.Sorted(maps.Keys(config))
+		i := slices.IndexFunc(calls, func(r commandRow) bool { return len(names) == 1 && strings.Join(r.Path, " ") == names[0] })
+		if i < 0 {
+			return commandCall{}, fmt.Errorf("its `config` has one field, named after a subcommand, not %q", names)
+		}
+		given, ok := config[names[0]].(map[string]any)
+		if !ok {
+			return commandCall{}, fmt.Errorf("the arguments of its subcommand %q are no struct", names[0])
+		}
+		row, arguments = &calls[i], given
+	}
+	filled, err := row.filled(arguments)
+	if err != nil {
+		return commandCall{}, err
+	}
+	return commandCall{Row: row, Config: row.named(filled)}, nil
 }
 
 // row is the command the first words name: the one with the most of them.
@@ -242,8 +271,8 @@ func (r commandRow) arguments(values map[string]any) (map[string]cue.Value, erro
 func (r *commandReader) values() (map[string]any, error) {
 	values := map[string]any{}
 	open := slices.DeleteFunc(slices.Clone(r.row.Fields), func(a commandArgument) bool {
-		if a.flag() {
-			_, values[a.Name] = r.typed[a.Name]
+		if a.flag() && r.typed[a.Name] != nil {
+			values[a.Name] = true
 		}
 		return a.flag() || r.typed[a.Name] == nil
 	})
@@ -271,31 +300,44 @@ func (r *commandReader) values() (map[string]any, error) {
 	return values, nil
 }
 
-// config is every argument by its name: those typed, and the defaults of the others, which may depend on what is typed.
+// config is every argument by its name.
 func (r *commandReader) config() (spec.Opaque, error) {
 	values, err := r.values()
 	if err != nil {
 		return nil, err
 	}
+	return r.row.filled(values)
+}
+
+// filled is the given arguments and the defaults of the others, which may depend on them, when the definition has them.
+func (r commandRow) filled(values map[string]any) (spec.Opaque, error) {
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		if _, ok := r.argument(name); !ok {
+			return nil, fmt.Errorf("it has no argument %s", name)
+		}
+	}
+	arguments, err := r.arguments(values)
+	if err != nil {
+		return nil, err
+	}
 	var missing []string
-	for _, a := range r.row.Fields {
-		if _, ok := values[a.Name]; !ok && a.Required {
-			missing = append(missing, r.row.typedAs(a))
+	for _, a := range r.Fields {
+		if _, ok := values[a.Name]; ok {
+			continue
+		}
+		switch byDefault := writtenDefault(arguments[a.Name]); {
+		case a.flag():
+			values[a.Name] = false
+		case byDefault.Exists():
+			values[a.Name] = byDefault
+		case a.Required:
+			missing = append(missing, r.typedAs(a))
 		}
 	}
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("it needs %s", strings.Join(missing, " and "))
 	}
-	arguments, err := r.row.arguments(values)
-	if err != nil {
-		return nil, err
-	}
-	for name, argument := range arguments {
-		if _, ok := values[name]; !ok && writtenDefault(argument).Exists() {
-			values[name] = writtenDefault(argument)
-		}
-	}
-	filled := r.row.Argument.Unify(asCUE(values))
+	filled := r.Argument.Unify(asCUE(values))
 	if err := filled.Validate(cue.Concrete(true), cue.Final()); err != nil {
 		return nil, err
 	}
@@ -304,9 +346,14 @@ func (r *commandReader) config() (spec.Opaque, error) {
 		return nil, err
 	}
 	var config spec.Opaque
+	return config, decodeExact(data, &config)
+}
+
+// decodeExact reads a JSON value whose numbers keep every digit.
+func decodeExact(data []byte, to any) error {
 	exact := json.NewDecoder(bytes.NewReader(data))
 	exact.UseNumber()
-	return config, exact.Decode(&config)
+	return exact.Decode(to)
 }
 
 // nameOf is what an argument goes by on the command line.

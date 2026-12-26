@@ -270,8 +270,7 @@ func TestACommandLearnsItsDirectoryAndProject(t *testing.T) {
 	}
 	command := commandCall{Config: spec.Opaque{"args": []string{}}, Format: "text"}
 	for dir, root := range map[string]string{"shop": "shop", "shop/candy/web": "shop", "shop/lib": "shop/lib", "outside": ""} {
-		t.Chdir(filepath.Join(top, dir))
-		raw, err := commandRunParams("where", command)
+		raw, err := commandRunParams("where", command, filepath.Join(top, dir))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -283,8 +282,7 @@ func TestACommandLearnsItsDirectoryAndProject(t *testing.T) {
 			t.Errorf("in %s the command gets %s, want %s}", dir, raw, want)
 		}
 	}
-	t.Chdir(filepath.Join(top, "broken"))
-	if _, err := commandRunParams("where", command); err == nil || !strings.Contains(err.Error(), filepath.Join("broken", "charly.yml")) {
+	if _, err := commandRunParams("where", command, filepath.Join(top, "broken")); err == nil || !strings.Contains(err.Error(), filepath.Join("broken", "charly.yml")) {
 		t.Errorf("a document that cannot be read: %v, want an error naming it", err)
 	}
 }

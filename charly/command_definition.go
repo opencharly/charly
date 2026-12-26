@@ -22,7 +22,7 @@ type commandDefinition struct {
 	Word    string // as it is typed
 	Summary string
 	Rows    []commandRow
-	Open    time.Duration // how long a command without rows may take
+	Open    commandRow // the call of one without rows: its words as a list
 }
 
 // commandRow is one command: the word itself, or a subcommand of it.
@@ -34,6 +34,7 @@ type commandRow struct {
 	Fields   []commandArgument // in the order of the definition
 	Place    []string
 	Rest     string
+	Mutates  bool
 }
 
 // commandArgument is an argument of a command.
@@ -126,9 +127,11 @@ func commandDefinitionOf(word string, v, row, table cue.Value) (commandDefinitio
 		return def, err
 	}
 	if args, ok := fields["args"]; ok && args.IncompleteKind() == cue.ListKind {
-		def.Open = openDeadline
+		all := commandArgument{Name: "args", Text: comment(args), Type: args, List: true, Required: true}
+		def.Open = commandRow{Text: def.Summary, Deadline: openDeadline, Fields: []commandArgument{all}, Rest: all.Name,
+			Argument: cuecontext.New().CompileString("close({args!: _})").FillPath(cue.MakePath(cue.Str(all.Name)), args)}
 		if written, ok := fields["deadline"]; ok {
-			def.Open, err = deadlineOf(written)
+			def.Open.Deadline, err = deadlineOf(written)
 		}
 		return def, err
 	}
@@ -182,7 +185,7 @@ func comment(v cue.Value) string {
 
 func commandRowOf(v cue.Value, path []string, text string) (commandRow, error) {
 	row := commandRow{Path: path, Text: text, Argument: v.LookupPath(cue.ParsePath("argument"))}
-	for name, to := range map[string]any{"place": &row.Place, "rest": &row.Rest} {
+	for name, to := range map[string]any{"place": &row.Place, "rest": &row.Rest, "mutates": &row.Mutates} {
 		if field := v.LookupPath(cue.ParsePath(name)); field.Exists() {
 			if err := field.Decode(to); err != nil {
 				return row, err

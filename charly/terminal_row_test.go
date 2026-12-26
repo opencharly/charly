@@ -37,9 +37,6 @@ func runOn(t *testing.T, run func(pb.Charly_RunServer) error, term terminal) err
 	if err != nil {
 		t.Fatal(err)
 	}
-	if term.size == nil {
-		term.size = func() *terminalResize { return nil }
-	}
 	return runTerminalRow(ctx, overSocket(t, streamServer{run: run}), raw, []byte(`{"config":{"args":["you"]},"directory":"/work"}`), term)
 }
 
@@ -52,7 +49,7 @@ func TestACommandOfTheSDKAcceptsTheCall(t *testing.T) {
 			_, _ = fmt.Fprintln(c.Stderr, "a warning")
 			return &sdk.ExitCodeError{Code: 3}
 		})
-	}, terminal{in: strings.NewReader(""), out: &out, err: &errOut})
+	}, terminal{input: typedInput(strings.NewReader(""), noWindow), out: &out, err: &errOut})
 	var exit *exitcode.ExitCodeError
 	if !errors.As(err, &exit) || exit.Code != 3 {
 		t.Errorf("the command ended with 3, the call with %v", err)
@@ -90,7 +87,7 @@ func TestACommandGetsItsInput(t *testing.T) {
 				got = append(got, arm.Chunk.Data...)
 			}
 		}
-	}, terminal{in: strings.NewReader(input), size: func() *terminalResize { return &terminalResize{Height: 40, Width: 120} }})
+	}, terminal{input: typedInput(strings.NewReader(input), func() *terminalResize { return &terminalResize{Height: 40, Width: 120} })})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,13 +99,40 @@ func TestACommandGetsItsInput(t *testing.T) {
 	}
 }
 
+// A window that changes after the end of the input leaves the command alone.
+func TestACommandGoesOnAfterItsInput(t *testing.T) {
+	ended, changed := make(chan struct{}), make(chan struct{})
+	err := runOn(t, func(stream pb.Charly_RunServer) error {
+		for {
+			if _, err := stream.Recv(); errors.Is(err, io.EOF) {
+				close(ended)
+				<-changed
+				return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":0}}`)})
+			} else if err != nil {
+				return err
+			}
+		}
+	}, terminal{input: func(_ context.Context, send func(terminalArm) bool) {
+		go func() {
+			defer close(changed)
+			<-ended
+			if send(terminalArm{Resize: &terminalResize{Height: 40, Width: 120}}) {
+				t.Error("something was sent after the end")
+			}
+		}()
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A command that ends while its input is still open ends the call.
 func TestACommandDoesNotWaitForItsInput(t *testing.T) {
 	in, open := io.Pipe()
 	t.Cleanup(func() { _ = open.Close() })
 	err := runOn(t, func(stream pb.Charly_RunServer) error {
 		return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":0}}`)})
-	}, terminal{in: in})
+	}, terminal{input: typedInput(in, noWindow)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,9 +151,11 @@ func TestACommandWithoutAnExitStatusFails(t *testing.T) {
 				return nil
 			}
 			return stream.Send(&pb.TerminalFrame{StreamJson: []byte(frame)})
-		}, terminal{in: strings.NewReader(""), out: io.Discard, err: io.Discard})
+		}, terminal{input: typedInput(strings.NewReader(""), noWindow), out: io.Discard, err: io.Discard})
 		if err == nil {
 			t.Errorf("%s: the call succeeded", name)
 		}
 	}
 }
+
+func noWindow() *terminalResize { return nil }

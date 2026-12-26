@@ -52,11 +52,12 @@ func (p servingPlugin) stating(repo string, doc pluginRepoDoc) servingPlugin {
 // firstPartyOwner owns charly's own plugins, whose words are written without a namespace.
 const firstPartyOwner = "github.com/opencharly"
 
-// mayList refuses a plugin of another owner, of the repository repo, that lists `secret` or `local_document`: every
-// secret and the whole local document are charly's own commands' to write (D-SEC-4, D-DOC-4).
+// mayList refuses a plugin of another owner, of the repository repo, that lists `secret`, `local_document` or `run`: every
+// secret and the whole local document are charly's own commands' to write (D-SEC-4, D-DOC-4), and a command that is
+// started has the rights of its own plugin (D-PROTO-25).
 func (p servingPlugin) mayList(repo string) error {
 	for _, row := range p.Rows {
-		if path.Dir(repo) != firstPartyOwner && (row == secretStore || row == "local_document") {
+		if path.Dir(repo) != firstPartyOwner && slices.Contains([]spec.Word{secretStore, "local_document", opRun}, row) {
 			return fmt.Errorf("%s lists the row %s under `host`, which only charly's own plugins may", p.Key, row)
 		}
 	}
