@@ -84,7 +84,7 @@ func logProject(t *testing.T, driver *logDriver, methods ...spec.Word) (*loadedP
 	t.Cleanup(func() { outcome.Store(nil) })
 	recordProjectNodes("permit", map[string]bool{"app": true, "web": true})
 	t.Cleanup(func() { recordProjectNodes("permit", nil) })
-	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:log"}}, "subcommand:log", "")
+	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:log"}, APIs: []spec.Word{"log"}}, "subcommand:log", "")
 	return p, ctx, header
 }
 
@@ -133,6 +133,7 @@ func TestTheLogRowRefusesWhatItMayNotCall(t *testing.T) {
 		"a node that is no deployment":      {"kind:candy", `{"identity":"web"}`, codes.PermissionDenied, "no deployment kind"},
 		"a node of no call's project":       {"kind:pod", `{"identity":"absent"}`, codes.PermissionDenied, "absent"},
 		"a driver named by the request":     {"driver:podman", `{"identity":"app"}`, codes.PermissionDenied, "may not call driver:podman"},
+		"an api key, which no node permits": {"api:log", `{"identity":"app"}`, codes.PermissionDenied, "names the kind of the node, never its driver"},
 	} {
 		if _, err := hostLogRow(ctx, c.key, []byte(c.request), header, func([]byte) error { return nil }); status.Code(callerror.Answer(err)) != c.code || err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v; want %s: %s", name, err, c.code, c.want)
