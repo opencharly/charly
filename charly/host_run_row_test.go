@@ -145,6 +145,10 @@ func TestTheCommandsAreThereInAProjectThatCannotBeRead(t *testing.T) {
 	if answer, err := client.Get(t.Context(), &pb.GetInput{Get: []byte(`{"command":{}}`), HeaderJson: header}); err != nil || !strings.Contains(string(answer.GetGet()), `"word":"y"`) {
 		t.Errorf("%s, %v", answer.GetGet(), err)
 	}
+	builtinPlugins[0].Tree = filesOf(withCommands("#YSubcommand: {}\n", "y:\n  module: example.com/y\n  provide: {subcommand: {y: {}}}\n"))
+	if answer, err := client.Get(t.Context(), &pb.GetInput{Get: []byte(`{"command":{}}`), HeaderJson: header}); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), `command "y"`) {
+		t.Errorf("with a command that cannot be read: %s, %v", answer.GetGet(), err)
+	}
 }
 
 // TestACommandThatCannotBeReadIsNamed: a list without it would hide that it is there.
@@ -435,8 +439,14 @@ func TestACommandIsStartedByNameAndPath(t *testing.T) {
 	if _, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`/gone"}`); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "/gone is no directory") {
 		t.Errorf("a directory that is not there: %v", err)
 	}
-	if _, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]}}`); status.Code(err) != codes.InvalidArgument {
-		t.Errorf("a request without a directory: %v", err)
+	for what, request := range map[string]string{
+		"a request without a directory":               `{"config":{"args":[]}}`,
+		"a directory that depends on where core runs": `{"config":{"args":[]},"directory":"."}`,
+		"a form that no command prints":               `{"config":{"args":[]},"directory":"` + dir + `","format":"xml"}`,
+	} {
+		if _, err := started(t, client, made, "subcommand:x.old", request); status.Code(err) != codes.InvalidArgument || strings.Contains(err.Error(), "of plugin") {
+			t.Errorf("%s: %v, want an error of the one who asked", what, err)
+		}
 	}
 }
 
