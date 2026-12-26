@@ -43,19 +43,16 @@ var (
 	hostCallerRepo      = map[string]string{}                      // caller identity -> the repository its words are named after
 	hostCallerTree      = map[string]fs.FS{}                       // caller identity -> the files of its rev
 	hostCallerCaps      = map[string]map[string]bool{}             // caller identity -> provided capabilities
-	hostProjectNodes    = map[string]map[string]bool{}             // project digest -> node identities
-	hostDeploymentOwner = map[string]map[string]string{}           // project digest -> deployment identity -> the plugin that serves its kind
 	hostCoreCalls       = map[string]hostCoreCall{}                // core-issued call id -> call record
 	activeProjectDigest string
 )
 
 // hostCoreCall is the core-derived record of one core-issued call (D-PROTO-12): the capability key
-// it called, its project digest and its node identity. A plugin-originated host request is judged
+// it called and its node identity. A plugin-originated host request is judged
 // against the record for its call_id, never against identity or project fields the plugin asserts.
 type hostCoreCall struct {
 	Key      string
 	Method   string
-	Project  string
 	Identity string
 	// Context is what the call runs in. What its plugin asks of core for it runs there too, and ends with it (D-PROTO-8).
 	Context context.Context
@@ -123,26 +120,6 @@ func hostCallerListsAPI(caller, apiWord string) bool {
 	return hostCallerAPIs[caller][apiWord]
 }
 
-// recordProjectNodes registers the node identities of a loaded project under its digest.
-func recordProjectNodes(project string, nodes map[string]bool) {
-	if project == "" {
-		return
-	}
-	hostAuthMu.Lock()
-	defer hostAuthMu.Unlock()
-	hostProjectNodes[project] = nodes
-}
-
-// recordDeploymentOwners records, for each deployment of a loaded project, the plugin that serves its kind.
-func recordDeploymentOwners(project string, owners map[string]string) {
-	if project == "" {
-		return
-	}
-	hostAuthMu.Lock()
-	defer hostAuthMu.Unlock()
-	hostDeploymentOwner[project] = owners
-}
-
 // hostCallerProvides reports whether caller's plugin candy provides capability.
 func hostCallerProvides(caller, capability string) bool {
 	hostAuthMu.RLock()
@@ -207,14 +184,6 @@ func hostCallScope(ctx context.Context, row string, headerJSON []byte) *statesto
 		},
 		RecordPlugin: call.pluginRepo(),
 	}
-}
-
-// hostNodeInCallProject reports whether node is in the call's project. The lookup is populated by
-// recordProjectNodes when a project is loaded.
-func hostNodeInCallProject(project, node string) bool {
-	hostAuthMu.RLock()
-	defer hostAuthMu.RUnlock()
-	return hostProjectNodes[project][node]
 }
 
 // authorizeHostRow judges a request of the plugin on ctx for a row of key, and gives the call it is made for.
