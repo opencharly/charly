@@ -138,6 +138,29 @@ func TestTheFieldsOfACandyNameNoInnerCandy(t *testing.T) {
 	}
 }
 
+// TestALabelHoldsTheChecksOfItsScope: a step of a label is a check or a harness check, with the verbs of the
+// project's plugins and no other (D-SCH-12).
+func TestALabelHoldsTheChecksOfItsScope(t *testing.T) {
+	schema, err := composeDocumentSchema(schemaScope())
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := schema.Instance.Value.LookupPath(cue.ParsePath("#LabelStep"))
+	for node, ok := range map[string]bool{
+		`{check: "c", kernel_param: name: "x"}`: true,
+		`{check: "c", kernel_param: nam: "x"}`:  false,
+		`{check: "c", file: path: "/x"}`:        false,
+		`{check: "c", glow: lit: true}`:         true,
+		`{harness_check: "h"}`:                  true,
+		`{harness_run: "h"}`:                    false,
+		`{run: "r", command: "true"}`:           false,
+	} {
+		if err := step.Unify(schema.Instance.Ctx.CompileString(node)).Validate(cue.Concrete(true)); (err == nil) != ok {
+			t.Errorf("%s: %v", node, err)
+		}
+	}
+}
+
 // TestAPluginOwesTheDefinitionOfEachWord names the word and the missing definition (D-SCH-10).
 func TestAPluginOwesTheDefinitionOfEachWord(t *testing.T) {
 	for want, plugins := range map[string][]wordPlugin{
