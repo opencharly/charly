@@ -17,7 +17,7 @@ func hostDocumentRow(ctx context.Context, headerJSON []byte) ([]spec.DocumentRep
 	if _, err := permitStore(ctx, "document", headerJSON); err != nil {
 		return nil, err
 	}
-	documents, err := documentsOfThisProject("document")
+	documents, err := documentsOfThisProject(ctx, "document")
 	return documents.Report, err
 }
 
@@ -27,7 +27,7 @@ func hostReleaseRow(ctx context.Context, repo spec.Repo, headerJSON []byte) (spe
 	if _, err := permitStore(ctx, "release", headerJSON); err != nil {
 		return "", err
 	}
-	documents, err := documentsOfThisProject("release")
+	documents, err := documentsOfThisProject(ctx, "release")
 	if err != nil {
 		return "", err
 	}
@@ -50,7 +50,7 @@ var newestRelease = repository.NewestRelease
 
 // documentsOfThisProject reads the documents of the project this process was started in, as they stand: what they write
 // and what core can read of it may change between two requests.
-func documentsOfThisProject(store string) (projectDocuments, error) {
+func documentsOfThisProject(ctx context.Context, store string) (projectDocuments, error) {
 	dir, err := os.Getwd()
 	if err != nil {
 		return projectDocuments{}, err
@@ -62,7 +62,7 @@ func documentsOfThisProject(store string) (projectDocuments, error) {
 	if err != nil {
 		return projectDocuments{}, callerror.Errorf("unmet", "%s: %s", store, err)
 	}
-	documents, err := projectDocumentsIn(root, builtinPlugins, gitRepoSource, fetchProject)
+	documents, err := projectDocumentsIn(ctx, root, builtinPlugins, gitRepoSource, fetchProject)
 	if err != nil {
 		return documents, fmt.Errorf("%s: %w", store, err)
 	}

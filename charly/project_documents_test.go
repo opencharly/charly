@@ -2,12 +2,15 @@ package main
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/spec"
@@ -68,7 +71,7 @@ func documentsOf(t *testing.T, files map[string]string, repos map[string]map[str
 		}
 		return writeTree(t, files), repo + "@" + at, nil
 	}
-	documents, err := projectDocumentsIn(dir, schemaBuiltins(), src, fetch)
+	documents, err := projectDocumentsIn(t.Context(), dir, schemaBuiltins(), src, fetch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,14 +135,16 @@ box/text/charly.yml
 // that reach every one of them, by the `plugin:` that names the tools.
 func twoRevs(word string, revs ...string) (tools string, repos map[string]map[string]string) {
 	repos = map[string]map[string]string{}
+	definition := strings.ToUpper(word[:1]) + word[1:]
 	for i, fields := range revs {
 		at, tool := fmt.Sprintf("v%d", i+1), fmt.Sprintf("%s-%d", word, i+1)
 		repos["github.com/opencharly/plugin-"+word+":"+at] = map[string]string{
 			"charly.yml":         "it: {module: m, provide: {kind: {" + word + ": {}}}}\n",
 			"cue.mod/module.cue": "module: \"example.com/" + word + "@v0\"\nlanguage: version: \"v0.18.0\"\n",
-			"schema/a.cue":       "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#" + strings.ToUpper(word[:1]) + word[1:] + ": {description!: schema.#Text, " + fields + "}\n",
+			"schema/a.cue":       "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#" + definition + ": {description!: schema.#Text, " + fields + "}\n",
 		}
-		repos["github.com/acme/plugin-"+tool+":v1"] = map[string]string{"charly.yml": "plugin: {" + word + ": '@github.com/opencharly/plugin-" + word + ":" + at + "'}\n" + commandDoc(tool)}
+		repos["github.com/acme/plugin-"+tool+":v1"] = map[string]string{"charly.yml": "plugin: {" + word + ": '@github.com/opencharly/plugin-" + word + ":" + at + "'}\n" + commandDoc(tool),
+			"cue.mod/module.cue": "module: \"example.com/" + tool + "@v0\"\nlanguage: version: \"v0.18.0\"\n", "schema/a.cue": fmt.Sprintf("package schema\n\n#%s%dSubcommand: {}\n", definition, i+1)}
 		tools += tool + ": '@github.com/acme/plugin-" + tool + ":v1', "
 	}
 	return tools, repos
@@ -168,6 +173,37 @@ func TestADocumentIsReadWithEveryChoiceOfRevs(t *testing.T) {
 	}
 }
 
+// TestManyPluginsAtTwoRevsAreRead: a document is read with the revs of the plugins it names, or twelve plugins at two revs
+// would need 4096 schemas. A request that has ended is not read on.
+func TestManyPluginsAtTwoRevsAreRead(t *testing.T) {
+	files, repos := map[string]string{}, map[string]map[string]string{}
+	var plugins string
+	for i := range 12 {
+		word := "beam" + string(rune('a'+i))
+		tools, more := twoRevs(word, "old?: schema.#RepositoryRef", "new?: schema.#RepositoryRef")
+		plugins += tools
+		maps.Copy(repos, more)
+		files["box/"+word+"/charly.yml"] = "is-" + word + ": {" + word + ": {description: d, new: '@github.com/acme/" + word + ":v1'}}\n"
+	}
+	files["charly.yml"] = "repo: acme/shop\ndiscover: [box]\nplugin: {" + plugins + "}\n"
+	dir, src := writeTree(t, files), wordSource(t, repos)
+	ctx, end := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer end()
+	documents, err := projectDocumentsIn(ctx, dir, schemaBuiltins(), src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range documents.Report {
+		if d.Error != nil {
+			t.Errorf("%s is refused: %s", d.File, d.Error.Message)
+		}
+	}
+	end()
+	if _, err := projectDocumentsIn(ctx, dir, schemaBuiltins(), src, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("a request that has ended: %v", err)
+	}
+}
+
 // TestADocumentWithAWordOfABrokenRevIsRefused (D-PROTO-17): whether its value is a reference there cannot be told, and an
 // answer would lack it without a word.
 func TestADocumentWithAWordOfABrokenRevIsRefused(t *testing.T) {
@@ -181,6 +217,9 @@ func TestADocumentWithAWordOfABrokenRevIsRefused(t *testing.T) {
 		}, repos)
 		if said := refusalOf(documents.Report, "box/writes/charly.yml"); !strings.Contains(said, "NoSuchThing") {
 			t.Errorf("%v: the refusal is %q", revs, said)
+		}
+		if got := reported(t, documents.Report); !strings.Contains(got, "box/writes/charly.yml refused invalid\n  1:1 a beam\n") {
+			t.Errorf("%v: the documents:\n%s", revs, got)
 		}
 		if said := refusalOf(documents.Report, "box/other/charly.yml"); said != "" {
 			t.Errorf("%v: a document without the word is refused: %s", revs, said)
@@ -237,7 +276,7 @@ func TestAnAnswerLacksNoDocument(t *testing.T) {
 				t.Skip("this user reads everything")
 			}
 		}
-		return projectDocumentsIn(dir, schemaBuiltins(), wordSource(t, nil), nil)
+		return projectDocumentsIn(t.Context(), dir, schemaBuiltins(), wordSource(t, nil), nil)
 	}
 	files := map[string]string{"charly.yml": "repo: acme/shop\ndiscover: [box]\n", "box/a/charly.yml": pod, "box/b/charly.yml": "web: {description: d}\n"}
 	documents, err := read(files, "box/b/charly.yml")
@@ -544,7 +583,7 @@ func TestAnOverrideThatIsWrongIsSaidOnce(t *testing.T) {
 			t.Errorf("%s: %v", value, err)
 		}
 		// No document is wrong, and where the reference leads cannot be told.
-		documents, err := projectDocumentsIn(dir, schemaBuiltins(), gitRepoSource, fetchProject)
+		documents, err := projectDocumentsIn(t.Context(), dir, schemaBuiltins(), gitRepoSource, fetchProject)
 		if err == nil || strings.Count(err.Error(), "CHARLY_REPO_OVERRIDE") != 1 || documents.Report != nil {
 			t.Errorf("%s: the documents are %v, %v", value, documents.Report, err)
 		}

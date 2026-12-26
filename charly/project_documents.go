@@ -2,8 +2,10 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -21,8 +23,9 @@ type projectDocuments struct {
 }
 
 // projectDocumentsIn reads the project in dir as it stands, whether or not it loads. An error says that core cannot tell
-// which documents the project has, or that an override is wrong: that is a fault of the invocation, and of no document.
-func projectDocumentsIn(dir string, builtin []builtinPlugin, src repoSource, fetch projectFetch) (projectDocuments, error) {
+// which documents the project has, or that an override is wrong: that is a fault of the invocation, and of no document. So
+// does one when ctx ends, since the choices of revs can be many.
+func projectDocumentsIn(ctx context.Context, dir string, builtin []builtinPlugin, src repoSource, fetch projectFetch) (projectDocuments, error) {
 	var wrong []error
 	if override := src.Override; override != nil {
 		src.Override = func(repo string) (string, bool, error) {
@@ -41,18 +44,23 @@ func projectDocumentsIn(dir string, builtin []builtinPlugin, src repoSource, fet
 	if err := errors.Join(scope.Project.Hidden...); err != nil {
 		return projectDocuments{}, err
 	}
-	var answers []documentAnswer
-	for _, words := range scope.Words.choices(scope.Project.Files) {
-		with, err := r.answersWith(scope, words, src)
-		if err != nil {
-			return projectDocuments{}, err
-		}
-		if answers == nil {
-			answers = with
-			continue
-		}
-		for i := range answers {
-			answers[i] = answers[i].or(with[i])
+	answers := make([]*documentAnswer, len(scope.Project.Files))
+	read := map[string][]documentAnswer{} // documents share the choices that they cannot tell apart
+	for i, f := range scope.Project.Files {
+		for choice, words := range scope.Words.choices(f) {
+			if err := ctx.Err(); err != nil {
+				return projectDocuments{}, err
+			}
+			if read[choice] == nil {
+				if read[choice], err = r.answersWith(scope, words, src); err != nil {
+					return projectDocuments{}, err
+				}
+			}
+			with := read[choice][i]
+			if answers[i] != nil {
+				with = answers[i].or(with)
+			}
+			answers[i] = &with
 		}
 	}
 	if err := errors.Join(wrong...); err != nil {
@@ -80,9 +88,16 @@ type documentAnswer struct {
 // references than the other shows.
 func (a documentAnswer) or(b documentAnswer) documentAnswer {
 	switch {
-	case a.Open || b.Report.Error != nil && !b.Open:
+	case a.Open:
+		if !b.Open { // the nodes are those of the schema that has every word
+			a.Report.Node = b.Report.Node
+		}
 		return a
-	case b.Open || a.Report.Error != nil:
+	case b.Open:
+		return b.or(a)
+	case b.Report.Error != nil:
+		return a
+	case a.Report.Error != nil:
 		return b
 	}
 	places := slices.Concat(*a.Report.Reference, *b.Report.Reference)
@@ -91,17 +106,15 @@ func (a documentAnswer) or(b documentAnswer) documentAnswer {
 	return a
 }
 
-// choices is the scope once for each choice of revs that the project could make: its plugin closure can reach a plugin at
-// several revs of which it chooses none (D-PLUG-8). Where there is no such plugin, that is the scope itself. What a
-// document writes under a word is a reference when it is one at any of the revs. A plugin that no document names a word
-// of has one rev here, because its schema judges nothing they write.
-func (s wordScope) choices(documents []projectFile) []wordScope {
+// choices is the scope once for each choice of revs that the project could make for a document, by a name of the choice:
+// its plugin closure can reach a plugin at several revs of which it chooses none (D-PLUG-8). Where there is no such
+// plugin, that is the scope itself. A plugin that the document names no word of has one rev here, because its schema
+// judges nothing the document writes.
+func (s wordScope) choices(document projectFile) iter.Seq2[string, wordScope] {
 	written := map[string]bool{}
-	for _, f := range documents {
-		var root yaml.Node
-		if yaml.Unmarshal(f.Data, &root) == nil { // one that is no YAML is refused at any rev
-			writtenIn(&root, written)
-		}
+	var root yaml.Node
+	if yaml.Unmarshal(document.Data, &root) == nil { // one that is no YAML is refused at any rev
+		writtenIn(&root, written)
 	}
 	named := func(key spec.Key) bool {
 		_, word, _ := strings.Cut(string(key), ":")
@@ -113,26 +126,41 @@ func (s wordScope) choices(documents []projectFile) []wordScope {
 			revs[p.Repo] = append(revs[p.Repo], p)
 		}
 	}
-	out := []wordScope{s}
+	var open [][]servingPlugin // the revs of each plugin that has several
+	var count []int            // how many of them the document can tell apart
 	for _, repo := range slices.Sorted(maps.Keys(revs)) {
-		of := revs[repo]
-		if len(of) == 1 {
-			continue
-		}
-		if !slices.ContainsFunc(of, func(p servingPlugin) bool { return slices.ContainsFunc(p.Words, named) }) {
-			of = of[:1]
-		}
-		var with []wordScope
-		for _, chosen := range out {
-			for _, p := range of {
-				next := chosen
-				next.Declared = append(slices.Clone(chosen.Declared), p)
-				with = append(with, next)
+		if of := revs[repo]; len(of) > 1 {
+			open = append(open, of)
+			if slices.ContainsFunc(of, func(p servingPlugin) bool { return slices.ContainsFunc(p.Words, named) }) {
+				count = append(count, len(of))
+			} else {
+				count = append(count, 1)
 			}
 		}
-		out = with
 	}
-	return out
+	return func(yield func(string, wordScope) bool) {
+		at := make([]int, len(open))
+		for {
+			chosen := s
+			chosen.Declared = slices.Clone(s.Declared)
+			for i, of := range open {
+				chosen.Declared = append(chosen.Declared, of[at[i]])
+			}
+			if !yield(fmt.Sprint(at), chosen) {
+				return
+			}
+			next := 0
+			for ; next < len(at); next++ {
+				if at[next]++; at[next] < count[next] {
+					break
+				}
+				at[next] = 0
+			}
+			if next == len(at) {
+				return
+			}
+		}
+	}
 }
 
 // writtenIn puts every key and every plain value of a document in written: a word of a plugin is one of them.
