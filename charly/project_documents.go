@@ -243,6 +243,9 @@ func (r *projectRegistry) schemaOfWhatComposes(plugins []wordPlugin) (schema *do
 	candy := func(p wordPlugin) bool { return slices.Contains(p.Keys, "kind:"+defaultKind) }
 	whole := slices.DeleteFunc(slices.Clone(plugins), func(p wordPlugin) bool { return !candy(p) })
 	others := slices.DeleteFunc(slices.Clone(plugins), candy)
+	if schema, err = r.composedSchema(whole); err != nil {
+		return schema, nil, err
+	}
 	broken = map[string]error{}
 	// To compose a schema takes a while, and few plugins are broken: a group that composes is taken as one.
 	var add func(group []wordPlugin)
@@ -251,20 +254,14 @@ func (r *projectRegistry) schemaOfWhatComposes(plugins []wordPlugin) (schema *do
 		switch {
 		case err == nil:
 			schema, whole = with, append(whole, group...)
-		case len(group) < 2:
-			for _, p := range group {
-				broken[p.Label] = err
-			}
+		case len(group) == 1:
+			broken[group[0].Label] = err
 		default:
 			add(group[:len(group)/2])
 			add(group[len(group)/2:])
 		}
 	}
 	add(others)
-	if schema == nil { // the candy is broken, or everything else is
-		schema, err = r.composedSchema(whole)
-		return schema, broken, err
-	}
 	return schema, broken, nil
 }
 

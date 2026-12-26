@@ -725,7 +725,7 @@ func TestAPlaceIsTheSameWhateverEndsALine(t *testing.T) {
 	}
 	// The tag `!` is no part of what it stands before, and a byte order mark is no column.
 	documents := documentsOf(t, map[string]string{"charly.yml": "\uFEFFplugin: {none: &a '@github.com/acme/none:v1', more: ! '@github.com/acme/more:v1'}\nrepo: acme/shop\n! web: {description: d}\n"}, nil)
-	if got := reported(t, documents.Report); got != "charly.yml\n  1:19 @acme/none v1\n  1:55 @acme/more v1\n  3:3 web \n" {
+	if got := reported(t, documents.Report); got != "charly.yml\n  3:3 web \n  1:19 @acme/none v1\n  1:55 @acme/more v1\n" {
 		t.Error(got)
 	}
 }
