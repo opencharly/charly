@@ -128,6 +128,76 @@ box/text/charly.yml
 	}
 }
 
+// twoRevs is a plugin of the kind word at each of its revs, by its reference, with what each says of the kind; and tools
+// that reach every one of them, by the `plugin:` that names the tools.
+func twoRevs(word string, revs ...string) (tools string, repos map[string]map[string]string) {
+	repos = map[string]map[string]string{}
+	for i, fields := range revs {
+		at, tool := fmt.Sprintf("v%d", i+1), fmt.Sprintf("%s-%d", word, i+1)
+		repos["github.com/opencharly/plugin-"+word+":"+at] = map[string]string{
+			"charly.yml":         "it: {module: m, provide: {kind: {" + word + ": {}}}}\n",
+			"cue.mod/module.cue": "module: \"example.com/" + word + "@v0\"\nlanguage: version: \"v0.18.0\"\n",
+			"schema/a.cue":       "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#" + strings.ToUpper(word[:1]) + word[1:] + ": {description!: schema.#Text, " + fields + "}\n",
+		}
+		repos["github.com/acme/plugin-"+tool+":v1"] = map[string]string{"charly.yml": "plugin: {" + word + ": '@github.com/opencharly/plugin-" + word + ":" + at + "'}\n" + commandDoc(tool)}
+		tools += tool + ": '@github.com/acme/plugin-" + tool + ":v1', "
+	}
+	return tools, repos
+}
+
+// TestADocumentIsReadWithEveryChoiceOfRevs (D-PROTO-17, D-PLUG-8): the project can choose the rev of one plugin apart
+// from that of another, and what a document writes can be right at one of these choices only.
+func TestADocumentIsReadWithEveryChoiceOfRevs(t *testing.T) {
+	beams, repos := twoRevs("beam", "old?: schema.#RepositoryRef", "new?: schema.#RepositoryRef")
+	rays, more := twoRevs("ray", "old?: schema.#RepositoryRef", "new?: schema.#RepositoryRef")
+	maps.Copy(repos, more)
+	documents, _ := documentsOf(t, map[string]string{
+		"charly.yml":         "repo: acme/shop\ndiscover: [box]\nplugin: {" + beams + rays + "}\n",
+		"box/one/charly.yml": "a: {beam: {description: d, old: '@github.com/acme/a:v1'}}\nb: {ray: {description: d, new: '@github.com/acme/b:v1'}}\n",
+		"box/two/charly.yml": "c: {beam: {description: d, new: '@github.com/acme/c:v1'}}\nd: {\"r\\x61y\": {description: d, old: '@github.com/acme/d:v1'}}\n",
+	}, repos)
+	for _, file := range []string{"box/one/charly.yml", "box/two/charly.yml"} {
+		if said := refusalOf(documents.Report, file); said != "" {
+			t.Errorf("%s is refused: %s", file, said)
+		}
+	}
+	for _, repo := range []spec.Repo{"acme/a", "acme/b", "acme/c", "acme/d"} {
+		if !documents.Repos[repo] {
+			t.Errorf("%s is named by no document", repo)
+		}
+	}
+}
+
+// TestADocumentWithAWordOfABrokenRevIsRefused (D-PROTO-17): whether its value is a reference there cannot be told, and an
+// answer would lack it without a word.
+func TestADocumentWithAWordOfABrokenRevIsRefused(t *testing.T) {
+	const whole, broken = "old?: schema.#Text", "old?: schema.#NoSuchThing"
+	for _, revs := range [][]string{{broken, whole}, {whole, broken}} {
+		tools, repos := twoRevs("beam", revs...)
+		documents, _ := documentsOf(t, map[string]string{
+			"charly.yml":            "repo: acme/shop\ndiscover: [box]\nplugin: {" + tools + "}\n",
+			"box/writes/charly.yml": "a: {beam: {description: d, old: '@github.com/acme/a:v1'}}\n",
+			"box/other/charly.yml":  "b: {description: d}\n",
+		}, repos)
+		if said := refusalOf(documents.Report, "box/writes/charly.yml"); !strings.Contains(said, "NoSuchThing") {
+			t.Errorf("%v: the refusal is %q", revs, said)
+		}
+		if said := refusalOf(documents.Report, "box/other/charly.yml"); said != "" {
+			t.Errorf("%v: a document without the word is refused: %s", revs, said)
+		}
+	}
+}
+
+// TestWithoutTheKindCandyEveryDocumentSaysWhy (D-PROTO-17): the reason is that of the plugin which cannot be read.
+func TestWithoutTheKindCandyEveryDocumentSaysWhy(t *testing.T) {
+	documents, _ := documentsOf(t, map[string]string{
+		"charly.yml": "repo: acme/shop\nplugin: {candy: '@github.com/opencharly/plugin-candy:v9'}\nweb: {description: d}\n",
+	}, nil)
+	if said := refusalOf(documents.Report, "charly.yml"); !strings.Contains(said, "plugin candy: file does not exist") {
+		t.Errorf("the refusal is %q", said)
+	}
+}
+
 // TestAReferenceAMergeKeyBringsInIsOne: the load decodes it as if it stood there, and fetches it.
 func TestAReferenceAMergeKeyBringsInIsOne(t *testing.T) {
 	documents, _ := documentsOf(t, map[string]string{
@@ -136,6 +206,18 @@ func TestAReferenceAMergeKeyBringsInIsOne(t *testing.T) {
 	const want = "charly.yml\n  3:13 @acme/lib v1\n  5:14 @acme/plugin-one v1\n  5:55 @acme/plugin-two v1\n"
 	if got := reported(t, documents.Report); got != want {
 		t.Errorf("the document:\n%s\nwant:\n%s%s", got, want, refusalOf(documents.Report, "charly.yml"))
+	}
+	// What a step is can come by a merge key too.
+	documents, _ = documentsOf(t, map[string]string{
+		"charly.yml": "repo: acme/shop\nwork: {description: d, step: [&s {harness_run: r, harness: a}, {<<: *s, checkout: [acme/outer]}, {<<: [*s], checkout: [acme/listed]}]}\n",
+	}, nil)
+	if !documents.Repos["acme/outer"] || !documents.Repos["acme/listed"] {
+		t.Errorf("the repositories are %v\n%s", documents.Repos, refusalOf(documents.Report, "charly.yml"))
+	}
+	// One that brings in itself is no YAML a load accepts, and is refused in place of being followed for ever.
+	documents, _ = documentsOf(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: &a\n  <<: *a\n"}, nil)
+	if said := refusalOf(documents.Report, "charly.yml"); !strings.Contains(said, "cyclic merge") {
+		t.Errorf("a merge key that brings in itself: the refusal is %q", said)
 	}
 }
 

@@ -209,6 +209,19 @@ func TestAQuestionEndsWithItsRequest(t *testing.T) {
 	}
 }
 
+// TestAGitThatEndedWellIsBelieved: a program it started may go on and hold its output open, as a shared ssh connection does.
+func TestAGitThatEndedWellIsBelieved(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\nsleep 5 &\necho done\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil { //nolint:gosec // it has to run
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if out, err := git(t.Context(), "", "ls-remote"); out != "done\n" || err != nil {
+		t.Errorf("git said %q, %v", out, err)
+	}
+}
+
 // TestOnlyTheExactFormIsCalVer: a name that only resembles a CalVer tag is a tag or a branch like any other.
 func TestOnlyTheExactFormIsCalVer(t *testing.T) {
 	h := newHost(t)

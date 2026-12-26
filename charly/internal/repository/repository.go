@@ -316,9 +316,9 @@ func (r *Repositories) view(repo, tree string) (string, error) {
 	return view, nil
 }
 
-// afterCancel is how long the output of a git that was cancelled is waited for. The program git talks to a host with
-// goes on without it, and holds the output open until the host answers.
-const afterCancel = time.Second
+// afterGit is how long the output of a git that has ended is waited for. A program it started can go on without it and
+// hold the output open: the one that talks to a host does when git is cancelled, until the host answers.
+const afterGit = time.Second
 
 // git runs git with the access the user's own configuration gives, and returns what it prints. It never asks
 // for a password, because nobody would see the question. A host that stops sending ends it, a slow one does
@@ -327,12 +327,15 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{
 		"-c", "core.autocrlf=false", "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=30",
 	}, args...)...)
-	cmd.WaitDelay = afterCancel
+	cmd.WaitDelay = afterGit
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	var said bytes.Buffer
 	cmd.Stderr = &said
 	out, err := cmd.Output()
+	if errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
+		err = nil // git itself ended well, and has written all it had to say
+	}
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(said.String()))
 	}

@@ -131,7 +131,7 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 			w.step(n)
 		}
 		// A step is the alternative of its intent (D-LOAD-5).
-		for key := range entries(n) {
+		for key := range w.keys(n) {
 			verbs = verbs || key.Value == checkIntent
 			if step, ok := w.table.steps[key.Value]; ok {
 				forms = shapesOf([]cue.Value{step})
@@ -140,7 +140,9 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 	}
 	for key, value := range entries(n) {
 		if w.scalar != nil && key.Tag == mergeTag {
-			w.merged(value, forms)
+			for _, from := range merged(value) {
+				w.mapping(from, forms)
+			}
 			continue
 		}
 		common, ok := w.table.checkField[key.Value]
@@ -194,16 +196,39 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 // mergeTag is what the parser says of the key `<<`, which takes the entries of another mapping in.
 const mergeTag = "!!merge"
 
-// merged goes through what a merge key brings in, one mapping or a list of them, as if it stood where the key does: so
-// the load decodes it.
-func (w schemaWalk) merged(value *yaml.Node, forms []cue.Value) {
+// merged are the mappings a merge key brings in, one or a list of them. The load decodes each as if it stood where the
+// key does.
+func merged(value *yaml.Node) []*yaml.Node {
 	if value.Kind == yaml.MappingNode {
-		w.mapping(value, forms)
-		return
+		return []*yaml.Node{value}
 	}
-	for _, from := range value.Content {
-		w.mapping(resolved(from), forms)
+	var from []*yaml.Node
+	for _, each := range value.Content {
+		from = append(from, resolved(each))
 	}
+	return from
+}
+
+// keys are the keys of a mapping, and for a walk that follows merge keys those which they bring in too.
+func (w schemaWalk) keys(n *yaml.Node) iter.Seq[*yaml.Node] {
+	return func(yield func(*yaml.Node) bool) { w.eachKey(n, yield) }
+}
+
+func (w schemaWalk) eachKey(n *yaml.Node, yield func(*yaml.Node) bool) bool {
+	for key, value := range entries(n) {
+		if w.scalar == nil || key.Tag != mergeTag {
+			if !yield(key) {
+				return false
+			}
+			continue
+		}
+		for _, from := range merged(value) {
+			if !w.eachKey(from, yield) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // roleWords reports the words under a role word, which is core's own (D-CAP-2). What a node needs there are words of

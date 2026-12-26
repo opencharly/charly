@@ -72,8 +72,8 @@ github.com/opencharly/plugin-volume v0.2026359.921 h1:6NmtNaMO26OnT5S3DDdIzvnyFp
 github.com/opencharly/plugin-volume v0.2026359.921/go.mod h1:fQRqwuv6buXxnENU3Ry52wfM/Ua3xztRGDFZhau0fPo=
 github.com/opencharly/sdk v0.2026360.249 h1:+BkwLdGXiROlu/duybtGMpGCKWZxvqYI/j67oxlvgXM=
 github.com/opencharly/sdk v0.2026360.249/go.mod h1:NCvOG6C8iBVLlDQZQy4qSBjO/Rg5vfatTudrEYdLU0M=
-github.com/opencharly/spec v0.2026360.201 h1:C0NamIT6FqojtAqragKTrbKvmunvWS1wdLHDeY0Tdfc=
-github.com/opencharly/spec v0.2026360.201/go.mod h1:ylg/mla9EKTJ9yCD+Acgoab7o84o7f8XJiQQFwOG0e0=
+github.com/opencharly/spec v0.2026360.332 h1:Q4loJZNJNWr909qZ9RZ9HBMWC8Y8h/wjVnCkPyBJBOg=
+github.com/opencharly/spec v0.2026360.332/go.mod h1:ylg/mla9EKTJ9yCD+Acgoab7o84o7f8XJiQQFwOG0e0=
 github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 h1:c50vdnxjrjIROnn9BNSSyW0Ip/yb7QTOSB9DCCtfP4s=
 github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247/go.mod h1:RqnyioA3pIEZMkSbOIcrw32YSgETfn/VrLuEikEdPNU=
 github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJwooC2xJA040=

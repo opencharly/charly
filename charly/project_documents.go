@@ -41,80 +41,141 @@ func projectDocumentsIn(dir string, builtin []builtinPlugin, src repoSource, fet
 	if err := errors.Join(scope.Project.Hidden...); err != nil {
 		return projectDocuments{}, err
 	}
-	out := projectDocuments{Report: make([]spec.DocumentReport, len(scope.Project.Files)), Repos: map[spec.Repo]bool{}}
-	for at, words := range scope.Words.choices() {
-		if err := r.reportWith(scope, words, src, at == 0, &out); err != nil {
+	var answers []documentAnswer
+	for _, words := range scope.Words.choices(scope.Project.Files) {
+		with, err := r.answersWith(scope, words, src)
+		if err != nil {
 			return projectDocuments{}, err
+		}
+		if answers == nil {
+			answers = with
+			continue
+		}
+		for i := range answers {
+			answers[i] = answers[i].or(with[i])
 		}
 	}
 	if err := errors.Join(wrong...); err != nil {
 		return projectDocuments{}, err
 	}
+	out := projectDocuments{Repos: map[spec.Repo]bool{}}
+	for _, a := range answers {
+		out.Report = append(out.Report, a.Report)
+		for _, repo := range a.Repos {
+			out.Repos[repo] = true
+		}
+	}
 	return out, nil
 }
 
-// choices is the scope once for each rev that a word of it could resolve to where its plugin closure reaches a plugin
-// at several and the project chooses none (D-PLUG-8), and the scope itself where there is no such plugin. What a
-// document writes under such a word is a reference when it is one at any of the revs.
-func (s wordScope) choices() []wordScope {
+// documentAnswer is what one document writes, as the schema of one choice of revs has it.
+type documentAnswer struct {
+	Report spec.DocumentReport
+	Repos  []spec.Repo // the ones it names, when it is not refused
+	Open   bool        // it writes a word whose schema core cannot have
+}
+
+// or is the answer of two choices of revs. A document that is right at one of them is answered, with the references of
+// both. One with a word whose schema core cannot have at either of them is refused, because it may write more
+// references than the other shows.
+func (a documentAnswer) or(b documentAnswer) documentAnswer {
+	switch {
+	case a.Open || b.Report.Error != nil && !b.Open:
+		return a
+	case b.Open || a.Report.Error != nil:
+		return b
+	}
+	places := slices.Concat(*a.Report.Reference, *b.Report.Reference)
+	a.Report.Reference = new(inOrder(places))
+	a.Repos = slices.Concat(a.Repos, b.Repos)
+	return a
+}
+
+// choices is the scope once for each choice of revs that the project could make: its plugin closure can reach a plugin at
+// several revs of which it chooses none (D-PLUG-8). Where there is no such plugin, that is the scope itself. What a
+// document writes under a word is a reference when it is one at any of the revs. A plugin that no document names a word
+// of has one rev here, because its schema judges nothing they write.
+func (s wordScope) choices(documents []projectFile) []wordScope {
+	written := map[string]bool{}
+	for _, f := range documents {
+		var root yaml.Node
+		if yaml.Unmarshal(f.Data, &root) == nil { // one that is no YAML is refused at any rev
+			writtenIn(&root, written)
+		}
+	}
+	named := func(key spec.Key) bool {
+		_, word, _ := strings.Cut(string(key), ":")
+		return key == defaultKey || written[word]
+	}
 	revs := map[string][]servingPlugin{}
 	for _, p := range s.Reached {
 		if !slices.ContainsFunc(s.Declared, func(d servingPlugin) bool { return d.Repo == p.Repo }) {
 			revs[p.Repo] = append(revs[p.Repo], p)
 		}
 	}
-	most := 1
-	for _, of := range revs {
-		most = max(most, len(of))
-	}
-	out := make([]wordScope, most)
-	for i := range out {
-		out[i] = s
-		out[i].Declared = slices.Clone(s.Declared)
-		for _, repo := range slices.Sorted(maps.Keys(revs)) {
-			if of := revs[repo]; len(of) > 1 {
-				out[i].Declared = append(out[i].Declared, of[min(i, len(of)-1)])
+	out := []wordScope{s}
+	for _, repo := range slices.Sorted(maps.Keys(revs)) {
+		of := revs[repo]
+		if len(of) == 1 {
+			continue
+		}
+		if !slices.ContainsFunc(of, func(p servingPlugin) bool { return slices.ContainsFunc(p.Words, named) }) {
+			of = of[:1]
+		}
+		var with []wordScope
+		for _, chosen := range out {
+			for _, p := range of {
+				next := chosen
+				next.Declared = append(slices.Clone(chosen.Declared), p)
+				with = append(with, next)
 			}
 		}
+		out = with
 	}
 	return out
 }
 
-// reportWith puts what the documents write in out, as the schema of one choice of revs has it. A document is refused
-// when every choice refuses it.
-func (r *projectRegistry) reportWith(scope *projectScope, words wordScope, src repoSource, first bool, out *projectDocuments) error {
+// writtenIn puts every key and every plain value of a document in written: a word of a plugin is one of them.
+func writtenIn(n *yaml.Node, written map[string]bool) {
+	if n.Kind == yaml.ScalarNode {
+		written[n.Value] = true
+	}
+	for _, within := range n.Content { // an alias has none: what it stands for is written where its anchor is
+		writtenIn(within, written)
+	}
+}
+
+// defaultKey is the kind of a node that writes no kind word.
+var defaultKey = wordKey(spec.WordUse{Class: "kind", Word: defaultKind})
+
+// answersWith is what each document writes, as the schema of one choice of revs has it.
+func (r *projectRegistry) answersWith(scope *projectScope, words wordScope, src repoSource) ([]documentAnswer, error) {
 	schema, broken, err := r.schemaOfWhatComposes(words.schemaPlugins(r.builtins()))
-	if err == nil {
+	if err != nil {
+		err = errors.Join(append([]error{err}, r.leavesOpen(scope, words, defaultKey, nil, nil)...)...)
+	} else {
 		_ = scope.Project.parse(schema) // each document has its own part of the error
 	}
+	out := make([]documentAnswer, len(scope.Project.Files))
 	for i, f := range scope.Project.Files {
-		report := spec.DocumentReport{File: spec.RelPath(f.Name), Node: []spec.NodePlace{}}
+		a := documentAnswer{Report: spec.DocumentReport{File: spec.RelPath(f.Name), Node: []spec.NodePlace{}}}
 		if err != nil {
-			report.Error = &spec.Error{Code: "unmet", Message: spec.Text(err.Error())}
-		} else {
-			doc := scope.Project.Docs[i]
-			report.Node = schema.Kinds.nodePlaces(doc)
-			if report.Error = r.refusal(scope, words, doc, scope.Project.Words[i], broken); report.Error == nil {
-				places, repos, err := schema.Kinds.repositories(doc, src)
-				if err != nil {
-					return err
-				}
-				for _, repo := range repos {
-					out.Repos[repo] = true
-				}
-				report.Reference = &places
+			a.Report.Error, a.Open = &spec.Error{Code: "unmet", Message: spec.Text(err.Error())}, true
+			out[i] = a
+			continue
+		}
+		doc := scope.Project.Docs[i]
+		a.Report.Node = schema.Kinds.nodePlaces(doc)
+		if a.Report.Error, a.Open = r.refusal(scope, words, doc, scope.Project.Words[i], broken); a.Report.Error == nil {
+			places, repos, err := schema.Kinds.repositories(doc, src)
+			if err != nil {
+				return nil, err
 			}
+			a.Report.Reference, a.Repos = &places, repos
 		}
-		before := &out.Report[i]
-		switch {
-		case first || before.Error != nil && report.Error == nil:
-			*before = report
-		case report.Error == nil:
-			places := slices.Concat(*before.Reference, *report.Reference)
-			before.Reference = new(inOrder(places))
-		}
+		out[i] = a
 	}
-	return nil
+	return out, nil
 }
 
 // inOrder sorts the places of references, each one once: an alias stands for a value that is written once.
@@ -152,9 +213,9 @@ func (r *projectRegistry) schemaOfWhatComposes(plugins []wordPlugin) (schema *do
 	return schema, broken, nil
 }
 
-// refusal is why a document is refused: it cannot be parsed, or it writes a word whose schema core cannot have. Parse
+// refusal is why a document is refused: it cannot be parsed, or it writes a word whose schema core cannot have (open). Parse
 // takes a kind word it does not know for the name of a node, so the names that stand where one would are looked at too.
-func (r *projectRegistry) refusal(s *projectScope, chosen wordScope, doc *parsedDocument, words documentWords, broken map[string]error) *spec.Error {
+func (r *projectRegistry) refusal(s *projectScope, chosen wordScope, doc *parsedDocument, words documentWords, broken map[string]error) (refused *spec.Error, open bool) {
 	var missing []error
 	add := func(err error) { missing = appendNew(missing, err) }
 	for _, w := range words.Words {
@@ -173,8 +234,9 @@ func (r *projectRegistry) refusal(s *projectScope, chosen wordScope, doc *parsed
 			add(err)
 		}
 	}
-	if doc.Err == nil && missing == nil {
-		return nil
+	open = missing != nil
+	if doc.Err == nil && !open {
+		return nil, false
 	}
 	code := "unmet"
 	if doc.Err != nil {
@@ -196,7 +258,7 @@ func (r *projectRegistry) refusal(s *projectScope, chosen wordScope, doc *parsed
 			said = fmt.Errorf("%w\nA word it writes may be one of these, which cannot be read:\n%w", doc.Err, errors.Join(missing...))
 		}
 	}
-	return &spec.Error{Code: code, Message: spec.Text(said.Error())}
+	return &spec.Error{Code: code, Message: spec.Text(said.Error())}, open
 }
 
 // namesInPlaceOfKinds are the names of the nodes that stand where a kind word would: in a node that writes none. No kind
@@ -250,7 +312,7 @@ func (r *projectRegistry) leavesOpen(s *projectScope, chosen wordScope, word spe
 	if declared != nil || err == nil && slices.ContainsFunc(s.Words.Declared, func(p servingPlugin) bool { return p.Repo == serving.Repo }) {
 		return declared
 	}
-	if word == wordKey(spec.WordUse{Class: "kind", Word: defaultKind}) {
+	if word == defaultKey {
 		return reached // no document writes it
 	}
 	return append(reached, unread...)
