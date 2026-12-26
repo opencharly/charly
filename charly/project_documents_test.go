@@ -340,6 +340,10 @@ func TestAnAnswerLacksNoDocument(t *testing.T) {
 			t.Errorf("beside %s, which cannot be read: %v\n%s", hidden, err, reported(t, documents.Report))
 		}
 	}
+	files["charly.yml"] = "repo: acme/shop\ndiscover: [box/b/c]\n"
+	if documents, err := read(files, "box/b/charly.yml"); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("below a file that cannot be read: %v\n%s", err, reported(t, documents.Report))
+	}
 	files["charly.yml"] = "repo: acme/shop\ndiscover: {box: 1}\n"
 	if documents, err := read(files, ""); err == nil || !strings.Contains(err.Error(), "discover") {
 		t.Errorf("with a `discover:` that is no list: %v\n%s", err, reported(t, documents.Report))
