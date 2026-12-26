@@ -1,0 +1,8 @@
+repo: opencharly/plugin-parameter
+
+plugin-parameter:
+    description: |-
+        The capability type `parameter`: a value that a node takes from whoever uses it.
+    module: github.com/opencharly/plugin-parameter
+    provide:
+        type: {parameter: {}}

@@ -1,0 +1,8 @@
+repo: opencharly/plugin-device
+
+plugin-device:
+    description: |-
+        The capability type `device`: a hardware interface of the host, such as `kvm`, that a node is given.
+    module: github.com/opencharly/plugin-device
+    provide:
+        type: {device: {}}
