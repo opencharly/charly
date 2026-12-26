@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -126,6 +129,78 @@ web:
 	}
 }
 
+// TestABodyHasTheSchemasOwnDefaults: a plugin receives each field no step of the chain gives with the default of
+// its definition, in a map entry too, and never one that was written or that has no default (D-DEF-3).
+func TestABodyHasTheSchemasOwnDefaults(t *testing.T) {
+	l, _, err := linkedWith(t, `
+app: {pod: {description: d, from: web, publish: {page: {port: 8080}, api: {address: 0.0.0.0}}}}
+web:
+  description: d
+  from: lib.base
+  provide: {endpoint: {page: {port: 80, protocol: http}, api: {port: 81, protocol: http}}}
+`, defaultsLib, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range l.Order {
+		if n.Identity != "app" {
+			continue
+		}
+		body, err := n.body()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := json.Marshal(body.Value["publish"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `{"api":{"address":"0.0.0.0"},"page":{"address":"127.0.0.1","port":8080}}`; string(got) != want {
+			t.Errorf("publish is %s, want %s", got, want)
+		}
+		if mount, _ := json.Marshal(body.Value["mount"]); string(mount) != `{}` {
+			t.Errorf("the box declares no mount point, and mount is %s", mount)
+		}
+		if _, given := body.Value["placement"]; given {
+			t.Errorf("the body has a placement nobody wrote: %v", body.Value)
+		}
+		return
+	}
+	t.Fatal("no node app")
+}
+
+// TestANullClearsTheSchemasDefault (D-DEF-5, D-DEF-3): a null the node writes takes away the value a less specific
+// step supplied, the schema's own default included, and a field nobody writes keeps it.
+func TestANullClearsTheSchemasDefault(t *testing.T) {
+	l, _, err := linkedWith(t, `
+app: {pod: {description: d, from: web, publish: {page: {port: 8080, address: null}, api: {address: 0.0.0.0}}}}
+web:
+  description: d
+  from: lib.base
+  provide: {endpoint: {page: {port: 80, protocol: http}, api: {port: 81, protocol: http}}}
+`, defaultsLib, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range l.Order {
+		if n.Identity != "app" {
+			continue
+		}
+		body, err := n.body()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := json.Marshal(body.Value["publish"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `{"api":{"address":"0.0.0.0"},"page":{"port":8080}}`; string(got) != want {
+			t.Errorf("publish is %s, want %s", got, want)
+		}
+		return
+	}
+	t.Fatal("no node app")
+}
+
 // TestAnInstanceTakesItsSource: the source's body is a step of the chain, its inner and beside nodes
 // included, and what is bound to the source's identity is not taken (D-DEP-9).
 func TestAnInstanceTakesItsSource(t *testing.T) {
@@ -222,5 +297,82 @@ func TestATakenNodeStandsInTheProjectOfItsInstance(t *testing.T) {
 	}
 	if got := resolvedField(t, l, "mine.app", "concurrency"); got != "2" {
 		t.Errorf("concurrency of mine.app: %s, want 2", got)
+	}
+}
+
+// TestANullAtNoFieldIsRefused: a null clears a field or an entry, so at any other key of a node or of a box's
+// default it is an error (D-DEF-5).
+func TestANullAtNoFieldIsRefused(t *testing.T) {
+	for _, c := range []struct{ name, pod, box, refusal string }{
+		{"in a node", "placement: {namspace: null}", "", `"namspace" is no field here`},
+		{"in the default of a box", "", "default: {placement: {namspace: null}}", `"namspace" is no field here`},
+		{"at a key of the default of a box", "", "default: {plcement: null}", `"plcement" is no field here`},
+		{"a field of a node", "placement: {namespace: null}", "", ""},
+		{"a field of the default of a box", "", "default: {placement: {namespace: null}}", ""},
+	} {
+		l, _, err := linkedWith(t, "app: {pod: {description: d, from: web, "+c.pod+"}}\nweb: {description: d, from: lib.base, "+c.box+"}\n", defaultsLib, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		var errs []error
+		for _, n := range l.all {
+			if n.Identity == "app" || n.Identity == "web" {
+				errs = append(errs, n.judge())
+			}
+		}
+		if err := errors.Join(errs...); (err == nil) != (c.refusal == "") || err != nil && !strings.Contains(err.Error(), c.refusal) {
+			t.Errorf("%s: %v, want an error with %q", c.name, err, c.refusal)
+		}
+	}
+}
+
+// TestADocumentsDefaultClearsWithANull: a null in a document's default clears what a less specific step
+// supplies, for a field, an entry and a whole map; at a key that is no field it is an error (D-DEF-5).
+func TestADocumentsDefaultClearsWithANull(t *testing.T) {
+	const nodes = `
+app: {pod: {description: d, from: web}}
+web: {description: d, from: lib.base, mount: {data: {path: /data}, cache: {path: /cache}}}
+`
+	for _, c := range []struct{ name, written, field, want, refusal string }{
+		{"a field of a map", `{placement: {priority: low, namespace: null}}`, "placement", `{"priority":"low"}`, ""},
+		{"an entry", `{mount: {cache: null}}`, "mount", `{"data":{}}`, ""},
+		{"a whole map", `{mount: null}`, "mount", `{}`, ""},
+		{"a key that is no field", `{plcement: null}`, "placement", "", `"plcement" is no field here`},
+		{"a key inside that is no field", `{placement: {namspace: null}}`, "placement", "", `"namspace" is no field here`},
+		{"a value of another type", `{placement: {namespace: 7}}`, "placement", "", "default.placement.namespace"},
+	} {
+		l, p, err := linkedWith(t, "default: "+c.written+nodes, defaultsLib, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		switch err := p.Docs[0].judge(p.kinds); {
+		case c.refusal == "" && err != nil:
+			t.Errorf("%s is refused: %v", c.name, err)
+		case c.refusal != "" && (err == nil || !strings.Contains(err.Error(), c.refusal)):
+			t.Errorf("%s: %v, want an error with %s", c.name, err, c.refusal)
+		}
+		if got := resolvedField(t, l, "app", c.field); c.refusal == "" && got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// TestANullInAnOpenValueStays: what an open value holds stays as written, for only its owner knows what a null
+// means there; at an entry of a map a null clears (D-DEF-5).
+func TestANullInAnOpenValueStays(t *testing.T) {
+	form := cuecontext.New().CompileString(`#Open: {...}
+#Body: {config?: #Open, section?: [string]: #Open, label?: [string]: string}`).LookupPath(cue.ParsePath("#Body"))
+	var body yaml.Node
+	const written = "{config: {x: null, y: {z: null}}, section: {a: {k: null}}, label: {c: null, d: e}}"
+	if err := yaml.Unmarshal([]byte(written), &body); err != nil {
+		t.Fatal(err)
+	}
+	var got any
+	if err := (&projectLink{}).expand(&linkedNode{}, body.Content[0], []cue.Value{form}).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"config":{"x":null,"y":{"z":null}},"label":{"d":"e"},"section":{"a":{"k":null}}}`
+	if raw, err := json.Marshal(got); err != nil || string(raw) != want {
+		t.Errorf("%s, %v; want %s", raw, err, want)
 	}
 }

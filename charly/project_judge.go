@@ -34,9 +34,8 @@ func (n *linkedNode) judgeName() error {
 func (n *linkedNode) judge() error {
 	j := schemaJudge{ctx: n.Project.kinds.ctx, file: n.File, name: n.Identity}
 	table := n.Project.kinds
-	forms, declared := n.forms, table.Kinds[n.Kind].forms
+	forms, declared := n.shapes(), table.Kinds[n.Kind].forms
 	if n.Parent != nil && !n.IsBeside {
-		forms = table.Kinds[n.Kind].inner
 		declared = forms
 	} else if table.Kinds[n.Kind].OnlyInner {
 		j.fail(&yaml.Node{Line: n.Line}, "", "a node of the kind %s stands inside another node only", n.Kind)
@@ -49,6 +48,40 @@ func (n *linkedNode) judge() error {
 		j.value(n.Resolved, forms, "")
 	}
 	return errors.Join(j.errs...)
+}
+
+// shapes are the forms the body of a node may have where it stands.
+func (n *linkedNode) shapes() []cue.Value {
+	if n.Parent != nil && !n.IsBeside {
+		return n.Project.kinds.Kinds[n.Kind].inner
+	}
+	return n.forms
+}
+
+// completed is a resolved body with the schema's own default of each field that no step of the chain gives,
+// the last step of D-DEF-3. A body the schema refuses stays as it is, and judge says what is wrong with it.
+func (n *linkedNode) completed(body any) (any, error) {
+	written := n.Project.kinds.ctx.Encode(body, cue.NilIsAny(false))
+	for _, shape := range n.shapes() {
+		if v := shape.Unify(written); v.Validate(cue.Concrete(true)) == nil {
+			var full map[string]any
+			if err := v.Decode(&full); err != nil {
+				return nil, err
+			}
+			for name, value := range full {
+				// An empty map takes the entry default of the schema again, and its entries are written already (D-DEF-6).
+				if entries, ok := value.(map[string]any); ok && covers(fieldsOf([]cue.Value{shape}, name)) != nil {
+					delete(entries, "default")
+				}
+			}
+			// A field an explicit null cleared does not take the schema's own default again (D-DEF-5).
+			for _, path := range n.cleared {
+				clearPath(full, path)
+			}
+			return full, nil
+		}
+	}
+	return body, nil
 }
 
 // names says whether the schema lets a node have its name where it stands.
@@ -67,9 +100,29 @@ func (t kindTable) names(n *linkedNode) bool {
 func (d *parsedDocument) judge(t kindTable) error {
 	j := schemaJudge{ctx: t.ctx, file: d.File}
 	for _, word := range slices.Sorted(maps.Keys(d.Directives)) {
-		j.value(d.Directives[word], alternatives(fieldsOf([]cue.Value{t.document}, word)), word)
+		written, shapes := d.Directives[word], alternatives(fieldsOf([]cue.Value{t.document}, word))
+		if word == "default" {
+			written = withoutNulls(written, shapes)
+		}
+		j.value(written, shapes, word)
 	}
 	return errors.Join(j.errs...)
+}
+
+// withoutNulls is a default without the nulls that clear something, for no shape names a null (D-DEF-5).
+func withoutNulls(n *yaml.Node, shapes []cue.Value) *yaml.Node {
+	n = resolved(n)
+	if n.Kind != yaml.MappingNode {
+		return n
+	}
+	out := &yaml.Node{Kind: yaml.MappingNode, Line: n.Line}
+	for key, value := range entries(n) {
+		fields := fieldsOf(shapes, key.Value)
+		if !clears(resolved(value), fields) {
+			out.Content = append(out.Content, key, withoutNulls(value, alternatives(fields)))
+		}
+	}
+	return out
 }
 
 func (j *schemaJudge) fail(at *yaml.Node, path, format string, args ...any) {
@@ -319,4 +372,18 @@ func wordsOf(v cue.Value) []string {
 		out = append(out, wordsOf(arg)...)
 	}
 	return out
+}
+
+// clearPath takes away the field at path of a decoded body, where an explicit null cleared it (D-DEF-5).
+func clearPath(full map[string]any, path []any) {
+	for len(path) > 1 {
+		next, ok := full[path[0].(string)].(map[string]any)
+		if !ok {
+			return
+		}
+		full, path = next, path[1:]
+	}
+	if len(path) == 1 {
+		delete(full, path[0].(string))
+	}
 }
