@@ -99,6 +99,9 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnAudit: func(ctx context.Context, payload, headerJSON []byte) error {
 			return hostAuditRow(by(ctx), payload, headerJSON)
 		},
+		OnLog: func(ctx context.Context, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
+			return hostLogRow(by(ctx), key, payload, headerJSON, send)
+		},
 	}
 }
 

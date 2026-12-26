@@ -99,6 +99,11 @@ type Server struct {
 	OnStep    func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)
 	OnReport  func(ctx context.Context, payload, headerJSON []byte) error
 	OnAudit   func(ctx context.Context, payload, headerJSON []byte) error
+	// OnLog answers the `log` row a plugin sends for the driver of a node (D-ROLE-7, D-PROTO-10) — never relayed. It
+	// receives the key the call header names, the caller's #LogRequest and the call header; each #Stream arm goes to
+	// send and the answer is the row's output, which the stream's last frame carries alone (D-PROTO-1). A nil
+	// callback answers the row `unavailable`.
+	OnLog func(ctx context.Context, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error)
 }
 
 func chunkFrame(streamName string, data []byte) (*pb.TerminalFrame, error) {
