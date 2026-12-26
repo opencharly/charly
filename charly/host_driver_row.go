@@ -9,14 +9,14 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// clusterSubsystem is the subsystem whose driver also drives the pods and vms written inside its nodes (D-DRV-1).
-const clusterSubsystem = "kubernetes"
-
 // askDriver answers a plugin's request for a method that only reads a deployment. The driver gets what core derives of
 // the node, and nothing the plugin wrote but its identity (D-ROLE-7).
 func askDriver(ctx context.Context, call hostCoreCall, row string, payload []byte) ([]byte, error) {
 	if whileResolving(call.Context) {
 		return nil, callerror.Errorf("unmet", "%s: a node is being resolved, and a deployment is read after that", row)
+	}
+	if len(loadsInValidation(call.Context)) > 0 {
+		return nil, callerror.Errorf("unmet", "%s: no deployment is read while nodes are validated (D-ROLE-8)", row)
 	}
 	var asked spec.NodeRequest
 	if err := json.Unmarshal(payload, &asked); err != nil {
@@ -47,12 +47,4 @@ func askDriver(ctx context.Context, call hostCoreCall, row string, payload []byt
 		return nil, err
 	}
 	return callProvider(ctx, driver, row, asked.Identity, input)
-}
-
-// subsystem is the one whose driver drives the deployment n.
-func (n *linkedNode) subsystem() string {
-	if n.Parent != nil && n.Parent.word() == clusterSubsystem {
-		return clusterSubsystem
-	}
-	return string(n.word())
 }

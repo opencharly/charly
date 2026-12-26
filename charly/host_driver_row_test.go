@@ -199,8 +199,9 @@ func TestWhenNoDeploymentIsRead(t *testing.T) {
 		context context.Context
 		want    string
 	}{
-		"resolving": {context.WithValue(t.Context(), resolvingKey{}, true), "being resolved"},
-		"over":      {over, "canceled"},
+		"resolving":  {context.WithValue(t.Context(), resolvingKey{}, true), "being resolved"},
+		"validating": {context.WithValue(t.Context(), validatingKey{}, []*loadedProject{{}}), "while nodes are validated"},
+		"over":       {over, "canceled"},
 	} {
 		recordCoreCall(id, hostCoreCall{Key: "subcommand:user", Method: opRun, Context: c.context})
 		t.Cleanup(func() { forgetCoreCall(id) })
