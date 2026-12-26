@@ -1,0 +1,8 @@
+repo: opencharly/plugin-outbound
+
+plugin-outbound:
+    description: |-
+        The capability type `outbound`: what a node reaches beyond its own networks.
+    module: github.com/opencharly/plugin-outbound
+    provide:
+        type: {outbound: {}}

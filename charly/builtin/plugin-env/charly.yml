@@ -1,0 +1,8 @@
+repo: opencharly/plugin-env
+
+plugin-env:
+    description: |-
+        The capability type `env`: a variable of the environment that a node is given by name.
+    module: github.com/opencharly/plugin-env
+    provide:
+        type: {env: {}}

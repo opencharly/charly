@@ -10,20 +10,32 @@ require (
 	github.com/opencharly/plugin-candy v0.2026357.517
 	github.com/opencharly/plugin-cdp v0.2026359.1802
 	github.com/opencharly/plugin-command v0.2026357.441
+	github.com/opencharly/plugin-cpu v0.2026360.317
 	github.com/opencharly/plugin-dbus v0.2026359.2049
 	github.com/opencharly/plugin-device v0.2026357.751
 	github.com/opencharly/plugin-doc v0.2026357.418
+	github.com/opencharly/plugin-driver-api v0.2026360.342
+	github.com/opencharly/plugin-endpoint v0.2026360.341
+	github.com/opencharly/plugin-env v0.2026360.336
+	github.com/opencharly/plugin-gpu v0.2026360.411
 	github.com/opencharly/plugin-harness v0.2026360.352
 	github.com/opencharly/plugin-hook v0.2026357.408
 	github.com/opencharly/plugin-init v0.2026357.356
+	github.com/opencharly/plugin-isolation v0.2026360.342
+	github.com/opencharly/plugin-memory v0.2026360.328
+	github.com/opencharly/plugin-network v0.2026360.343
 	github.com/opencharly/plugin-os v0.2026357.411
+	github.com/opencharly/plugin-outbound v0.2026360.342
 	github.com/opencharly/plugin-parameter v0.2026357.749
+	github.com/opencharly/plugin-pipeline v0.2026360.129
+	github.com/opencharly/plugin-privilege v0.2026360.329
 	github.com/opencharly/plugin-secret v0.2026360.305
 	github.com/opencharly/plugin-skill v0.2026358.1520
 	github.com/opencharly/plugin-source v0.2026358.933
+	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-volume v0.2026359.921
 	github.com/opencharly/sdk v0.2026360.405
-	github.com/opencharly/spec v0.2026360.527
+	github.com/opencharly/spec v0.2026360.1335
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0
