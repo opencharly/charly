@@ -94,8 +94,6 @@ func logProject(t *testing.T, driver *logDriver, methods ...spec.Word) (*loadedP
 	p, _ := loadOf(t, "app: {pod: {description: d, from: web}}\nweb: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
 	outcome.Store(&loadOutcome{project: p})
 	t.Cleanup(func() { outcome.Store(nil) })
-	recordProjectNodes("permit", map[string]bool{"app": true, "web": true})
-	t.Cleanup(func() { recordProjectNodes("permit", nil) })
 	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:log"}, APIs: []spec.Word{"log"}}, "subcommand:log", "")
 	return p, ctx, header
 }
@@ -209,7 +207,7 @@ func TestTheLogRowOverTheHostSocket(t *testing.T) {
 	driver := &logDriver{arms: []string{`{"chunk":{"stream":"stdout","data":"aGVsbG8K"}}`, `{"chunk":{"stream":"stderr","data":"d2Fybgo="}}`}, reply: `{}`}
 	_, ctx, _ := logProject(t, driver, "log")
 	const caller, id = "user@v1", "0123456789abcdef0123456789abcdef"
-	recordCoreCall(id, hostCoreCall{Key: "subcommand:log", Method: opRun, Project: "permit", Context: ctx})
+	recordCoreCall(id, hostCoreCall{Key: "subcommand:log", Method: opRun, Context: ctx})
 	t.Cleanup(func() { forgetCoreCall(id) })
 	client := overSocket(t, coreHostServerFor(caller))
 	header := []byte(`{"call_id":"` + id + `","key":"kind:pod","project":"sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","deadline":"60s","grace":"10s"}`)

@@ -37,11 +37,10 @@ func hostLogRow(ctx context.Context, key string, payload, headerJSON []byte, sen
 	if role, _, _ := strings.Cut(key, ":"); role != string(ClassKind) {
 		return nil, callerror.Errorf("denied", "%s %s: the request names the kind of the node, never its driver (D-ROLE-7)", opLog, key)
 	}
-	project, err := projectOfCall(opLog)
+	project, n, err := call.node(opLog, req.Identity) // the node of the call's project, then of the local document
 	if err != nil {
 		return nil, err
 	}
-	n := project.named[req.Identity] // a node of the kind key, which permitNode judged (D-ROLE-7)
 	if !n.deployment() {
 		return nil, callerror.Errorf("denied", "%s: %q is of kind %s, which is no deployment kind (D-ROLE-7)", opLog, req.Identity, n.word())
 	}
@@ -110,7 +109,7 @@ func callLogStream(ctx context.Context, prov provider, identity spec.Ref, in spe
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	recordCoreCall(string(header.CallID), hostCoreCall{
-		Key: string(prov.key), Method: opLog, Project: currentProjectDigest(), Identity: string(identity), Context: ctx,
+		Key: string(prov.key), Method: opLog, Identity: string(identity), Context: ctx,
 	})
 	defer forgetCoreCall(string(header.CallID))
 	stream, err := prov.client.Log(prov.callContext(ctx, identity), &pb.LogInput{Log: payload, HeaderJson: raw})
