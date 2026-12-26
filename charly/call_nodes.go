@@ -54,7 +54,7 @@ func standingDocument(ctx context.Context, file string) (*loadedProject, error) 
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	loaded, err := linkLocalDocument(file, data)
+	loaded, err := linkLocalDocument(ctx, file, data)
 	if err != nil {
 		return nil, err
 	}

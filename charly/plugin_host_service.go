@@ -84,6 +84,12 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnConfig: func(ctx context.Context, headerJSON []byte) (spec.Opaque, error) {
 			return hostConfigRow(by(ctx), headerJSON)
 		},
+		OnDocument: func(ctx context.Context, headerJSON []byte) ([]spec.DocumentReport, error) {
+			return hostDocumentRow(by(ctx), headerJSON)
+		},
+		OnRelease: func(ctx context.Context, repo spec.Repo, headerJSON []byte) (spec.Release, error) {
+			return hostReleaseRow(by(ctx), repo, headerJSON)
+		},
 		OnGetLocalDocument: func(ctx context.Context, headerJSON []byte) (spec.LocalDocument, error) {
 			return hostGetLocalDocument(by(ctx), headerJSON)
 		},

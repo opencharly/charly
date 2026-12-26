@@ -125,7 +125,7 @@ func replaceLocalDocument(ctx context.Context, file string, data []byte, read sp
 
 // judgeLocalDocument runs the stages up to Validate over data as the local document in file (D-PROTO-19).
 func judgeLocalDocument(ctx context.Context, file string, data []byte) error {
-	loaded, err := linkLocalDocument(file, data)
+	loaded, err := linkLocalDocument(ctx, file, data)
 	if err != nil {
 		return err
 	}
@@ -133,12 +133,12 @@ func judgeLocalDocument(ctx context.Context, file string, data []byte) error {
 }
 
 // linkLocalDocument is data as the local document in file, with the repositories it imports, before it is validated.
-func linkLocalDocument(file string, data []byte) (*loadedProject, error) {
-	root, err := readProjectDocument(file, data, gitRepoSource, fetchProject)
+func linkLocalDocument(ctx context.Context, file string, data []byte) (*loadedProject, error) {
+	root, err := readProjectDocument(file, data, gitRepoSource(ctx), fetchProject(ctx))
 	if err != nil {
 		return nil, err
 	}
-	registered, err := registerProjects(root, builtinPlugins, gitRepoSource)
+	registered, err := registerProjects(root, builtinPlugins, gitRepoSource(ctx))
 	if err != nil {
 		return nil, err
 	}

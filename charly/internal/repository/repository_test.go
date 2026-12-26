@@ -1,12 +1,17 @@
 package repository
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -94,7 +99,7 @@ func (h host) run(refresh bool) *Repositories {
 // want checks which rev and content a reference has.
 func (h host) want(r *Repositories, at, rev, content string) Files {
 	h.t.Helper()
-	files, err := r.At(Reference{repo, at})
+	files, err := r.At(h.t.Context(), Reference{repo, at})
 	if err != nil {
 		h.t.Fatalf("%s: %v", at, err)
 	}
@@ -132,7 +137,7 @@ func TestARefreshAsksAgain(t *testing.T) {
 	h.want(h.run(false), "main", first, "first")
 
 	h.gone()
-	if _, err := h.run(true).At(Reference{repo, "main"}); err == nil || !strings.Contains(err.Error(), repo+":main") {
+	if _, err := h.run(true).At(t.Context(), Reference{repo, "main"}); err == nil || !strings.Contains(err.Error(), repo+":main") {
 		t.Errorf("a host that does not answer a refresh: %v; want an error that names the repository", err)
 	}
 	h.want(h.run(true), "v2026.001.0001", first, "first") // never asked for again
@@ -162,14 +167,116 @@ func TestATagIsWhatTheDesignSays(t *testing.T) {
 	h.want(r, "both", first, "first")
 	h.want(r, "v2026.009.0001", first, "first") // an annotated tag is the commit it names
 	h.want(r, "latest", second, "second")
+	h.git(repo, "config", "--global", "url."+h.dir+"/.insteadOf", "https://")
+	if release, err := NewestRelease(t.Context(), repo); err != nil || release != "v2026.010.0001" {
+		t.Errorf("the newest release is %q, %v", release, err)
+	}
+	h.git(repo, "tag", "v2026.010.0002")
+	if release, err := NewestRelease(t.Context(), repo); err != nil || release != "v2026.010.0002" {
+		t.Errorf("after one more release: %q, %v", release, err)
+	}
 	for _, at := range []string{"v2026.300.0001", "none", "ma"} {
-		if files, err := r.At(Reference{repo, at}); err == nil {
+		if files, err := r.At(t.Context(), Reference{repo, at}); err == nil {
 			t.Errorf("%s is %+v, want an error", at, files)
 		}
 	}
-	h.git(repo, "tag", "--delete", "v2026.009.0001", "v2026.010.0001")
-	if _, err := h.run(true).At(Reference{repo, "latest"}); err == nil {
+	ended, end := context.WithCancel(t.Context())
+	end()
+	if release, err := NewestRelease(ended, repo); !errors.Is(err, context.Canceled) {
+		t.Errorf("a call that has ended still asks: %q, %v", release, err)
+	}
+	h.git(repo, "tag", "--delete", "v2026.009.0001", "v2026.010.0001", "v2026.010.0002")
+	if _, err := h.run(true).At(t.Context(), Reference{repo, "latest"}); err == nil {
 		t.Error("a repository without a release has a newest one")
+	}
+	if release, err := NewestRelease(t.Context(), repo); !errors.Is(err, ErrNoRelease) {
+		t.Errorf("without a release: %q, %v", release, err)
+	}
+}
+
+// TestAQuestionEndsWithItsRequest: also while the host is silent, which the program git asks it with waits for.
+func TestAQuestionEndsWithItsRequest(t *testing.T) {
+	host, err := net.Listen("tcp", "127.0.0.1:0") // it never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = host.Close() })
+	ctx, end := context.WithTimeout(t.Context(), time.Second)
+	defer end()
+	start := time.Now()
+	if _, _, err := newestOf(ctx, "http://"+host.Addr().String()+"/acme/shop"); err == nil {
+		t.Error("a silent host has a newest release")
+	}
+	if took := time.Since(start); took > 15*time.Second { // git itself gives up after 30
+		t.Errorf("the question went on for %s", took)
+	}
+}
+
+// TestAGitThatEndedWellIsBelieved: a program it started may go on and hold its output open, as a shared ssh connection does.
+func TestAGitThatEndedWellIsBelieved(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\nsleep 5 &\necho done\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil { //nolint:gosec // it has to run
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	before := gitGrace
+	t.Cleanup(func() { gitGrace = before })
+	gitGrace = time.Second
+	if out, err := git(t.Context(), "", "ls-remote"); out != "done\n" || err != nil {
+		t.Errorf("git said %q, %v", out, err)
+	}
+}
+
+// TestNobodyIsAskedOnTheTerminal: git is told not to, and it and what it starts have none, being in a session of
+// their own.
+func TestNobodyIsAskedOnTheTerminal(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\nread -r pid name state parent group session terminal rest </proc/$$/stat\n" +
+		"echo $GIT_TERMINAL_PROMPT $((session - $$)) $((group - $$)) $terminal\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil { //nolint:gosec // it has to run
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GIT_TERMINAL_PROMPT", "1")
+	if out, err := git(t.Context(), "", "ls-remote"); out != "0 0 0 0\n" || err != nil {
+		t.Errorf("git runs with %q, %v", out, err)
+	}
+}
+
+// TestNothingOfAGitIsLeft (D-PROTO-8): a request that ends takes the programs git started with it.
+func TestNothingOfAGitIsLeft(t *testing.T) {
+	bin := t.TempDir()
+	started := filepath.Join(bin, "started") // a read of it waits for what git writes
+	if err := syscall.Mkfifo(started, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nsleep 300 &\necho $! > '" + started + "'\nwait\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil { //nolint:gosec // it has to run
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, end := context.WithCancel(t.Context())
+	defer end()
+	over := make(chan error)
+	go func() {
+		_, err := git(ctx, "", "ls-remote")
+		over <- err
+	}()
+	helper, err := os.ReadFile(started)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end()
+	if err := <-over; err == nil {
+		t.Error("a git that was stopped answers")
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(helper)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil && !strings.Contains(string(state), ") Z ") {
+		t.Errorf("the program git started still runs: %s", state)
 	}
 }
 
@@ -227,9 +334,9 @@ func TestManyAtOnceSeeWholeRepositories(t *testing.T) {
 	for range 8 {
 		r := h.run(false)
 		all.Go(func() {
-			r.Prepare([]Reference{{repo, "main"}, {repo, first}, {repo, "none"}})
+			r.Prepare(t.Context(), []Reference{{repo, "main"}, {repo, first}, {repo, "none"}})
 			for _, at := range []string{"main", first} {
-				files, err := r.At(Reference{repo, at})
+				files, err := r.At(t.Context(), Reference{repo, at})
 				if err != nil {
 					t.Error(err)
 					continue
@@ -238,7 +345,7 @@ func TestManyAtOnceSeeWholeRepositories(t *testing.T) {
 					t.Errorf("%s has %q, %v", at, got, err)
 				}
 			}
-			if _, err := r.At(Reference{repo, "none"}); err == nil {
+			if _, err := r.At(t.Context(), Reference{repo, "none"}); err == nil {
 				t.Error("the error of a prepared reference is lost")
 			}
 		})
@@ -257,5 +364,59 @@ func TestTheViewsStandWhereTheUserSays(t *testing.T) {
 	files := h.want(h.run(false), "main", h.git(repo, "rev-parse", "HEAD"), "first")
 	if !strings.HasPrefix(files.Dir, there+string(filepath.Separator)) {
 		t.Errorf("the view is %s, want it below %s", files.Dir, there)
+	}
+}
+
+// TestAFetchEndsWithTheCallThatAskedForIt (D-PROTO-8): and one that waits for the same reference, or asks later, gets it.
+func TestAFetchEndsWithTheCallThatAskedForIt(t *testing.T) {
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = silent.Close() })
+	h := newHost(t)
+	r := h.run(false)
+	there := r.url
+	reached := make(chan struct{})
+	var once sync.Once
+	r.url = func(repo string) string {
+		out := there(repo)
+		once.Do(func() { out = "http://" + silent.Addr().String() + "/acme/shop"; close(reached) })
+		return out
+	}
+	ctx, end := context.WithCancel(t.Context())
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { _, err := r.At(ctx, Reference{repo, "main"}); first <- err }()
+	<-reached
+	go func() { _, err := r.At(t.Context(), Reference{repo, "main"}); second <- err }()
+	late, over := context.WithCancel(t.Context())
+	over()
+	if _, err := r.At(late, Reference{repo, "main"}); !errors.Is(err, context.Canceled) {
+		t.Errorf("a call that is over waits for the fetch of another: %v", err)
+	}
+	end()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Errorf("the fetch of a call that ended: %v", err)
+	}
+	if err := <-second; err != nil {
+		t.Errorf("the call that waited beside it: %v", err)
+	}
+	if _, err := r.At(t.Context(), Reference{repo, "main"}); err != nil {
+		t.Errorf("a later call: %v", err)
+	}
+}
+
+// TestAWaitingCallEndsForItsOwnReason: also when the call it waited beside ended before it.
+func TestAWaitingCallEndsForItsOwnReason(t *testing.T) {
+	r := newHost(t).run(false)
+	ended := &answer{done: make(chan struct{}), ended: true}
+	close(ended.done)
+	r.known[Reference{repo, "main"}] = ended
+	ctx, end := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer end()
+	for range 100 { // both have ended, and either may be seen first
+		if _, err := r.At(ctx, Reference{repo, "main"}); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("it ended with %v", err)
+		}
 	}
 }

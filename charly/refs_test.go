@@ -58,7 +58,7 @@ func TestIsRemoteImageRef(t *testing.T) {
 func TestAnOverrideIsNotFetched(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv(proc.RepoOverrideEnv, "github.com/foo/bar="+dir)
-	got, _, err := repositoryFiles("github.com/foo/bar", "v9999.1.1")
+	got, _, err := repositoryFiles(t.Context(), "github.com/foo/bar", "v9999.1.1")
 	if err != nil {
 		t.Fatalf("override should resolve offline, got err: %v", err)
 	}

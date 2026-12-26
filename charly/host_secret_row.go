@@ -110,17 +110,17 @@ func readSecretFrom(ctx context.Context, driver provider, name spec.Name) (spec.
 }
 
 // hostProject is the local document alone: what the host selects and sets stands in it, inside a project too (D-PLUG-5).
-func hostProject() (*projectRegistry, error) {
+func hostProject(ctx context.Context) (*projectRegistry, error) {
 	local, err := localDocument()
 	if err != nil {
 		return nil, err
 	}
-	return openProject("", local, builtinPlugins, gitRepoSource, fetchProject)
+	return openProject("", local, builtinPlugins, gitRepoSource(ctx), fetchProject(ctx))
 }
 
 // driverOf is the driver the host selects for a subsystem, running.
 func driverOf(ctx context.Context, subsystem string) (provider, error) {
-	p, word, err := selectedPlugin(subsystem)
+	p, word, err := selectedPlugin(ctx, subsystem)
 	if err != nil {
 		return provider{}, err
 	}
@@ -129,8 +129,8 @@ func driverOf(ctx context.Context, subsystem string) (provider, error) {
 
 // selectedPlugin is the plugin of the driver the host selects for a subsystem, as the local document resolves it, and
 // the driver's word (D-DRV-1).
-func selectedPlugin(subsystem string) (servingPlugin, string, error) {
-	host, err := hostProject()
+func selectedPlugin(ctx context.Context, subsystem string) (servingPlugin, string, error) {
+	host, err := hostProject(ctx)
 	if err != nil {
 		return servingPlugin{}, "", err
 	}

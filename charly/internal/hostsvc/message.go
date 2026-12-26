@@ -29,22 +29,11 @@ func CheckCallerRequest(method string, request []byte) error {
 	return check("callerRequest."+method, request)
 }
 
-// check reads the message as spec's climodel reads a received message (D-PROTO-6): no valid JSON, a field twice, a
-// field the definition does not have or a value it does not allow is refused, and the answer names each place that is
-// wrong and never the value there, which may be a secret (D-SEC-1).
+// check is the answer `invalid` to a message its definition refuses.
 func check(definition string, message []byte) error {
 	var held any
 	if err := climodel.DecodeReceivedJSON(definition, message, &held); err != nil {
 		return callerror.Errorf("invalid", "%s", err)
 	}
 	return nil
-}
-
-// Refused is the answer to a message its definition refuses: climodel names the definition and each place that is
-// wrong, and never the value there.
-func Refused(refusal error) error {
-	if refusal == nil {
-		return nil
-	}
-	return callerror.Errorf("invalid", "%s", refusal)
 }
