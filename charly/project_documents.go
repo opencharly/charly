@@ -198,7 +198,7 @@ var defaultKey = wordKey(spec.WordUse{Class: "kind", Word: defaultKind})
 
 // answersWith is what each document writes, as the schema of one choice of revs has it.
 func (r *projectRegistry) answersWith(scope *projectScope, words wordScope, src repoSource) ([]documentAnswer, error) {
-	schema, broken, err := r.schemaOfWhatComposes(words.schemaPlugins(r.builtins()))
+	schema, broken, err := schemaOfWhatComposes(words.schemaPlugins(r.builtins()))
 	if err == nil {
 		_ = scope.Project.parse(schema) // each document has its own part of the error
 	}
@@ -235,22 +235,21 @@ func inOrder(places []spec.ReferencePlace) []spec.ReferencePlace {
 
 // schemaOfWhatComposes is the document schema of plugins without those whose own schema does not compose, which it
 // answers with the reason by the plugin's key. Without the kind candy there is none.
-func (r *projectRegistry) schemaOfWhatComposes(plugins []wordPlugin) (schema *documentSchema, broken map[string]error, err error) {
-	r.schemas = map[string]*documentSchema{}
-	if schema, err = r.composedSchema(plugins); err == nil {
+func schemaOfWhatComposes(plugins []wordPlugin) (schema *documentSchema, broken map[string]error, err error) {
+	if schema, err = composeDocumentSchema(plugins); err == nil {
 		return schema, nil, nil
 	}
 	candy := func(p wordPlugin) bool { return slices.Contains(p.Keys, "kind:"+defaultKind) }
 	whole := slices.DeleteFunc(slices.Clone(plugins), func(p wordPlugin) bool { return !candy(p) })
 	others := slices.DeleteFunc(slices.Clone(plugins), candy)
-	if schema, err = r.composedSchema(whole); err != nil {
+	if schema, err = composeDocumentSchema(whole); err != nil {
 		return schema, nil, err
 	}
 	broken = map[string]error{}
 	// To compose a schema takes a while, and few plugins are broken: a group that composes is taken as one.
 	var add func(group []wordPlugin)
 	add = func(group []wordPlugin) {
-		with, err := r.composedSchema(slices.Concat(whole, group))
+		with, err := composeDocumentSchema(slices.Concat(whole, group))
 		switch {
 		case err == nil:
 			schema, whole = with, append(whole, group...)

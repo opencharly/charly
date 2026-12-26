@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
@@ -49,16 +50,39 @@ func composeDocumentSchema(plugins []wordPlugin) (*documentSchema, error) {
 	if err != nil {
 		return nil, err
 	}
-	instance, err := schemacompose.ComposeDocument(nil, source, modules)
+	return documentSchemas.of(source, modules, func(digest [sha256.Size]byte) (*documentSchema, error) {
+		instance, err := schemacompose.ComposeDocument(nil, source, modules)
+		if err != nil {
+			return nil, err
+		}
+		kinds, err := kindTableOf(instance.Ctx, instance.Value, instance.Build.ID())
+		if err != nil {
+			return nil, err
+		}
+		kinds.digest = digest
+		return &documentSchema{Instance: instance, Kinds: kinds}, nil
+	})
+}
+
+// composedOnce keeps what the process has composed from CUE, by the digest of that CUE. To compose takes long, a
+// process asks for the same again and again, and what comes out is only read: CUE's values are immutable and for
+// concurrent use.
+type composedOnce[T any] struct{ made sync.Map }
+
+var (
+	documentSchemas composedOnce[*documentSchema]
+	candyFieldNames composedOnce[[]string]
+)
+
+// of composes from source and the CUE of modules, if the process has not yet. Who asks meanwhile waits for the result.
+func (c *composedOnce[T]) of(source string, modules map[string]fs.FS, compose func(digest [sha256.Size]byte) (T, error)) (T, error) {
+	digest, err := schemaDigest(source, modules)
 	if err != nil {
-		return nil, err
+		var none T
+		return none, err
 	}
-	kinds, err := kindTableOf(instance.Ctx, instance.Value, instance.Build.ID())
-	if err != nil {
-		return nil, err
-	}
-	kinds.digest, err = schemaDigest(source, modules)
-	return &documentSchema{Instance: instance, Kinds: kinds}, err
+	made, _ := c.made.LoadOrStore(digest, sync.OnceValues(func() (T, error) { return compose(digest) }))
+	return made.(func() (T, error))()
 }
 
 // schemaDigest names a document schema by core's part of it and the CUE of every plugin.
@@ -219,17 +243,19 @@ const candyKey spec.Key = "kind:candy"
 // candyFields are the fields a candy or a box has, from the definition in its plugin's tree. The name of an
 // inner candy is none of them: as a field it would demand a candy as its value, and that one another, without end.
 func candyFields(tree fs.FS) ([]string, error) {
-	ctx := cuecontext.New()
-	schema, err := schemacompose.ServedSchema(ctx, tree, moduleSchemaDir)
-	if err != nil {
-		return nil, err
-	}
-	box := schema.LookupPath(cue.ParsePath("#Candy")).Unify(ctx.CompileString(`{from: "a"}`))
-	declared, err := declaredFields(box)
-	if err != nil {
-		return nil, fmt.Errorf("#Candy: %w", err)
-	}
-	return slices.Sorted(maps.Keys(declared)), nil
+	return candyFieldNames.of("", map[string]fs.FS{"": tree}, func([sha256.Size]byte) ([]string, error) {
+		ctx := cuecontext.New()
+		schema, err := schemacompose.ServedSchema(ctx, tree, moduleSchemaDir)
+		if err != nil {
+			return nil, err
+		}
+		box := schema.LookupPath(cue.ParsePath("#Candy")).Unify(ctx.CompileString(`{from: "a"}`))
+		declared, err := declaredFields(box)
+		if err != nil {
+			return nil, fmt.Errorf("#Candy: %w", err)
+		}
+		return slices.Sorted(maps.Keys(declared)), nil
+	})
 }
 
 // whole and spread are how a row takes a plugin's definition: a body as it is, and the row of a table
