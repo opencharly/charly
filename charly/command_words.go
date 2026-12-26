@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -178,11 +179,14 @@ func (a commandArgument) value(words ...string) (any, error) {
 	return value, nil
 }
 
-// wordAs is a word as a value of a type.
+// wordAs is a word as a value of a type: the first form that settles it, or the first that may yet do so.
 func wordAs(v cue.Value, word string) (any, bool) {
-	for _, form := range []any{word, numberOr(word, ""), numberOr(word, ".0")} { // a float is no integer in CUE
-		if allows(v, asCUE(form)) {
-			return form, true
+	forms := []any{word, numberOr(word, ""), numberOr(word, ".0")} // a float is no integer in CUE
+	for _, fits := range []func(v, value cue.Value) bool{settles, allows} {
+		for _, form := range forms {
+			if fits(v, asCUE(form)) {
+				return form, true
+			}
 		}
 	}
 	return nil, false
@@ -191,7 +195,7 @@ func wordAs(v cue.Value, word string) (any, bool) {
 // list is what was typed for a list. A shell writes every file of a directory for a `*`, so each word is read once, by the
 // type of its place in the list.
 func (a commandArgument) list(words []string) (any, error) {
-	if allows(a.Type, asCUE(words)) {
+	if settles(a.Type, asCUE(words)) {
 		return words, nil
 	}
 	unknown := cuecontext.New().CompileString("[" + strings.Repeat("_, ", len(words)) + "]")
@@ -212,9 +216,11 @@ func (a commandArgument) list(words []string) (any, error) {
 			return values, nil
 		}
 	}
-	takes := make([]string, len(forms))
-	for i, form := range forms {
-		takes[i] = fmt.Sprint(form)
+	takes := make([]string, 0, len(forms))
+	for _, form := range forms {
+		if form.LookupPath(cue.MakePath(cue.AnyIndex)).Exists() || form.Validate() == nil { // else a rule forbids its length
+			takes = append(takes, fmt.Sprint(form))
+		}
 	}
 	what := fmt.Sprintf("a list of these %d", len(words))
 	if wrong >= 0 {
@@ -261,6 +267,9 @@ func numberOr(word, fraction string) any {
 // allows says whether something of a type can be the value.
 func allows(v, value cue.Value) bool { return v.Unify(value).Validate() == nil }
 
+// settles says whether something of a type is the value, whatever else is typed.
+func settles(v, value cue.Value) bool { return v.Unify(value).Validate(cue.Concrete(true)) == nil }
+
 // asCUE is a value of the command line in CUE. It goes by JSON, in which a number has all its digits.
 func asCUE(value any) cue.Value {
 	data, err := json.Marshal(value)
@@ -271,22 +280,43 @@ func asCUE(value any) cue.Value {
 	return ctx.CompileBytes(bytes.ReplaceAll(data, []byte("\ufeff"), []byte(`\ufeff`))) // CUE takes no such character in its text
 }
 
-// arguments are the arguments of the row, each as what it is beside the values of others. An argument that is there only
-// beside such a value is none a command line can have, for its words are read before their values are known.
+// arguments are the arguments of the row, each as what it is beside the values of others.
 func (r commandRow) arguments(values map[string]any) (map[string]commandArgument, error) {
-	it, err := r.Argument.Unify(asCUE(values)).Fields(cue.Optional(true))
+	fields, err := r.fieldsBeside(values)
 	if err != nil {
 		return nil, r.inWords(err)
 	}
-	arguments := map[string]commandArgument{}
+	return fields, r.unconditional(fields)
+}
+
+func (r commandRow) fieldsBeside(values map[string]any) (map[string]commandArgument, error) {
+	it, err := r.Argument.Unify(asCUE(values)).Fields(cue.Optional(true))
+	if err != nil {
+		return nil, err
+	}
+	fields := map[string]commandArgument{}
 	for it.Next() {
 		a := commandArgumentOf(it.Selector(), it.Value())
-		if _, ok := r.argument(a.Name); !ok {
-			return nil, fmt.Errorf("the argument %s stands only under a condition: it needs a field outside of it too", a.Name)
-		}
-		arguments[a.Name] = a
+		fields[a.Name] = a
 	}
-	return arguments, nil
+	return fields, nil
+}
+
+// unconditional says which argument is there only beside some values of others. It is none a command line can have, for
+// its words are read before their values are known.
+func (r commandRow) unconditional(fields map[string]commandArgument) error {
+	declared := map[string]commandArgument{}
+	for _, a := range r.Fields {
+		declared[a.Name] = a
+	}
+	for _, pair := range [][2]map[string]commandArgument{{declared, fields}, {fields, declared}} {
+		for _, name := range slices.Sorted(maps.Keys(pair[0])) {
+			if _, ok := pair[1][name]; !ok {
+				return fmt.Errorf("the argument %s stands only under a condition: it needs a field outside of it too", name)
+			}
+		}
+	}
+	return nil
 }
 
 // cueSays is one thing CUE says is wrong, and the path of the value it is about.
@@ -309,84 +339,71 @@ func saidByCUE(err error) []cueSays {
 func (r commandRow) inWords(err error) error {
 	all := saidByCUE(err)
 	errs := make([]error, 0, len(all))
+	at := len(r.Argument.Path().Selectors())
 	for _, says := range all {
-		text := says.Text
-		for _, name := range says.Path {
-			if a, ok := r.argument(name); ok {
-				text = r.nameOf(a) + ": " + text
-				break
+		about := "what is typed does not go together"
+		if len(says.Path) > at {
+			if a, ok := r.argument(says.Path[at]); ok {
+				about = r.nameOf(a)
 			}
 		}
-		errs = append(errs, errors.New(text))
+		errs = append(errs, fmt.Errorf("%s: %s", about, says.Text))
 	}
 	return errors.Join(errs...)
 }
 
-// values are the typed arguments. What one can be may depend on another, so each is read beside those read before it,
-// and one that does not fit has its turn again after the others.
-func (r *commandReader) values() (map[string]any, error) {
+// readTyped reads the typed arguments that are not read yet, each beside the values there are, and says whether it read
+// any. Of the others, wrong says why they do not fit, and open is the values that what is still to come may yet refuse.
+func (r *commandReader) readTyped(values map[string]any) (read bool, open map[string]any, wrong, err error) {
+	open = map[string]any{}
+	for _, a := range r.row.Fields {
+		words, typed := r.typed[a.Name].([]string)
+		if _, there := values[a.Name]; there || !typed {
+			continue
+		}
+		now, err := r.row.arguments(values)
+		if err != nil {
+			return false, nil, nil, err
+		}
+		value, err := now[a.Name].value(words...)
+		switch {
+		case err != nil:
+			wrong = errors.Join(wrong, fmt.Errorf("%s: %w", r.row.nameOf(a), err))
+		case settles(now[a.Name].Type, asCUE(value)):
+			values[a.Name], read = value, true
+		default:
+			open[a.Name] = value
+		}
+	}
+	return read, open, wrong, nil
+}
+
+// config is every argument by its name: those typed, and the defaults of the others. One may depend on another in either.
+func (r *commandReader) config() (spec.Opaque, error) {
 	values := map[string]any{}
-	open := slices.DeleteFunc(slices.Clone(r.row.Fields), func(a commandArgument) bool {
+	for _, a := range r.row.Fields {
 		if a.flag() {
 			_, values[a.Name] = r.typed[a.Name]
 		}
-		return a.flag() || r.typed[a.Name] == nil
-	})
-	for len(open) > 0 {
-		var wrong error
-		left := make([]commandArgument, 0, len(open))
-		for _, a := range open {
-			arguments, err := r.row.arguments(values)
-			if err != nil {
-				return nil, err
-			}
-			a.Type = arguments[a.Name].Type
-			value, err := a.value(r.typed[a.Name].([]string)...)
-			if err != nil {
-				left, wrong = append(left, a), errors.Join(wrong, fmt.Errorf("%s: %w", r.row.nameOf(a), err))
-				continue
-			}
-			values[a.Name] = value
-		}
-		if len(left) == len(open) {
-			return nil, wrong
-		}
-		open = left
 	}
-	return values, nil
-}
-
-// config is every argument by its name: those typed, and the defaults of the others, which may depend on what is typed.
-func (r *commandReader) config() (spec.Opaque, error) {
-	values, err := r.values()
-	if err != nil {
-		return nil, err
-	}
-	for filled := true; filled; { // a default can depend on another, and what is typed can make an argument required
-		arguments, err := r.row.arguments(values)
+	for again := true; again; {
+		read, open, wrong, err := r.readTyped(values)
+		again = read
+		if err == nil && !read {
+			again, err = r.fill(values)
+		}
 		if err != nil {
 			return nil, err
 		}
-		filled = false
-		var needed, open []string
-		for _, a := range r.row.Fields {
-			_, there := values[a.Name]
-			switch now := arguments[a.Name]; {
-			case there:
-			case now.Default.Exists():
-				values[a.Name], filled = now.Default, true
-			case now.Required:
-				needed = append(needed, r.row.typedAs(a))
-			case now.Always && !complete(now.Type): // its default waits for another argument
-				open = append(open, r.row.typedAs(a))
+		if !again {
+			if wrong != nil {
+				return nil, wrong
 			}
+			maps.Copy(values, open) // nothing else will come
 		}
-		if len(needed) == 0 {
-			needed = open
-		}
-		if !filled && len(needed) > 0 {
-			return nil, fmt.Errorf("it needs %s", strings.Join(needed, " and "))
-		}
+	}
+	if err := r.needs(values); err != nil {
+		return nil, err
 	}
 	filled := r.row.Argument.Unify(asCUE(values))
 	if err := filled.Validate(cue.Concrete(true), cue.Final()); err != nil {
@@ -400,6 +417,50 @@ func (r *commandReader) config() (spec.Opaque, error) {
 	exact := json.NewDecoder(bytes.NewReader(data))
 	exact.UseNumber()
 	return config, exact.Decode(&config)
+}
+
+// fill gives the arguments that are not typed their defaults, each beside those before it, and says whether there was one.
+func (r *commandReader) fill(values map[string]any) (filled bool, err error) {
+	for _, a := range r.row.Fields {
+		_, there := values[a.Name]
+		if _, typed := r.typed[a.Name]; there || typed {
+			continue
+		}
+		now, err := r.row.arguments(values)
+		if err != nil {
+			return false, err
+		}
+		if now[a.Name].Default.Exists() {
+			values[a.Name], filled = now[a.Name].Default, true
+		}
+	}
+	return filled, nil
+}
+
+// needs says which arguments still have to be typed: those that are required, or else those whose default waits for one.
+func (r *commandReader) needs(values map[string]any) error {
+	now, err := r.row.arguments(values)
+	if err != nil {
+		return err
+	}
+	var needed, open []string
+	for _, a := range r.row.Fields {
+		_, there := values[a.Name]
+		switch is := now[a.Name]; {
+		case there:
+		case is.Required:
+			needed = append(needed, r.row.typedAs(a))
+		case is.Always && !complete(is.Type):
+			open = append(open, r.row.typedAs(a))
+		}
+	}
+	if len(needed) == 0 {
+		needed = open
+	}
+	if len(needed) == 0 {
+		return nil
+	}
+	return fmt.Errorf("it needs %s", strings.Join(needed, " and "))
 }
 
 // nameOf is what an argument goes by on the command line.

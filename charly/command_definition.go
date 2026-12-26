@@ -214,14 +214,34 @@ func commandRowOf(v, argumentName cue.Value, path []string, text string) (comman
 		}
 		row.Fields = append(row.Fields, a)
 	}
-	for _, a := range row.Fields {
-		if a.flag() { // one that a condition on it brings with it can be found without a command line
-			if _, err := row.arguments(map[string]any{a.Name: true}); err != nil {
-				return row, err
-			}
+	for _, bools := range row.boolTrials() {
+		fields, err := row.fieldsBeside(bools)
+		if err != nil {
+			continue // a rule between two of them may forbid it
+		}
+		if err := row.unconditional(fields); err != nil {
+			return row, err
 		}
 	}
 	return row, row.check()
+}
+
+// boolTrials are values the bools of a row can have: none of them typed, each alone, and all. They show a condition on
+// a bool without a command line; one on any other argument shows when it holds.
+func (r commandRow) boolTrials() []map[string]any {
+	none, all := map[string]any{}, map[string]any{}
+	for _, a := range r.Fields {
+		if a.flag() {
+			none[a.Name], all[a.Name] = false, true
+		}
+	}
+	trials := append(make([]map[string]any, 0, 2+len(none)), none, all)
+	for name := range none {
+		one := maps.Clone(none)
+		one[name] = true
+		trials = append(trials, one)
+	}
+	return trials
 }
 
 func deadlineOf(v cue.Value) (time.Duration, error) {
@@ -330,6 +350,22 @@ func (a commandArgument) wrong() string {
 		return "is true by default, and a bool is false until it is typed"
 	case a.Required && hasMark(a.Type):
 		return "has a default, and has to be typed"
+	case a.List:
+		return a.wrongElement()
+	}
+	return ""
+}
+
+// wrongElement says which of the elements a list always has is none that a word can be, or nothing.
+func (a commandArgument) wrongElement() string {
+	for _, form := range listForms(a.Type) {
+		it, err := form.List()
+		for err == nil && it.Next() {
+			kind := cueKind(it.Value())
+			if kind != cue.BottomKind && (kind&typedKinds == 0 || kind&cue.BoolKind != 0) { // one of no kind yet waits for another argument
+				return fmt.Sprintf("has the element %v, a %v, which no word can be", it.Selector(), kind)
+			}
+		}
 	}
 	return ""
 }

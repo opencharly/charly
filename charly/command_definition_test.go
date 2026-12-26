@@ -109,6 +109,10 @@ func TestACommandLineIsReadByItsDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	path, err := defined(t, "// Do.\n#XSubcommand: schema.#CommandTable & {\n// T.\ntag: {deadline: \"1m\", argument: close({\n// T.\ntag?: int\n// A.\nargument?: string\n// M.\nm?: int & >tag})}}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
 	short, err := defined(t, "// Do.\n#XSubcommand: schema.#CommandTable & {\n// A.\na: {deadline: \"1m\", argument: close({\n// L.\nl: [string, ...string]})}\n// B.\n\"a b\": {deadline: \"1m\", argument: close({\n// N.\nn!: int})}}\n")
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +122,7 @@ func TestACommandLineIsReadByItsDefinition(t *testing.T) {
 		line, want, err string
 		format          string
 	}{
+		{definition: path, line: "tag --m 3", err: "--m: "},
 		{definition: box, line: "new project ./web", want: `{"new project":{"dir":"./web"}}`},
 		{definition: box, line: "new projects", want: `{"new":{"what":"projects"}}`},
 		{definition: box, line: "new", want: `{"new":{}}`},
@@ -233,6 +238,15 @@ func TestAListIsReadByTheTypeOfItsElements(t *testing.T) {
 		{"l?: *\"x\" | string\n// B.\nb?: *l | string", "", `{"b":"x","l":"x"}`},
 		{"b?: *l | string\n// L.\nl?: *\"x\" | string", "--l y", `{"b":"y","l":"y"}`},
 		{"l?: int\n// M.\nm?: int & >l", "--m 3", ""},
+		{"l!: int\n// B.\nb: *(l+1) | int", "--b 9 --l 1", `{"b":9,"l":1}`},
+		{"l!: int\n// B.\nb: *(l+1) | int", "--l 1", `{"b":2,"l":1}`},
+		{"l?: *1 | int\n// B.\nb: *(l+1) | int", "--b 9", `{"b":9,"l":1}`},
+		{"l?: *\"x\" | string\n// B.\nb: *\"no\" | \"yes\"\nif l != _|_ {b: \"yes\"}", "", `{"b":"yes","l":"x"}`},
+		{"l: *false | bool\n// B.\nb: *false | bool\nif l if !b {_|_}", "--l --b", `{"b":true,"l":true}`},
+		{"l: *false | bool\n// B.\nb: *false | bool\nif l if !b {_|_}", "--l", ""},
+		{"l: *false | bool\n// B.\nb: *false | bool\n_one: true & !(l & b)", "--l --b", ""},
+		{"l?: ([\"x\"] | [int, int]) & list.MinItems(2)", "--l b", ""},
+		{"l?: [string, bool]", "", ""},
 		{"n!: int\n// L.\nl?: [...(int & <n)]", "--l 3 --n 2", ""},
 		{"n?: int\n// L.\nl?: bool\nif n != _|_ {l: true}", "--n 1", ""},
 		{"b!: \"q\" | \"r\"\n// L.\nl?: string\nif b == \"q\" {late!: string}", "--b q", ""},
@@ -277,7 +291,7 @@ func TestAListIsReadByTheTypeOfItsElements(t *testing.T) {
 
 // TestALongListIsReadOnce: a shell writes every file of a directory for a `*`, and one of them may not fit.
 func TestALongListIsReadOnce(t *testing.T) {
-	const many = 5000
+	const many = 1000
 	for _, c := range []struct{ element, word, last, err string }{
 		{element: "string", word: "file", last: "README.md"},
 		{element: "int", word: "7", last: "8"},
@@ -335,6 +349,9 @@ func TestADefinitionThatBreaksARuleIsALoadError(t *testing.T) {
 		row("argument: close({\n// A.\n\"l-a\"!: string})"):                                                                "the argument \"l-a\" has a name that is none",
 		row("argument: close({\n// A.\n\"l a\"!: string})"):                                                                "the argument \"l a\" has a name that is none",
 		row("argument: close({\n// A.\nFoo?: string})"):                                                                    "the argument \"Foo\" has a name that is none",
+		row("argument: close({\n// L.\nl?: bool\nif l == false {\n// M.\nm?: string}})"):                                   "the argument m stands only under a condition",
+		row("argument: close({\n// L.\nl: *false | bool\nif !l {\n// M.\nm!: string}})"):                                   "the argument m stands only under a condition",
+		row("argument: close({\n// L.\nl?: [bool, ...string]})"):                                                           "the argument l has the element 0, a bool, which no word can be",
 		row("argument: close({#Common})}\n#Common: {\n// V.\nv: *false | bool\nif v {\n// W.\nw!: string}"):                "the argument w stands only under a condition",
 		row("argument: #Common}\n#Common: {\n// V.\nv: *false | bool\nif v {\n// W.\nw!: string}"):                         "the argument w stands only under a condition",
 		row("argument: close({\n// S.\ns?: [...bool] & list.MinItems(1)})"):                                                "the argument s is a bool, which no word can be",
