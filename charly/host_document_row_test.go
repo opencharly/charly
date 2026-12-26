@@ -187,6 +187,7 @@ func TestARequestThatEndedSaysSo(t *testing.T) {
 func TestARequestEndsWithTheCallItIsMadeFor(t *testing.T) {
 	_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}\n"})
 	t.Setenv("GIT_CONFIG_GLOBAL", silentHost(t))
+	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"get"}})
 	made, _ := exec.CallHeaderFromContext(asking)
 	header, err := json.Marshal(made)
 	if err != nil {
@@ -200,7 +201,7 @@ func TestARequestEndsWithTheCallItIsMadeFor(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(local, "charly.yml"), []byte("plugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`{"document":{}}`, `{"release":"acme/shop"}`, `{"config":{}}`} {
+	for _, key := range []string{`{"document":{}}`, `{"release":"acme/shop"}`, `{"config":{}}`, `{"plugin_package":{}}`} {
 		call, over := context.WithTimeout(t.Context(), time.Second)
 		recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: call})
 		start := time.Now()
@@ -233,22 +234,26 @@ func silentHost(t *testing.T) string {
 // TestAFetchEndsWithTheRequestItIsFor (D-PROTO-8): the host of a plugin and that of an import never answer.
 func TestAFetchEndsWithTheRequestItIsFor(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", silentHost(t))
+	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
 	for _, names := range []string{"plugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}", "import: {lib: '@silent.example.org/acme/lib:v1'}"} {
 		_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n" + names + "\n"})
+		knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"get"}})
 		made, _ := exec.CallHeaderFromContext(asking)
 		header, err := json.Marshal(made)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx, over := context.WithTimeout(t.Context(), time.Second)
-		start := time.Now()
-		_, err = coreHostServerFor("plugin-asker").Get(ctx, &pb.GetInput{Get: []byte(`{"document":{}}`), HeaderJson: header})
-		over()
-		if status.Code(err) != codes.DeadlineExceeded {
-			t.Errorf("%s: %v, want the end of the request", names, err)
-		}
-		if took := time.Since(start); took > 15*time.Second { // git itself gives up after 30
-			t.Errorf("%s: the request went on for %s", names, took)
+		for _, store := range []string{"document", "plugin_package"} {
+			ctx, over := context.WithTimeout(t.Context(), time.Second)
+			start := time.Now()
+			_, err = coreHostServerFor("plugin-asker").Get(ctx, &pb.GetInput{Get: []byte(`{"` + store + `":{}}`), HeaderJson: header})
+			over()
+			if status.Code(err) != codes.DeadlineExceeded {
+				t.Errorf("%s: %s: %v, want the end of the request", store, names, err)
+			}
+			if took := time.Since(start); took > 15*time.Second { // git itself gives up after 30
+				t.Errorf("%s: %s: the request went on for %s", store, names, took)
+			}
 		}
 	}
 }
