@@ -9,7 +9,6 @@ import (
 	"maps"
 	"math"
 	"math/big"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -199,9 +198,6 @@ func (r *commandReader) set(a commandArgument, typedAs, word string) error {
 	return nil
 }
 
-// writtenNumber is a number as CUE and JSON both write one.
-var writtenNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?$`)
-
 // givenValue is what somebody gave for an argument: for each of its elements, or for the one value it is, the forms it can
 // be taken in, best first.
 type givenValue struct {
@@ -287,13 +283,11 @@ func (a commandArgument) value(given givenValue) (any, error) {
 	return values[0], nil
 }
 
-// numberOr is the number that the word is, an integer with fraction behind it, or the word itself if it is none.
+// numberOr is the word as a number, with fraction behind it. An empty word stays one, for JSON would make it 0; any other
+// that is no number then is no value of any type.
 func numberOr(word, fraction string) any {
-	switch {
-	case !writtenNumber.MatchString(word):
+	if word == "" {
 		return word
-	case strings.ContainsAny(word, ".eE"):
-		return json.Number(word)
 	}
 	return json.Number(word + fraction)
 }
