@@ -109,6 +109,10 @@ func TestACommandLineIsReadByItsDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	short, err := defined(t, "// Do.\n#XSubcommand: schema.#CommandTable & {\n// A.\na: {deadline: \"1m\", argument: {\n// L.\nl: [string, ...string]}}\n// B.\n\"a b\": {deadline: \"1m\", argument: {\n// N.\nn!: int}}}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		definition      commandDefinition
 		line, want, err string
@@ -127,6 +131,9 @@ func TestACommandLineIsReadByItsDefinition(t *testing.T) {
 		{definition: box, line: "build web --job 9007199254740993", want: `{"build":{"box":"web","dry_run":false,"form":"image","job":9007199254740993,"pack":"zstd","platform":["host"]}}`},
 		{definition: box, line: "build web --memory=-0.12345678901234567890123", want: `{"build":{"box":"web","dry_run":false,"form":"image","memory":-0.12345678901234567890123,"pack":"zstd","platform":["host"]}}`},
 		{definition: box, line: "build web --platform arm --pack gzip --tag=--dry-run", want: `{"build":{"box":"web","dry_run":false,"form":"image","pack":"gzip","platform":["arm"],"tag":["--dry-run"]}}`},
+		{definition: short, line: "a b --n 1", want: `{"a b":{"n":1}}`},
+		{definition: short, line: "a b --n=", err: `--n: "" is not what it takes, int`},
+		{definition: short, line: "a", err: "it needs --l <l>"},
 		{definition: num, line: "-4 3", err: "it has no option -4"},
 		{definition: num, line: "--f 2 --n=-4 3 5e1 -4", want: `{"f":2.0,"n":-4,"part":[3,5E+1,-4]}`},
 		{definition: num, line: "3 x", err: `part: "3", "x" is not what it takes, [...number]`},
