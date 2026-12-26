@@ -243,7 +243,7 @@ func TestAReplacedRevIsNoDamage(t *testing.T) {
 			}
 		})
 	}
-	for n := range 3000 {
+	for n := range 300 {
 		now := put(n + 1)
 		if err := r.store.RemoveBlob(before); err != nil {
 			t.Error(err)

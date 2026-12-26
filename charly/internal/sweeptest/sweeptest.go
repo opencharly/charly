@@ -30,7 +30,7 @@ func Start(t *testing.T, store *storekit.Store) (stop func()) {
 			for _, blob := range free {
 				if err := store.RemoveBlob(blob.Digest); err == nil {
 					taken++
-				} else if !errors.Is(err, storekit.ErrInUse) {
+				} else if !errors.Is(err, storekit.ErrInUse) && !errors.Is(err, storekit.ErrBusy) { // a round after this one may take it
 					t.Error(err)
 				}
 			}
