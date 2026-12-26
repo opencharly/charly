@@ -311,6 +311,9 @@ func (a commandArgument) list(given givenValue) (any, error) {
 			takes = append(takes, fmt.Sprint(form))
 		}
 	}
+	if len(takes) == 0 { // no form of it can be shown alone
+		takes = append(takes, fmt.Sprint(a.Type))
+	}
 	what := fmt.Sprintf("a list of these %d", len(first))
 	if wrong >= 0 {
 		what = given.shown[wrong]

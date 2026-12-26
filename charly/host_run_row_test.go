@@ -178,7 +178,7 @@ func TestOnlyAPluginThatListsTheRowsUsesThem(t *testing.T) {
 
 // TestTheSchemaOfTheArgumentsIsWhatCoreTakes: a caller that goes by it sends what core accepts, and the other way round.
 func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
-	const form = "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1500ms\", argument: %s}\n#Form: *\"x\" | \"y\"\n#Args: {\n// W.\nwhat!: string\n// F.\nform: #Form}\n"
+	const form = "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1500ms\", argument: close(%s)}\n#Form: *\"x\" | \"y\"\n#Args: {\n// W.\nwhat!: string\n// F.\nform: #Form}\n"
 	for argument, c := range map[string]struct {
 		schema string
 		sent   map[string]string // what comes of it, or the error
@@ -196,12 +196,12 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 			`{"additionalProperties":false,"properties":{"ratio":{"type":"number","description":"R."},"near":{"type":"integer","default":3,"description":"N."},"list":{"type":"array","items":{"type":"integer"},"description":"L."},"text":{"type":"string","description":"T."}},"required":[],"type":"object"}`,
 			map[string]string{
 				`{"ratio":3}`: `{"ratio":3.0,"near":3}`, `{"near":4.0}`: `{"near":4}`, `{"near":1e2}`: `{"near":100}`, `{"near":0.0}`: `{"near":0}`,
-				`{"list":[1,2.0]}`: `{"list":[1,2],"near":3}`, `{"list":[1,2.5]}`: "list: 1, 2.5 is not what it takes", `{"list":7}`: "list: 7 is not what it takes",
+				`{"list":[1,2.0]}`: `{"list":[1,2],"near":3}`, `{"list":[1,2.5]}`: "--list: 2.5 is not what it takes, [...int]", `{"list":7}`: "list: 7 is not what it takes",
 				`{"near":1e999999999}`: "near: 1e999999999 is not what it takes", `{"near":1e-999999999}`: "near: 1e-999999999 is not what it takes",
-				`{"text":3}`: "text: 3 is not what it takes", `{"text":["a"]}`: `text: "a" is not what it takes`, `{"text":null}`: "text: null is not what it takes"}},
+				`{"text":3}`: "text: 3 is not what it takes", `{"text":["a"]}`: "--text: a list of these 1 is not what it takes, string", `{"text":null}`: "text: null is not what it takes"}},
 		"{\n// D.\nd?: list.Contains(\"a\") & [...string]\n// M.\nm?: list.MinItems(2) & [...string]\n// N.\nn?: !=\"\"\n}": {
 			`{"additionalProperties":false,"properties":{"d":{"type":"array","description":"D."},"m":{"type":"array","items":{"type":"string"},"minItems":2,"description":"M."},"n":{"type":"string","not":{"const":""},"description":"N."}},"required":[],"type":"object"}`,
-			map[string]string{`{"d":["a"],"m":["b","c"],"n":"x"}`: `{"d":["a"],"m":["b","c"],"n":"x"}`, `{"d":["b"]}`: `d: "b" is not what it takes`, `{"m":["b"]}`: `m: "b" is not what it takes`, `{"n":5}`: "n: 5 is not what it takes"}},
+			map[string]string{`{"d":["a"],"m":["b","c"],"n":"x"}`: `{"d":["a"],"m":["b","c"],"n":"x"}`, `{"d":["b"]}`: "--d: a list of these 1 is not what it takes, list.Contains(\"a\") & [...string]", `{"m":["b"]}`: "--m: a list of these 1 is not what it takes, list.MinItems(2) & [...string]", `{"n":5}`: "n: 5 is not what it takes"}},
 		"{\n// F.\nfast?: bool\n// C.\ncount: int\nif fast {count: *9 | int}\nif !fast {count: *3 | int}\n// P.\nport?: string | int\nif !fast {port?: int}}": {
 			`{"additionalProperties":false,"properties":{"fast":{"type":"boolean","default":false,"description":"F."},"count":{"type":"integer","description":"C."},"port":{"anyOf":[{"type":"string"},{"type":"integer"}],"description":"P."}},"required":[],"type":"object"}`,
 			map[string]string{`{}`: `{"fast":false,"count":3}`, `{"fast":true,"port":"a"}`: `{"fast":true,"count":9,"port":"a"}`, `{"port":80}`: `{"fast":false,"count":3,"port":80}`, `{"port":"a"}`: `port: "a" is not what it takes`}},
