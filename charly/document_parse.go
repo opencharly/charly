@@ -116,17 +116,26 @@ type documentParser struct {
 	errs  []error
 }
 
+// onlyDocument reads the first document in data. A second one is an error.
+func onlyDocument(data []byte) (tree yaml.Node, err error) {
+	from := yaml.NewDecoder(bytes.NewReader(data))
+	if err := from.Decode(&tree); err != nil && !errors.Is(err, io.EOF) {
+		return tree, err
+	}
+	var second yaml.Node
+	if err := from.Decode(&second); err == nil {
+		return tree, fmt.Errorf("line %d: a second document begins, and a file is one", second.Line)
+	} else if !errors.Is(err, io.EOF) {
+		return tree, err
+	}
+	return tree, nil
+}
+
 // readYAML reads the one document in data. Whoever walks it follows its aliases, so one whose value contains itself, or
 // that is made of aliases of aliases, is refused. So is a second document: a file is one, and each name in it stands once.
 func readYAML(file string, data []byte) (yaml.Node, error) {
-	var tree, second yaml.Node
-	from := yaml.NewDecoder(bytes.NewReader(data))
-	if err := from.Decode(&tree); err != nil && !errors.Is(err, io.EOF) {
-		return tree, fmt.Errorf("%s: %w", file, err)
-	}
-	if err := from.Decode(&second); err == nil {
-		return tree, fmt.Errorf("%s: line %d: a second document begins, and a file is one", file, second.Line)
-	} else if !errors.Is(err, io.EOF) {
+	tree, err := onlyDocument(data)
+	if err != nil {
 		return tree, fmt.Errorf("%s: %w", file, err)
 	}
 	if hasAlias(&tree) {

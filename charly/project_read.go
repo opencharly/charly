@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,9 +17,11 @@ import (
 )
 
 // projectHead is what the Read stage takes from a root document. It is read before any schema exists,
-// because the plugins it names bring the schema that judges the document. Open is why the `plugin:` or the
-// `import:` of the document is not wholly known, and Hidden why its `discover:` is not.
+// because the plugins it names bring the schema that judges the document. Root says that it has `repo:`, right or
+// wrong, which makes its directory the root of a project (D-LOAD-7). Open is why the `plugin:` or the `import:` of
+// the document is not wholly known, and Hidden why its `discover:` is not.
 type projectHead struct {
+	Root     bool
 	Repo     string
 	Plugin   map[string]spec.RepositoryRef
 	Import   map[string]importEntry
@@ -221,11 +224,15 @@ func (p *project) readFiles(tree fs.FS) error {
 // judges the whole document later.
 func readHead(root []byte) (projectHead, error) {
 	var head projectHead
-	doc, err := topLevel(root)
+	doc, twice, err := topLevel(root)
 	if doc == nil {
 		head.Open, head.Hidden = []error{err}, []error{err}
 		return head, err
 	}
+	if _, err := onlyDocument(root); err != nil { // the parse of the document reports it, and the second may write any of them
+		head.Open, head.Hidden = []error{err}, []error{err}
+	}
+	_, head.Root = doc["repo"]
 	errs := []error{err}
 	take := func(key string, into any) error {
 		value, ok := doc[key]
@@ -237,7 +244,7 @@ func readHead(root []byte) (projectHead, error) {
 			err = fmt.Errorf("line %d: %s: %w", value.Line, key, err)
 			errs = append(errs, err)
 		}
-		return err
+		return cmp.Or(err, twice[key])
 	}
 	_ = take("repo", &head.Repo) // errs has each error
 	var plugins map[string]yaml.Node
@@ -264,30 +271,33 @@ func readHead(root []byte) (projectHead, error) {
 }
 
 // topLevel is what a document writes at its top, by key, also when it writes one twice: the first counts, and the
-// second is an error beside it. A document that is neither a mapping nor empty has nothing but the error.
-func topLevel(data []byte) (map[string]yaml.Node, error) {
+// second is an error beside it, which twice has by key. A document that is neither a mapping nor empty has nothing but
+// the error.
+func topLevel(data []byte) (doc map[string]yaml.Node, twice map[string]error, err error) {
 	var tree yaml.Node
 	if err := yaml.Unmarshal(data, &tree); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	doc, lines := map[string]yaml.Node{}, map[string]int{}
+	doc, twice = map[string]yaml.Node{}, map[string]error{}
 	if len(tree.Content) == 0 {
-		return doc, nil
+		return doc, nil, nil
 	}
 	top := resolved(tree.Content[0])
 	if top.Kind != yaml.MappingNode {
 		if err := top.Decode(&doc); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return map[string]yaml.Node{}, nil // it is empty
+		return map[string]yaml.Node{}, nil, nil // it is empty
 	}
+	lines := map[string]int{}
 	var errs []error
 	for key, value := range entries(top) {
 		if line, ok := lines[key.Value]; ok {
-			errs = append(errs, fmt.Errorf("line %d: %q is already written at line %d", key.Line, key.Value, line))
+			twice[key.Value] = fmt.Errorf("line %d: %q is already written at line %d", key.Line, key.Value, line)
+			errs = append(errs, twice[key.Value])
 			continue
 		}
 		doc[key.Value], lines[key.Value] = *value, key.Line
 	}
-	return doc, errors.Join(errs...)
+	return doc, twice, errors.Join(errs...)
 }
