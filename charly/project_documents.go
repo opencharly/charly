@@ -85,8 +85,8 @@ type documentAnswer struct {
 	Sure   int         // how far its nodes are to be trusted: 2 when it is right, 1 when it is refused, 0 when a schema is missing
 }
 
-// or is the answer of two choices of revs. The nodes, and the reason of a refusal, are those of one of them, by a rule
-// that asks nothing of their order. A document that is right at one of them is answered, with the references of every
+// or is the answer of two choices of revs. The order of the two says nothing about the nodes, the references and whether
+// the document is refused; of two reasons to refuse it, one is given. A document that is right at one of them is answered, with the references of every
 // one at which it is. One with a word whose schema core cannot have at either is refused, because it may write more
 // references than the other shows.
 func (a documentAnswer) or(b documentAnswer) documentAnswer {
