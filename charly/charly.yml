@@ -11,6 +11,9 @@ compiled_plugins:
   - plugin-device
   - plugin-doc
   - plugin-driver-api
+  - plugin-endpoint
+  - plugin-env
+  - plugin-gpu
   - plugin-harness
   - plugin-hook
   - plugin-init
@@ -20,6 +23,7 @@ compiled_plugins:
   - plugin-os
   - plugin-outbound
   - plugin-parameter
+  - plugin-pipeline
   - plugin-privilege
   - plugin-secret
   - plugin-skill
