@@ -171,7 +171,12 @@ func ownPlugins(p *project) ([]servingPlugin, error) {
 				errs = append(errs, err)
 				continue
 			}
-			doc := pluginRepoDoc{Module: module, Keys: keys, APIs: listedUnder(nodes[name], "api"), Rows: listedUnder(nodes[name], "host"), Secrets: secretsOf(nodes[name])}
+			packages, err := packagesOf(nodes[name])
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %s: %w", filepath.Join(p.Dir, f.Name), name, err))
+				continue
+			}
+			doc := pluginRepoDoc{Module: module, Keys: keys, APIs: listedUnder(nodes[name], "api"), Rows: listedUnder(nodes[name], "host"), Secrets: secretsOf(nodes[name]), Packages: packages}
 			plugin := ownPlugin(filepath.Join(p.Dir, path.Dir(f.Name)), name, tree).stating(repo, doc)
 			if err := plugin.mayList(repo); err != nil {
 				errs = append(errs, err)

@@ -296,7 +296,7 @@ func TestANullInAnOpenValueStays(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got any
-	if err := (&projectLink{}).expand(nil, body.Content[0], []cue.Value{form}).Decode(&got); err != nil {
+	if err := (&projectLink{}).expand(&linkedNode{}, body.Content[0], []cue.Value{form}).Decode(&got); err != nil {
 		t.Fatal(err)
 	}
 	const want = `{"config":{"x":null,"y":{"z":null}},"label":{"d":"e"},"section":{"a":{"k":null}}}`
