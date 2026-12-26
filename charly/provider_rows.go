@@ -25,6 +25,8 @@ const (
 	opBuild      = "build"
 	opCheck      = "check"
 	opTransition = "transition"
+	opStatus     = "status"
+	opVenue      = "venue"
 	opRun        = "run"
 	opCall       = "call"
 )
@@ -130,7 +132,7 @@ func invokeRowRaw(ctx context.Context, client pb.CharlyClient, row string, paylo
 		return invokeUnaryRow(func() (*pb.TransitionOutput, error) {
 			return client.Transition(ctx, &pb.TransitionInput{Transition: payload, HeaderJson: hdr})
 		}, (*pb.TransitionOutput).GetErrorJson, (*pb.TransitionOutput).GetTransition)
-	case "status":
+	case opStatus:
 		return invokeUnaryRow(func() (*pb.StatusOutput, error) {
 			return client.Status(ctx, &pb.StatusInput{Status: payload, HeaderJson: hdr})
 		}, (*pb.StatusOutput).GetErrorJson, (*pb.StatusOutput).GetStatus)

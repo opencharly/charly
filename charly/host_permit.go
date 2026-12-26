@@ -63,7 +63,7 @@ func (c hostCoreCall) permitNode(row, word string, request []byte) error {
 	if err := c.permit(row, spec.MethodPermits[row], about.Identity); err != nil {
 		return err
 	}
-	_, n, err := c.node(row, about.Identity)
+	n, err := c.foundNode(row, about.Identity)
 	if err != nil {
 		return err
 	}
@@ -83,13 +83,13 @@ func (c hostCoreCall) has(permission, row string, identity spec.Ref) (bool, erro
 		if identity == "" {
 			return false, nil
 		}
-		_, n, err := c.node(row, identity)
+		n, err := c.foundNode(row, identity)
 		return n != nil, err
 	case "own_deployment":
 		if identity == "" {
 			return false, nil
 		}
-		_, n, err := c.node(row, identity)
+		n, err := c.foundNode(row, identity)
 		if n == nil {
 			return false, err
 		}
@@ -103,6 +103,22 @@ func (c hostCoreCall) has(permission, row string, identity spec.Ref) (bool, erro
 // commands reports whether the call is the run of a command whose plugin's candy lists the row.
 func (c hostCoreCall) commands(row string) bool {
 	return strings.HasPrefix(c.Key, string(ClassCommand)+":") && c.Method == opRun && hostCallerListsRow(c.Caller, row)
+}
+
+// foundNode is the node of ref in the call's load, looked up once for the call: permitNode and what reads the node
+// share the one lookup (D-ROLE-7).
+func (c hostCoreCall) foundNode(row string, ref spec.Ref) (*linkedNode, error) {
+	if c.found != nil && c.found.ref == ref {
+		return c.found.n, nil
+	}
+	load, n, err := c.node(row, ref)
+	if err != nil {
+		return nil, err
+	}
+	if c.found != nil {
+		*c.found = foundNode{ref: ref, load: load, n: n}
+	}
+	return n, nil
 }
 
 // permitVenue judges a request that runs in the venue of a deployment. Beyond the permissions of its row, a

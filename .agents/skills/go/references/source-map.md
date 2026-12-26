@@ -45,6 +45,7 @@ plugin is documented in its own repository.
 | `host_config_row.go` | The `config` store of `get`: the section of the local document that is the caller's own, with the defaults of its plugin's schema (D-STORE-2, D-SCH-10) |
 | `host_lock.go` | The lock of a store that every charly of the host writes, a file in the state root (D-LAW-6, D-PROTO-8) |
 | `host_local_document_row.go` | The `local_document` store: who may ask, and the comparison and the write as one step (D-PROTO-19) |
+| `host_driver_row.go` | `status` and `venue` of a deployment: the driver the host selects, and what core derives of the node for it (D-DRV-1, D-ROLE-7) |
 | `host_project.go` | The digest of the loaded project, which each call header names (D-LOAD-4) |
 
 ## Everything else

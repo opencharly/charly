@@ -380,16 +380,26 @@ type resolvingKey struct{}
 // whileResolving says whether ctx belongs to the resolution of a node.
 func whileResolving(ctx context.Context) bool { return ctx.Value(resolvingKey{}) != nil }
 
-func (p *loadedProject) askValue(ctx context.Context, n *linkedNode) (spec.Resolved, error) {
+// nodeInput is what core derives of a node for a method that is about it: its body, and the resolved value of each
+// node it references (D-ROLE-7).
+func (p *loadedProject) nodeInput(ctx context.Context, n *linkedNode) (spec.NodeInput, error) {
 	body, err := n.body()
 	if err != nil {
-		return spec.Resolved{}, err
+		return spec.NodeInput{}, err
 	}
 	in := spec.NodeInput{Identity: p.refs[n], Body: body.Value, Reference: map[string]spec.Resolved{}}
 	for _, ref := range n.Refs {
 		if in.Reference[ref.Name], err = p.resolveNode(ctx, ref.To); err != nil {
-			return spec.Resolved{}, err
+			return spec.NodeInput{}, err
 		}
+	}
+	return in, nil
+}
+
+func (p *loadedProject) askValue(ctx context.Context, n *linkedNode) (spec.Resolved, error) {
+	in, err := p.nodeInput(ctx, n)
+	if err != nil {
+		return spec.Resolved{}, err
 	}
 	var out spec.ResolveOutput
 	if err := p.ask(ctx, n.Plugin, opResolve, n.Kind, p.refs[n], in, &out); err != nil {
