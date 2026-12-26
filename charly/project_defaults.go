@@ -217,6 +217,12 @@ func oneForm(forms []cue.Value, n *yaml.Node) bool {
 	})
 }
 
+// clears says whether a value takes away what a less specific step supplies: a null does, at a field or an
+// entry of a map. At any other key it stays, and the schema judges it (D-DEF-5).
+func clears(value *yaml.Node, fields []cue.Value) bool {
+	return value.Tag == "!!null" && len(fields) > 0
+}
+
 // expand applies the entry default of every map of named entries, and takes out what a null clears. An
 // entry default reaches each entry of its map, and, where the schema marks the map as covering a
 // declaration, each declared name the map does not write (D-DEF-4, D-DEF-5, D-DEF-6).
@@ -226,7 +232,7 @@ func (l *projectLink) expand(n *linkedNode, body *yaml.Node, forms []cue.Value) 
 		value = resolved(value)
 		fields := fieldsOf(forms, key.Value)
 		shapes := shapesOf(fields)
-		if value.Tag == "!!null" {
+		if clears(value, fields) {
 			if namesEntries(shapes) {
 				// An absent map would take the schema's default again.
 				out.Content = append(out.Content, key, &yaml.Node{Kind: yaml.MappingNode, Line: value.Line})
