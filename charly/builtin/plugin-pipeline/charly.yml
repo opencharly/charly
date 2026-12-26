@@ -1,0 +1,23 @@
+repo: opencharly/plugin-pipeline
+
+plugin-pipeline:
+    description: >-
+        The workflow kind `pipeline`, a named set of stages ordered by `after:`, which this plugin checks and does
+        not run, and its command `charly pipeline`, which refuses.
+    module: github.com/opencharly/plugin-pipeline
+    provide:
+        kind: {pipeline: {}}
+        subcommand: {pipeline: {}}
+    step:
+        - check: charly serves the command of the plugin
+          command: charly pipeline --help
+          stdout: {contains: resume}
+
+pipeline-skill:
+    skill:
+        description: Author a pipeline — its stage graph, its ask and its schedule — and use `charly pipeline`.
+        location: .agents/skills/pipeline/SKILL.md
+        family: pipeline
+        owner: plugin-pipeline
+        trigger:
+            - "`charly pipeline` / kind:pipeline / pipeline run / pipeline resume / pipeline schedule / a stage graph"

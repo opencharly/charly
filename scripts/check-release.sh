@@ -51,8 +51,11 @@ tools:
     isolation: {userns: {}}
     privilege: {rootful: {}}
     outbound: {internet: {}}
+    gpu: {nvidia: {memory: 8G}}
   provide:
     network: {backend: {}}
+    endpoint: {page: {port: 8080, protocol: http}}
+    env: {SHOP_NAME: {value: corner}}
   use:
     harness: {clerk: {}}
     device: {kvm: {}}
@@ -81,6 +84,12 @@ stock:
   volume: {description: What outlives the shop.}
 clerk:
   harness: {description: A program that works on a prompt., argv: [clerk]}
+nightly:
+  pipeline:
+    description: Looks at the shop every night.
+    schedule: {cron: 0 3 * * *}
+    stage:
+      look: {step: [{check: the shop is there, command: 'true'}]}
 site:
   doc: {description: The pages of the shop., projection: [landing]}
 YML
@@ -132,6 +141,11 @@ refused 'an unknown isolation' 's/{userns: {}}/{usrns: {}}/' "$(line 'isolation:
 refused 'a privilege by the name of a capability' 's/{rootful: {}}/{SYS_ADMIN: {}}/' "$(line 'privilege: {rootful')"
 refused 'an outbound address' 's/{internet: {}}/{example.com: {}}/' "$(line 'outbound: {internet')"
 refused 'a network with an address' 's/network: {backend: {}}$/network: {backend: {subnet: 10.0.0.0\/8}}/' "$(line 'network: {backend')"
+refused 'an unknown maker of a graphics card' 's/gpu: {nvidia:/gpu: {nvidea:/' "$(line 'gpu: {nvidia')"
+refused 'an endpoint without its port' 's/{port: 8080, protocol: http}/{protocol: http}/' "$(line 'endpoint: {page')"
+refused 'a variable without its value' 's/{SHOP_NAME: {value: corner}}/{SHOP_NAME: {}}/' "$(line 'env: {SHOP_NAME')"
+refused 'a pipeline at a time that is none' 's/cron: 0 3/cron: at 3 o clock/' "$(line 'schedule: {cron')"
+refused 'a stage after one that does not exist' "s/look: {step:/look: {after: [lok], step:/" 'names "lok", which is no stage of this pipeline'
 refused 'the use of a harness that does not exist' 's/harness: {clerk: {}}/harness: {clark: {}}/' "$(line 'harness: {clerk')"
 refused 'a device that does not exist' 's/device: {kvm: {}}/device: {kvn: {}}/' "$(line 'device: {kvm')"
 refused 'a bus check of an unknown bus' 's/{name: org.freedesktop.DBus}/{name: org.freedesktop.DBus, bus: sesion}/' "$(line 'dbus: {name')"
