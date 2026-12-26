@@ -212,7 +212,7 @@ func (a commandArgument) list(words []string) (any, error) {
 			}
 			values = append(values, value)
 		}
-		if err == nil && len(values) == len(words) && allows(a.Type, asCUE(values)) {
+		if err == nil && len(values) == len(words) {
 			return values, nil
 		}
 	}

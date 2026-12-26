@@ -251,6 +251,7 @@ func TestAListIsReadByTheTypeOfItsElements(t *testing.T) {
 		{"l?: [string, bool]", "", ""},
 		{"b: *(l+1) | int\n// L.\nl?: int", "--b 9", `{"b":9}`},
 		{"b: *(l+1) | int\n// L.\nl!: int", "--b 9 --l 1", `{"b":9,"l":1}`},
+		{"n?: int\n// L.\nl?: int & >n & (int | bool)", "--l 3 --n 2", `{"l":3,"n":2}`},
 		{"l!: [*\"a\" | string, ...string]", "--l b", `{"l":["b"]}`},
 		{"l?: ([...bool] | [...string]) & list.MinItems(1)", "", ""},
 		{"l?: [...string] & [...(string | bool)] & list.MinItems(1)", "", `{}`},
