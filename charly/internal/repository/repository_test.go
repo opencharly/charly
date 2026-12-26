@@ -174,11 +174,23 @@ func TestARefreshMendsWhatIsDamaged(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			files = len(live)
-			path, err := before.store.BlobPath(slices.Sorted(maps.Keys(live))[i])
-			if err != nil {
-				t.Fatal(err)
+			// By size, which each of them has to itself: the digests change with the time, and so would their order.
+			bySize := map[int64]string{}
+			for dgst := range live {
+				path, err := before.store.BlobPath(dgst)
+				if err != nil {
+					t.Fatal(err)
+				}
+				info, err := os.Stat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				bySize[info.Size()] = path
 			}
+			if files = len(live); len(bySize) != files {
+				t.Fatalf("two of %d files have one size", files)
+			}
+			path := bySize[slices.Sorted(maps.Keys(bySize))[i]]
 			if err := errors.Join(damage(path), storekit.RemoveView(before.views)); err != nil {
 				t.Fatal(err)
 			}
