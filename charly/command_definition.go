@@ -38,7 +38,7 @@ type commandRow struct {
 type commandArgument struct {
 	Name     string
 	Text     string
-	Type     cue.Value // of one word: for a list, of its elements
+	Type     cue.Value
 	Default  cue.Value // what it is when it is not typed, if its definition says so
 	List     bool
 	Required bool
@@ -213,13 +213,7 @@ func deadlineOf(v cue.Value) (time.Duration, error) {
 }
 
 func commandArgumentOf(name cue.Selector, v cue.Value) commandArgument {
-	a := commandArgument{Name: name.Unquoted(), Text: comment(v), Type: v, List: v.IncompleteKind() == cue.ListKind}
-	if a.List {
-		a.Type = elementOf(v)
-	}
-	if byDefault, ok := v.Default(); ok && (!a.List || isChoice(v)) && complete(byDefault) { // CUE says of every open list that it is [] by default
-		a.Default = byDefault
-	}
+	a := commandArgument{Name: name.Unquoted(), Text: comment(v), Type: v, List: isList(v), Default: writtenDefault(v)}
 	a.Required = !a.flag() && (name.ConstraintType() == cue.RequiredConstraint ||
 		name.ConstraintType() != cue.OptionalConstraint && !complete(v))
 	return a
@@ -228,47 +222,24 @@ func commandArgumentOf(name cue.Selector, v cue.Value) commandArgument {
 // complete says whether a value is one without a word of the command line.
 func complete(v cue.Value) bool { return v.Validate(cue.Concrete(true), cue.Final()) == nil }
 
-// isChoice says whether a list is one of several, which is how a definition writes a default.
-func isChoice(list cue.Value) bool {
-	list = cue.Dereference(list)
-	if list.LookupPath(cue.MakePath(cue.AnyIndex)).Exists() {
-		return false
+// isList says whether a value is a list, also where a rule on it does not let it be empty, which it is until it is typed.
+func isList(v cue.Value) bool {
+	if kind := v.IncompleteKind(); kind != cue.BottomKind {
+		return kind == cue.ListKind
 	}
-	op, parts := list.Expr()
-	return op == cue.OrOp || op == cue.NoOp || op == cue.AndOp && slices.ContainsFunc(parts, isChoice)
+	op, parts := cue.Dereference(v).Expr()
+	return (op == cue.AndOp || op == cue.OrOp) && slices.ContainsFunc(parts, isList)
 }
 
-// elementOf is the type of the elements of a list, or none if they have no one type. A list with a default, or with a
-// rule on it, has parts, and its elements are those of its parts.
-func elementOf(list cue.Value) cue.Value {
-	list = cue.Dereference(list)
-	if of := list.LookupPath(cue.MakePath(cue.AnyIndex)); of.Exists() {
-		for i := 0; list.LookupPath(cue.MakePath(cue.Index(i))).Exists(); i++ {
-			if of.Subsume(list.LookupPath(cue.MakePath(cue.Index(i)))) != nil {
-				return cue.Value{}
-			}
-		}
-		return of
+// writtenDefault is what the definition says a value is when it is not typed. CUE says of every open list that it is [],
+// which nobody wrote.
+func writtenDefault(v cue.Value) cue.Value {
+	byDefault, _ := v.Default()
+	size, err := byDefault.Len().Int64()
+	if !complete(byDefault) || err == nil && size == 0 && v.LookupPath(cue.MakePath(cue.AnyIndex)).Exists() {
+		return cue.Value{}
 	}
-	var of cue.Value
-	op, parts := list.Expr()
-	for _, part := range parts {
-		part = cue.Dereference(part)
-		each := part.LookupPath(cue.MakePath(cue.AnyIndex))
-		if op != cue.NoOp && !each.Exists() {
-			each = elementOf(part)
-		}
-		switch {
-		case !each.Exists():
-		case !of.Exists() || op == cue.OrOp && each.Subsume(of) == nil:
-			of = each
-		case op == cue.AndOp:
-			of = of.Unify(each)
-		case of.Subsume(each) != nil:
-			return cue.Value{}
-		}
-	}
-	return of
+	return byDefault
 }
 
 // typedKinds are the kinds of a value that a word of the command line can be.
@@ -276,9 +247,14 @@ const typedKinds = cue.StringKind | cue.NumberKind
 
 // wrong says why no word of the command line gives the argument every value it can have, or nothing.
 func (a commandArgument) wrong() string {
-	switch kind := a.Type.IncompleteKind(); {
-	case a.List && kind == cue.BottomKind:
-		return "is a list whose elements have no one type"
+	kind := a.Type.IncompleteKind()
+	if a.List {
+		kind = cue.StringKind
+		if each := a.Type.LookupPath(cue.MakePath(cue.AnyIndex)); each.Exists() {
+			kind = each.IncompleteKind()
+		}
+	}
+	switch {
 	case !a.flag() && kind&typedKinds == 0:
 		return fmt.Sprintf("is a %v, which no word can be", kind)
 	case !a.flag() && kind&cue.BoolKind != 0:
