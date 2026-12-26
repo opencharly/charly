@@ -3,6 +3,8 @@ repo: opencharly/plugin-harness
 plugin-harness:
     description: |-
         The kind `harness`: an AI command-line tool that a step gives a prompt.
+        The capability type `harness`: the AI tools that a node works with.
     module: github.com/opencharly/plugin-harness
     provide:
         kind: {harness: {}}
+        type: {harness: {}}

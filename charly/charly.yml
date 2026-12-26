@@ -6,15 +6,23 @@ compiled_plugins:
   - plugin-candy
   - plugin-cdp
   - plugin-command
+  - plugin-cpu
   - plugin-dbus
   - plugin-device
   - plugin-doc
+  - plugin-driver-api
   - plugin-harness
   - plugin-hook
   - plugin-init
+  - plugin-isolation
+  - plugin-memory
+  - plugin-network
   - plugin-os
+  - plugin-outbound
   - plugin-parameter
+  - plugin-privilege
   - plugin-secret
   - plugin-skill
   - plugin-source
+  - plugin-storage
   - plugin-volume
