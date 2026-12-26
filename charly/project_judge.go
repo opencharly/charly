@@ -34,9 +34,8 @@ func (n *linkedNode) judgeName() error {
 func (n *linkedNode) judge() error {
 	j := schemaJudge{ctx: n.Project.kinds.ctx, file: n.File, name: n.Identity}
 	table := n.Project.kinds
-	forms, declared := n.forms, table.Kinds[n.Kind].forms
+	forms, declared := n.shapes(), table.Kinds[n.Kind].forms
 	if n.Parent != nil && !n.IsBeside {
-		forms = table.Kinds[n.Kind].inner
 		declared = forms
 	} else if table.Kinds[n.Kind].OnlyInner {
 		j.fail(&yaml.Node{Line: n.Line}, "", "a node of the kind %s stands inside another node only", n.Kind)
@@ -49,6 +48,36 @@ func (n *linkedNode) judge() error {
 		j.value(n.Resolved, forms, "")
 	}
 	return errors.Join(j.errs...)
+}
+
+// shapes are the forms the body of a node may have where it stands.
+func (n *linkedNode) shapes() []cue.Value {
+	if n.Parent != nil && !n.IsBeside {
+		return n.Project.kinds.Kinds[n.Kind].inner
+	}
+	return n.forms
+}
+
+// completed is a resolved body with the schema's own default of each field that no step of the chain gives,
+// the last step of D-DEF-3. A body the schema refuses stays as it is, and judge says what is wrong with it.
+func (n *linkedNode) completed(body any) (any, error) {
+	written := n.Project.kinds.ctx.Encode(body, cue.NilIsAny(false))
+	for _, shape := range n.shapes() {
+		if v := shape.Unify(written); v.Validate(cue.Concrete(true)) == nil {
+			var full map[string]any
+			if err := v.Decode(&full); err != nil {
+				return nil, err
+			}
+			for name, value := range full {
+				// An empty map takes the entry default of the schema again, and its entries are written already (D-DEF-6).
+				if entries, ok := value.(map[string]any); ok && covers(fieldsOf([]cue.Value{shape}, name)) != nil {
+					delete(entries, "default")
+				}
+			}
+			return full, nil
+		}
+	}
+	return body, nil
 }
 
 // names says whether the schema lets a node have its name where it stands.
