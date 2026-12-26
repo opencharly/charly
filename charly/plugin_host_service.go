@@ -135,7 +135,7 @@ func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []by
 	role, word, _ := strings.Cut(key, ":")
 	switch {
 	case role == string(ClassKind) && (row == opStatus || row == opVenue):
-		return askDriver(ctx, call, row, payload)
+		return askDriver(ctx, call, row)
 	case role != string(ClassAPI):
 		return nil, callerror.Errorf("unavailable", "%s %s: no stage of core runs it", row, key)
 	}

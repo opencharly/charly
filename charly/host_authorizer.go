@@ -61,6 +61,16 @@ type hostCoreCall struct {
 	Caller string
 	// Serves is, for the call of an api, the call whose plugin asked for it.
 	Serves *hostCoreCall
+	// found is the node of the call's request, looked up once: the permission and the kind of a kind method, and
+	// what is read of the node, are about the same node (D-ROLE-7).
+	found *foundNode
+}
+
+// foundNode is a node of a call's load, looked up for the identity of the call's request.
+type foundNode struct {
+	ref  spec.Ref
+	load *loadedProject
+	n    *linkedNode
 }
 
 // recordCoreCall records a call core makes, until forgetCoreCall ends it.
@@ -203,6 +213,7 @@ func authorizeHostRow(ctx context.Context, row, key string, headerJSON, payload 
 		}
 		return rec, nil
 	case string(ClassKind):
+		rec.found = &foundNode{}
 		return rec, rec.permitNode(row, word, payload)
 	}
 	return hostCoreCall{}, callerror.Errorf("denied", "a plugin may not call %s", key)
