@@ -84,6 +84,24 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnConfig: func(ctx context.Context, headerJSON []byte) (spec.Opaque, error) {
 			return hostConfigRow(by(ctx), headerJSON)
 		},
+		OnDocument: func(ctx context.Context, headerJSON []byte) ([]spec.DocumentReport, error) {
+			return hostDocumentRow(by(ctx), headerJSON)
+		},
+		OnNode: func(ctx context.Context, key spec.NodeKey, headerJSON []byte) (spec.NodeSet, error) {
+			return hostNodeRow(by(ctx), key, headerJSON)
+		},
+		OnRelease: func(ctx context.Context, repo spec.Repo, headerJSON []byte) (spec.Release, error) {
+			return hostReleaseRow(by(ctx), repo, headerJSON)
+		},
+		OnGetLocalDocument: func(ctx context.Context, headerJSON []byte) (spec.LocalDocument, error) {
+			return hostGetLocalDocument(by(ctx), headerJSON)
+		},
+		OnPutLocalDocument: func(ctx context.Context, doc spec.LocalDocument, headerJSON []byte) (spec.Digest, error) {
+			return hostPutLocalDocument(by(ctx), doc, headerJSON)
+		},
+		OnPluginPackage: func(ctx context.Context, headerJSON []byte) (spec.PluginPackageSet, error) {
+			return hostPluginPackageRow(by(ctx), headerJSON)
+		},
 		Relay: func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 			return relayHostRow(by(ctx), row, key, payload, headerJSON)
 		},
@@ -99,20 +117,26 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnAudit: func(ctx context.Context, payload, headerJSON []byte) error {
 			return hostAuditRow(by(ctx), payload, headerJSON)
 		},
+		OnLog: func(ctx context.Context, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
+			return hostLogRow(by(ctx), key, payload, headerJSON, send)
+		},
 	}
 }
 
 // relayHostRow answers a row that a plugin sent for the key of another one (D-ROLE-3). The call of an api goes to its
 // owner, as a call of its own: its header is new, and it ends no later than the caller's. A request about a node never
-// goes on as the plugin wrote it, because core derives what the owner gets (D-ROLE-7). No stage of core does, so the
-// answer is `unavailable`.
+// goes on as the plugin wrote it, because core derives what the owner gets (D-ROLE-7). Core does it for the methods that
+// only read a deployment, and answers `unavailable` for every other one.
 func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 	call, err := authorizeHostRow(ctx, row, key, headerJSON, payload)
 	if err != nil {
 		return nil, err
 	}
 	role, word, _ := strings.Cut(key, ":")
-	if role != string(ClassAPI) {
+	switch {
+	case role == string(ClassKind) && (row == opStatus || row == opVenue):
+		return askDriver(ctx, call, row)
+	case role != string(ClassAPI):
 		return nil, callerror.Errorf("unavailable", "%s %s: no stage of core runs it", row, key)
 	}
 	ctx, end := call.within(ctx)
@@ -253,7 +277,7 @@ func hostAuditRow(ctx context.Context, payload, headerJSON []byte) error {
 	return app.Append(call.ID, in.Event)
 }
 
-// hostProjectRow answers the `project` host row: the resolved value of a node of the call's project, for the
+// hostProjectRow answers the `project` host row: the resolved value of a node of the call, for the
 // plugin that serves the call (D-PROTO-12). A call made while the project is being validated has none yet, and one
 // made while a node is being resolved gets none: the request of `resolve` carries the values of the nodes it
 // references, and nodes that waited for each other's would never have one.
@@ -265,24 +289,27 @@ func hostProjectRow(ctx context.Context, payload, headerJSON []byte) ([]byte, er
 	if whileResolving(call.Context) {
 		return nil, callerror.Errorf("unmet", "project: a node is being resolved, and the request of `resolve` holds the values it may use")
 	}
+	if len(loadsInValidation(call.Context)) > 0 {
+		return nil, callerror.Errorf("unmet", "project: no node has a value while nodes are validated (D-ROLE-8)")
+	}
 	ctx, end := call.within(ctx)
 	defer end()
 	var in spec.ProjectInput
 	if err := json.Unmarshal(payload, &in); err != nil {
 		return nil, callerror.Errorf("invalid", "project: %s", err)
 	}
-	project, err := projectOfCall("project")
+	load, n, err := call.node("project", in.Identity)
 	if err != nil {
 		return nil, err
 	}
+	if n == nil {
+		_, err = load.value(ctx, in.Identity) // it names the nearest one
+		return nil, callerror.Errorf("denied", "project: %s", err)
+	}
 	if err := call.permit("project", spec.MethodPermits["project"], in.Identity); err != nil {
-		if project.named[in.Identity] == nil {
-			_, err = project.value(ctx, in.Identity) // it names the nearest one
-			return nil, callerror.Errorf("denied", "project: %s", err)
-		}
 		return nil, err
 	}
-	value, err := project.value(ctx, in.Identity)
+	value, err := load.value(ctx, in.Identity)
 	if err != nil {
 		return nil, fmt.Errorf("project: %w", err)
 	}

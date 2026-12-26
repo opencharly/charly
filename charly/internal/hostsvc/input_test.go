@@ -106,7 +106,8 @@ func TestAMessageThatIsNoInputEndsTheCommand(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		first := inputFrame(t, "web", []string{"sleep", "60"}, "")
 		first.StreamJson = []byte(messages[0])
-		frames := []*pb.TerminalFrame{first}
+		frames := make([]*pb.TerminalFrame, 0, len(messages))
+		frames = append(frames, first)
 		for _, m := range messages[1:] {
 			frames = append(frames, &pb.TerminalFrame{StreamJson: []byte(m)})
 		}

@@ -12,7 +12,7 @@ a web address, it calls as any Go program does.
 | a record, content or a secret, to read or to keep | `get` and `put`, `host` rows |
 | the resolved project, or its plugins | `project` and `closure`, `host` rows |
 | something another plugin offers | that plugin's `api` key, which its own candy lists under `need:` or `use:` (D-CAP-5) |
-| a method of a node, such as building it | the key of the node's kind, with the node and nothing core derives; a row that DESIGN permits only to a command is listed by its candy too, `need: {host: {build: {}}}` (D-ROLE-7). A core without a stage for the method answers `unavailable` |
+| a method of a node, such as building it | the key of the node's kind, with the node and nothing core derives; a row that DESIGN permits only to a command is listed by its candy too, `need: {host: {build: {}}}` (D-ROLE-7). Core answers `status` and `venue` by the driver the host selects for the node; for a method it has no stage for, it answers `unavailable` |
 
 In the SDK these are the methods of `sdk.Executor`, which `sdk.ExecutorForInvoke` returns from the context of
 the call. Pass that context on: it says which call the request belongs to, and ends when the call ends. The methods

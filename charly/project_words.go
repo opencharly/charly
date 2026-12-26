@@ -23,11 +23,21 @@ func openProject(dir, local string, builtin []builtinPlugin, src repoSource, fet
 		}
 		return registerProjects(root, builtin, src)
 	}
-	root, err := readProjects(dir, src, fetch)
-	if err != nil {
+	r, unread, err := openWhatReads(dir, builtin, src, fetch)
+	if err := errors.Join(unread, err); err != nil {
 		return nil, err
 	}
-	return registerProjects(root, builtin, src)
+	return r, nil
+}
+
+// openWhatReads is the project in dir with what can be read of it and of its plugins, and what cannot.
+func openWhatReads(dir string, builtin []builtinPlugin, src repoSource, fetch projectFetch) (r *projectRegistry, unread, err error) {
+	root, unread := readProjects(dir, src, fetch)
+	if root == nil || len(root.Files) == 0 {
+		return nil, nil, unread
+	}
+	r, lost := registerProjects(root, builtin, src)
+	return r, errors.Join(unread, lost), nil
 }
 
 // localProject is the local document as the project of a host that has none: its own words and its
