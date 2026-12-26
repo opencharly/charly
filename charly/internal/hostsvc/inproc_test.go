@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 
 	pb "github.com/opencharly/spec/proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type inprocTestServer struct {
@@ -94,5 +97,16 @@ func TestAnInProcStreamEndsWithItsMethod(t *testing.T) {
 	}
 	if !errors.Is(err, io.EOF) {
 		t.Errorf("a frame sent after the end: %v", err)
+	}
+}
+
+// TestAnErrorOfRunHasACode: one of core's own is `internal` to the caller, as with every row.
+func TestAnErrorOfRunHasACode(t *testing.T) {
+	client, err := NewInProcClient(&Server{OnRun: func(pb.Charly_RunServer) error { return errors.New("broken") }}).Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Recv(); status.Code(err) != codes.Internal || !strings.Contains(err.Error(), "broken") {
+		t.Errorf("%v, want the code internal", err)
 	}
 }
