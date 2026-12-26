@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,8 +13,11 @@ import (
 	"testing/fstest"
 
 	"github.com/opencharly/charly/charly/internal/repository"
+	"github.com/opencharly/sdk"
+	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/statestore"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -143,7 +147,19 @@ func TestAnAnswerOfPackagesIsCompleteOrAnError(t *testing.T) {
 // TestCoreAnswersEachStoreOrSaysWhichItDoesNot: a store the contract gains fails here until core answers it, and one
 // core learns to answer has to leave the list (D-PROTO-12).
 func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
-	host, ctx := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n"})
+	_, ctx := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n"})
+	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
+	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Tree: schemaPlugin("asker", "").Tree})
+	store, err := statestore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := coreHostServerFor("plugin-asker")
+	content := t.TempDir()
+	store = withContentStore(store, func(string) (*storekit.Store, error) { return storekit.OpenStore(content) })
+	server.Store = func() (*statestore.Store, error) { return store, nil }
+	server.OnSecret = func(context.Context, spec.Name, []byte) (spec.Base64, error) { return "", nil }
+	host := sdk.NewInProcExecutor(overSocket(t, server), "")
 	empty := &struct{}{}
 	keys := map[string]spec.StoreKeyWire{
 		"command":        {Command: empty},
