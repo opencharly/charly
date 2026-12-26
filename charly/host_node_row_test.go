@@ -20,14 +20,23 @@ func nodeKey(kinds ...spec.Word) spec.StoreKeyWire {
 	return spec.StoreKeyWire{Node: &spec.NodeKey{Kind: kinds}}
 }
 
-// loadedHere makes the project in the working directory the one of this process.
+// loadedHere makes the project in the working directory the one of this process, with no local document.
 func loadedHere(t *testing.T) {
 	t.Helper()
 	dir, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
-	local := filepath.Join(dir, "none.yml")
+	loadedWith(t, filepath.Join(dir, "none.yml"))
+}
+
+// loadedWith is loadedHere with the local document at local.
+func loadedWith(t *testing.T, local string) {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
 	r, err := openProject(dir, local, schemaBuiltins(), repoSource{}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -48,8 +57,9 @@ func TestACommandReadsTheNodesOfTheLoad(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	config := t.TempDir()
 	t.Setenv("CHARLY_CONFIG_HOME", config)
-	// A node of the local document is none of the answer (D-PROTO-21).
-	if err := os.WriteFile(filepath.Join(config, "charly.yml"), []byte("localonly: {description: d}\n"), 0o600); err != nil {
+	// The local document is loaded, and a node it carries is none of the answer (D-PROTO-21).
+	local := filepath.Join(config, "charly.yml")
+	if err := os.WriteFile(local, []byte("localonly: {description: d}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	host, ctx := askingIn(t, map[string]string{
@@ -60,7 +70,7 @@ func TestACommandReadsTheNodesOfTheLoad(t *testing.T) {
 		"lib/charly.yml":           "base: " + copies + "etc/a.conf}}}\n",
 		"lib/etc/a.conf":           "lib a",
 	})
-	loadedHere(t)
+	loadedWith(t, local)
 	value, err := host.Get(ctx, nodeKey("candy"))
 	if err != nil || value.Node == nil {
 		t.Fatalf("%+v, %v", value, err)
@@ -85,6 +95,9 @@ func TestACommandReadsTheNodesOfTheLoad(t *testing.T) {
 		t.Errorf("the files:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	web := (*value.Node)["web"]
+	if _, local := (*value.Node)["localonly"]; local {
+		t.Errorf("a node of the local document is in the answer: %+v", *value.Node)
+	}
 	if len(*value.Node) != 3 || web.Kind != "candy" || web.Reference["lib.base"] != "lib.base" || (*value.Node)["lib.base"].Identity != "base" || web.Body["description"] != "d" {
 		t.Errorf("the nodes: %+v", *value.Node)
 	}
