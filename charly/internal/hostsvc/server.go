@@ -95,6 +95,8 @@ type Server struct {
 	// OnGetLocalDocument and OnPutLocalDocument answer the `local_document` store (D-PROTO-19).
 	OnGetLocalDocument func(ctx context.Context, headerJSON []byte) (spec.LocalDocument, error)
 	OnPutLocalDocument func(ctx context.Context, doc spec.LocalDocument, headerJSON []byte) (spec.Digest, error)
+	// OnPluginPackage answers the `plugin_package` store of `get` (D-PROTO-23).
+	OnPluginPackage func(ctx context.Context, headerJSON []byte) (spec.PluginPackageSet, error)
 	// Relay answers a row a plugin sent for the key of another one (relay.go).
 	Relay Relay
 	// OnProject, OnClosure, OnLease, OnStep, OnReport and OnAudit answer the six host rows core owns
@@ -249,6 +251,9 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	case key.Release != "" && s.OnRelease != nil:
 		release, err := s.OnRelease(ctx, key.Release, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{Release: release}, err)
+	case key.PluginPackage != nil && s.OnPluginPackage != nil:
+		packages, err := s.OnPluginPackage(ctx, in.GetHeaderJson())
+		return entry(spec.StoreValueWire{PluginPackage: &packages}, err)
 	}
 	if key.LocalDocument != nil {
 		return s.getLocalDocument(ctx, in.GetHeaderJson())

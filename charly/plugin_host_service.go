@@ -96,6 +96,9 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnPutLocalDocument: func(ctx context.Context, doc spec.LocalDocument, headerJSON []byte) (spec.Digest, error) {
 			return hostPutLocalDocument(by(ctx), doc, headerJSON)
 		},
+		OnPluginPackage: func(ctx context.Context, headerJSON []byte) (spec.PluginPackageSet, error) {
+			return hostPluginPackageRow(by(ctx), headerJSON)
+		},
 		Relay: func(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 			return relayHostRow(by(ctx), row, key, payload, headerJSON)
 		},
