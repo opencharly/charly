@@ -351,7 +351,7 @@ func (p *loadedProject) value(ctx context.Context, ref spec.Ref) (spec.Resolved,
 		for _, name := range known {
 			names[string(name)] = true
 		}
-		return spec.Resolved{}, fmt.Errorf("the project has no node %q%s", ref, nearest(string(ref), names))
+		return spec.Resolved{}, fmt.Errorf("no node is named %q%s", ref, nearest(string(ref), names))
 	}
 	return p.resolveNode(ctx, n)
 }
