@@ -180,9 +180,7 @@ var defaultKey = wordKey(spec.WordUse{Class: "kind", Word: defaultKind})
 // answersWith is what each document writes, as the schema of one choice of revs has it.
 func (r *projectRegistry) answersWith(scope *projectScope, words wordScope, src repoSource) ([]documentAnswer, error) {
 	schema, broken, err := r.schemaOfWhatComposes(words.schemaPlugins(r.builtins()))
-	if err != nil {
-		err = errors.Join(append([]error{err}, r.leavesOpen(scope, words, defaultKey, nil, nil)...)...)
-	} else {
+	if err == nil {
 		_ = scope.Project.parse(schema) // each document has its own part of the error
 	}
 	out := make([]documentAnswer, len(scope.Project.Files))

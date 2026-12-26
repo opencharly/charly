@@ -231,8 +231,8 @@ func TestADocumentWithAWordOfABrokenRevIsRefused(t *testing.T) {
 	}
 }
 
-// TestWithoutTheKindCandyEveryDocumentSaysWhy (D-PROTO-17): the reason is that of the plugin which cannot be read.
-func TestWithoutTheKindCandyEveryDocumentSaysWhy(t *testing.T) {
+// TestADocumentSaysWhyTheKindCandyIsMissing (D-PROTO-17): the reason is that of the plugin which cannot be read.
+func TestADocumentSaysWhyTheKindCandyIsMissing(t *testing.T) {
 	documents, _ := documentsOf(t, map[string]string{
 		"charly.yml": "repo: acme/shop\nplugin: {candy: '@github.com/opencharly/plugin-candy:v9'}\nweb: {description: d}\n",
 	}, nil)
