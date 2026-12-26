@@ -85,30 +85,29 @@ type documentAnswer struct {
 	Sure   int         // how far its nodes are to be trusted: 2 when it is right, 1 when it is refused, 0 when a schema is missing
 }
 
-// or is the answer of two choices of revs, whichever of them comes first. A document that is right at one of them is
-// answered, with the references of both. One with a word whose schema core cannot have at either of them is refused,
-// because it may write more references than the other shows.
+// or is the answer of two choices of revs. The nodes, and the reason of a refusal, are those of one of them, by a rule
+// that asks nothing of their order. A document that is right at one of them is answered, with the references of every
+// one at which it is. One with a word whose schema core cannot have at either is refused, because it may write more
+// references than the other shows.
 func (a documentAnswer) or(b documentAnswer) documentAnswer {
-	nodes := a
-	if b.nodesBefore(a) {
-		nodes = b
+	if b.before(a) {
+		a, b = b, a
 	}
-	out := a
 	switch {
 	case a.Open:
-	case b.Open, a.Report.Error != nil:
-		out = b
-	case b.Report.Error == nil:
-		out.Report.Reference = new(inOrder(slices.Concat(*a.Report.Reference, *b.Report.Reference)))
-		out.Repos = slices.Concat(a.Repos, b.Repos)
+	case b.Open:
+		b.Report.Node, b.Sure = a.Report.Node, a.Sure
+		return b
+	case b.Report.Error == nil: // and a too, being as sure or surer
+		a.Report.Reference = new(inOrder(slices.Concat(*a.Report.Reference, *b.Report.Reference)))
+		a.Repos = slices.Concat(a.Repos, b.Repos)
 	}
-	out.Report.Node, out.Sure = nodes.Report.Node, nodes.Sure
-	return out
+	return a
 }
 
-// nodesBefore says whether the nodes of a are taken before those of b: the surer ones, and of two that are as sure
+// before says whether the nodes of a are taken before those of b: the surer ones, and of two that are as sure
 // those that take more names for kinds.
-func (a documentAnswer) nodesBefore(b documentAnswer) bool {
+func (a documentAnswer) before(b documentAnswer) bool {
 	return cmp.Or(cmp.Compare(b.Sure, a.Sure), cmp.Compare(kindsIn(b.Report.Node), kindsIn(a.Report.Node)),
 		cmp.Compare(fmt.Sprint(a.Report.Node), fmt.Sprint(b.Report.Node))) < 0
 }

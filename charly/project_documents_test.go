@@ -708,8 +708,10 @@ func TestTheOrderOfTheRevsSaysNothing(t *testing.T) {
 			"charly.yml":       "repo: acme/shop\ndiscover: [box]\nplugin: {" + tools + "}\n",
 			"box/a/charly.yml": "a: {beam: {description: d}}\n",
 			"box/b/charly.yml": "b: {beam: {description: d}}\nbad: 1\n",
+			"box/c/charly.yml": "c: {beam: {description: d, more: 1}}\n",
 		}, repos)
-		if got := reported(t, documents.Report); !strings.Contains(got, "  1:1 a beam\n") || !strings.Contains(got, "  1:1 b beam\n") || strings.Contains(got, ".beam") {
+		if got := reported(t, documents.Report); !strings.Contains(got, "  1:1 a beam\n") || !strings.Contains(got, "  1:1 b beam\n") || strings.Contains(got, ".beam") ||
+			!slices.Contains(revs, broken) && !strings.Contains(refusalOf(documents.Report, "box/c/charly.yml"), "no field of the kind beam") {
 			t.Errorf("%q: the documents:\n%s", revs, got)
 		}
 	}

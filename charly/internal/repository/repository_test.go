@@ -228,17 +228,18 @@ func TestAGitThatEndedWellIsBelieved(t *testing.T) {
 	}
 }
 
-// TestNobodyIsAskedOnTheTerminal: neither git nor its ssh, whatever the environment says.
+// TestNobodyIsAskedOnTheTerminal: git is told not to, and it and what it starts have none, being in a session of
+// their own.
 func TestNobodyIsAskedOnTheTerminal(t *testing.T) {
 	bin := t.TempDir()
-	script := "#!/bin/sh\necho $GIT_TERMINAL_PROMPT $SSH_ASKPASS_REQUIRE\n"
+	script := "#!/bin/sh\nread -r pid name state parent group session terminal rest </proc/$$/stat\n" +
+		"echo $GIT_TERMINAL_PROMPT $((session - $$)) $((group - $$)) $terminal\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil { //nolint:gosec // it has to run
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("GIT_TERMINAL_PROMPT", "1")
-	t.Setenv("SSH_ASKPASS_REQUIRE", "never")
-	if out, err := git(t.Context(), "", "ls-remote"); out != "0 force\n" || err != nil {
+	if out, err := git(t.Context(), "", "ls-remote"); out != "0 0 0 0\n" || err != nil {
 		t.Errorf("git runs with %q, %v", out, err)
 	}
 }
