@@ -20,8 +20,6 @@ type CLI struct {
 
 	coreOptions `embed:""`
 
-	CliModel CliModelCmd `cmd:"" name:"__cli-model" hidden:"" help:"internal: emit the CLI command tree as JSON (spec.CLIModel) for the out-of-process MCP bridge"`
-
 	// version is core's own: it names the binary itself, so it answers whatever the project is.
 	Version VersionCmd `cmd:"" help:"Print the version of this binary"`
 }
