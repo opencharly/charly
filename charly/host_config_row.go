@@ -21,6 +21,8 @@ func hostConfigRow(ctx context.Context, headerJSON []byte) (spec.Opaque, error) 
 	if err != nil {
 		return nil, err
 	}
+	ctx, end := call.within(ctx)
+	defer end()
 	word := pluginWord(call.pluginRepo())
 	written, err := writtenSection(ctx, word)
 	if err != nil {

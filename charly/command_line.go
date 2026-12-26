@@ -109,5 +109,8 @@ func notItsDocuments(root string, files []string, unread []error) error {
 			errs = append(errs, unread[i])
 		}
 	}
-	return errors.Join(errs...)
+	if len(errs) == 0 {
+		return nil
+	}
+	return errors.Join(append(errs, p.Hidden...)...) // what hides a document may hide this one
 }

@@ -284,8 +284,8 @@ func (r *projectRegistry) refusal(s *projectScope, chosen wordScope, doc *parsed
 }
 
 // namesInPlaceOfKinds are the names of the nodes that stand where a kind word would: in a node that writes none. No kind
-// admits a node without a kind word beside it, so Parse refuses such a name there. A kind word has no field beside it, only
-// nodes, so beside a field a name is the author's, unless it has the dot that no name has (D-PLUG-7).
+// admits a node without a kind word beside it, so Parse refuses such a name there. A name with a dot is a kind word
+// (D-PLUG-7), and one with a hyphen is none (D-NAME-2). Any other may be one only where no field stands beside it.
 func (d *parsedDocument) namesInPlaceOfKinds() []string {
 	var names []string
 	for _, top := range d.Nodes {
@@ -294,7 +294,7 @@ func (d *parsedDocument) namesInPlaceOfKinds() []string {
 				continue
 			}
 			for _, at := range n.Inner {
-				if at.Name != defaultKind && (len(n.Body.Content) == 0 || strings.Contains(at.Name, ".")) {
+				if at.Name != defaultKind && (strings.Contains(at.Name, ".") || len(n.Body.Content) == 0 && !strings.Contains(at.Name, "-")) {
 					names = append(names, at.Name)
 				}
 			}

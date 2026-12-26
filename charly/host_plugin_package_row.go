@@ -63,9 +63,12 @@ var hostFamily = func() ([]string, error) {
 // of the plugin, or an error and never a part of them (D-PROTO-23).
 func hostPluginPackageRow(ctx context.Context, headerJSON []byte) (spec.PluginPackageSet, error) {
 	const store = "plugin_package"
-	if _, err := permitStore(ctx, store, headerJSON); err != nil {
+	call, err := permitStore(ctx, store, headerJSON)
+	if err != nil {
 		return nil, err
 	}
+	ctx, end := call.within(ctx)
+	defer end()
 	family, err := hostFamily()
 	if err != nil {
 		return nil, callerror.Errorf("unavailable", "%s: %s", store, err)
