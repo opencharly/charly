@@ -114,7 +114,7 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 	if err != nil {
 		return nil, err
 	}
-	byDefault, err := r.arguments(bare)
+	alone, err := r.arguments(bare)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 		} else if a.Default.Exists() {
 			property["default"] = a.Default
 		}
-		if a.Required && !writtenDefault(byDefault[a.Name]).Exists() {
+		if _, there := bare[a.Name]; !there && (a.Required || alone[a.Name].Required) {
 			required = append(required, a.Name)
 		}
 		properties[a.Name] = property

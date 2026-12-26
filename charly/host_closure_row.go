@@ -521,7 +521,7 @@ func ofProject(tree fs.FS, dir string) (bool, error) {
 		return false, err // it may be the root of another project
 	}
 	head, _ := readHead(data) // the parse of the document reports what is wrong with it
-	return head.Repo == "", nil
+	return !head.Root, nil
 }
 
 func namesOf(ns []spec.Name) []string {

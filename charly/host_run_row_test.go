@@ -27,25 +27,25 @@ const startedDefinitions = `
 	deadline: "2m"
 	mutates:  true
 	place: ["what"]
-	argument: {
+	argument: close({
 		// What to look at.
 		what!: schema.#Name
 		// How close.
 		near: *3 | int
 		// Say more.
 		loud?: bool
-	}
+	})
 }
 
 // Work with parts.
 #PartSubcommand: schema.#CommandTable & {
 	// Every part.
-	list: {deadline: "1m", argument: {}}
+	list: {deadline: "1m", argument: close({})}
 	// One more part.
-	add: {deadline: "1m", rest: "name", argument: {
+	add: {deadline: "1m", rest: "name", argument: close({
 		// Its names.
 		name!: [...string]
-	}}
+	})}
 }
 
 // The old way.
@@ -133,7 +133,7 @@ func TestTheCommandsAreThereInAProjectThatCannotBeRead(t *testing.T) {
 	made, _ := exec.CallHeaderFromContext(ctx)
 	plugin := &recordingCommand{}
 	builtinPlugins = []builtinPlugin{builtinCommand("y")}
-	builtinPlugins[0].Tree = filesOf(withCommands("// It.\n#YSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: {}}\n", "y:\n  module: example.com/y\n  provide: {subcommand: {y: {}}}\n"))
+	builtinPlugins[0].Tree = filesOf(withCommands("// It.\n#YSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close({})}\n", "y:\n  module: example.com/y\n  provide: {subcommand: {y: {}}}\n"))
 	running(t, "github.com/opencharly/plugin-y@b0", overSocket(t, plugin), "subcommand:y", "run")
 	if _, err := started(t, client, made, "subcommand:y", `{"config":{},"directory":"`+dir+`"}`); err != nil || plugin.runs.Load() != 1 {
 		t.Errorf("%v, after %d runs", err, plugin.runs.Load())
@@ -244,7 +244,7 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 
 // TestTheOthersDependOnTheBools: a bool is read before them, wherever it stands in the line and in the definition.
 func TestTheOthersDependOnTheBools(t *testing.T) {
-	definition, err := defined(t, "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: {\n// P.\nport?: string | int\n// F.\nfast?: bool\nif fast {port?: int}}}\n")
+	definition, err := defined(t, "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close({\n// P.\nport?: string | int\n// F.\nfast?: bool\nif fast {port?: int}})}\n")
 	if err != nil {
 		t.Fatal(err)
 	}

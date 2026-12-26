@@ -153,7 +153,7 @@ func ownPlugins(p *project) ([]servingPlugin, error) {
 		repo, _ = spec.NormalizeRepoSpec(p.Head.Repo)
 	}
 	for i, f := range p.Files {
-		nodes, err := topLevel(f.Data)
+		nodes, _, err := topLevel(f.Data)
 		if err != nil && i > 0 { // readHead has said it of the root document
 			errs = append(errs, fmt.Errorf("%s: %w", filepath.Join(p.Dir, f.Name), err))
 		}
