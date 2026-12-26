@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -120,7 +121,11 @@ func (r *commandReader) option(word string, words []string) ([]string, error) {
 		if given {
 			return nil, fmt.Errorf("%s takes no value", name)
 		}
-		return words, r.keep(r.row.Fields[i].Name, name, true)
+		if _, twice := r.typed[r.row.Fields[i].Name]; twice {
+			return nil, fmt.Errorf("%s is typed twice", name)
+		}
+		r.typed[r.row.Fields[i].Name] = true
+		return words, nil
 	}
 	if !given {
 		if len(words) == 0 {
@@ -144,27 +149,14 @@ func (r *commandReader) option(word string, words []string) ([]string, error) {
 	return words, r.set(r.row.Fields[i], name, value)
 }
 
-// set gives an argument the word typed for it, as a value of its type. The words of a list are one value, when all are
-// typed.
+// set keeps a word typed for an argument, which is one of several only for a list. What value it is depends on what else
+// is typed.
 func (r *commandReader) set(a commandArgument, typedAs, word string) error {
-	if a.List {
-		words, _ := r.typed[a.Name].([]string)
-		r.typed[a.Name] = append(words, word)
-		return nil
-	}
-	value, err := a.value(word)
-	if err != nil {
-		return fmt.Errorf("%s: %w", typedAs, err)
-	}
-	return r.keep(a.Name, typedAs, value)
-}
-
-// keep keeps the value of an argument that is no list, which is typed once.
-func (r *commandReader) keep(argument, typedAs string, value any) error {
-	if _, twice := r.typed[argument]; twice {
+	words, twice := r.typed[a.Name].([]string)
+	if twice && !a.List {
 		return fmt.Errorf("%s is typed twice", typedAs)
 	}
-	r.typed[argument] = value
+	r.typed[a.Name] = append(words, word)
 	return nil
 }
 
@@ -232,43 +224,78 @@ func asCUE(value any, unknown ...int) cue.Value {
 	return ctx.CompileBytes(data)
 }
 
+// arguments are the arguments of the row, each as what it can still be beside the values of others.
+func (r commandRow) arguments(values map[string]any) (map[string]cue.Value, error) {
+	it, err := r.Argument.Unify(asCUE(values)).Fields(cue.Optional(true))
+	if err != nil {
+		return nil, err
+	}
+	arguments := map[string]cue.Value{}
+	for it.Next() {
+		arguments[it.Selector().Unquoted()] = it.Value()
+	}
+	return arguments, nil
+}
+
+// values are the typed arguments. What one can be may depend on another, so each is read beside those read before it,
+// and one that does not fit has its turn again after the others.
+func (r *commandReader) values() (map[string]any, error) {
+	values := map[string]any{}
+	open := slices.DeleteFunc(slices.Clone(r.row.Fields), func(a commandArgument) bool {
+		if a.flag() {
+			_, values[a.Name] = r.typed[a.Name]
+		}
+		return a.flag() || r.typed[a.Name] == nil
+	})
+	for len(open) > 0 {
+		var wrong error
+		left := make([]commandArgument, 0, len(open))
+		for _, a := range open {
+			arguments, err := r.row.arguments(values)
+			if err != nil {
+				return nil, err
+			}
+			a.Type = arguments[a.Name]
+			value, err := a.value(r.typed[a.Name].([]string)...)
+			if err != nil {
+				left, wrong = append(left, a), cmp.Or(wrong, fmt.Errorf("%s: %w", r.row.nameOf(a), err))
+				continue
+			}
+			values[a.Name] = value
+		}
+		if len(left) == len(open) {
+			return nil, wrong
+		}
+		open = left
+	}
+	return values, nil
+}
+
 // config is every argument by its name: those typed, and the defaults of the others, which may depend on what is typed.
 func (r *commandReader) config() (spec.Opaque, error) {
+	values, err := r.values()
+	if err != nil {
+		return nil, err
+	}
 	var missing []string
 	for _, a := range r.row.Fields {
-		typed, ok := r.typed[a.Name]
-		switch words, list := typed.([]string); {
-		case list:
-			name := a.Name
-			if r.row.asOption(name) {
-				name = a.option()
-			}
-			value, err := a.value(words...)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", name, err)
-			}
-			r.typed[a.Name] = value
-		case ok:
-		case a.flag():
-			r.typed[a.Name] = false
-		case a.Required:
+		if _, ok := values[a.Name]; !ok && a.Required {
 			missing = append(missing, r.row.typedAs(a))
 		}
 	}
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("it needs %s", strings.Join(missing, " and "))
 	}
-	it, err := r.row.Argument.Unify(asCUE(r.typed)).Fields(cue.Optional(true))
+	arguments, err := r.row.arguments(values)
 	if err != nil {
 		return nil, err
 	}
-	for it.Next() {
-		name := it.Selector().Unquoted()
-		if _, ok := r.typed[name]; !ok && writtenDefault(it.Value()).Exists() {
-			r.typed[name] = writtenDefault(it.Value())
+	for name, argument := range arguments {
+		if _, ok := values[name]; !ok && writtenDefault(argument).Exists() {
+			values[name] = writtenDefault(argument)
 		}
 	}
-	filled := r.row.Argument.Unify(asCUE(r.typed))
+	filled := r.row.Argument.Unify(asCUE(values))
 	if err := filled.Validate(cue.Concrete(true), cue.Final()); err != nil {
 		return nil, err
 	}
@@ -280,6 +307,14 @@ func (r *commandReader) config() (spec.Opaque, error) {
 	exact := json.NewDecoder(bytes.NewReader(data))
 	exact.UseNumber()
 	return config, exact.Decode(&config)
+}
+
+// nameOf is what an argument goes by on the command line.
+func (r commandRow) nameOf(a commandArgument) string {
+	if r.asOption(a.Name) {
+		return a.option()
+	}
+	return a.Name
 }
 
 // typedAs is how an argument is written on the command line, in help and in errors.
