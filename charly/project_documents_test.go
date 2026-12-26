@@ -382,7 +382,7 @@ plugin: {ä: '@github.com/acme/none:v1', gone: '@github.com/acme/plugin-gone:v1'
     pod: {description: d, from: web}
 Not A Name: {description: d}
 `,
-		"box/b/charly.yml":    "work: {description: d, step: [{harness_run: r, harness: a, checkout: [acme/checked-out]}]}\n",
+		"box/b/charly.yml":    "work: {description: d, step: [{harness_run: r, harness: a, checkout: [acme/checked-out, nonsense, github.com/acme/twice, '']}]}\n",
 		"box/c/charly.yml":    "refused: {description: d, step: [{harness_run: r, harness: a, checkout: [acme/refused]}]}\nbad: 1\n",
 		"box/d/charly.yml":    "foo: {description: &k bar}\n*k : {description: d}\n",
 		"sibling/charly.yml":  "repo: acme/sibling\ntheirs-too: {description: d}\n",
@@ -422,7 +422,7 @@ box/d/charly.yml
 	}
 	for repo, named := range map[spec.Repo]bool{
 		"acme/shop": true, "acme/lib": true, "git.example.org/acme/forge": true, "acme/checked-out": true,
-		"acme/text": false, "acme/refused": false, "acme/loose": false, "acme/plugin-of-lib": false,
+		"nonsense": false, "github.com/acme/twice": false, "": false, "acme/text": false, "acme/refused": false, "acme/loose": false, "acme/plugin-of-lib": false,
 	} {
 		if documents.Repos[repo] != named {
 			t.Errorf("%s is named by a document: %t", repo, !named)

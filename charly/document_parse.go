@@ -79,6 +79,7 @@ type kindTable struct {
 	document    cue.Value            // #Document
 	innerName   cue.Value            // of a candy inside a candy
 	repository  cue.Value            // #RepositoryRef
+	repo        cue.Value            // #Repo
 	name        cue.Value            // of anything
 	deployField map[string]bool      // the fields of every deployment kind, which name no node inside or beside one
 	digest      [sha256.Size]byte    // of the schema
@@ -358,7 +359,7 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 	}
 	t.document = document.LookupPath(cue.ParsePath("#Document"))
 	t.innerName = document.LookupPath(cue.ParsePath("#InnerCandyName"))
-	t.repository = document.LookupPath(cue.ParsePath("#RepositoryRef"))
+	t.repository, t.repo = document.LookupPath(cue.ParsePath("#RepositoryRef")), document.LookupPath(cue.ParsePath("#Repo"))
 	t.name, t.deployField = document.LookupPath(cue.ParsePath("#Name")), map[string]bool{}
 	if t.checkField, err = read(cue.MakePath(cue.Hid("_checkField", pkg))); err != nil {
 		return t, err

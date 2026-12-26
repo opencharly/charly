@@ -384,11 +384,15 @@ func (t kindTable) repositories(doc *parsedDocument, src repoSource) ([]spec.Ref
 	var repos []spec.Repo
 	var errs []error
 	walk := schemaWalk{table: t, scalar: func(value *yaml.Node, fields []cue.Value) {
-		if slices.ContainsFunc(fields, func(f cue.Value) bool { return admits(f, "#Repo") }) {
+		// A field takes one or the other, and a value that has not its form names no repository (D-REF-3).
+		writes := func(definition string, form cue.Value) bool {
+			return slices.ContainsFunc(fields, func(f cue.Value) bool { return admits(f, definition) }) &&
+				form.Unify(t.ctx.Encode(value.Value)).Validate() == nil
+		}
+		if writes("#Repo", t.repo) {
 			repos = append(repos, spec.Repo(value.Value))
 		}
-		if !slices.ContainsFunc(fields, func(f cue.Value) bool { return admits(f, "#RepositoryRef") }) ||
-			t.repository.Unify(t.ctx.Encode(value.Value)).Validate() != nil {
+		if !writes("#RepositoryRef", t.repository) {
 			return
 		}
 		repo, at, err := parseReference(spec.RepositoryRef(value.Value))

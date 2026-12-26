@@ -40,7 +40,7 @@ func hostReleaseRow(ctx context.Context, repo spec.Repo, headerJSON []byte) (spe
 	if !documents.Repos[repo] {
 		return "", callerror.Errorf("denied", "release: no document of the project that can be read names the repository %s (D-PROTO-18)", repo)
 	}
-	hosted, _ := spec.NormalizeRepoSpec(string(repo))
+	hosted, _ := spec.NormalizeRepoSpec(string(repo)) // a #Repo has no version, which is the second it returns
 	release, err := newestRelease(ctx, hosted)
 	if ended := ctx.Err(); ended != nil {
 		return "", fmt.Errorf("release: %s: %w", hosted, ended)
