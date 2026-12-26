@@ -18,7 +18,7 @@ require (
 	github.com/opencharly/plugin-init v0.2026357.356
 	github.com/opencharly/plugin-os v0.2026357.411
 	github.com/opencharly/plugin-parameter v0.2026357.749
-	github.com/opencharly/plugin-secret v0.2026357.404
+	github.com/opencharly/plugin-secret v0.2026360.305
 	github.com/opencharly/plugin-skill v0.2026358.1520
 	github.com/opencharly/plugin-source v0.2026358.933
 	github.com/opencharly/plugin-volume v0.2026359.921
