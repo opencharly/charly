@@ -27,7 +27,7 @@ type coreOptions struct {
 
 	Dir string `short:"C" name:"dir" placeholder:"DIRECTORY" help:"Run as if started in this directory" type:"path"`
 
-	Refresh bool `name:"refresh" help:"Ask again what each tag of a repository is, except a CalVer tag"`
+	Refresh bool `name:"refresh" help:"Ask again what each tag of a repository is, except a CalVer tag, and fetch again what is damaged in the cache"`
 }
 
 // earlyOptions are the options of charly that reading the project needs: the directory the command line runs

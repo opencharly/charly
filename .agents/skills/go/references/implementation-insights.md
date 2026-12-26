@@ -27,14 +27,17 @@ says its rev, and an entry for each rev, which has its files. A branch such as `
 - **A plain run** reaches the network only for an entry the store does not have. A `main` that moved on its
   host stays unnoticed, and a repeated run works without a network.
 - **`--refresh`** asks again for the rev of every tag the run names, and downloads only what moved. A CalVer tag never moves
-  (D-STORE-5), so it is not asked for again, unless its stored rev is damaged.
+  (D-STORE-5), so it is not asked for again, unless what the store has of it is damaged.
 - **A damaged file in the store** is repaired like this, for a CalVer tag as for any other:
-  - *The rev of a tag,* which is stored as a small file: a plain run stops with an error that names `--refresh`.
-    `charly --refresh …` asks the host for the tag again and stores its rev again, also for a CalVer tag.
-  - *A file of a repository:* a plain run does not check these files, so it uses the damaged one. `--refresh` checks
-    all files of the repositories the run names, and fetches a repository with a damaged file again.
+  - *The rev of a tag,* or the files that describe the entry of a tag or of a rev: a plain run stops with an error that
+    names `--refresh`. `charly --refresh …` asks the host again and stores the entry again, also for a CalVer tag.
+  - *A file of a repository:* a plain run does not check the content of these files, so it uses a damaged one. When a
+    file is lost and the run needs it, it stops with an error that names `--refresh`. `--refresh` checks all files of
+    the repositories the run names, and fetches a repository with a damaged or lost file again.
   - *What the kinds said about a load* (`project_verdict.go`): the user does nothing and sees nothing. The next load
     asks the kinds again and stores their answer again.
+  - *`index.json` of the store,* which names all entries: every run stops, also with `--refresh`. Delete the directory
+    `store` of the cache; the next run fetches everything again.
 - **Code that stores content and then its entry** calls `written, err := store.Writing()` before it stores the
   content, and `written()` after it has stored the entry. `resolve` in `internal/repository/repository.go` is an
   example. Otherwise a sweep, which removes what no entry names, can take the content in between.

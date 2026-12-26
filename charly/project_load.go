@@ -157,7 +157,8 @@ func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs boo
 
 // validate judges every node by its schema and has its kind judge it by the rules a schema cannot state,
 // and reports all they find together (DESIGN's heading "Validation"). What the kinds say of a load is kept in
-// store: they are asked again only when a document, a schema or the rev of a plugin is another (D-LOAD-4). A
+// store: they are asked again only when a document, a schema or the rev of a plugin is another (D-LOAD-4), or
+// when what the store has is damaged. A
 // load with a plugin of a working tree is not kept, for no rev says what that plugin is.
 func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) error {
 	var errs []error

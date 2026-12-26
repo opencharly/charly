@@ -3,9 +3,11 @@ package repository
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -151,40 +153,106 @@ func TestARefreshAsksAgain(t *testing.T) {
 	h.want(h.run(true), "main", third, "third")
 }
 
-// TestARefreshMendsWhatIsDamaged: each file the store has of a repository, and each rev it has of a tag.
+// TestARefreshMendsWhatIsDamaged: each file the store has of a repository and of a tag, damaged and lost. A plain run
+// that stops names the refresh.
 func TestARefreshMendsWhatIsDamaged(t *testing.T) {
 	const release = "v2026.001.0001"
-	h := newHost(t)
-	first := h.git(repo, "rev-parse", "HEAD")
-	h.git(repo, "tag", release)
-	h.want(h.run(false), release, first, "first")
-	store := h.run(false).store
-	blobs, err := store.Blobs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, dgst := range blobs {
-		content, err := store.ReadBlob(dgst)
-		if err != nil || strings.Contains(string(content), `"schemaVersion"`) || strings.Contains(string(content), `"key"`) {
-			continue // what the index names: without it there is no entry
+	for how, damage := range map[string]func(path string) error{
+		"damaged": func(path string) error {
+			return errors.Join(os.Chmod(path, 0o600), os.WriteFile(path, []byte("damaged"), 0o600))
+		},
+		"lost": os.Remove,
+	} {
+		files, stopped := 1, 0
+		for i := 0; i < files; i++ {
+			h := newHost(t)
+			first := h.git(repo, "rev-parse", "HEAD")
+			h.git(repo, "tag", release)
+			before := h.run(false)
+			h.want(before, release, first, "first")
+			live, err := before.store.ReachableBlobs()
+			if err != nil {
+				t.Fatal(err)
+			}
+			files = len(live)
+			path, err := before.store.BlobPath(slices.Sorted(maps.Keys(live))[i])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(damage(path), storekit.RemoveView(before.views)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.run(false).At(Reference{repo, release}); err != nil {
+				stopped++
+				if !strings.Contains(err.Error(), "--refresh") {
+					t.Errorf("%s, without a refresh: %v", how, err)
+				}
+			}
+			h.want(h.run(true), release, first, "first")
+			if live, err = before.store.ReachableBlobs(); err != nil {
+				t.Fatal(err)
+			}
+			for dgst := range live {
+				if ok, err := before.store.Intact(dgst); err != nil || !ok {
+					t.Errorf("%s is %s after a refresh: %v", dgst, how, err)
+				}
+			}
+			h.want(h.run(false), release, first, "first")
 		}
-		path, err := store.BlobPath(dgst)
+		// Two entries, each with a manifest, a record and what it is: the rev of the tag, the list of the files.
+		if stopped < 6 {
+			t.Errorf("%d of %d %s files stopped a run, want at least 6", stopped, files, how)
+		}
+	}
+}
+
+// TestAReplacedRevIsNoDamage: a refresh replaces the rev of a tag, a sweep takes the one before, and a reader that comes
+// in between still finds a rev.
+func TestAReplacedRevIsNoDamage(t *testing.T) {
+	r := newHost(t).run(false)
+	put := func(n int) string {
+		written, err := r.store.Writing()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := errors.Join(os.Chmod(path, 0o600), os.WriteFile(path, []byte("damaged"), 0o600)); err != nil {
+		rev, err := r.store.PutBlob(fmt.Appendf(nil, "%040d", n))
+		if err != nil {
 			t.Fatal(err)
 		}
-		if string(content) == first {
-			if _, err := h.run(false).At(Reference{repo, release}); err == nil || !strings.Contains(err.Error(), "--refresh") {
-				t.Errorf("a damaged rev without a refresh: %v", err)
-			}
+		_, err = r.store.PutEntry(storekit.Entry{Key: "tag", MediaType: mediaTypeRev, Payload: rev})
+		if err := errors.Join(err, written()); err != nil {
+			t.Fatal(err)
 		}
-		h.want(h.run(true), release, first, "first")
-		if ok, err := store.Intact(dgst); err != nil || !ok {
-			t.Errorf("%s after a refresh: %v, %v", dgst, ok, err)
-		}
+		return rev
 	}
+	before := put(0)
+	var read sync.WaitGroup
+	end := make(chan struct{})
+	for range 8 {
+		read.Go(func() {
+			for {
+				select {
+				case <-end:
+					return
+				default:
+				}
+				if rev, ok, err := r.stored("tag"); err != nil || !ok || len(rev) != 40 {
+					t.Errorf("%q, %t, %v", rev, ok, err)
+					return
+				}
+			}
+		})
+	}
+	for n := range 3000 {
+		now := put(n + 1)
+		if err := r.store.RemoveBlob(before); err != nil {
+			t.Error(err)
+			break
+		}
+		before = now
+	}
+	close(end)
+	read.Wait()
 }
 
 func TestATagIsWhatTheDesignSays(t *testing.T) {

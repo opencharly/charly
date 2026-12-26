@@ -27,31 +27,41 @@ func TestASweepTakesNoVerdict(t *testing.T) {
 	stop()
 }
 
+// TestADamagedVerdictIsMadeAgain: the verdict itself, and the manifest and the record of its entry.
 func TestADamagedVerdictIsMadeAgain(t *testing.T) {
-	store := storekit.OpenStoreDir(filepath.Join(t.TempDir(), "store"))
 	said := loadVerdict{Warning: []string{"a warning"}}
-	if err := record(store, "sha256:load", said); err != nil {
-		t.Fatal(err)
-	}
-	entry, _, err := store.LookupEntry(verdictKey("sha256:load"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	file, err := store.BlobPath(entry.Payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := errors.Join(os.Chmod(file, 0o600), os.WriteFile(file, []byte("damaged"), 0o600)); err != nil {
-		t.Fatal(err)
-	}
-	if verdict, err := recalled(store, "sha256:load"); err != nil || verdict != nil {
-		t.Errorf("the damaged one: %v, %v", verdict, err)
-	}
-	if err := record(store, "sha256:load", said); err != nil {
-		t.Fatal(err)
-	}
-	if verdict, err := recalled(store, "sha256:load"); err != nil || verdict == nil || verdict.Warning[0] != "a warning" {
-		t.Errorf("the new one: %v, %v", verdict, err)
+	for i := range 3 {
+		store := storekit.OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+		if err := record(store, "sha256:load", said); err != nil {
+			t.Fatal(err)
+		}
+		blobs, err := store.Blobs()
+		if err != nil || len(blobs) != 3 {
+			t.Fatalf("the store has %v, %v, want three files", blobs, err)
+		}
+		file, err := store.BlobPath(blobs[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for how, damage := range map[string]func() error{
+			"damaged": func() error {
+				return errors.Join(os.Chmod(file, 0o600), os.WriteFile(file, []byte("damaged"), 0o600))
+			},
+			"lost": func() error { return os.Remove(file) },
+		} {
+			if err := damage(); err != nil {
+				t.Fatal(err)
+			}
+			if verdict, err := recalled(store, "sha256:load"); err != nil || verdict != nil {
+				t.Errorf("%s: %v, %v", how, verdict, err)
+			}
+			if err := record(store, "sha256:load", said); err != nil {
+				t.Fatal(err)
+			}
+			if verdict, err := recalled(store, "sha256:load"); err != nil || verdict == nil || verdict.Warning[0] != "a warning" {
+				t.Errorf("%s, the new one: %v, %v", how, verdict, err)
+			}
+		}
 	}
 }
 

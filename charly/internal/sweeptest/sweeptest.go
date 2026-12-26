@@ -36,11 +36,13 @@ func Start(t *testing.T, store *storekit.Store) (stop func()) {
 			}
 		}
 	})
-	return func() {
+	stop = sync.OnceFunc(func() {
 		close(end)
 		sweeper.Wait()
 		if taken == 0 {
 			t.Error("the sweep took nothing, so this test shows nothing")
 		}
-	}
+	})
+	t.Cleanup(stop) // a test that failed before its stop
+	return stop
 }

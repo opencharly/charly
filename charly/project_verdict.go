@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -75,17 +76,17 @@ func addFile(add func(...string), dir, name string) {
 func verdictKey(digest spec.Digest) string { return "load/" + string(digest) }
 
 // recalled is the verdict the store holds for a load of this digest, nil when it holds none or a damaged one: the
-// kinds are asked again then, and record mends the file.
+// kinds are asked again then, and record stores it again.
 func recalled(store *storekit.Store, digest spec.Digest) (*loadVerdict, error) {
 	entry, found, err := store.LookupEntry(verdictKey(digest))
+	var data []byte
+	if found {
+		data, err = store.ReadBlob(entry.Payload)
+	}
+	if errors.Is(err, storekit.ErrDamaged) {
+		return nil, nil
+	}
 	if err != nil || !found {
-		return nil, err
-	}
-	if whole, err := store.Intact(entry.Payload); err != nil || !whole {
-		return nil, err
-	}
-	data, err := store.ReadBlob(entry.Payload)
-	if err != nil {
 		return nil, err
 	}
 	var verdict loadVerdict

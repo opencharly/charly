@@ -62,7 +62,8 @@ type Repositories struct {
 	known map[Reference]func() (Files, error)
 }
 
-// Open answers from the content store. With refresh, a tag that is no CalVer tag is asked for again.
+// Open answers from the content store. With refresh, a tag that is no CalVer tag is asked for
+// again, and what is damaged in the store is fetched again.
 func Open(refresh bool) (*Repositories, error) {
 	store, err := storekit.Open()
 	if err != nil {
@@ -90,6 +91,9 @@ func (r *Repositories) At(ref Reference) (Files, error) {
 	if !ok {
 		answer = sync.OnceValues(func() (Files, error) {
 			files, err := r.find(ref)
+			if errors.Is(err, storekit.ErrDamaged) {
+				err = fmt.Errorf("%w; --refresh fetches it again", err)
+			}
 			if err != nil {
 				return Files{}, fmt.Errorf("%s:%s: %w", ref.Repo, ref.At, err)
 			}
@@ -128,31 +132,21 @@ func (r *Repositories) find(ref Reference) (Files, error) {
 	return Files{Dir: dir, Rev: rev}, err
 }
 
-// resolve is the rev of a tag. Only a tag the store does not have, or one a refresh asks for, reaches the host.
+// resolve is the rev of a tag. Only a tag the store does not have, or one a refresh asks for, reaches the host. A
+// refresh asks for a release only when its stored rev is damaged: then the store no longer says what it is.
 func (r *Repositories) resolve(ref Reference) (string, error) {
 	if revForm.MatchString(ref.At) {
 		return ref.At, nil
 	}
 	key := "repository/" + ref.Repo + ":" + ref.At
-	entry, ok, err := r.store.LookupEntry(key)
-	if err != nil {
+	rev, ok, err := r.stored(key)
+	if err != nil && (!r.refresh || !errors.Is(err, storekit.ErrDamaged)) {
 		return "", err
 	}
-	if ok && r.refresh { // a damaged one is asked for again, that of a release too
-		ok, err = r.store.Intact(entry.Payload)
-		ok = ok && isRelease(ref.At)
+	if ok && (!r.refresh || isRelease(ref.At)) {
+		return rev, nil
 	}
-	if err != nil {
-		return "", err
-	}
-	if ok {
-		rev, err := r.store.ReadBlob(entry.Payload)
-		if err != nil {
-			return "", fmt.Errorf("%w; --refresh asks for the tag again", err)
-		}
-		return string(rev), nil
-	}
-	rev, err := askHost(r.url(ref.Repo), ref.At)
+	rev, err = askHost(r.url(ref.Repo), ref.At)
 	if err != nil {
 		return "", err
 	}
@@ -170,6 +164,29 @@ func (r *Repositories) resolve(ref Reference) (string, error) {
 		Annotations: map[string]string{storekit.AnnotationCreated: time.Now().UTC().Format(time.RFC3339)},
 	})
 	return rev, err
+}
+
+// stored is the rev an entry has. A refresh in another process may have replaced the entry, and a sweep may have taken
+// its rev, between the two reads. So a rev that is damaged or lost is read once more while no sweep runs.
+func (r *Repositories) stored(key string) (rev string, ok bool, err error) {
+	read := func() (string, bool, error) {
+		entry, ok, err := r.store.LookupEntry(key)
+		if err != nil || !ok {
+			return "", false, err
+		}
+		content, err := r.store.ReadBlob(entry.Payload)
+		return string(content), err == nil, err
+	}
+	rev, ok, err = read()
+	if !errors.Is(err, storekit.ErrDamaged) {
+		return rev, ok, err
+	}
+	written, err := r.store.Writing()
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { _ = written() }()
+	return read()
 }
 
 // askHost asks a repository's host which commit a tag is (D-REF-11).
@@ -218,13 +235,10 @@ func askHost(url, tag string) (string, error) {
 func (r *Repositories) files(repo, rev string) (string, error) {
 	key := "repository/" + repo + "@" + rev
 	entry, ok, err := r.store.LookupEntry(key)
-	if err != nil {
-		return "", err
-	}
 	if ok && r.refresh { // a commit never changes, but its files may be damaged here
 		ok, err = r.store.IntactTree(entry.Tree)
 	}
-	if err != nil {
+	if err != nil && (!r.refresh || !errors.Is(err, storekit.ErrDamaged)) {
 		return "", err
 	}
 	if ok {
@@ -285,7 +299,13 @@ func removeGitData(checkout string) error {
 // view is the directory with the files of a stored tree. Its name is that of the repository.
 func (r *Repositories) view(repo, tree string) (string, error) {
 	view := filepath.Join(r.views, strings.TrimPrefix(tree, "sha256:"), path.Base(repo))
-	return view, r.store.ViewTree(tree, view)
+	err := r.store.ViewTree(tree, view)
+	if err != nil && !errors.Is(err, storekit.ErrDamaged) {
+		if whole, checked := r.store.IntactTree(tree); checked == nil && !whole {
+			err = fmt.Errorf("%w: %w", storekit.ErrDamaged, err)
+		}
+	}
+	return view, err
 }
 
 // git runs git with the access the user's own configuration gives, and returns what it prints. It never asks
