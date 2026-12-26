@@ -2,8 +2,8 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -258,7 +258,7 @@ func (r *commandReader) values() (map[string]any, error) {
 			a.Type = arguments[a.Name]
 			value, err := a.value(r.typed[a.Name].([]string)...)
 			if err != nil {
-				left, wrong = append(left, a), cmp.Or(wrong, fmt.Errorf("%s: %w", r.row.nameOf(a), err))
+				left, wrong = append(left, a), errors.Join(wrong, fmt.Errorf("%s: %w", r.row.nameOf(a), err))
 				continue
 			}
 			values[a.Name] = value

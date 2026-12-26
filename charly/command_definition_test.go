@@ -133,6 +133,7 @@ func TestACommandLineIsReadByItsDefinition(t *testing.T) {
 		{definition: num, line: "--n 007", err: `--n: "007" is not what it takes, int`},
 		{definition: num, line: "--n 1.5", err: `--n: "1.5" is not what it takes, int`},
 		{definition: num, line: "--f inf", err: `--f: "inf" is not what it takes, float`},
+		{definition: box, line: "build web --form tape --job 0", err: "--form: \"tape\" is not what it takes, *\"image\" | \"disk\"\n--job: \"0\" is not"},
 		{definition: box, line: "build web --tag --dry-run", err: "--tag needs a value, and --dry-run is an option: a value that starts with - is typed --tag=--dry-run"},
 		{definition: box, line: "build web --label a --label b --label c", err: "label"},
 		{definition: box, line: "build w\xffb", err: "is not UTF-8"},
