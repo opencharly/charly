@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/alecthomas/kong"
 
@@ -55,28 +56,61 @@ func earlyOptions(args []string) (dir string, refresh bool, err error) {
 	return dir, line.Refresh, err
 }
 
+// inNoProject is the error of what needs a project in a directory that has none.
+func inNoProject(dir string) error {
+	return fmt.Errorf("%s is in no project: no %s with `repo:` stands in it or above it", dir, spec.UnifiedFileName)
+}
+
 // projectRoot is the root of the project dir stands in, the nearest directory from it upwards whose
-// document has `repo:`, or none outside a project (DESIGN's heading "Parse rules", step 1).
+// document has `repo:`, or none outside a project (DESIGN's heading "Parse rules", step 1). A document on the way that
+// cannot be read may be a root too, unless it is one of the documents of the project above it (D-LOAD-7).
 func projectRoot(dir string) (string, error) {
+	var passed []string
+	var unread []error
+	pass := func(file string, err error) {
+		passed, unread = append(passed, file), append(unread, err)
+	}
 	for {
 		file := filepath.Join(dir, spec.UnifiedFileName)
 		data, err := os.ReadFile(file)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return "", err
+			pass(file, err)
 		}
 		if err == nil {
 			head, err := readHead(data)
-			if err != nil {
-				return "", fmt.Errorf("%s: %w", file, err)
-			}
-			if head.Repo != "" {
+			if head.Root {
+				if err := notItsDocuments(dir, passed, unread); err != nil {
+					return "", err
+				}
 				return dir, nil
+			}
+			if err != nil {
+				pass(file, fmt.Errorf("%s: %w", file, err))
 			}
 		}
 		up := filepath.Dir(dir)
 		if up == dir {
-			return "", nil
+			return "", errors.Join(unread...)
 		}
 		dir = up
 	}
+}
+
+// notItsDocuments is what is wrong with the files, by unread, that are no document of the project in root.
+func notItsDocuments(root string, files []string, unread []error) error {
+	if len(files) == 0 {
+		return nil
+	}
+	var p project
+	_ = p.readFiles(os.DirFS(root)) // the load reports what is wrong with the project
+	var errs []error
+	for i, file := range files {
+		if !slices.ContainsFunc(p.Files, func(f projectFile) bool { return filepath.Join(root, f.Name) == file }) {
+			errs = append(errs, unread[i])
+		}
+	}
+	if len(errs) == 0 {
+		return nil
+	}
+	return errors.Join(append(errs, p.Hidden...)...) // what hides a document may hide this one
 }

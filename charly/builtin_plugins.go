@@ -19,19 +19,23 @@ type builtinServing struct {
 }
 
 // serveBuiltins returns what each built-in plugin's words resolve to, and its module, as the document
-// of the copy or of the working tree states them.
-func serveBuiltins(builtin []builtinPlugin, src repoSource) ([]builtinServing, error) {
-	out := make([]builtinServing, 0, len(builtin))
+// of the copy or of the working tree states them, and the plugins whose document cannot be read.
+func serveBuiltins(builtin []builtinPlugin, src repoSource) (out []builtinServing, lost []lostPlugin) {
 	for _, b := range builtin {
+		lose := func(err error) {
+			lost = append(lost, lostPlugin{Repo: b.Repo, Word: pluginWord(b.Repo), Err: err})
+		}
 		if src.Override != nil {
 			_, overridden, err := src.Override(b.Repo)
 			if err != nil {
-				return nil, err
+				lose(err)
+				continue
 			}
 			if overridden {
 				got, err := src.Read(b.Repo, overrideKey)
 				if err != nil {
-					return nil, err
+					lose(err)
+					continue
 				}
 				p := servingPlugin{Key: pluginKey(b.Repo, overrideKey), Repo: b.Repo, Dir: filepath.Join(got.Dir, got.Doc.Dir), Tree: got.Tree}
 				out = append(out, builtinServing{servingPlugin: p.stating(b.Repo, got.Doc), Override: got.Dir})
@@ -40,7 +44,8 @@ func serveBuiltins(builtin []builtinPlugin, src repoSource) ([]builtinServing, e
 		}
 		doc, err := b.document()
 		if err != nil {
-			return nil, err
+			lose(err)
+			continue
 		}
 		p := servingPlugin{Key: pluginKey(b.Repo, string(b.Rev)), Repo: b.Repo, Tree: b.Tree}
 		serving := builtinServing{servingPlugin: p.stating(b.Repo, doc), Rev: b.Rev}
@@ -49,7 +54,7 @@ func serveBuiltins(builtin []builtinPlugin, src repoSource) ([]builtinServing, e
 		}
 		out = append(out, serving)
 	}
-	return out, nil
+	return out, lost
 }
 
 // document reads the plugin's repository documents from the files the binary carries.

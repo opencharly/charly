@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"maps"
 	"slices"
@@ -73,11 +75,14 @@ type kindTable struct {
 	Kinds       map[string]kindRow
 	Directives  map[string]bool
 	checkField  map[string]cue.Value // the fields every check has
+	verbs       map[string]cue.Value // what each verb checks
 	driverTypes map[string]bool      // the capability types whose keys are drivers
 	typeRefs    map[string][]string  // the kinds the keys of a capability type name (DESIGN pattern S9, a reference field)
 	steps       map[string]cue.Value // each step but a check, by its intent
 	document    cue.Value            // #Document
 	innerName   cue.Value            // of a candy inside a candy
+	repository  cue.Value            // #RepositoryRef
+	repo        cue.Value            // #Repo
 	name        cue.Value            // of anything
 	deployField map[string]bool      // the fields of every deployment kind, which name no node inside or beside one
 	digest      [sha256.Size]byte    // of the schema
@@ -89,6 +94,7 @@ type documentNode struct {
 	Name, Kind    string
 	File          string
 	Line          int
+	Key           *yaml.Node // its name as written
 	Body          *yaml.Node
 	Inner, Beside []*documentNode
 	forms         []cue.Value // the alternatives of its body, with the fields that what it writes adds
@@ -97,8 +103,10 @@ type documentNode struct {
 // parsedDocument is one document as its author wrote it, sorted into directives and nodes.
 type parsedDocument struct {
 	File       string
+	Source     []byte
 	Directives map[string]*yaml.Node
 	Nodes      []*documentNode
+	Err        error // why the document is refused, beside what could be read of it
 }
 
 // documentParser sorts the keys of one document. It goes on after an error, so an author sees each one.
@@ -108,11 +116,26 @@ type documentParser struct {
 	errs  []error
 }
 
+// onlyDocument reads the first document in data. A second one is an error.
+func onlyDocument(data []byte) (tree yaml.Node, err error) {
+	from := yaml.NewDecoder(bytes.NewReader(data))
+	if err := from.Decode(&tree); err != nil && !errors.Is(err, io.EOF) {
+		return tree, err
+	}
+	var second yaml.Node
+	if err := from.Decode(&second); err == nil {
+		return tree, fmt.Errorf("line %d: a second document begins, and a file is one", second.Line)
+	} else if !errors.Is(err, io.EOF) {
+		return tree, err
+	}
+	return tree, nil
+}
+
 // readYAML reads the one document in data. Whoever walks it follows its aliases, so one whose value contains itself, or
-// that is made of aliases of aliases, is refused.
+// that is made of aliases of aliases, is refused. So is a second document: a file is one, and each name in it stands once.
 func readYAML(file string, data []byte) (yaml.Node, error) {
-	var tree yaml.Node
-	if err := yaml.Unmarshal(data, &tree); err != nil {
+	tree, err := onlyDocument(data)
+	if err != nil {
 		return tree, fmt.Errorf("%s: %w", file, err)
 	}
 	if hasAlias(&tree) {
@@ -134,7 +157,7 @@ func (t kindTable) parseDocument(file string, data []byte, root bool) (*parsedDo
 	if err != nil {
 		return nil, err
 	}
-	doc := &parsedDocument{File: file, Directives: map[string]*yaml.Node{}}
+	doc := &parsedDocument{File: file, Source: data, Directives: map[string]*yaml.Node{}}
 	if len(tree.Content) == 0 {
 		return doc, nil
 	}
@@ -161,7 +184,7 @@ func (t kindTable) parseDocument(file string, data []byte, root bool) (*parsedDo
 // node reads a mapping by its kind key (D-LOAD-5). Every other key beside a kind key names a node that
 // stands beside this one.
 func (p *documentParser) node(name, value *yaml.Node) *documentNode {
-	n := &documentNode{Name: name.Value, Kind: defaultKind, File: p.file, Line: name.Line, Body: value}
+	n := &documentNode{Name: name.Value, Kind: defaultKind, File: p.file, Line: name.Line, Key: name, Body: value}
 	words := p.kindWords(value)
 	if len(words) > 1 {
 		p.fail(name, "node %q: exactly one of: %s", name.Value, strings.Join(words, ", "))
@@ -218,7 +241,6 @@ func (p *documentParser) admitted(parent *documentNode, key, value *yaml.Node, a
 	n := p.node(key, value)
 	if !slices.Contains(admit, n.Kind) {
 		p.fail(key, "node %q: a %s cannot stand %s a %s, which admits %s", key.Value, n.Kind, where, parent.Kind, strings.Join(admit, ", "))
-		return nil
 	}
 	return n
 }
@@ -264,11 +286,18 @@ func (p *documentParser) pairs(m *yaml.Node) iter.Seq2[*yaml.Node, *yaml.Node] {
 	}
 }
 
-// entries yields each key of a mapping with its value, as they are written.
+// entries yields each key of a mapping with its value, as they are written. A key that is an alias stands where the
+// alias does.
 func entries(m *yaml.Node) iter.Seq2[*yaml.Node, *yaml.Node] {
 	return func(yield func(key, value *yaml.Node) bool) {
 		for i := 0; m.Kind == yaml.MappingNode && i+1 < len(m.Content); i += 2 {
-			if !yield(resolved(m.Content[i]), resolved(m.Content[i+1])) {
+			key := resolved(m.Content[i])
+			if at := m.Content[i]; at != key {
+				placed := *key
+				placed.Line, placed.Column, placed.Anchor, placed.Style = at.Line, at.Column, "", 0
+				key = &placed
+			}
+			if !yield(key, resolved(m.Content[i+1])) {
 				return
 			}
 		}
@@ -348,8 +377,12 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 	}
 	t.document = document.LookupPath(cue.ParsePath("#Document"))
 	t.innerName = document.LookupPath(cue.ParsePath("#InnerCandyName"))
+	t.repository, t.repo = document.LookupPath(cue.ParsePath("#RepositoryRef")), document.LookupPath(cue.ParsePath("#Repo"))
 	t.name, t.deployField = document.LookupPath(cue.ParsePath("#Name")), map[string]bool{}
 	if t.checkField, err = read(cue.MakePath(cue.Hid("_checkField", pkg))); err != nil {
+		return t, err
+	}
+	if t.verbs, err = read(cue.MakePath(cue.Hid("_verb", pkg))); err != nil {
 		return t, err
 	}
 	if t.steps, err = read(cue.MakePath(cue.Hid("_stepAlt", pkg))); err != nil {

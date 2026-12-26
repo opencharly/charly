@@ -13,7 +13,6 @@ import (
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/literal"
 	"cuelang.org/go/cue/parser"
-	"github.com/opencharly/charly/charly/internal/hostsvc"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/schema"
@@ -178,7 +177,11 @@ func (m *apiMessages) check(key spec.Key, part string, message []byte) (string, 
 			return "", callerror.Errorf("invalid", "%s: it has no method %q", table, method)
 		}
 		of := cue.MakePath(append(row.Selectors(), cue.Str(part))...).String()
-		return method, hostsvc.Refused(of, climodel.ValidateCUEValue(composed.Ctx, composed.Value, of, body))
+		var held any
+		if err := climodel.ReceiveJSON(composed.Ctx, composed.Value, of, body, &held); err != nil {
+			return method, callerror.Errorf("invalid", "%s", err)
+		}
+		return method, nil
 	}
 	return "", nil
 }
