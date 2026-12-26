@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -162,33 +161,84 @@ func (r *commandReader) set(a commandArgument, typedAs, word string) error {
 // value is what was typed as a value of the argument's type, a list for all its words. Each is a text, or where the
 // type has none a number, which stays as it is written, however long.
 func (a commandArgument) value(words ...string) (any, error) {
-	quoted := make([]string, len(words))
-	for i, word := range words {
-		if quoted[i] = strconv.Quote(word); !utf8.ValidString(word) {
-			return nil, fmt.Errorf("%s is not UTF-8", quoted[i])
+	for _, word := range words {
+		if !utf8.ValidString(word) {
+			return nil, fmt.Errorf("%q is not UTF-8", word)
 		}
-	}
-	if a.List && a.allows(asCUE(words)) { // in one step, for a list can be long
-		return words, nil
-	}
-	values := make([]any, 0, len(words))
-	for i, word := range words {
-		forms := []any{word, numberOr(word, ""), numberOr(word, ".0")} // a float is no integer in CUE
-		fits := slices.IndexFunc(forms, func(form any) bool {
-			if !a.List {
-				return a.allows(asCUE(form))
-			}
-			return a.allows(asCUE(append(values, form), len(words)-i-1))
-		})
-		if fits < 0 {
-			return nil, fmt.Errorf("%s is not what it takes, %v", strings.Join(quoted, ", "), a.Type)
-		}
-		values = append(values, forms[fits])
 	}
 	if a.List {
-		return values, nil
+		return a.list(words)
 	}
-	return values[0], nil
+	value, ok := wordAs(a.Type, words[0])
+	if !ok {
+		return nil, fmt.Errorf("%q is not what it takes, %v", words[0], a.Type)
+	}
+	return value, nil
+}
+
+// wordAs is a word as a value of a type.
+func wordAs(v cue.Value, word string) (any, bool) {
+	for _, form := range []any{word, numberOr(word, ""), numberOr(word, ".0")} { // a float is no integer in CUE
+		if allows(v, asCUE(form)) {
+			return form, true
+		}
+	}
+	return nil, false
+}
+
+// list is what was typed for a list. A shell writes every file of a directory for a `*`, so each word is read once, by the
+// type of its place in the list.
+func (a commandArgument) list(words []string) (any, error) {
+	if allows(a.Type, asCUE(words)) {
+		return words, nil
+	}
+	unknown := cuecontext.New().CompileString("[" + strings.Repeat("_, ", len(words)) + "]")
+	wrong := -1 // the word the most others come before
+	for _, form := range listForms(a.Type) {
+		values := make([]any, 0, len(words))
+		each, err := form.Unify(unknown).List()
+		for err == nil && each.Next() {
+			value, ok := wordAs(each.Value(), words[len(values)])
+			if !ok {
+				wrong = max(wrong, len(values))
+				break
+			}
+			values = append(values, value)
+		}
+		if err == nil && len(values) == len(words) && allows(a.Type, asCUE(values)) {
+			return values, nil
+		}
+	}
+	if wrong < 0 {
+		return nil, fmt.Errorf("a list of these %d is not what it takes, %v", len(words), a.Type)
+	}
+	return nil, fmt.Errorf("%q is not what it takes, %v", words[wrong], a.Type)
+}
+
+// listForms are the lists a type is one of.
+func listForms(v cue.Value) []cue.Value {
+	op, parts := cue.Dereference(v).Expr()
+	var forms []cue.Value
+	for _, part := range parts {
+		switch {
+		case op == cue.OrOp:
+			forms = append(forms, listForms(part)...)
+		case op == cue.AndOp && forms == nil:
+			forms = listForms(part)
+		case op == cue.AndOp:
+			both := make([]cue.Value, 0, len(forms))
+			for _, one := range forms {
+				for _, other := range listForms(part) {
+					both = append(both, one.Unify(other))
+				}
+			}
+			forms = both
+		}
+	}
+	if forms == nil {
+		return []cue.Value{v}
+	}
+	return forms
 }
 
 // numberOr is the word as a number, with fraction behind it. An empty word stays one, for JSON would make it 0; any other
@@ -200,33 +250,29 @@ func numberOr(word, fraction string) any {
 	return json.Number(word + fraction)
 }
 
-// allows says whether the argument can be the value.
-func (a commandArgument) allows(value cue.Value) bool { return a.Type.Unify(value).Validate() == nil }
+// allows says whether something of a type can be the value.
+func allows(v, value cue.Value) bool { return v.Unify(value).Validate() == nil }
 
-// asCUE is a value of the command line in CUE, a list with as many unknown elements behind it. It goes by JSON, in which
-// a number has all its digits.
-func asCUE(value any, unknown ...int) cue.Value {
+// asCUE is a value of the command line in CUE. It goes by JSON, in which a number has all its digits.
+func asCUE(value any) cue.Value {
 	data, err := json.Marshal(value)
 	ctx := cuecontext.New()
 	if err != nil {
 		return ctx.CompileString("_|_")
 	}
-	data = bytes.ReplaceAll(data, []byte("\ufeff"), []byte(`\ufeff`)) // CUE takes no such character in its text
-	for _, n := range unknown {
-		data = append(bytes.TrimSuffix(data, []byte("]")), strings.Repeat(", _", n)+"]"...)
-	}
-	return ctx.CompileBytes(data)
+	return ctx.CompileBytes(bytes.ReplaceAll(data, []byte("\ufeff"), []byte(`\ufeff`))) // CUE takes no such character in its text
 }
 
-// arguments are the arguments of the row, each as what it can still be beside the values of others.
-func (r commandRow) arguments(values map[string]any) (map[string]cue.Value, error) {
+// arguments are the arguments of the row, each as what it is beside the values of others.
+func (r commandRow) arguments(values map[string]any) (map[string]commandArgument, error) {
 	it, err := r.Argument.Unify(asCUE(values)).Fields(cue.Optional(true))
 	if err != nil {
 		return nil, err
 	}
-	arguments := map[string]cue.Value{}
+	arguments := map[string]commandArgument{}
 	for it.Next() {
-		arguments[it.Selector().Unquoted()] = it.Value()
+		a := commandArgumentOf(it.Selector(), it.Value())
+		arguments[a.Name] = a
 	}
 	return arguments, nil
 }
@@ -249,7 +295,7 @@ func (r *commandReader) values() (map[string]any, error) {
 			if err != nil {
 				return nil, err
 			}
-			a.Type = arguments[a.Name]
+			a.Type = arguments[a.Name].Type
 			value, err := a.value(r.typed[a.Name].([]string)...)
 			if err != nil {
 				left, wrong = append(left, a), errors.Join(wrong, fmt.Errorf("%s: %w", r.row.nameOf(a), err))
@@ -271,23 +317,23 @@ func (r *commandReader) config() (spec.Opaque, error) {
 	if err != nil {
 		return nil, err
 	}
+	arguments, err := r.row.arguments(values)
+	if err != nil {
+		return nil, err
+	}
 	var missing []string
 	for _, a := range r.row.Fields {
-		if _, ok := values[a.Name]; !ok && a.Required {
+		_, typed := values[a.Name]
+		switch now := arguments[a.Name]; { // what is typed can make another one required, or give it its default
+		case typed:
+		case now.Default.Exists():
+			values[a.Name] = now.Default
+		case now.Required || now.Always && !complete(now.Type):
 			missing = append(missing, r.row.typedAs(a))
 		}
 	}
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("it needs %s", strings.Join(missing, " and "))
-	}
-	arguments, err := r.row.arguments(values)
-	if err != nil {
-		return nil, err
-	}
-	for name, argument := range arguments {
-		if _, ok := values[name]; !ok && writtenDefault(argument).Exists() {
-			values[name] = writtenDefault(argument)
-		}
 	}
 	filled := r.row.Argument.Unify(asCUE(values))
 	if err := filled.Validate(cue.Concrete(true), cue.Final()); err != nil {

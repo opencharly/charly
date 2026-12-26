@@ -17,7 +17,7 @@ import (
 )
 
 // commandDefinition is what a plugin defines for a command word (D-CLI-8). One of a plugin that parses its words
-// itself has no rows: its definition is a list `args`, and the call it gets does not change (D-PLUG-9).
+// itself has no rows: its definition is a list `args`, and it gets every word of the call in it (D-PLUG-9).
 type commandDefinition struct {
 	Word    string // as it is typed
 	Summary string
@@ -44,13 +44,14 @@ type commandArgument struct {
 	Default  cue.Value // what it is when it is not typed, if its definition says so
 	List     bool
 	Required bool
+	Always   bool // the call has it whether or not it is typed
 }
 
 // option is the argument as an option of the command line.
 func (a commandArgument) option() string { return "--" + typedName(a.Name) }
 
 // flag says whether the argument is a bool, which is typed as an option without a value.
-func (a commandArgument) flag() bool { return !a.List && a.Type.IncompleteKind() == cue.BoolKind }
+func (a commandArgument) flag() bool { return cueKind(a.Type) == cue.BoolKind }
 
 func (r commandRow) argument(name string) (commandArgument, bool) {
 	i := slices.IndexFunc(r.Fields, func(a commandArgument) bool { return a.Name == name })
@@ -72,7 +73,7 @@ const commandForms = "import \"github.com/opencharly/spec/schema\"\n\nrow: schem
 // project that does not load too.
 func definedCommand(p servingPlugin, word string) (commandDefinition, error) {
 	fail := func(err error) (commandDefinition, error) {
-		return commandDefinition{}, fmt.Errorf("plugin %s: its schema: %w", p.Key, err)
+		return commandDefinition{}, fmt.Errorf("command %q: plugin %s: its schema: %w", typedName(word), p.Key, err)
 	}
 	tree, _, _, err := wordPlugin{Tree: p.Tree}.moduleOf()
 	if err != nil {
@@ -85,7 +86,7 @@ func definedCommand(p servingPlugin, word string) (commandDefinition, error) {
 	}
 	forms, err := schemacompose.ServedText(ctx, commandForms)
 	if err != nil {
-		return commandDefinition{}, err
+		return fail(err)
 	}
 	name := definitionOf(word[strings.LastIndexByte(word, '.')+1:], "Subcommand")
 	defined := schema.LookupPath(cue.ParsePath(name))
@@ -125,7 +126,7 @@ func commandDefinitionOf(word string, v, row, table cue.Value) (commandDefinitio
 	if err != nil {
 		return def, err
 	}
-	if args, ok := fields["args"]; ok && args.IncompleteKind() == cue.ListKind {
+	if args, ok := fields["args"]; ok && cueKind(args) == cue.ListKind {
 		def.Open = openDeadline
 		if written, ok := fields["deadline"]; ok {
 			def.Open, err = deadlineOf(written)
@@ -133,7 +134,7 @@ func commandDefinitionOf(word string, v, row, table cue.Value) (commandDefinitio
 		return def, err
 	}
 	deadline, single := fields["deadline"]
-	single = single && deadline.IncompleteKind() == cue.StringKind // a subcommand may have that name
+	single = single && cueKind(deadline) == cue.StringKind // a subcommand may have that name
 	form, name := table, "#CommandTable"
 	if single {
 		form, name = row, "#CommandRow"
@@ -141,12 +142,14 @@ func commandDefinitionOf(word string, v, row, table cue.Value) (commandDefinitio
 	if err := v.Unify(form).Validate(); err != nil {
 		return def, fmt.Errorf("its definition is no %s: %w", name, err)
 	}
+	// The word a `rest` can be is the name of an argument, in both forms.
+	argumentName := row.LookupPath(cue.MakePath(cue.Str("rest").Optional()))
 	var errs []error
 	if def.Summary == "" {
 		errs = append(errs, errors.New("its definition has no doc comment"))
 	}
 	if single {
-		r, err := commandRowOf(v, nil, def.Summary)
+		r, err := commandRowOf(v, argumentName, nil, def.Summary)
 		def.Rows = []commandRow{r}
 		return def, errors.Join(append(errs, err)...)
 	}
@@ -159,7 +162,7 @@ func commandDefinitionOf(word string, v, row, table cue.Value) (commandDefinitio
 		if text == "" {
 			errs = append(errs, fmt.Errorf("%s: it has no doc comment", path))
 		}
-		r, err := commandRowOf(it.Value(), strings.Fields(path), text)
+		r, err := commandRowOf(it.Value(), argumentName, strings.Fields(path), text)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", path, err))
 		}
@@ -180,7 +183,7 @@ func comment(v cue.Value) string {
 	return strings.Join(out, "\n")
 }
 
-func commandRowOf(v cue.Value, path []string, text string) (commandRow, error) {
+func commandRowOf(v, argumentName cue.Value, path []string, text string) (commandRow, error) {
 	row := commandRow{Path: path, Text: text, Argument: v.LookupPath(cue.ParsePath("argument"))}
 	for name, to := range map[string]any{"place": &row.Place, "rest": &row.Rest} {
 		if field := v.LookupPath(cue.ParsePath(name)); field.Exists() {
@@ -196,17 +199,65 @@ func commandRowOf(v cue.Value, path []string, text string) (commandRow, error) {
 	if !row.Argument.Exists() {
 		return row, errors.New("it has no `argument`")
 	}
+	if row.Argument.Allows(cue.AnyString) {
+		return row, errors.New("its `argument` is not closed: `close({…})` closes it")
+	}
 	it, err := row.Argument.Fields(cue.Optional(true))
 	if err != nil {
 		return row, err
 	}
 	for it.Next() {
-		row.Fields = append(row.Fields, commandArgumentOf(it.Selector(), it.Value()))
+		a := commandArgumentOf(it.Selector(), it.Value())
+		if !allows(argumentName, asCUE(a.Name)) {
+			return row, fmt.Errorf("the argument %q has a name that is none: %v", a.Name, argumentName)
+		}
+		row.Fields = append(row.Fields, a)
+	}
+	for _, name := range conditional(row.Argument) {
+		if _, ok := row.argument(name); !ok {
+			return row, fmt.Errorf("the argument %s stands only under a condition: it needs a field outside of it too", name)
+		}
 	}
 	return row, row.check()
 }
 
+// conditional are the fields a struct has only when a condition in it holds.
+func conditional(v cue.Value) []string {
+	var names []string
+	_, parts := v.Expr()
+	for _, part := range parts {
+		source := part.Source()
+		if field, ok := source.(*ast.Field); ok {
+			source = field.Value
+		}
+		if source == nil {
+			continue
+		}
+		inside := 0
+		ast.Walk(source, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.Comprehension:
+				inside++
+			case *ast.Field:
+				if name, _, err := ast.LabelName(n.Label); err == nil && inside > 0 {
+					names = append(names, name)
+				}
+				return false // what stands in an argument is no argument
+			}
+			return true
+		}, func(n ast.Node) {
+			if _, ok := n.(*ast.Comprehension); ok {
+				inside--
+			}
+		})
+	}
+	return names
+}
+
 func deadlineOf(v cue.Value) (time.Duration, error) {
+	if _, marked := v.Default(); marked {
+		return 0, errors.New("its `deadline` has a default")
+	}
 	written, err := v.String()
 	if err != nil {
 		return 0, err
@@ -215,22 +266,36 @@ func deadlineOf(v cue.Value) (time.Duration, error) {
 }
 
 func commandArgumentOf(name cue.Selector, v cue.Value) commandArgument {
-	a := commandArgument{Name: name.Unquoted(), Text: comment(v), Type: v, List: isList(v), Default: writtenDefault(v)}
-	a.Required = !a.flag() && (name.ConstraintType() == cue.RequiredConstraint ||
-		name.ConstraintType() != cue.OptionalConstraint && !complete(v))
+	a := commandArgument{Name: name.Unquoted(), Text: comment(v), Type: v, List: cueKind(v) == cue.ListKind, Default: writtenDefault(v)}
+	required := name.ConstraintType() == cue.RequiredConstraint
+	a.Always = !required && name.ConstraintType() != cue.OptionalConstraint
+	a.Required = !a.flag() && (required || a.Always && !complete(v) && !hasMark(v))
 	return a
 }
 
 // complete says whether a value is one without a word of the command line.
 func complete(v cue.Value) bool { return v.Validate(cue.Concrete(true), cue.Final()) == nil }
 
-// isList says whether a value is a list, also where a rule on it does not let it be empty, which it is until it is typed.
-func isList(v cue.Value) bool {
+// cueKind is the kind of a value, also where CUE knows none yet: for a list, a rule that does not let it be empty, which
+// it is until it is typed; for any other, a rule that asks for an argument that is not typed.
+func cueKind(v cue.Value) cue.Kind {
 	if kind := v.IncompleteKind(); kind != cue.BottomKind {
-		return kind == cue.ListKind
+		return kind
 	}
 	op, parts := cue.Dereference(v).Expr()
-	return (op == cue.AndOp || op == cue.OrOp) && slices.ContainsFunc(parts, isList)
+	kind := cue.BottomKind
+	if op != cue.AndOp && op != cue.OrOp {
+		return kind
+	}
+	for _, part := range parts {
+		switch each := cueKind(part); {
+		case op == cue.OrOp || kind == cue.BottomKind:
+			kind |= each
+		case each != cue.BottomKind:
+			kind &= each
+		}
+	}
+	return kind
 }
 
 // writtenDefault is what the definition says a value is when it is not typed. A value that can be nothing else is no
@@ -262,26 +327,26 @@ const typedKinds = cue.StringKind | cue.NumberKind
 
 // wrong says why no word of the command line gives the argument every value it can have, or nothing.
 func (a commandArgument) wrong() string {
-	kind := a.Type.IncompleteKind()
+	kind := cueKind(a.Type)
 	if a.List {
 		kind = cue.StringKind
 		if each := a.Type.LookupPath(cue.MakePath(cue.AnyIndex)); each.Exists() {
-			kind = each.IncompleteKind()
+			kind = cueKind(each)
 		}
 	}
 	switch {
+	case kind == cue.BottomKind:
+		return "has no type until something else is typed"
 	case !a.flag() && kind&typedKinds == 0:
 		return fmt.Sprintf("is a %v, which no word can be", kind)
 	case !a.flag() && kind&cue.BoolKind != 0:
 		return "is a bool or something else, and an option without a value is a bool alone"
-	case a.flag() && (!a.allows(asCUE(true)) || !a.allows(asCUE(false))):
+	case a.flag() && (!allows(a.Type, asCUE(true)) || !allows(a.Type, asCUE(false))):
 		return "is a bool that is always the same"
 	case a.flag() && a.Default.Exists() && fmt.Sprint(a.Default) == "true":
 		return "is true by default, and a bool is false until it is typed"
-	case a.Default.Exists() && a.Required:
+	case a.Required && hasMark(a.Type):
 		return "has a default, and has to be typed"
-	case !a.Default.Exists() && hasMark(a.Type):
-		return "has a default that is no value by itself"
 	}
 	return ""
 }
