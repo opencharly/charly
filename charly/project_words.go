@@ -23,7 +23,7 @@ func openProject(dir, local string, builtin []builtinPlugin, src repoSource, fet
 		}
 		return registerProjects(root, builtin, src)
 	}
-	root, err := readProjects(dir, fetch)
+	root, err := readProjects(dir, src, fetch)
 	if err != nil {
 		return nil, err
 	}

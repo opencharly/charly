@@ -200,7 +200,7 @@ func TestEveryPinOfTheTreeResolves(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := range ch {
-				path, err := coreEnsureRepoDownloaded(j.repo, j.version)
+				path, _, err := repositoryFiles(j.repo, j.version)
 				mu.Lock()
 				if err != nil {
 					failures = append(failures, fmt.Sprintf("%s: %v", j.pin, err))

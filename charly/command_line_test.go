@@ -28,8 +28,19 @@ func TestADirectoryIsTheOneBeforeTheCommand(t *testing.T) {
 		"--host o cmd web tool -C /other": here,
 		"-C":                              here,
 	} {
-		if got, err := commandDirectory(strings.Fields(line)); err != nil || got != want {
-			t.Errorf("charly %s runs in %s, %v; want %s", line, got, err, want)
+		if got, refresh, err := earlyOptions(strings.Fields(line)); err != nil || got != want || refresh {
+			t.Errorf("charly %s runs in %s, refresh %t, %v; want %s", line, got, refresh, err, want)
+		}
+	}
+	for line, want := range map[string]bool{
+		"--refresh box validate":                true,
+		"-C " + other + " --refresh box":        true,
+		"--refresh":                             true,
+		"cmd web -- tool --refresh":             false,
+		"cmd web tool --refresh --refresh=true": false,
+	} {
+		if _, got, err := earlyOptions(strings.Fields(line)); err != nil || got != want {
+			t.Errorf("charly %s asks again: %t, %v; want %t", line, got, err, want)
 		}
 	}
 }

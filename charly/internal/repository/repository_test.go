@@ -1,0 +1,261 @@
+package repository
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/opencharly/sdk/storekit"
+)
+
+const repo = "example.org/o/plugin-x"
+
+// host is a directory with git repositories, in the place of a host on the network.
+type host struct {
+	t   *testing.T
+	dir string
+}
+
+func newHost(t *testing.T) host {
+	t.Helper()
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(config, []byte("[user]\n\tname = t\n\temail = t@example.org\n[protocol \"file\"]\n\tallow = always\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("CHARLY_CACHE_DIR", filepath.Join(t.TempDir(), "cache"))
+	t.Setenv("CHARLY_CACHE_HOME", "")
+	t.Setenv("CHARLY_REPO_CACHE", "")
+	h := host{t, t.TempDir()}
+	h.git(repo, "init", "--quiet")
+	h.commit(repo, "first")
+	return h
+}
+
+func (h host) git(repo string, args ...string) string {
+	h.t.Helper()
+	dir := filepath.Join(h.dir, repo+".git")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		h.t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// commit writes the file `f` and returns the rev.
+func (h host) commit(repo, content string) string {
+	h.t.Helper()
+	if err := os.WriteFile(filepath.Join(h.dir, repo+".git", "f"), []byte(content), 0o644); err != nil {
+		h.t.Fatal(err)
+	}
+	h.git(repo, "add", "--all")
+	h.git(repo, "commit", "--quiet", "--message", content)
+	return h.git(repo, "rev-parse", "HEAD")
+}
+
+// gone takes the host off the network.
+func (h host) gone() {
+	h.t.Helper()
+	if err := os.Rename(h.dir, h.dir+"-gone"); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// back returns the host to the network.
+func (h host) back() {
+	h.t.Helper()
+	if err := os.Rename(h.dir+"-gone", h.dir); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// run is what a new charly answers with.
+func (h host) run(refresh bool) *Repositories {
+	h.t.Helper()
+	r, err := Open(refresh)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	r.url = func(repo string) string { return filepath.Join(h.dir, repo+".git") }
+	return r
+}
+
+// want checks which rev and content a reference has.
+func (h host) want(r *Repositories, at, rev, content string) Files {
+	h.t.Helper()
+	files, err := r.At(Reference{repo, at})
+	if err != nil {
+		h.t.Fatalf("%s: %v", at, err)
+	}
+	got, err := os.ReadFile(filepath.Join(files.Dir, "f"))
+	if err != nil || files.Rev != rev || string(got) != content {
+		h.t.Fatalf("%s is %q at %s, %v; want %q at %s", at, got, files.Rev, err, content, rev)
+	}
+	return files
+}
+
+func TestWhatTheStoreHasIsNotAskedForAgain(t *testing.T) {
+	h := newHost(t)
+	first := h.git(repo, "rev-parse", "HEAD")
+	h.git(repo, "tag", "v2026.001.0001")
+	for _, at := range []string{"main", "v2026.001.0001", first} {
+		h.want(h.run(false), at, first, "first")
+	}
+	h.gone()
+	for _, at := range []string{"main", "v2026.001.0001", first} {
+		h.want(h.run(false), at, first, "first")
+	}
+	if err := os.RemoveAll(h.run(false).views); err != nil {
+		t.Fatal(err)
+	}
+	h.want(h.run(false), "main", first, "first")
+}
+
+func TestARefreshAsksAgain(t *testing.T) {
+	h := newHost(t)
+	first := h.git(repo, "rev-parse", "HEAD")
+	h.git(repo, "tag", "v2026.001.0001")
+	h.want(h.run(false), "main", first, "first")
+	h.want(h.run(false), "v2026.001.0001", first, "first")
+	second := h.commit(repo, "second")
+	h.want(h.run(false), "main", first, "first")
+
+	h.gone()
+	if _, err := h.run(true).At(Reference{repo, "main"}); err == nil || !strings.Contains(err.Error(), repo+":main") {
+		t.Errorf("a host that does not answer a refresh: %v; want an error that names the repository", err)
+	}
+	h.want(h.run(true), "v2026.001.0001", first, "first") // never asked for again
+	h.want(h.run(true), first, first, "first")
+	h.back()
+
+	refreshed := h.run(true)
+	h.want(refreshed, "main", second, "second")
+	third := h.commit(repo, "third")
+	h.want(refreshed, "main", second, "second") // one run sees one rev
+	h.want(h.run(false), "main", second, "second")
+	h.want(h.run(true), "main", third, "third")
+}
+
+func TestATagIsWhatTheDesignSays(t *testing.T) {
+	h := newHost(t)
+	first := h.git(repo, "rev-parse", "HEAD")
+	h.git(repo, "tag", "both")
+	h.git(repo, "tag", "--annotate", "--message", "m", "v2026.009.0001")
+	second := h.commit(repo, "second")
+	h.git(repo, "branch", "both")
+	h.git(repo, "tag", "v2026.010.0001")
+	h.git(repo, "tag", "v1.0.0")
+	h.git(repo, "tag", "vault")
+	h.git(repo, "branch", "v2026.300.0001")
+	r := h.run(false)
+	h.want(r, "both", first, "first")
+	h.want(r, "v2026.009.0001", first, "first") // an annotated tag is the commit it names
+	h.want(r, "latest", second, "second")
+	for _, at := range []string{"v2026.300.0001", "none", "ma"} {
+		if files, err := r.At(Reference{repo, at}); err == nil {
+			t.Errorf("%s is %+v, want an error", at, files)
+		}
+	}
+	h.git(repo, "tag", "--delete", "v2026.009.0001", "v2026.010.0001")
+	if _, err := h.run(true).At(Reference{repo, "latest"}); err == nil {
+		t.Error("a repository without a release has a newest one")
+	}
+}
+
+// TestOnlyTheExactFormIsCalVer: a name that only resembles a CalVer tag is a tag or a branch like any other.
+func TestOnlyTheExactFormIsCalVer(t *testing.T) {
+	h := newHost(t)
+	first := h.git(repo, "rev-parse", "HEAD")
+	h.git(repo, "checkout", "--quiet", "-b", "v2026.45.830")
+	h.want(h.run(false), "v2026.45.830", first, "first")
+	second := h.commit(repo, "second")
+	h.want(h.run(true), "v2026.45.830", second, "second")
+}
+
+func TestTheEntryOfATagSaysWhenItWasAsked(t *testing.T) {
+	h := newHost(t)
+	r := h.run(false)
+	h.want(r, "main", h.git(repo, "rev-parse", "HEAD"), "first")
+	entry, ok, err := r.store.LookupEntry("tag " + repo + ":main")
+	if err != nil || !ok {
+		t.Fatalf("the entry of the tag: %t, %v", ok, err)
+	}
+	at, err := time.Parse(time.RFC3339, entry.Annotations[storekit.AnnotationCreated])
+	if err != nil || time.Since(at) > time.Hour {
+		t.Errorf("asked at %v, %v; want a moment ago", at, err)
+	}
+}
+
+func TestSubmodulesAndLinksComeAlong(t *testing.T) {
+	h := newHost(t)
+	h.git("example.org/o/lib", "init", "--quiet")
+	h.commit("example.org/o/lib", "of the library")
+	h.git(repo, "submodule", "--quiet", "add", "../lib.git", "lib")
+	if err := os.Symlink("lib/f", filepath.Join(h.dir, repo+".git", "link")); err != nil {
+		t.Fatal(err)
+	}
+	rev := h.commit(repo, "with a submodule")
+	files := h.want(h.run(false), "main", rev, "with a submodule")
+	if got, err := os.ReadFile(filepath.Join(files.Dir, "link")); err != nil || string(got) != "of the library" {
+		t.Errorf("the link to the file of the submodule has %q, %v", got, err)
+	}
+	for _, git := range []string{".git", "lib/.git"} {
+		if _, err := os.Lstat(filepath.Join(files.Dir, git)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: %v, want none", git, err)
+		}
+	}
+	if name := filepath.Base(files.Dir); name != "plugin-x" {
+		t.Errorf("the directory is named %s", name)
+	}
+}
+
+func TestManyAtOnceSeeWholeRepositories(t *testing.T) {
+	h := newHost(t)
+	first := h.git(repo, "rev-parse", "HEAD")
+	var all sync.WaitGroup
+	for range 8 {
+		r := h.run(false)
+		all.Go(func() {
+			r.Prepare([]Reference{{repo, "main"}, {repo, first}, {repo, "none"}})
+			for _, at := range []string{"main", first} {
+				files, err := r.At(Reference{repo, at})
+				if err != nil {
+					t.Error(err)
+					continue
+				}
+				if got, err := os.ReadFile(filepath.Join(files.Dir, "f")); err != nil || string(got) != "first" {
+					t.Errorf("%s has %q, %v", at, got, err)
+				}
+			}
+			if _, err := r.At(Reference{repo, "none"}); err == nil {
+				t.Error("the error of a prepared reference is lost")
+			}
+		})
+	}
+	all.Wait()
+	left, err := filepath.Glob(filepath.Join(h.run(false).views, "*", ".next-*"))
+	if err != nil || len(left) != 0 {
+		t.Errorf("left behind: %v, %v", left, err)
+	}
+}
+
+func TestTheViewsStandWhereTheUserSays(t *testing.T) {
+	h := newHost(t)
+	there := filepath.Join(filepath.Dir(os.Getenv("CHARLY_CACHE_DIR")), "there")
+	t.Setenv("CHARLY_REPO_CACHE", there)
+	files := h.want(h.run(false), "main", h.git(repo, "rev-parse", "HEAD"), "first")
+	if !strings.HasPrefix(files.Dir, there+string(filepath.Separator)) {
+		t.Errorf("the view is %s, want it below %s", files.Dir, there)
+	}
+}

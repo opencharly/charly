@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/opencharly/spec/refs"
+	"github.com/opencharly/charly/charly/internal/repository"
 )
 
 // builtinDir holds, per built-in plugin, the files the binary carries of it: its repository document,
@@ -100,14 +100,18 @@ func writeBuiltin(root, dir, name string) (string, error) {
 		return "", fmt.Errorf("the module proxy names no commit for %s@%s", repo, version)
 	}
 	at := cmp.Or(tag, m.Origin.Hash)
-	tree, err := refs.DownloadRepoFiles(repo, at)
+	known, err := repository.Open(false)
 	if err != nil {
 		return "", err
 	}
-	if p, ok := refs.ReadRepoCacheProvenance(tree); !ok || p.Commit != m.Origin.Hash {
-		return "", fmt.Errorf("%s is commit %q in the repository and %q in the module", at, p.Commit, m.Origin.Hash)
+	files, err := known.At(repository.Reference{Repo: repo, At: at})
+	if err != nil {
+		return "", err
 	}
-	if err := copyCarried(tree, filepath.Join(dir, name)); err != nil {
+	if files.Rev != m.Origin.Hash {
+		return "", fmt.Errorf("%s is commit %q in the repository and %q in the module", at, files.Rev, m.Origin.Hash)
+	}
+	if err := copyCarried(files.Dir, filepath.Join(dir, name)); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("builtinPlugin{Repo: %q, Rev: %q, Tag: %q, Tree: builtinTree(%q)}", repo, m.Origin.Hash, tag, name), nil

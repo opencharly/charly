@@ -2,7 +2,9 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 
+	"github.com/opencharly/charly/charly/internal/repository"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -59,15 +61,24 @@ func (b builtinPlugin) document() (pluginRepoDoc, error) {
 // binary carries, a resolution already recorded that asks no host (D-CORE-4), and every other
 // reference from src.
 func withBuiltins(src repoSource, builtin []builtinPlugin) repoSource {
-	read := src.Read
+	carried := func(repo, at string) int {
+		return slices.IndexFunc(builtin, func(b builtinPlugin) bool {
+			return b.Repo == repo && (at == string(b.Rev) || b.Tag != "" && at == string(b.Tag))
+		})
+	}
+	read, prepare := src.Read, src.Prepare
 	src.Read = func(repo, at string) (repoRead, error) {
-		for _, b := range builtin {
-			if b.Repo == repo && (at == string(b.Rev) || b.Tag != "" && at == string(b.Tag)) {
-				doc, err := b.document()
-				return repoRead{Rev: b.Rev, Doc: doc, Tree: b.Tree}, err
-			}
+		i := carried(repo, at)
+		if i < 0 {
+			return read(repo, at)
 		}
-		return read(repo, at)
+		doc, err := builtin[i].document()
+		return repoRead{Rev: builtin[i].Rev, Doc: doc, Tree: builtin[i].Tree}, err
+	}
+	if prepare != nil {
+		src.Prepare = func(refs []repository.Reference) {
+			prepare(slices.DeleteFunc(refs, func(ref repository.Reference) bool { return carried(ref.Repo, ref.At) >= 0 }))
+		}
 	}
 	return src
 }
