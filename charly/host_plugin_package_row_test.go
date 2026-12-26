@@ -16,9 +16,12 @@ import (
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/hostenv"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
 	"go.yaml.in/yaml/v4"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // needing is the document of the plugin name of an owner, which provides one capability and declares packages.
@@ -62,8 +65,12 @@ func TestThePackagesOfEveryPluginThatRuns(t *testing.T) {
 		return files(pluginTree("tool", needing("acme", "tool", "{verb: {tool: {}}}", packages), "#ToolCheck: {}\n"))
 	}
 	builtin := []builtinPlugin{
-		carried("box", "{subcommand: {box: {}}}", "  package: [skopeo]\n  use: {api: {store: {}}}\n", "#BoxSubcommand: {}\n"),
-		carried("store", "{api: {store: {}}}", "  package: [zstd]\n", "#StoreApi: {read: {input: {}, output: {}}}\n"),
+		carried("box", "{subcommand: {box: {}}}", "  package: [skopeo]\n  use: {api: {store: {}, nobody: {}}}\n", "#BoxSubcommand: {}\n"),
+		carried("store", "{api: {store: {}}}", "  package: [zstd]\n  use: {api: {disk: {}}}\n", "#StoreApi: {read: {input: {}, output: {}}}\n"),
+		carried("disk", "{api: {disk: {}}}", "  package: [e2fsprogs]\n", "#DiskApi: {read: {input: {}, output: {}}}\n"),
+		carried("cache", "{api: {cache: {}}}", "  package: [redis]\n", "#CacheApi: {read: {input: {}, output: {}}}\n"),
+		carried("picture", "{kind: {picture: {}}}", "  package: [libpng]\n", "#Picture: {}\n"),
+		carried("film", "{kind: {film: {}}}", "  package: [ffmpeg]\n", "#Film: {}\n"),
 		carried("podman", "{driver: {podman: {}}}", "  package: [podman, crun]\n", ""),
 		carried("lxc", "{driver: {lxc: {}}}", "  package: [lxc]\n", ""),
 		builtInCandy(t),
@@ -71,15 +78,16 @@ func TestThePackagesOfEveryPluginThatRuns(t *testing.T) {
 	src := wordSource(t, map[string]map[string]string{
 		"github.com/acme/plugin-tool:v1":  tool("  package: [jq, git]\n"),
 		"github.com/acme/plugin-tool:v2":  tool("  package: [jq, curl]\n"),
-		"github.com/acme/plugin-plain:v1": files(pluginTree("plain", needing("acme", "plain", "{verb: {plain: {}}}", ""), "#PlainCheck: {}\n")),
+		"github.com/acme/plugin-plain:v1": files(pluginTree("plain", needing("acme", "plain", "{verb: {plain: {}}}", "  use: {api: {cache: {}}}\n"), "#PlainCheck: {}\n")),
 	})
 	local := filepath.Join(writeTree(t, map[string]string{"charly.yml": "plugin: {tool: '@github.com/acme/plugin-tool:v2'}\n"}), "charly.yml")
 	root := writeTree(t, files(pluginTree("own", "repo: acme/plugin-own\nplugin: {tool: '@github.com/acme/plugin-tool:v1', plain: '@github.com/acme/plugin-plain:v1'}\n"+
-		needing("acme", "own", "{verb: {own: {}}}", "  description: Its own.\n  package: [make]\n"), "#OwnCheck: {}\n")))
+		needing("acme", "own", "{verb: {own: {}}}", "  description: Its own.\n  package: [make]\n")+"logo: {picture: {}}\n", "#OwnCheck: {}\n")))
 
 	onHost := spec.PluginPackageSet{
 		"opencharly/plugin-box":    {Package: []spec.OsPackage{"skopeo"}},
 		"opencharly/plugin-store":  {Package: []spec.OsPackage{"zstd"}},
+		"opencharly/plugin-disk":   {Package: []spec.OsPackage{"e2fsprogs"}}, // an api of an api
 		"opencharly/plugin-podman": {Package: []spec.OsPackage{"crun", "podman"}},
 		"opencharly/plugin-candy":  {Package: []spec.OsPackage{}}, // it serves a command, and needs none
 		"acme/plugin-tool":         {Package: []spec.OsPackage{"curl", "jq"}},
@@ -91,6 +99,8 @@ func TestThePackagesOfEveryPluginThatRuns(t *testing.T) {
 	onHost["acme/plugin-tool"] = spec.PluginPackage{Package: []spec.OsPackage{"curl", "git", "jq"}} // two revs of it run
 	onHost["acme/plugin-plain"] = spec.PluginPackage{Package: []spec.OsPackage{}}
 	onHost["acme/plugin-own"] = spec.PluginPackage{Package: []spec.OsPackage{"make"}}
+	onHost["opencharly/plugin-cache"] = spec.PluginPackage{Package: []spec.OsPackage{"redis"}}
+	onHost["opencharly/plugin-picture"] = spec.PluginPackage{Package: []spec.OsPackage{"libpng"}} // the project writes its word
 	got, err = pluginPackages(root, local, []string{"arch"}, builtin, src, nil)
 	if err != nil || !reflect.DeepEqual(got, onHost) {
 		t.Errorf("in a project: %v, %v", got, err)
@@ -186,7 +196,23 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 			unanswered = append(unanswered, store)
 		}
 	}
+	for _, call := range []string{otherCall, madeUpCall} {
+		if _, err := host.Get(calledAs(call), keys["plugin_package"]); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("the packages in the call %s: %v", call, err)
+		}
+	}
 	if want := []string{"command", "host_path", "local_document", "node"}; !slices.Equal(unanswered, want) {
 		t.Errorf("core does not answer %v, want %v", unanswered, want)
+	}
+}
+
+// TestTheOwnNameOfTheHostComesFirst: before the names the system derives from (D-CANDY-6).
+func TestTheOwnNameOfTheHostComesFirst(t *testing.T) {
+	host, err := hostenv.DetectHostDistro()
+	if err != nil {
+		t.Skip(err)
+	}
+	if got, err := hostFamily(); err != nil || len(got) != 1+len(host.IDLike) || got[0] != host.ID {
+		t.Errorf("%v, %v, want %s first", got, err, host.ID)
 	}
 }
