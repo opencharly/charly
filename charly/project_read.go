@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,12 +17,17 @@ import (
 )
 
 // projectHead is what the Read stage takes from a root document. It is read before any schema exists,
-// because the plugins it names bring the schema that judges the document.
+// because the plugins it names bring the schema that judges the document. Root says that it has `repo:`, right or
+// wrong, which makes its directory the root of a project (D-LOAD-7). Open is why the `plugin:` or the `import:` of
+// the document is not wholly known, and Hidden why its `discover:` is not.
 type projectHead struct {
+	Root     bool
 	Repo     string
 	Plugin   map[string]spec.RepositoryRef
 	Import   map[string]importEntry
 	Discover []string
+	Open     []error
+	Hidden   []error
 }
 
 // importEntry is what a namespace binds: a repository reference or a directory (D-LOAD-6, D-REF-3).
@@ -54,6 +62,8 @@ type project struct {
 	Head    projectHead
 	Files   []projectFile
 	Imports map[string]*project // by namespace
+	Unread  []error             // why a plugin that it or an import of it declares may be unknown
+	Hidden  []error             // why it may have documents that are not among Files, none of which could declare a plugin
 	Docs    []*parsedDocument
 	Words   []documentWords
 	kinds   kindTable // of its own document schema
@@ -63,13 +73,15 @@ type project struct {
 type projectFetch func(repo, at string) (dir, key string, err error)
 
 // fetchProject reads a repository from its fetch in the store, or from the working tree an authorized
-// override names, which every reference to the repository shares (D-REF-9).
-func fetchProject(repo, at string) (dir, key string, err error) {
-	if dir, overridden, err := repoOverrideRootFor(repo); err != nil || overridden {
-		return dir, pluginKey(repo, overrideKey), err
+// override names, which every reference to the repository shares (D-REF-9). A fetch ends with ctx.
+func fetchProject(ctx context.Context) projectFetch {
+	return func(repo, at string) (dir, key string, err error) {
+		if dir, overridden, err := repoOverrideRootFor(repo); err != nil || overridden {
+			return dir, pluginKey(repo, overrideKey), err
+		}
+		dir, rev, err := repositoryFiles(ctx, repo, at)
+		return dir, pluginKey(repo, string(rev)), err
 	}
-	dir, rev, err := repositoryFiles(repo, at)
-	return dir, pluginKey(repo, string(rev)), err
 }
 
 // projectReader reads the projects of one load. A project is read once, whatever names it.
@@ -79,7 +91,8 @@ type projectReader struct {
 	known map[string]*project
 }
 
-// readProjects reads the project in dir and every project its imports reach (the stage Read).
+// readProjects reads the project in dir and every project its imports reach (the stage Read). After an error it
+// goes on, and answers what it could read beside it.
 func readProjects(dir string, src repoSource, fetch projectFetch) (*project, error) {
 	reader := &projectReader{src: src, fetch: fetch, known: map[string]*project{}}
 	root, err := realDir(dir)
@@ -95,9 +108,14 @@ func (r *projectReader) read(dir, key string, fetched bool) (*project, error) {
 	}
 	p := &project{Key: key, Dir: dir, Imports: map[string]*project{}}
 	r.known[key] = p
+	var errs []error
 	if err := p.readFiles(os.DirFS(dir)); err != nil {
-		return nil, fmt.Errorf("%s: %w", key, err)
+		errs = append(errs, fmt.Errorf("%s: %w", key, err))
+		if len(p.Files) == 0 { // its root document cannot be read, and no other one declares a plugin or an import
+			p.Unread = append(p.Unread, err)
+		}
 	}
+	p.Unread = append(p.Unread, p.Head.Open...)
 	r.src.prepare(func(yield func(spec.RepositoryRef) bool) {
 		for _, e := range p.Head.Import { // a directory has no reference
 			if !yield(e.Ref) {
@@ -105,14 +123,22 @@ func (r *projectReader) read(dir, key string, fetched bool) (*project, error) {
 			}
 		}
 	})
-	var errs []error
 	for _, namespace := range slices.Sorted(maps.Keys(p.Head.Import)) {
 		imported, err := r.importOf(p, p.Head.Import[namespace], fetched)
+		of := func(err error) error {
+			return fmt.Errorf("%s: import %q: %w", filepath.Join(dir, spec.UnifiedFileName), namespace, err)
+		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: import %q: %w", filepath.Join(dir, spec.UnifiedFileName), namespace, err))
+			errs = append(errs, of(err))
+		}
+		if imported == nil {
+			p.Unread = append(p.Unread, of(err))
 			continue
 		}
 		p.Imports[namespace] = imported
+		for _, err := range imported.Unread {
+			p.Unread = append(p.Unread, of(err))
+		}
 	}
 	return p, errors.Join(errs...)
 }
@@ -165,46 +191,113 @@ func (p *project) readFiles(tree fs.FS) error {
 	if err != nil {
 		return err
 	}
+	var errs []error
 	if p.Head, err = readHead(root); err != nil {
-		return fmt.Errorf("%s: %w", spec.UnifiedFileName, err)
+		errs = append(errs, fmt.Errorf("%s: %w", spec.UnifiedFileName, err))
 	}
-	names, err := discoveredDocuments(tree, p.Head.Discover)
-	if err != nil {
-		return err
+	p.Hidden = p.Head.Hidden
+	var names []string
+	for _, dir := range p.Head.Discover {
+		found, err := discoveredDocuments(tree, []string{dir})
+		errs, names = append(errs, err), append(names, found...)
+		if errors.As(err, new(*fs.PathError)) { // one that cannot be read; any other entry with an error reaches nothing
+			p.Hidden = append(p.Hidden, err)
+		}
 	}
+	slices.Sort(names)
 	p.Files = []projectFile{{Name: spec.UnifiedFileName, Data: root}}
-	for _, name := range names {
+	for _, name := range slices.Compact(names) {
 		if name == spec.UnifiedFileName {
 			continue
 		}
 		data, err := fs.ReadFile(tree, name)
 		if err != nil {
-			return err
+			errs, p.Hidden = append(errs, err), append(p.Hidden, err)
+			continue
 		}
 		p.Files = append(p.Files, projectFile{Name: name, Data: data})
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // readHead decodes the directives of a root document that name other documents. The composed schema
 // judges the whole document later.
 func readHead(root []byte) (projectHead, error) {
 	var head projectHead
-	var doc map[string]yaml.Node
-	if err := yaml.Unmarshal(root, &doc); err != nil {
+	doc, twice, err := topLevel(root)
+	if doc == nil {
+		head.Open, head.Hidden = []error{err}, []error{err}
 		return head, err
 	}
-	var errs []error
-	take := func(key string, into any) {
-		if value, ok := doc[key]; ok {
-			if err := value.Decode(into); err != nil {
-				errs = append(errs, fmt.Errorf("line %d: %s: %w", value.Line, key, err))
-			}
+	if _, err := onlyDocument(root); err != nil { // the parse of the document reports it, and the second may write any of them
+		head.Open, head.Hidden = []error{err}, []error{err}
+	}
+	_, head.Root = doc["repo"]
+	errs := []error{err}
+	take := func(key string, into any) error {
+		value, ok := doc[key]
+		if !ok {
+			return nil
+		}
+		err := value.Decode(into)
+		if err != nil {
+			err = fmt.Errorf("line %d: %s: %w", value.Line, key, err)
+			errs = append(errs, err)
+		}
+		return cmp.Or(err, twice[key])
+	}
+	_ = take("repo", &head.Repo) // errs has each error
+	var plugins map[string]yaml.Node
+	for _, err := range []error{take("plugin", &plugins), take("import", &head.Import)} {
+		if err != nil {
+			head.Open = append(head.Open, err)
 		}
 	}
-	take("repo", &head.Repo)
-	take("plugin", &head.Plugin)
-	take("import", &head.Import)
-	take("discover", &head.Discover)
+	if err := take("discover", &head.Discover); err != nil {
+		head.Hidden = append(head.Hidden, err)
+	}
+	head.Plugin = map[string]spec.RepositoryRef{}
+	for name, value := range plugins {
+		var ref spec.RepositoryRef
+		if value.Decode(&ref) != nil {
+			// The walk of the declarations refuses it with what is written, as it does any other value that is no reference.
+			written, err := yaml.Marshal(&value)
+			errs = append(errs, err)
+			ref = spec.RepositoryRef(bytes.TrimSpace(written))
+		}
+		head.Plugin[name] = ref
+	}
 	return head, errors.Join(errs...)
+}
+
+// topLevel is what a document writes at its top, by key, also when it writes one twice: the first counts, and the
+// second is an error beside it, which twice has by key. A document that is neither a mapping nor empty has nothing but
+// the error.
+func topLevel(data []byte) (doc map[string]yaml.Node, twice map[string]error, err error) {
+	var tree yaml.Node
+	if err := yaml.Unmarshal(data, &tree); err != nil {
+		return nil, nil, err
+	}
+	doc, twice = map[string]yaml.Node{}, map[string]error{}
+	if len(tree.Content) == 0 {
+		return doc, nil, nil
+	}
+	top := resolved(tree.Content[0])
+	if top.Kind != yaml.MappingNode {
+		if err := top.Decode(&doc); err != nil {
+			return nil, nil, err
+		}
+		return map[string]yaml.Node{}, nil, nil // it is empty
+	}
+	lines := map[string]int{}
+	var errs []error
+	for key, value := range entries(top) {
+		if line, ok := lines[key.Value]; ok {
+			twice[key.Value] = fmt.Errorf("line %d: %q is already written at line %d", key.Line, key.Value, line)
+			errs = append(errs, twice[key.Value])
+			continue
+		}
+		doc[key.Value], lines[key.Value] = *value, key.Line
+	}
+	return doc, twice, errors.Join(errs...)
 }

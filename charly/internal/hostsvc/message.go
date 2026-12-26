@@ -1,11 +1,6 @@
 package hostsvc
 
 import (
-	"bytes"
-	"encoding/json"
-	"encoding/json/jsontext"
-	"errors"
-
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
 )
@@ -34,24 +29,11 @@ func CheckCallerRequest(method string, request []byte) error {
 	return check("callerRequest."+method, request)
 }
 
-// check reads the message strictly first: the schema library panics on bytes that are no JSON, and it accepts a field
-// written twice with one value.
+// check is the answer `invalid` to a message its definition refuses.
 func check(definition string, message []byte) error {
-	if _, err := jsontext.NewDecoder(bytes.NewReader(message)).ReadValue(); err != nil || !jsontext.Value(message).IsValid() {
-		at := ""
-		if wrong, ok := errors.AsType[*jsontext.SyntacticError](err); ok && wrong.JSONPointer != "" {
-			at = " at " + string(wrong.JSONPointer)
-		}
-		return callerror.Errorf("invalid", "%s: no valid JSON, or a field twice%s", definition, at)
+	var held any
+	if err := climodel.DecodeReceivedJSON(definition, message, &held); err != nil {
+		return callerror.Errorf("invalid", "%s", err)
 	}
-	return Refused(climodel.ValidateGenerated(definition, json.RawMessage(message)))
-}
-
-// Refused is the answer to a message its definition refuses: spec's reader names the definition and each place
-// that is wrong, and never the value there, which may be a secret (D-PROTO-6, D-SEC-1).
-func Refused(refusal error) error {
-	if refusal == nil {
-		return nil
-	}
-	return callerror.Errorf("invalid", "%s", refusal)
+	return nil
 }

@@ -35,6 +35,16 @@ func (c hostCoreCall) permit(row string, permissions []string, identity spec.Ref
 		row, identity, c.Key, c.Caller, strings.Join(permissions, " or "))
 }
 
+// permitStore is the call a `get` of a store is made for, when the permissions of the store let it in. The entries of
+// the store are about no node.
+func permitStore(ctx context.Context, store string, headerJSON []byte) (hostCoreCall, error) {
+	call, err := servedCall(ctx, "get "+store, headerJSON)
+	if err != nil {
+		return call, err
+	}
+	return call, call.permit("get", spec.StorePermits[store], "")
+}
+
 // permitNode judges a request that starts a method of a node, under the word of the node's kind. The request holds the
 // node and the plugin's own arguments, and nothing core derives (D-ROLE-7).
 func (c hostCoreCall) permitNode(row, word string, request []byte) error {
