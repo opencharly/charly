@@ -23,8 +23,8 @@ type projectDocuments struct {
 }
 
 // projectDocumentsIn reads the project in dir as it stands, whether or not it loads. An error says that core cannot tell
-// which documents the project has, or that an override is wrong: that is a fault of the invocation, and of no document. So
-// does one when ctx ends, since the choices of revs can be many.
+// which documents the project has, or that an override is wrong: that is a fault of the invocation, and of no document.
+// It is an error too when ctx ends, since the choices of revs can be many.
 func projectDocumentsIn(ctx context.Context, dir string, builtin []builtinPlugin, src repoSource, fetch projectFetch) (projectDocuments, error) {
 	var wrong []error
 	if override := src.Override; override != nil {
@@ -81,6 +81,7 @@ type documentAnswer struct {
 	Report spec.DocumentReport
 	Repos  []spec.Repo // the ones it names, when it is not refused
 	Open   bool        // it writes a word whose schema core cannot have
+	Known  bool        // its nodes are those of a choice at which it is right
 }
 
 // or is the answer of two choices of revs. A document that is right at one of them is answered, with the references of
@@ -89,8 +90,8 @@ type documentAnswer struct {
 func (a documentAnswer) or(b documentAnswer) documentAnswer {
 	switch {
 	case a.Open:
-		if !b.Open { // the nodes are those of the schema that has every word
-			a.Report.Node = b.Report.Node
+		if b.Report.Error == nil || !a.Known && !b.Open {
+			a.Report.Node, a.Known = b.Report.Node, b.Report.Error == nil
 		}
 		return a
 	case b.Open:

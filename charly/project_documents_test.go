@@ -137,9 +137,13 @@ func twoRevs(word string, revs ...string) (tools string, repos map[string]map[st
 	repos = map[string]map[string]string{}
 	definition := strings.ToUpper(word[:1]) + word[1:]
 	for i, fields := range revs {
+		role := "kind"
+		if fields == "the word is a verb" {
+			role, fields = "verb", ""
+		}
 		at, tool := fmt.Sprintf("v%d", i+1), fmt.Sprintf("%s-%d", word, i+1)
 		repos["github.com/opencharly/plugin-"+word+":"+at] = map[string]string{
-			"charly.yml":         "it: {module: m, provide: {kind: {" + word + ": {}}}}\n",
+			"charly.yml":         "it: {module: m, provide: {" + role + ": {" + word + ": {}}}}\n",
 			"cue.mod/module.cue": "module: \"example.com/" + word + "@v0\"\nlanguage: version: \"v0.18.0\"\n",
 			"schema/a.cue":       "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#" + definition + ": {description!: schema.#Text, " + fields + "}\n",
 		}
@@ -207,8 +211,8 @@ func TestManyPluginsAtTwoRevsAreRead(t *testing.T) {
 // TestADocumentWithAWordOfABrokenRevIsRefused (D-PROTO-17): whether its value is a reference there cannot be told, and an
 // answer would lack it without a word.
 func TestADocumentWithAWordOfABrokenRevIsRefused(t *testing.T) {
-	const whole, broken = "old?: schema.#Text", "old?: schema.#NoSuchThing"
-	for _, revs := range [][]string{{broken, whole}, {whole, broken}} {
+	const whole, broken, verb = "old?: schema.#Text", "old?: schema.#NoSuchThing", "the word is a verb"
+	for _, revs := range [][]string{{broken, whole}, {whole, broken}, {broken, whole, verb}, {broken, verb, whole}, {verb, broken, whole}} {
 		tools, repos := twoRevs("beam", revs...)
 		documents, _ := documentsOf(t, map[string]string{
 			"charly.yml":            "repo: acme/shop\ndiscover: [box]\nplugin: {" + tools + "}\n",
