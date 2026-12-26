@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -171,6 +172,38 @@ func TestARequestThatEndedSaysSo(t *testing.T) {
 		over()
 		if status.Code(err) != want {
 			t.Errorf("the answer is %v, want %s", err, want)
+		}
+	}
+}
+
+// TestAFetchEndsWithTheRequestItIsFor (D-PROTO-8): the host of a plugin and that of an import never answer.
+func TestAFetchEndsWithTheRequestItIsFor(t *testing.T) {
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = silent.Close() })
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(config, []byte("[url \"http://"+silent.Addr().String()+"/\"]\n\tinsteadOf = https://silent.example.org/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	for _, names := range []string{"plugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}", "import: {lib: '@silent.example.org/acme/lib:v1'}"} {
+		_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n" + names + "\n"})
+		made, _ := exec.CallHeaderFromContext(asking)
+		header, err := json.Marshal(made)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, over := context.WithTimeout(t.Context(), time.Second)
+		start := time.Now()
+		_, err = coreHostServerFor("plugin-asker").Get(ctx, &pb.GetInput{Get: []byte(`{"document":{}}`), HeaderJson: header})
+		over()
+		if status.Code(err) != codes.DeadlineExceeded {
+			t.Errorf("%s: %v, want the end of the request", names, err)
+		}
+		if took := time.Since(start); took > 15*time.Second { // git itself gives up after 30
+			t.Errorf("%s: the request went on for %s", names, took)
 		}
 	}
 }

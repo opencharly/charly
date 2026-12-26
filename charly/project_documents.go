@@ -40,9 +40,6 @@ func projectDocumentsIn(ctx context.Context, dir string, builtin []builtinPlugin
 	if err != nil {
 		return projectDocuments{}, err
 	}
-	if err := ctx.Err(); err != nil {
-		return projectDocuments{}, err // a fetch that ended with the request says nothing of the project
-	}
 	scope := r.Scopes[0]
 	if err := errors.Join(scope.Project.Hidden...); err != nil {
 		return projectDocuments{}, err
