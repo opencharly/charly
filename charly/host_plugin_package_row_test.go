@@ -176,6 +176,7 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 		"config":         {Config: empty},
 		"content":        {Content: spec.Digest("sha256:" + strings.Repeat("0", 64))},
 		"document":       {Document: empty},
+		"grant":          {Grant: &spec.GrantKey{Identity: "web"}},
 		"host_path":      {HostPath: "~/shop"},
 		"local_document": {LocalDocument: empty},
 		"node":           {Node: &spec.NodeKey{Kind: []spec.Word{"box"}}},
@@ -201,7 +202,7 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 			t.Errorf("the packages in the call %s: %v", call, err)
 		}
 	}
-	if want := []string{"command", "host_path", "local_document", "node"}; !slices.Equal(unanswered, want) {
+	if want := []string{"command", "grant", "host_path", "local_document", "node"}; !slices.Equal(unanswered, want) {
 		t.Errorf("core does not answer %v, want %v", unanswered, want)
 	}
 }
