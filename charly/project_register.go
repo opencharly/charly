@@ -9,7 +9,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/opencharly/spec/spec"
 )
@@ -22,24 +21,6 @@ type projectRegistry struct {
 	Lost    []lostPlugin
 	Reached []servingPlugin // what each declaration serves
 	Builtin []builtinServing
-
-	schemas map[string]*documentSchema // by the plugins and words they are composed of
-}
-
-// composedSchema is the document schema of a set of plugins, which every project that has the set shares.
-func (r *projectRegistry) composedSchema(plugins []wordPlugin) (*documentSchema, error) {
-	var set strings.Builder
-	for _, p := range plugins {
-		fmt.Fprintln(&set, p.Label, p.Keys)
-	}
-	if schema, ok := r.schemas[set.String()]; ok {
-		return schema, nil
-	}
-	schema, err := composeDocumentSchema(plugins)
-	if err == nil {
-		r.schemas[set.String()] = schema
-	}
-	return schema, err
 }
 
 // projectScope is one project of the load with the plugins its words resolve among. Its namespace is the
@@ -198,10 +179,9 @@ func (r *projectRegistry) builtins() []servingPlugin {
 // parse composes the document schema of each project from the plugins its words resolve to, and parses
 // the project's documents with it (D-SCH-8).
 func (r *projectRegistry) parse() error {
-	r.schemas = map[string]*documentSchema{}
 	var errs []error
 	for _, s := range r.Scopes {
-		schema, err := r.composedSchema(s.Words.schemaPlugins(r.builtins()))
+		schema, err := composeDocumentSchema(s.Words.schemaPlugins(r.builtins()))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", s.Project.Key, err))
 			continue

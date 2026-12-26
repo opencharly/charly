@@ -3,6 +3,7 @@ package main
 import (
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
@@ -210,5 +211,55 @@ func TestAScopeNeedsNoKindBeyondTheCandy(t *testing.T) {
 	doc, err := schema.Kinds.parseDocument("charly.yml", []byte("box:\n  description: d\n  provide: {subcommand: {box: {}}}\nguide: {skill: {location: skills/guide}}\n"), true)
 	if err != nil || len(doc.Nodes) != 2 {
 		t.Fatalf("%+v, %v", doc, err)
+	}
+}
+
+// TestASchemaIsComposedOnce: for the same CUE the process has one document schema, however often and by how many at once
+// it is asked for, and another CUE gives another.
+func TestASchemaIsComposedOnce(t *testing.T) {
+	t.Parallel()
+	with := func(field string) []wordPlugin {
+		return append(schemaScope(), schemaPlugin("once", "#Once: {"+field+"?: schema.#Text}\n", "kind:once"))
+	}
+	got := make([]*documentSchema, 4)
+	var all sync.WaitGroup
+	for i := range got {
+		all.Go(func() {
+			schema, err := composeDocumentSchema(with("old"))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			got[i] = schema
+			if doc, err := schema.Kinds.parseDocument("charly.yml", []byte("a: {once: {old: x}}\n"), true); err != nil {
+				t.Errorf("%v, %v", doc, err)
+			}
+		})
+	}
+	all.Wait()
+	if slices.ContainsFunc(got, func(s *documentSchema) bool { return s != got[0] }) {
+		t.Errorf("the same CUE has the schemas %p", got)
+	}
+	other, err := composeDocumentSchema(with("new"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fields := other.Kinds.Kinds["once"].Fields; other == got[0] || !fields["new"] {
+		t.Errorf("the schema of another CUE has the fields %v", fields)
+	}
+	candy := func(field string) []string {
+		fields, err := candyFields(schemaPlugin("candy", "#Candy: {from?: schema.#Text, "+field+"?: schema.#Text}\n").Tree)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fields
+	}
+	if once, again, another := candy("old"), candy("old"), candy("new"); &once[0] != &again[0] || !slices.Contains(another, "new") {
+		t.Errorf("the fields of a candy: %p, again %p, and of another %v", once, again, another)
+	}
+	for range 2 {
+		if _, err := composeDocumentSchema(with("broken?: schema.#NoSuchThing, old")); err == nil || !strings.Contains(err.Error(), "NoSuchThing") {
+			t.Errorf("a schema that does not compose: %v", err)
+		}
 	}
 }
