@@ -67,9 +67,29 @@ func (t kindTable) names(n *linkedNode) bool {
 func (d *parsedDocument) judge(t kindTable) error {
 	j := schemaJudge{ctx: t.ctx, file: d.File}
 	for _, word := range slices.Sorted(maps.Keys(d.Directives)) {
-		j.value(d.Directives[word], alternatives(fieldsOf([]cue.Value{t.document}, word)), word)
+		written, shapes := d.Directives[word], alternatives(fieldsOf([]cue.Value{t.document}, word))
+		if word == "default" {
+			written = withoutNulls(written, shapes)
+		}
+		j.value(written, shapes, word)
 	}
 	return errors.Join(j.errs...)
+}
+
+// withoutNulls is a default without the nulls that clear something, for no shape names a null (D-DEF-5).
+func withoutNulls(n *yaml.Node, shapes []cue.Value) *yaml.Node {
+	n = resolved(n)
+	if n.Kind != yaml.MappingNode {
+		return n
+	}
+	out := &yaml.Node{Kind: yaml.MappingNode, Line: n.Line}
+	for key, value := range entries(n) {
+		fields := fieldsOf(shapes, key.Value)
+		if !clears(resolved(value), fields) {
+			out.Content = append(out.Content, key, withoutNulls(value, alternatives(fields)))
+		}
+	}
+	return out
 }
 
 func (j *schemaJudge) fail(at *yaml.Node, path, format string, args ...any) {
