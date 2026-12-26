@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/alecthomas/kong"
-	"github.com/opencharly/spec/spec"
 )
 
 // pluginCommand is a command a plugin of the project serves: its word, the grammar that takes its arguments,
@@ -92,7 +91,8 @@ func dispatchCommand(c pluginCommand) error {
 }
 
 // commandRunParams is the #RunInput of a command: its arguments, the directory it runs in and the root of the
-// project that is in. The plugin runs elsewhere, so it knows neither by itself (D-PROTO-16).
+// project that is in. The plugin runs elsewhere, so it knows neither by itself (D-PROTO-16). `format` has its
+// default and is left out, because a plugin older than the field refuses it (D-PLUG-9).
 func commandRunParams(c pluginCommand) ([]byte, error) {
 	directory, err := os.Getwd()
 	if err != nil {
@@ -102,11 +102,14 @@ func commandRunParams(c pluginCommand) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("command %q: %w", typedName(c.word), err)
 	}
-	return json.Marshal(spec.RunInput{
-		Config:    spec.Opaque{"args": append([]string{}, c.args()...)}, // without arguments an empty list, never null
-		Directory: spec.Directory(directory),
-		Repo_root: spec.Directory(root),
-	})
+	input := map[string]any{
+		"config":    map[string]any{"args": append([]string{}, c.args()...)}, // without arguments an empty list, never null
+		"directory": directory,
+	}
+	if root != "" {
+		input["repo_root"] = root
+	}
+	return json.Marshal(input)
 }
 
 // exportedCommandField makes an exported (capitalized, alnum-only) Go field name from a

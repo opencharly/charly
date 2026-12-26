@@ -139,3 +139,38 @@ func TestAnAnswerOfPackagesIsCompleteOrAnError(t *testing.T) {
 		}
 	}
 }
+
+// TestCoreAnswersEachStoreOrSaysWhichItDoesNot: a store the contract gains fails here until core answers it, and one
+// core learns to answer has to leave the list (D-PROTO-12).
+func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
+	host, ctx := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n"})
+	empty := &struct{}{}
+	keys := map[string]spec.StoreKeyWire{
+		"command":        {Command: empty},
+		"config":         {Config: empty},
+		"content":        {Content: spec.Digest("sha256:" + strings.Repeat("0", 64))},
+		"document":       {Document: empty},
+		"host_path":      {HostPath: "~/shop"},
+		"local_document": {LocalDocument: empty},
+		"node":           {Node: &spec.NodeKey{Kind: []spec.Word{"box"}}},
+		"plugin_package": {PluginPackage: empty},
+		"record":         {Record: "last"},
+		"release":        {Release: "acme/shop"},
+		"secret":         {Secret: "token"},
+		"state":          {State: &spec.StateKey{Identity: "web", Name: "last"}},
+	}
+	var unanswered []string
+	for _, store := range slices.Sorted(maps.Keys(spec.StorePermits)) {
+		key, ok := keys[store]
+		if !ok {
+			t.Errorf("no key to ask the store %s with", store)
+			continue
+		}
+		if _, err := host.Get(ctx, key); err != nil && strings.Contains(err.Error(), "is not served by this host") {
+			unanswered = append(unanswered, store)
+		}
+	}
+	if want := []string{"command", "host_path", "local_document", "node"}; !slices.Equal(unanswered, want) {
+		t.Errorf("core does not answer %v, want %v", unanswered, want)
+	}
+}
