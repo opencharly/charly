@@ -166,6 +166,39 @@ web:
 	t.Fatal("no node app")
 }
 
+// TestANullClearsTheSchemasDefault (D-DEF-5, D-DEF-3): a null the node writes takes away the value a less specific
+// step supplied, the schema's own default included, and a field nobody writes keeps it.
+func TestANullClearsTheSchemasDefault(t *testing.T) {
+	l, _, err := linkedWith(t, `
+app: {pod: {description: d, from: web, publish: {page: {port: 8080, address: null}, api: {address: 0.0.0.0}}}}
+web:
+  description: d
+  from: lib.base
+  provide: {endpoint: {page: {port: 80, protocol: http}, api: {port: 81, protocol: http}}}
+`, defaultsLib, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range l.Order {
+		if n.Identity != "app" {
+			continue
+		}
+		body, err := n.body()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := json.Marshal(body.Value["publish"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `{"api":{"address":"0.0.0.0"},"page":{"port":8080}}`; string(got) != want {
+			t.Errorf("publish is %s, want %s", got, want)
+		}
+		return
+	}
+	t.Fatal("no node app")
+}
+
 // TestAnInstanceTakesItsSource: the source's body is a step of the chain, its inner and beside nodes
 // included, and what is bound to the source's identity is not taken (D-DEP-9).
 func TestAnInstanceTakesItsSource(t *testing.T) {

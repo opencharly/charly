@@ -46,6 +46,12 @@ const copies = "{description: d, file: {/etc/a: {copy: "
 // with the files of its own repository that it names, whose contents are then in the store.
 func TestACommandReadsTheNodesOfTheLoad(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	config := t.TempDir()
+	t.Setenv("CHARLY_CONFIG_HOME", config)
+	// A node of the local document is none of the answer (D-PROTO-21).
+	if err := os.WriteFile(filepath.Join(config, "charly.yml"), []byte("localonly: {description: d}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	host, ctx := askingIn(t, map[string]string{
 		"charly.yml":               "repo: acme/shop\nimport: {lib: {path: lib}}\nweb:\n  description: d\n  require: [lib.base]\n  file: {/etc/a: {copy: etc/a.conf}}\n  inner: " + copies + "in/i.conf}}}\nsrc: {source: {url: 'https://example.com/x'}}\n",
 		"etc/a.conf":               "root a",

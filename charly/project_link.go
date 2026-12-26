@@ -25,6 +25,7 @@ type linkedNode struct {
 	Taken    bool                   // no document writes it: it stands here because it stands in a source
 	Refs     []nodeReference
 	Resolved *yaml.Node // the body with every default applied (D-DEF-3)
+	cleared  [][]any    // the places of an explicit null that cleared a field (D-DEF-5)
 }
 
 // nodeReference is one written reference and the node it names.

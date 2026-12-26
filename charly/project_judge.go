@@ -74,6 +74,10 @@ func (n *linkedNode) completed(body any) (any, error) {
 					delete(entries, "default")
 				}
 			}
+			// A field an explicit null cleared does not take the schema's own default again (D-DEF-5).
+			for _, path := range n.cleared {
+				clearPath(full, path)
+			}
 			return full, nil
 		}
 	}
@@ -368,4 +372,18 @@ func wordsOf(v cue.Value) []string {
 		out = append(out, wordsOf(arg)...)
 	}
 	return out
+}
+
+// clearPath takes away the field at path of a decoded body, where an explicit null cleared it (D-DEF-5).
+func clearPath(full map[string]any, path []any) {
+	for len(path) > 1 {
+		next, ok := full[path[0].(string)].(map[string]any)
+		if !ok {
+			return
+		}
+		full, path = next, path[1:]
+	}
+	if len(path) == 1 {
+		delete(full, path[0].(string))
+	}
 }
