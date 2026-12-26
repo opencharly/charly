@@ -138,7 +138,14 @@ func (r *Repositories) resolve(ref Reference) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if ok && (!r.refresh || isRelease(ref.At)) {
+	if ok && r.refresh { // a damaged one is asked for again, that of a release too
+		ok, err = r.store.Intact(entry.Payload)
+		ok = ok && isRelease(ref.At)
+	}
+	if err != nil {
+		return "", err
+	}
+	if ok {
 		rev, err := r.store.ReadBlob(entry.Payload)
 		return string(rev), err
 	}
@@ -203,6 +210,12 @@ func askHost(url, tag string) (string, error) {
 func (r *Repositories) files(repo, rev string) (string, error) {
 	key := "repository/" + repo + "@" + rev
 	entry, ok, err := r.store.LookupEntry(key)
+	if err != nil {
+		return "", err
+	}
+	if ok && r.refresh { // a commit never changes, but its files may be damaged here
+		ok, err = r.store.IntactTree(entry.Tree)
+	}
 	if err != nil {
 		return "", err
 	}

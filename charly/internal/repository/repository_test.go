@@ -149,6 +149,36 @@ func TestARefreshAsksAgain(t *testing.T) {
 	h.want(h.run(true), "main", third, "third")
 }
 
+// TestARefreshMendsWhatIsDamaged: each file the store has of a repository, and each rev it has of a tag.
+func TestARefreshMendsWhatIsDamaged(t *testing.T) {
+	const release = "v2026.001.0001"
+	h := newHost(t)
+	first := h.git(repo, "rev-parse", "HEAD")
+	h.git(repo, "tag", release)
+	h.want(h.run(false), release, first, "first")
+	store := h.run(false).store
+	blobs, err := store.Blobs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dgst := range blobs {
+		if content, err := store.ReadBlob(dgst); err != nil || strings.Contains(string(content), `"schemaVersion"`) || strings.Contains(string(content), `"key"`) {
+			continue // what the index names: without it there is no entry
+		}
+		path, err := store.BlobPath(dgst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(os.Chmod(path, 0o600), os.WriteFile(path, []byte("damaged"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		h.want(h.run(true), release, first, "first")
+		if ok, err := store.Intact(dgst); err != nil || !ok {
+			t.Errorf("%s after a refresh: %v, %v", dgst, ok, err)
+		}
+	}
+}
+
 func TestATagIsWhatTheDesignSays(t *testing.T) {
 	h := newHost(t)
 	first := h.git(repo, "rev-parse", "HEAD")
