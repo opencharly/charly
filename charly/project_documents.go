@@ -40,6 +40,9 @@ func projectDocumentsIn(ctx context.Context, dir string, builtin []builtinPlugin
 	if err != nil {
 		return projectDocuments{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return projectDocuments{}, err // a fetch that ended with the request says nothing of the project
+	}
 	scope := r.Scopes[0]
 	if err := errors.Join(scope.Project.Hidden...); err != nil {
 		return projectDocuments{}, err
@@ -251,13 +254,8 @@ func (r *projectRegistry) refusal(s *projectScope, chosen wordScope, doc *parsed
 		}
 	}
 	for _, name := range doc.namesInPlaceOfKinds() {
-		// Only the word of a plugin outside the first-party set has a dot, and no name has one (D-PLUG-7). Any other
-		// name is the author's, unless a plugin that is known to be missing has it.
-		var unread []error
-		if strings.Contains(name, ".") {
-			unread = s.Project.Unread
-		}
-		for _, err := range r.leavesOpen(s, chosen, spec.Key("kind:"+name), broken, unread) {
+		// An import that cannot be read may bring the plugin whose word it is (D-PLUG-8).
+		for _, err := range r.leavesOpen(s, chosen, spec.Key("kind:"+name), broken, s.Project.Unread) {
 			add(err)
 		}
 	}
@@ -289,7 +287,8 @@ func (r *projectRegistry) refusal(s *projectScope, chosen wordScope, doc *parsed
 }
 
 // namesInPlaceOfKinds are the names of the nodes that stand where a kind word would: in a node that writes none. No kind
-// admits a node without a kind word beside it, so Parse refuses such a name there.
+// admits a node without a kind word beside it, so Parse refuses such a name there. A kind word has no field beside it, only
+// nodes, so beside a field a name is the author's, unless it has the dot that no name has (D-PLUG-7).
 func (d *parsedDocument) namesInPlaceOfKinds() []string {
 	var names []string
 	for _, top := range d.Nodes {
@@ -298,7 +297,7 @@ func (d *parsedDocument) namesInPlaceOfKinds() []string {
 				continue
 			}
 			for _, at := range n.Inner {
-				if at.Name != defaultKind {
+				if at.Name != defaultKind && (len(n.Body.Content) == 0 || strings.Contains(at.Name, ".")) {
 					names = append(names, at.Name)
 				}
 			}

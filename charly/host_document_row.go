@@ -36,6 +36,9 @@ func hostReleaseRow(ctx context.Context, repo spec.Repo, headerJSON []byte) (spe
 	}
 	hosted, _ := spec.NormalizeRepoSpec(string(repo))
 	release, err := newestRelease(ctx, hosted)
+	if ended := ctx.Err(); ended != nil {
+		return "", fmt.Errorf("release: %s: %w", hosted, ended)
+	}
 	if errors.Is(err, repository.ErrNoRelease) {
 		return "", callerror.Errorf("not_found", "release: %s: %s", hosted, err)
 	}
@@ -62,7 +65,7 @@ func documentsOfThisProject(ctx context.Context, store string) (projectDocuments
 	if err != nil {
 		return projectDocuments{}, callerror.Errorf("unmet", "%s: %s", store, err)
 	}
-	documents, err := projectDocumentsIn(ctx, root, builtinPlugins, gitRepoSource, fetchProject)
+	documents, err := projectDocumentsIn(ctx, root, builtinPlugins, gitRepoSource(ctx), fetchProject(ctx))
 	if err != nil {
 		return documents, fmt.Errorf("%s: %w", store, err)
 	}

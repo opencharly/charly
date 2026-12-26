@@ -357,18 +357,20 @@ type repoRead struct {
 }
 
 // gitRepoSource reads each document from the repository's own fetch (D-STORE-3), or from the working
-// tree an authorized repository override names.
-var gitRepoSource = repoSource{
-	Override: repoOverrideRootFor,
-	Prepare:  prepareRepositories,
-	Read: func(repo, at string) (repoRead, error) {
-		dir, rev, err := repositoryFiles(repo, at)
-		if err != nil {
-			return repoRead{}, err
-		}
-		doc, err := repoDocumentAt(dir, repo, at)
-		return repoRead{Rev: rev, Doc: doc, Dir: dir, Tree: os.DirFS(dir)}, err
-	},
+// tree an authorized repository override names. A fetch ends with ctx.
+func gitRepoSource(ctx context.Context) repoSource {
+	return repoSource{
+		Override: repoOverrideRootFor,
+		Prepare:  func(refs []repository.Reference) { prepareRepositories(ctx, refs) },
+		Read: func(repo, at string) (repoRead, error) {
+			dir, rev, err := repositoryFiles(ctx, repo, at)
+			if err != nil {
+				return repoRead{}, err
+			}
+			doc, err := repoDocumentAt(dir, repo, at)
+			return repoRead{Rev: rev, Doc: doc, Dir: dir, Tree: os.DirFS(dir)}, err
+		},
+	}
 }
 
 // repoDocumentAt reads the repository document that sits in dir.

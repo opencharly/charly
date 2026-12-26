@@ -3,6 +3,7 @@ package main
 // read_refs.go answers what the Read stage names: the files of a repository at a tag or a rev.
 
 import (
+	"context"
 	"os"
 	"sync"
 
@@ -19,7 +20,7 @@ var repositories = sync.OnceValues(func() (*repository.Repositories, error) { re
 
 // repositoryFiles is where the files of a repository stand, and the rev they are. An override's working tree
 // has no rev, and nothing of it is stored (D-REF-9).
-func repositoryFiles(repo, at string) (string, spec.Rev, error) {
+func repositoryFiles(ctx context.Context, repo, at string) (string, spec.Rev, error) {
 	if dir, overridden, err := repoOverrideRootFor(repo); err != nil || overridden {
 		return dir, "", err
 	}
@@ -27,13 +28,13 @@ func repositoryFiles(repo, at string) (string, spec.Rev, error) {
 	if err != nil {
 		return "", "", err
 	}
-	files, err := known.At(repository.Reference{Repo: repo, At: at})
+	files, err := known.At(ctx, repository.Reference{Repo: repo, At: at})
 	return files.Dir, spec.Rev(files.Rev), err
 }
 
 // prepareRepositories gets several repositories at the same time. An error waits for the caller that needs the
 // repository, and an overridden one is not asked for.
-func prepareRepositories(refs []repository.Reference) {
+func prepareRepositories(ctx context.Context, refs []repository.Reference) {
 	known, err := repositories()
 	if err != nil {
 		return
@@ -44,7 +45,7 @@ func prepareRepositories(refs []repository.Reference) {
 			fetched = append(fetched, ref)
 		}
 	}
-	known.Prepare(fetched)
+	known.Prepare(ctx, fetched)
 }
 
 // repoOverrideRootFor answers whether repoPath is served from a local CHARLY_REPO_OVERRIDE tree, and

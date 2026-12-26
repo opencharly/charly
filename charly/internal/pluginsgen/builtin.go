@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -104,7 +105,7 @@ func writeBuiltin(root, dir, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	files, err := known.At(repository.Reference{Repo: repo, At: at})
+	files, err := known.At(context.Background(), repository.Reference{Repo: repo, At: at})
 	if err != nil {
 		return "", err
 	}

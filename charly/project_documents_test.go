@@ -264,6 +264,40 @@ func TestAReferenceAMergeKeyBringsInIsOne(t *testing.T) {
 	}
 }
 
+// TestAMergeKeyIsNoDirective: every key of a document that is no directive names a node (DESIGN's heading "Parse rules",
+// step 2). So a document with a merge key at its top is refused, and lacks no reference without a word.
+func TestAMergeKeyIsNoDirective(t *testing.T) {
+	for _, doc := range []string{
+		"repo: acme/shop\n<<: {plugin: {tool: '@github.com/acme/plugin-tool:v1'}}\n",
+		"<<: {repo: acme/shop, plugin: {tool: '@github.com/acme/plugin-tool:v1'}}\n",
+	} {
+		documents, _ := documentsOf(t, map[string]string{"charly.yml": doc}, nil)
+		if got := reported(t, documents.Report); !strings.HasPrefix(got, "charly.yml refused invalid\n") {
+			t.Errorf("%s\nis answered:\n%s", doc, got)
+		}
+	}
+	if root, err := projectRoot(writeTree(t, map[string]string{"charly.yml": "<<: {repo: acme/shop}\n"})); root != "" || err != nil {
+		t.Errorf("its directory is the project %q, %v", root, err)
+	}
+}
+
+// TestTheProjectOfADocumentThatCannotBeRead: it is the project whose document it is. One that is no document of the
+// project above it may be the root of its own (D-LOAD-7).
+func TestTheProjectOfADocumentThatCannotBeRead(t *testing.T) {
+	top := writeTree(t, map[string]string{
+		"charly.yml":           "repo: acme/shop\ndiscover: [box]\n",
+		"box/bad/charly.yml":   "web: [\n",
+		"other/charly.yml":     "repo: [\n",
+		"box/bad/sub/note.txt": "",
+	})
+	if root, err := projectRoot(filepath.Join(top, "box/bad/sub")); root != top || err != nil {
+		t.Errorf("below a document of the project: %q, %v", root, err)
+	}
+	if root, err := projectRoot(filepath.Join(top, "other")); root != "" || err == nil || !strings.Contains(err.Error(), "other") {
+		t.Errorf("below what may be another project: %q, %v", root, err)
+	}
+}
+
 // TestAnAnswerLacksNoDocument (D-PROTO-17): a document that cannot be read is refused, and the others are answered. Where
 // core cannot tell which documents there are, the request has an error and no answer.
 func TestAnAnswerLacksNoDocument(t *testing.T) {
@@ -501,8 +535,8 @@ func TestADocumentIsRefusedForWhatItWrites(t *testing.T) {
 		"an import whose `plugin:` is no mapping": {
 			root:  "import: {lib: '@github.com/acme/lib:v1'}\n",
 			repos: map[string]map[string]string{"github.com/acme/lib:v1": {"charly.yml": "repo: acme/lib\nplugin: 7\n"}},
-			docs:  map[string]string{"writes": pod, "good": "web: {description: d, inner: {description: d}}\n", "dotted": "x: {tool.box: {description: d}}\n"},
-			want:  map[string]string{"writes": `import "lib": line 2: plugin:`, "dotted": `import "lib": line 2: plugin:`},
+			docs:  map[string]string{"writes": pod, "good": "web: {description: d, inner: {description: d}}\n", "dotted": "x: {tool.box: {description: d}}\n", "plain": "y: {beam: {description: d}}\n", "field": "z: {description: d, tool.box: {description: d}}\n"},
+			want:  map[string]string{"writes": `import "lib": line 2: plugin:`, "plain": `import "lib": line 2: plugin:`, "field": `import "lib": line 2: plugin:`, "dotted": `import "lib": line 2: plugin:`},
 		},
 		"a root that writes a name twice": {
 			root: "web: {description: d}\nweb: {description: d}\n",
@@ -582,12 +616,12 @@ func TestAnOverrideThatIsWrongIsSaidOnce(t *testing.T) {
 	dir := writeTree(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: {candy: '@github.com/opencharly/plugin-candy:v1'}\n"})
 	for _, value := range []string{"nonsense", "opencharly/plugin-candy=/nowhere"} {
 		t.Setenv("CHARLY_REPO_OVERRIDE", value)
-		_, err := openProject(dir, "", schemaBuiltins(), gitRepoSource, fetchProject)
+		_, err := openProject(dir, "", schemaBuiltins(), gitRepoSource(t.Context()), fetchProject(t.Context()))
 		if err == nil || strings.Count(err.Error(), "CHARLY_REPO_OVERRIDE") != 1 {
 			t.Errorf("%s: %v", value, err)
 		}
 		// No document is wrong, and where the reference leads cannot be told.
-		documents, err := projectDocumentsIn(t.Context(), dir, schemaBuiltins(), gitRepoSource, fetchProject)
+		documents, err := projectDocumentsIn(t.Context(), dir, schemaBuiltins(), gitRepoSource(t.Context()), fetchProject(t.Context()))
 		if err == nil || strings.Count(err.Error(), "CHARLY_REPO_OVERRIDE") != 1 || documents.Report != nil {
 			t.Errorf("%s: the documents are %v, %v", value, documents.Report, err)
 		}

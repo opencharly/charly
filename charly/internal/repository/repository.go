@@ -61,7 +61,15 @@ type Repositories struct {
 	url     func(repo string) string
 
 	mu    sync.Mutex
-	known map[Reference]func() (Files, error)
+	known map[Reference]*answer
+}
+
+// answer is what became of a reference, once done is closed.
+type answer struct {
+	done  chan struct{}
+	files Files
+	err   error
+	ended bool // the call that asked was over before there was an answer
 }
 
 // Open answers from the content store. With refresh, a tag that is no CalVer tag is asked for again.
@@ -81,48 +89,72 @@ func Open(refresh bool) (*Repositories, error) {
 	return &Repositories{
 		store: store, views: views, refresh: refresh,
 		url:   hostURL,
-		known: map[Reference]func() (Files, error){},
+		known: map[Reference]*answer{},
 	}, nil
 }
 
-// At is the repository at a tag or a rev.
-func (r *Repositories) At(ref Reference) (Files, error) {
-	r.mu.Lock()
-	answer, ok := r.known[ref]
-	if !ok {
-		answer = sync.OnceValues(func() (Files, error) {
-			files, err := r.find(ref)
-			if err != nil {
-				return Files{}, fmt.Errorf("%s:%s: %w", ref.Repo, ref.At, err)
-			}
-			return files, nil
-		})
-		r.known[ref] = answer
+// At is the repository at a tag or a rev. It ends with ctx, and what was not found out by then is found out for the
+// next one that asks.
+func (r *Repositories) At(ctx context.Context, ref Reference) (Files, error) {
+	for {
+		r.mu.Lock()
+		a, asked := r.known[ref]
+		if !asked {
+			a = &answer{done: make(chan struct{})}
+			r.known[ref] = a
+		}
+		r.mu.Unlock()
+		if !asked {
+			r.ask(ctx, ref, a)
+		}
+		select {
+		case <-a.done:
+		case <-ctx.Done():
+			return Files{}, fmt.Errorf("%s:%s: %w", ref.Repo, ref.At, ctx.Err())
+		}
+		if !a.ended || ctx.Err() != nil {
+			return a.files, a.err
+		}
 	}
-	r.mu.Unlock()
-	return answer()
+}
+
+// ask finds the answer to a reference. One that ctx cut short is not kept.
+func (r *Repositories) ask(ctx context.Context, ref Reference, a *answer) {
+	defer close(a.done)
+	files, err := r.find(ctx, ref)
+	if err == nil {
+		a.files = files
+		return
+	}
+	if ended := ctx.Err(); ended != nil {
+		a.ended, err = true, ended
+		r.mu.Lock()
+		delete(r.known, ref)
+		r.mu.Unlock()
+	}
+	a.err = fmt.Errorf("%s:%s: %w", ref.Repo, ref.At, err)
 }
 
 // Prepare gets several references at the same time. At then answers each one, an error included.
-func (r *Repositories) Prepare(refs []Reference) {
+func (r *Repositories) Prepare(ctx context.Context, refs []Reference) {
 	var all sync.WaitGroup
 	free := make(chan struct{}, hostsAtOnce)
 	for _, ref := range refs {
 		all.Go(func() {
 			free <- struct{}{}
 			defer func() { <-free }()
-			_, _ = r.At(ref) // At keeps the error for the caller that needs the reference
+			_, _ = r.At(ctx, ref) // At keeps the error for the caller that needs the reference
 		})
 	}
 	all.Wait()
 }
 
-func (r *Repositories) find(ref Reference) (Files, error) {
-	rev, err := r.resolve(ref)
+func (r *Repositories) find(ctx context.Context, ref Reference) (Files, error) {
+	rev, err := r.resolve(ctx, ref)
 	if err != nil {
 		return Files{}, err
 	}
-	tree, err := r.files(ref.Repo, rev)
+	tree, err := r.files(ctx, ref.Repo, rev)
 	if err != nil {
 		return Files{}, err
 	}
@@ -131,7 +163,7 @@ func (r *Repositories) find(ref Reference) (Files, error) {
 }
 
 // resolve is the rev of a tag. Only a tag the store does not have, or one a refresh asks for, reaches the host.
-func (r *Repositories) resolve(ref Reference) (string, error) {
+func (r *Repositories) resolve(ctx context.Context, ref Reference) (string, error) {
 	if revForm.MatchString(ref.At) {
 		return ref.At, nil
 	}
@@ -144,7 +176,7 @@ func (r *Repositories) resolve(ref Reference) (string, error) {
 		rev, err := r.store.ReadBlob(entry.Payload)
 		return string(rev), err
 	}
-	rev, err := askHost(context.Background(), r.url(ref.Repo), ref.At)
+	rev, err := askHost(ctx, r.url(ref.Repo), ref.At)
 	if err != nil {
 		return "", err
 	}
@@ -231,7 +263,7 @@ func listed(ctx context.Context, url string, names ...string) (map[string]string
 }
 
 // files is the stored tree of a rev.
-func (r *Repositories) files(repo, rev string) (string, error) {
+func (r *Repositories) files(ctx context.Context, repo, rev string) (string, error) {
 	key := "repository " + repo + "@" + rev
 	entry, ok, err := r.store.LookupEntry(key)
 	if err != nil {
@@ -256,7 +288,7 @@ func (r *Repositories) files(repo, rev string) (string, error) {
 		{"checkout", "--quiet", "FETCH_HEAD"},
 		{"submodule", "--quiet", "update", "--init", "--recursive", "--depth=1"},
 	} {
-		if _, err := git(context.Background(), checkout, args...); err != nil {
+		if _, err := git(ctx, checkout, args...); err != nil {
 			return "", err
 		}
 	}

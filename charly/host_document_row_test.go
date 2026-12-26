@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -15,6 +17,7 @@ import (
 	"github.com/opencharly/charly/charly/internal/repository"
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/spec/exec"
+	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -135,5 +138,39 @@ func TestACommandLearnsTheNewestReleaseFromItsHost(t *testing.T) {
 	}
 	if _, err := host.Get(ctx, spec.StoreKeyWire{Release: "acme/plugin-tool"}); status.Code(err) != codes.PermissionDenied {
 		t.Errorf("a repository no document names any more: %v", err)
+	}
+}
+
+// TestARequestThatEndedSaysSo (D-PROTO-8): and does not blame the host of the repository for it.
+func TestARequestThatEndedSaysSo(t *testing.T) {
+	_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n"})
+	server := coreHostServerFor("plugin-asker")
+	made, _ := exec.CallHeaderFromContext(asking)
+	header, err := json.Marshal(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := newestRelease
+	t.Cleanup(func() { newestRelease = before })
+	newestRelease = func(ctx context.Context, _ string) (string, error) {
+		<-ctx.Done()
+		return "", errors.New("git was killed")
+	}
+	for want, end := range map[codes.Code]func(context.Context) (context.Context, context.CancelFunc){
+		codes.Canceled: func(ctx context.Context) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(ctx)
+			time.AfterFunc(time.Second, cancel)
+			return ctx, cancel
+		},
+		codes.DeadlineExceeded: func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return context.WithTimeout(ctx, time.Second)
+		},
+	} {
+		ctx, over := end(t.Context())
+		_, err := server.Get(ctx, &pb.GetInput{Get: []byte(`{"release":"acme/shop"}`), HeaderJson: header})
+		over()
+		if status.Code(err) != want {
+			t.Errorf("the answer is %v, want %s", err, want)
+		}
 	}
 }
