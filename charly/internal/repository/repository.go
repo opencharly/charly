@@ -364,7 +364,8 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 		"-c", "core.autocrlf=false", "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=30",
 	}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	// git is not in the terminal's group, so an ssh that asked there would be stopped: it asks its askpass program.
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "SSH_ASKPASS_REQUIRE=force")
 	var said bytes.Buffer
 	cmd.Stderr = &said
 	out, err := proc.Bind(cmd, gitGrace).Output()

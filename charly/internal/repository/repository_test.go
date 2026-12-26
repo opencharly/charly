@@ -228,6 +228,21 @@ func TestAGitThatEndedWellIsBelieved(t *testing.T) {
 	}
 }
 
+// TestNobodyIsAskedOnTheTerminal: neither git nor its ssh, whatever the environment says.
+func TestNobodyIsAskedOnTheTerminal(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\necho $GIT_TERMINAL_PROMPT $SSH_ASKPASS_REQUIRE\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil { //nolint:gosec // it has to run
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GIT_TERMINAL_PROMPT", "1")
+	t.Setenv("SSH_ASKPASS_REQUIRE", "never")
+	if out, err := git(t.Context(), "", "ls-remote"); out != "0 force\n" || err != nil {
+		t.Errorf("git runs with %q, %v", out, err)
+	}
+}
+
 // TestNothingOfAGitIsLeft (D-PROTO-8): a request that ends takes the programs git started with it.
 func TestNothingOfAGitIsLeft(t *testing.T) {
 	bin := t.TempDir()

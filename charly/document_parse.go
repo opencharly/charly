@@ -117,7 +117,7 @@ type documentParser struct {
 }
 
 // readYAML reads the one document in data. Whoever walks it follows its aliases, so one whose value contains itself, or
-// that is made of aliases of aliases, is refused. So is a second document, which nothing would read.
+// that is made of aliases of aliases, is refused. So is a second document: a file is one, and each name in it stands once.
 func readYAML(file string, data []byte) (yaml.Node, error) {
 	var tree, second yaml.Node
 	from := yaml.NewDecoder(bytes.NewReader(data))
@@ -125,7 +125,7 @@ func readYAML(file string, data []byte) (yaml.Node, error) {
 		return tree, fmt.Errorf("%s: %w", file, err)
 	}
 	if err := from.Decode(&second); err == nil {
-		return tree, fmt.Errorf("%s: line %d: a second document begins, and a file holds one", file, second.Line)
+		return tree, fmt.Errorf("%s: line %d: a second document begins, and a file is one", file, second.Line)
 	} else if !errors.Is(err, io.EOF) {
 		return tree, fmt.Errorf("%s: %w", file, err)
 	}

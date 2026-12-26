@@ -701,13 +701,15 @@ func TestAVerbNamesRepositories(t *testing.T) {
 // of them the project reaches first.
 func TestTheOrderOfTheRevsSaysNothing(t *testing.T) {
 	t.Parallel()
-	for _, revs := range [][]string{{"the word is a verb", ""}, {"", "the word is a verb"}} {
+	const verb, kind, broken = "the word is a verb", "", "x: {"
+	for _, revs := range [][]string{{verb, kind}, {kind, verb}, {broken, verb, kind}, {broken, kind, verb}} {
 		tools, repos := twoRevs("beam", revs...)
 		documents, _ := documentsOf(t, map[string]string{
 			"charly.yml":       "repo: acme/shop\ndiscover: [box]\nplugin: {" + tools + "}\n",
 			"box/a/charly.yml": "a: {beam: {description: d}}\n",
+			"box/b/charly.yml": "b: {beam: {description: d}}\nbad: 1\n",
 		}, repos)
-		if got := reported(t, documents.Report); !strings.Contains(got, "box/a/charly.yml\n  1:1 a beam\n") || strings.Contains(got, "a.beam") {
+		if got := reported(t, documents.Report); !strings.Contains(got, "  1:1 a beam\n") || !strings.Contains(got, "  1:1 b beam\n") || strings.Contains(got, ".beam") {
 			t.Errorf("%q: the documents:\n%s", revs, got)
 		}
 	}
@@ -748,7 +750,10 @@ func TestAWrongDiscoverHidesNoDocument(t *testing.T) {
 		"charly.yml": "repo: acme/shop\ndiscover: [note.txt/x, box]\n", "note.txt": "n", "box/a/charly.yml": "a: {description: d}\n",
 	}, nil)
 	if got := reported(t, documents.Report); !strings.Contains(got, "  1:1 a \n") {
-		t.Errorf("the documents, with %v:\n%s", err, got)
+		t.Errorf("the documents:\n%s", got)
+	}
+	if err == nil || !strings.Contains(err.Error(), "discover \"note.txt/x\": reaches no charly.yml") {
+		t.Errorf("the load says %v", err)
 	}
 }
 
