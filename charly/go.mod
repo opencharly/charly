@@ -22,8 +22,8 @@ require (
 	github.com/opencharly/plugin-skill v0.2026358.1520
 	github.com/opencharly/plugin-source v0.2026358.933
 	github.com/opencharly/plugin-volume v0.2026359.921
-	github.com/opencharly/sdk v0.2026359.2228
-	github.com/opencharly/spec v0.2026360.22
+	github.com/opencharly/sdk v0.2026360.249
+	github.com/opencharly/spec v0.2026360.201
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0
