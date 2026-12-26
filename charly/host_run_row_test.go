@@ -239,6 +239,23 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 	}
 }
 
+// TestTheOthersDependOnTheBools: a bool is read before them, wherever it stands in the line and in the definition.
+func TestTheOthersDependOnTheBools(t *testing.T) {
+	definition, err := defined(t, "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: {\n// P.\nport?: string | int\n// F.\nfast?: bool\nif fast {port?: int}}}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line, want := range map[string]string{"--port 80 --fast": `{"fast":true,"port":80}`, "--port 80": `{"fast":false,"port":"80"}`} {
+		call, err := definition.read(strings.Fields(line))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := json.Marshal(call.Config); err != nil || !sameJSON(t, string(got), want) {
+			t.Errorf("%s: %s, %v, want %s", line, got, err, want)
+		}
+	}
+}
+
 // TestACommandNobodyDescribedHasAnEntry: a definition that is a list `args` may say nothing.
 func TestACommandNobodyDescribedHasAnEntry(t *testing.T) {
 	plugin := servingPlugin{Key: "plugin-x", Tree: filesOf(withCommands("#XSubcommand: {args!: [...string]}\n", ""))}
