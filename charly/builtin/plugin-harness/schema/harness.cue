@@ -23,3 +23,12 @@ import "github.com/opencharly/spec/schema"
 
 // #HarnessProgress — how often progress is sampled, and how long with none ends the run.
 #HarnessProgress: {interval?: schema.#Duration, no_improvement?: schema.#Duration}
+
+// #HarnessType — the row of the capability type `harness` (D-CAP-2): a node names the harnesses it works with, each by
+// the reference of its node.
+#HarnessType: {
+	key: schema.#Ref
+	need: {}
+	use: {}
+	ref: ["harness"]
+}

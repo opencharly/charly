@@ -13,7 +13,7 @@ require (
 	github.com/opencharly/plugin-dbus v0.2026359.2049
 	github.com/opencharly/plugin-device v0.2026357.751
 	github.com/opencharly/plugin-doc v0.2026357.418
-	github.com/opencharly/plugin-harness v0.2026358.1143
+	github.com/opencharly/plugin-harness v0.2026360.352
 	github.com/opencharly/plugin-hook v0.2026357.408
 	github.com/opencharly/plugin-init v0.2026357.356
 	github.com/opencharly/plugin-os v0.2026357.411
