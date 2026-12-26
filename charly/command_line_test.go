@@ -55,9 +55,11 @@ func TestARootIsTheNearestDocumentWithARepo(t *testing.T) {
 		"p/lib/charly.yml":       "repo: o/lib\n",
 		"none/charly.yml":        "web: {description: d}\n",
 		"broken/charly.yml":      "repo: [\n",
+		"p/wrong/charly.yml":     "repo: [o/wrong]\n", // a `repo:` with a wrong value is one (D-LOAD-7)
+		"p/empty/charly.yml":     "repo:\n",
 	})
 	for dir, want := range map[string]string{
-		"p": "p", "p/candy/web": "p", "p/candy/web/deep": "p", "p/lib": "p/lib", "none": "",
+		"p": "p", "p/candy/web": "p", "p/candy/web/deep": "p", "p/lib": "p/lib", "p/wrong": "p/wrong", "p/empty": "p/empty", "none": "",
 	} {
 		if want != "" {
 			want = filepath.Join(top, want)

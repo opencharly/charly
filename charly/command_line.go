@@ -78,7 +78,7 @@ func projectRoot(dir string) (string, error) {
 		}
 		if err == nil {
 			head, err := readHead(data)
-			if head.Repo != "" {
+			if head.Root {
 				if err := notItsDocuments(dir, passed, unread); err != nil {
 					return "", err
 				}
