@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -200,7 +201,7 @@ func commandRowOf(v, argumentName cue.Value, path []string, text string) (comman
 		return row, errors.New("it has no `argument`")
 	}
 	if row.Argument.Allows(cue.AnyString) {
-		return row, errors.New("its `argument` is not closed: `close({…})` closes it")
+		return row, errors.New("its `argument` is not one closed struct: `close({…})` closes one")
 	}
 	it, err := row.Argument.Fields(cue.Optional(true))
 	if err != nil {
@@ -213,45 +214,14 @@ func commandRowOf(v, argumentName cue.Value, path []string, text string) (comman
 		}
 		row.Fields = append(row.Fields, a)
 	}
-	for _, name := range conditional(row.Argument) {
-		if _, ok := row.argument(name); !ok {
-			return row, fmt.Errorf("the argument %s stands only under a condition: it needs a field outside of it too", name)
+	for _, a := range row.Fields {
+		if a.flag() { // one that a condition on it brings with it can be found without a command line
+			if _, err := row.arguments(map[string]any{a.Name: true}); err != nil {
+				return row, err
+			}
 		}
 	}
 	return row, row.check()
-}
-
-// conditional are the fields a struct has only when a condition in it holds.
-func conditional(v cue.Value) []string {
-	var names []string
-	_, parts := v.Expr()
-	for _, part := range parts {
-		source := part.Source()
-		if field, ok := source.(*ast.Field); ok {
-			source = field.Value
-		}
-		if source == nil {
-			continue
-		}
-		inside := 0
-		ast.Walk(source, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.Comprehension:
-				inside++
-			case *ast.Field:
-				if name, _, err := ast.LabelName(n.Label); err == nil && inside > 0 {
-					names = append(names, name)
-				}
-				return false // what stands in an argument is no argument
-			}
-			return true
-		}, func(n ast.Node) {
-			if _, ok := n.(*ast.Comprehension); ok {
-				inside--
-			}
-		})
-	}
-	return names
 }
 
 func deadlineOf(v cue.Value) (time.Duration, error) {
@@ -278,8 +248,21 @@ func complete(v cue.Value) bool { return v.Validate(cue.Concrete(true), cue.Fina
 
 // cueKind is the kind of a value, also where CUE knows none yet: for a list, a rule that does not let it be empty, which
 // it is until it is typed; for any other, a rule that asks for an argument that is not typed.
-func cueKind(v cue.Value) cue.Kind {
-	if kind := v.IncompleteKind(); kind != cue.BottomKind {
+func cueKind(v cue.Value) cue.Kind { return kindOfParts(v, cue.Value.IncompleteKind) }
+
+// elementKind is the kind of what a list can have any number of.
+func elementKind(v cue.Value) cue.Kind {
+	return kindOfParts(v, func(v cue.Value) cue.Kind {
+		if each := v.LookupPath(cue.MakePath(cue.AnyIndex)); each.Exists() {
+			return cueKind(each)
+		}
+		return cue.BottomKind
+	})
+}
+
+// kindOfParts is the kind of a value, or where it has none that of the values it is put together from.
+func kindOfParts(v cue.Value, of func(cue.Value) cue.Kind) cue.Kind {
+	if kind := of(v); kind != cue.BottomKind {
 		return kind
 	}
 	op, parts := cue.Dereference(v).Expr()
@@ -288,7 +271,7 @@ func cueKind(v cue.Value) cue.Kind {
 		return kind
 	}
 	for _, part := range parts {
-		switch each := cueKind(part); {
+		switch each := kindOfParts(part, of); {
 		case op == cue.OrOp || kind == cue.BottomKind:
 			kind |= each
 		case each != cue.BottomKind:
@@ -329,13 +312,13 @@ const typedKinds = cue.StringKind | cue.NumberKind
 func (a commandArgument) wrong() string {
 	kind := cueKind(a.Type)
 	if a.List {
-		kind = cue.StringKind
-		if each := a.Type.LookupPath(cue.MakePath(cue.AnyIndex)); each.Exists() {
-			kind = cueKind(each)
-		}
+		kind = cmp.Or(elementKind(a.Type), cue.StringKind)
 	}
 	switch {
 	case kind == cue.BottomKind:
+		if err := a.Type.Validate(); err != nil {
+			return "has no type: " + saidByCUE(err)[0].Text
+		}
 		return "has no type until something else is typed"
 	case !a.flag() && kind&typedKinds == 0:
 		return fmt.Sprintf("is a %v, which no word can be", kind)

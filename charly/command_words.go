@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
+	cueerrors "cuelang.org/go/cue/errors"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -194,7 +196,8 @@ func (a commandArgument) list(words []string) (any, error) {
 	}
 	unknown := cuecontext.New().CompileString("[" + strings.Repeat("_, ", len(words)) + "]")
 	wrong := -1 // the word the most others come before
-	for _, form := range listForms(a.Type) {
+	forms := listForms(a.Type)
+	for _, form := range forms {
 		values := make([]any, 0, len(words))
 		each, err := form.Unify(unknown).List()
 		for err == nil && each.Next() {
@@ -209,10 +212,15 @@ func (a commandArgument) list(words []string) (any, error) {
 			return values, nil
 		}
 	}
-	if wrong < 0 {
-		return nil, fmt.Errorf("a list of these %d is not what it takes, %v", len(words), a.Type)
+	takes := make([]string, len(forms))
+	for i, form := range forms {
+		takes[i] = fmt.Sprint(form)
 	}
-	return nil, fmt.Errorf("%q is not what it takes, %v", words[wrong], a.Type)
+	what := fmt.Sprintf("a list of these %d", len(words))
+	if wrong >= 0 {
+		what = strconv.Quote(words[wrong])
+	}
+	return nil, fmt.Errorf("%s is not what it takes, %s", what, strings.Join(takes, " or "))
 }
 
 // listForms are the lists a type is one of.
@@ -263,18 +271,55 @@ func asCUE(value any) cue.Value {
 	return ctx.CompileBytes(bytes.ReplaceAll(data, []byte("\ufeff"), []byte(`\ufeff`))) // CUE takes no such character in its text
 }
 
-// arguments are the arguments of the row, each as what it is beside the values of others.
+// arguments are the arguments of the row, each as what it is beside the values of others. An argument that is there only
+// beside such a value is none a command line can have, for its words are read before their values are known.
 func (r commandRow) arguments(values map[string]any) (map[string]commandArgument, error) {
 	it, err := r.Argument.Unify(asCUE(values)).Fields(cue.Optional(true))
 	if err != nil {
-		return nil, err
+		return nil, r.inWords(err)
 	}
 	arguments := map[string]commandArgument{}
 	for it.Next() {
 		a := commandArgumentOf(it.Selector(), it.Value())
+		if _, ok := r.argument(a.Name); !ok {
+			return nil, fmt.Errorf("the argument %s stands only under a condition: it needs a field outside of it too", a.Name)
+		}
 		arguments[a.Name] = a
 	}
 	return arguments, nil
+}
+
+// cueSays is one thing CUE says is wrong, and the path of the value it is about.
+type cueSays struct {
+	Path []string
+	Text string
+}
+
+func saidByCUE(err error) []cueSays {
+	all := cueerrors.Errors(err)
+	says := make([]cueSays, 0, len(all))
+	for _, each := range all {
+		format, args := each.Msg()
+		says = append(says, cueSays{each.Path(), fmt.Sprintf(format, args...)})
+	}
+	return says
+}
+
+// inWords is an error of CUE about the arguments, by the names they have on the command line.
+func (r commandRow) inWords(err error) error {
+	all := saidByCUE(err)
+	errs := make([]error, 0, len(all))
+	for _, says := range all {
+		text := says.Text
+		for _, name := range says.Path {
+			if a, ok := r.argument(name); ok {
+				text = r.nameOf(a) + ": " + text
+				break
+			}
+		}
+		errs = append(errs, errors.New(text))
+	}
+	return errors.Join(errs...)
 }
 
 // values are the typed arguments. What one can be may depend on another, so each is read beside those read before it,
@@ -317,27 +362,35 @@ func (r *commandReader) config() (spec.Opaque, error) {
 	if err != nil {
 		return nil, err
 	}
-	arguments, err := r.row.arguments(values)
-	if err != nil {
-		return nil, err
-	}
-	var missing []string
-	for _, a := range r.row.Fields {
-		_, typed := values[a.Name]
-		switch now := arguments[a.Name]; { // what is typed can make another one required, or give it its default
-		case typed:
-		case now.Default.Exists():
-			values[a.Name] = now.Default
-		case now.Required || now.Always && !complete(now.Type):
-			missing = append(missing, r.row.typedAs(a))
+	for filled := true; filled; { // a default can depend on another, and what is typed can make an argument required
+		arguments, err := r.row.arguments(values)
+		if err != nil {
+			return nil, err
 		}
-	}
-	if len(missing) > 0 {
-		return nil, fmt.Errorf("it needs %s", strings.Join(missing, " and "))
+		filled = false
+		var needed, open []string
+		for _, a := range r.row.Fields {
+			_, there := values[a.Name]
+			switch now := arguments[a.Name]; {
+			case there:
+			case now.Default.Exists():
+				values[a.Name], filled = now.Default, true
+			case now.Required:
+				needed = append(needed, r.row.typedAs(a))
+			case now.Always && !complete(now.Type): // its default waits for another argument
+				open = append(open, r.row.typedAs(a))
+			}
+		}
+		if len(needed) == 0 {
+			needed = open
+		}
+		if !filled && len(needed) > 0 {
+			return nil, fmt.Errorf("it needs %s", strings.Join(needed, " and "))
+		}
 	}
 	filled := r.row.Argument.Unify(asCUE(values))
 	if err := filled.Validate(cue.Concrete(true), cue.Final()); err != nil {
-		return nil, err
+		return nil, r.row.inWords(err)
 	}
 	data, err := filled.MarshalJSON()
 	if err != nil {
