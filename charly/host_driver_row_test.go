@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -112,7 +113,10 @@ func TestTheSelectedDriverReadsADeployment(t *testing.T) {
 			if call := d.calls[0]; call.Key != "driver:"+c.driver || call.Identity != c.node || call.Method != opStatus || call.Serves != nil {
 				t.Errorf("the driver serves %+v, want a call of core about %s", call, c.node)
 			}
-			if !strings.Contains(d.asked[0], `"body":{"description":"d"`) {
+			var asked struct {
+				Body map[string]any `json:"body"`
+			}
+			if err := json.Unmarshal([]byte(strings.SplitN(d.asked[0], " ", 2)[1]), &asked); err != nil || asked.Body["description"] != "d" {
 				t.Errorf("the driver was asked %s, want the body of the node", d.asked[0])
 			}
 		})
