@@ -218,9 +218,11 @@ func oneForm(forms []cue.Value, n *yaml.Node) bool {
 }
 
 // clears says whether a value takes away what a less specific step supplies: a null does, at a field or an
-// entry of a map. At any other key it stays, and the schema judges it (D-DEF-5).
+// entry of a map. At any other key it stays, and the schema judges it; so does what an open value holds (D-DEF-5).
 func clears(value *yaml.Node, fields []cue.Value) bool {
-	return value.Tag == "!!null" && len(fields) > 0
+	return value.Tag == "!!null" && slices.ContainsFunc(fields, func(f cue.Value) bool {
+		return f.IncompleteKind() != cue.TopKind // an open value admits any key, with any value
+	})
 }
 
 // expand applies the entry default of every map of named entries, and takes out what a null clears. An

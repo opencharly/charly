@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -280,5 +282,25 @@ web: {description: d, from: lib.base, mount: {data: {path: /data}, cache: {path:
 		if got := resolvedField(t, l, "app", c.field); c.refusal == "" && got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
+	}
+}
+
+// TestANullInAnOpenValueStays: what an open value holds stays as written, for only its owner knows what a null
+// means there; at an entry of a map a null clears (D-DEF-5).
+func TestANullInAnOpenValueStays(t *testing.T) {
+	form := cuecontext.New().CompileString(`#Open: {...}
+#Body: {config?: #Open, section?: [string]: #Open, label?: [string]: string}`).LookupPath(cue.ParsePath("#Body"))
+	var body yaml.Node
+	const written = "{config: {x: null, y: {z: null}}, section: {a: {k: null}}, label: {c: null, d: e}}"
+	if err := yaml.Unmarshal([]byte(written), &body); err != nil {
+		t.Fatal(err)
+	}
+	var got any
+	if err := (&projectLink{}).expand(nil, body.Content[0], []cue.Value{form}).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"config":{"x":null,"y":{"z":null}},"label":{"d":"e"},"section":{"a":{"k":null}}}`
+	if raw, err := json.Marshal(got); err != nil || string(raw) != want {
+		t.Errorf("%s, %v; want %s", raw, err, want)
 	}
 }
