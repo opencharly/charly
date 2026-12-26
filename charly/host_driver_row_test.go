@@ -224,3 +224,41 @@ func TestAnAPIIsNoWayToADriver(t *testing.T) {
 		t.Errorf("%s, %v, asked %q", out, err, drivers["podman"].asked)
 	}
 }
+
+// stubbornKind is a kind that resolves none of its nodes.
+type stubbornKind struct{ pickyKind }
+
+func (stubbornKind) Resolve(context.Context, *pb.ResolveInput, ...grpc.CallOption) (*pb.ResolveOutput, error) {
+	return nil, callerror.Errorf("unmet", "no value today")
+}
+
+// TestAReferenceWithoutAValue (D-ROLE-7): the driver is not asked without the value of a node its node names, nor when a
+// node that one names has none.
+func TestAReferenceWithoutAValue(t *testing.T) {
+	for _, stubborn := range []spec.Key{"kind:candy", "kind:source"} {
+		drivers := aHostWithDrivers(t, "image: {source: {url: 'https://example.com/x'}}\nstore: {description: d, from: image}\nmine: {pod: {description: d, from: store}}\n", "podman")
+		for _, key := range []spec.Key{"kind:candy", "kind:source", "kind:pod"} {
+			var kind pb.CharlyClient = pickyKind{}
+			if key == stubborn {
+				kind = stubbornKind{}
+			}
+			running(t, hostPlugin(t, key).Key, kind, key, opValidate, opResolve)
+		}
+		ctx, header := aProjectToRead(t)
+		out, err := relayHostRow(ctx, opStatus, "kind:pod", []byte(`{"identity":"mine"}`), header)
+		if status.Code(callerror.Answer(err)) != codes.FailedPrecondition || !strings.Contains(err.Error(), "no value today") || len(drivers["podman"].asked) > 0 {
+			t.Errorf("without a value of %s: %s, %v, asked %q", stubborn, out, err, drivers["podman"].asked)
+		}
+	}
+}
+
+// TestAMethodThatChangesADeploymentIsNotRelayed (D-ROLE-7): also not for a command whose candy lists it.
+func TestAMethodThatChangesADeploymentIsNotRelayed(t *testing.T) {
+	drivers := aHostWithDrivers(t, "", "podman")
+	aProjectToRead(t)
+	ctx, header := asking(t, servingPlugin{Key: "changes@v1", Provide: []spec.Key{"subcommand:changes"}, Rows: []spec.Word{opTransition}}, "subcommand:changes", "")
+	out, err := relayHostRow(ctx, opTransition, "kind:pod", []byte(`{"identity":"web","to":"stopped"}`), header)
+	if status.Code(callerror.Answer(err)) != codes.Unavailable || !strings.Contains(err.Error(), "no stage of core runs it") || len(drivers["podman"].asked) > 0 {
+		t.Errorf("%s, %v, asked %q", out, err, drivers["podman"].asked)
+	}
+}
