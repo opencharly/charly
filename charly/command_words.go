@@ -370,6 +370,10 @@ func (r *commandReader) readTyped(values map[string]any) (read bool, open map[st
 		case err != nil:
 			wrong = errors.Join(wrong, fmt.Errorf("%s: %w", r.row.nameOf(a), err))
 		case settles(now[a.Name].Type, asCUE(value)):
+			maps.DeleteFunc(values, func(name string, _ any) bool { // a default filled in before may be another one now
+				other, _ := r.row.argument(name)
+				return !other.flag() && r.typed[name] == nil
+			})
 			values[a.Name], read = value, true
 		default:
 			open[a.Name] = value

@@ -239,6 +239,8 @@ func TestAListIsReadByTheTypeOfItsElements(t *testing.T) {
 		{"b?: *l | string\n// L.\nl?: *\"x\" | string", "--l y", `{"b":"y","l":"y"}`},
 		{"l?: int\n// M.\nm?: int & >l", "--m 3", ""},
 		{"l!: int\n// B.\nb: *(l+1) | int", "--b 9 --l 1", `{"b":9,"l":1}`},
+		{"d?: *20 | int\n// C.\nc: *l | int\n// L.\nl: *10 | (int & <=d)", "--l 15", `{"c":15,"d":20,"l":15}`},
+		{"l: *10 | (int & <=d)\n// C.\nc: *l | int\n// D.\nd?: *20 | int", "--l 15", `{"c":15,"d":20,"l":15}`},
 		{"l!: int\n// B.\nb: *(l+1) | int", "--l 1", `{"b":2,"l":1}`},
 		{"l?: *1 | int\n// B.\nb: *(l+1) | int", "--b 9", `{"b":9,"l":1}`},
 		{"l?: *\"x\" | string\n// B.\nb: *\"no\" | \"yes\"\nif l != _|_ {b: \"yes\"}", "", `{"b":"yes","l":"x"}`},
