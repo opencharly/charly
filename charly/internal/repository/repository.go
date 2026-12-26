@@ -351,9 +351,10 @@ func (r *Repositories) view(repo, tree string) (string, error) {
 	return view, nil
 }
 
-// afterGit is how long the output of a git that has ended is waited for. A program it started can go on without it and
-// hold the output open: the one that talks to a host does when git is cancelled, until the host answers.
-const afterGit = time.Second
+// gitGrace is the time git and the programs it started have to stop when the request is over (D-PROTO-8). The output of
+// a git that has ended is waited for as long: a program it started can go on without it and hold the output open. A
+// test shortens it.
+var gitGrace = proc.CallGrace
 
 // git runs git with the access the user's own configuration gives, and returns what it prints. It never asks
 // for a password, because nobody would see the question. A host that stops sending ends it, a slow one does
@@ -362,12 +363,11 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{
 		"-c", "core.autocrlf=false", "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=30",
 	}, args...)...)
-	cmd.WaitDelay = afterGit
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	var said bytes.Buffer
 	cmd.Stderr = &said
-	out, err := cmd.Output()
+	out, err := proc.Bind(cmd, gitGrace).Output()
 	if errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
 		err = nil // git itself ended well, and has written all it had to say
 	}

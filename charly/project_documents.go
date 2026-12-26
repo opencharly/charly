@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -85,7 +86,7 @@ type documentAnswer struct {
 }
 
 // or is the answer of two choices of revs. A document that is right at one of them is answered, with the references of
-// both. One with a word whose schema core cannot have at either of them is refused, because it may write more
+// both, and with the nodes of the one that takes more names for kinds, whichever of the two it is. One with a word whose schema core cannot have at either of them is refused, because it may write more
 // references than the other shows.
 func (a documentAnswer) or(b documentAnswer) documentAnswer {
 	switch {
@@ -101,10 +102,25 @@ func (a documentAnswer) or(b documentAnswer) documentAnswer {
 	case a.Report.Error != nil:
 		return b
 	}
+	if kinds, others := kindsIn(a.Report.Node), kindsIn(b.Report.Node); others > kinds ||
+		others == kinds && fmt.Sprint(b.Report.Node) < fmt.Sprint(a.Report.Node) {
+		a.Report.Node = b.Report.Node
+	}
 	places := slices.Concat(*a.Report.Reference, *b.Report.Reference)
 	a.Report.Reference = new(inOrder(places))
 	a.Repos = slices.Concat(a.Repos, b.Repos)
 	return a
+}
+
+// kindsIn is how many of the nodes have a kind word.
+func kindsIn(nodes []spec.NodePlace) int {
+	n := 0
+	for _, node := range nodes {
+		if node.Kind != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // choices is the scope once for each choice of revs that the project could make for a document, by a name of the choice:
@@ -427,6 +443,9 @@ func (t kindTable) repositories(doc *parsedDocument, src repoSource) ([]spec.Ref
 	return inOrder(places), repos, errors.Join(errs...)
 }
 
+// lineEnd is what the parser counts as the end of a line.
+var lineEnd = regexp.MustCompile("\r\n|[\n\r\u0085\u2028\u2029]")
+
 // placeOf is where a key or a value starts in a document. The parser places one that has an anchor or a tag at that,
 // which stands before it.
 func (d *parsedDocument) placeOf(n *yaml.Node) spec.ReferencePlace {
@@ -434,7 +453,7 @@ func (d *parsedDocument) placeOf(n *yaml.Node) spec.ReferencePlace {
 	if n.Anchor == "" && n.Style&yaml.TaggedStyle == 0 {
 		return at
 	}
-	lines := strings.Split(string(d.Source), "\n")
+	lines := lineEnd.Split(string(d.Source), -1)
 	property := false
 	for l := n.Line - 1; l < len(lines); l++ {
 		text := []rune(lines[l])
@@ -443,7 +462,7 @@ func (d *parsedDocument) placeOf(n *yaml.Node) spec.ReferencePlace {
 			c = n.Column - 1
 		}
 		for ; c < len(text); c++ {
-			space := text[c] == ' ' || text[c] == '\t' || text[c] == '\r'
+			space := text[c] == ' ' || text[c] == '\t'
 			switch {
 			case space:
 				property = false

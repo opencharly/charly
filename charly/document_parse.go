@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"maps"
 	"slices"
@@ -73,6 +75,7 @@ type kindTable struct {
 	Kinds       map[string]kindRow
 	Directives  map[string]bool
 	checkField  map[string]cue.Value // the fields every check has
+	verbs       map[string]cue.Value // what each verb checks
 	driverTypes map[string]bool      // the capability types whose keys are drivers
 	typeRefs    map[string][]string  // the kinds the keys of a capability type name (DESIGN pattern S9, a reference field)
 	steps       map[string]cue.Value // each step but a check, by its intent
@@ -114,10 +117,16 @@ type documentParser struct {
 }
 
 // readYAML reads the one document in data. Whoever walks it follows its aliases, so one whose value contains itself, or
-// that is made of aliases of aliases, is refused.
+// that is made of aliases of aliases, is refused. So is a second document, which nothing would read.
 func readYAML(file string, data []byte) (yaml.Node, error) {
-	var tree yaml.Node
-	if err := yaml.Unmarshal(data, &tree); err != nil {
+	var tree, second yaml.Node
+	from := yaml.NewDecoder(bytes.NewReader(data))
+	if err := from.Decode(&tree); err != nil && !errors.Is(err, io.EOF) {
+		return tree, fmt.Errorf("%s: %w", file, err)
+	}
+	if err := from.Decode(&second); err == nil {
+		return tree, fmt.Errorf("%s: line %d: a second document begins, and a file holds one", file, second.Line)
+	} else if !errors.Is(err, io.EOF) {
 		return tree, fmt.Errorf("%s: %w", file, err)
 	}
 	if hasAlias(&tree) {
@@ -362,6 +371,9 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 	t.repository, t.repo = document.LookupPath(cue.ParsePath("#RepositoryRef")), document.LookupPath(cue.ParsePath("#Repo"))
 	t.name, t.deployField = document.LookupPath(cue.ParsePath("#Name")), map[string]bool{}
 	if t.checkField, err = read(cue.MakePath(cue.Hid("_checkField", pkg))); err != nil {
+		return t, err
+	}
+	if t.verbs, err = read(cue.MakePath(cue.Hid("_verb", pkg))); err != nil {
 		return t, err
 	}
 	if t.steps, err = read(cue.MakePath(cue.Hid("_stepAlt", pkg))); err != nil {

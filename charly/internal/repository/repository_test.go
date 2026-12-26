@@ -3,12 +3,15 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -217,8 +220,47 @@ func TestAGitThatEndedWellIsBelieved(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	before := gitGrace
+	t.Cleanup(func() { gitGrace = before })
+	gitGrace = time.Second
 	if out, err := git(t.Context(), "", "ls-remote"); out != "done\n" || err != nil {
 		t.Errorf("git said %q, %v", out, err)
+	}
+}
+
+// TestNothingOfAGitIsLeft (D-PROTO-8): a request that ends takes the programs git started with it.
+func TestNothingOfAGitIsLeft(t *testing.T) {
+	bin := t.TempDir()
+	started := filepath.Join(bin, "started") // a read of it waits for what git writes
+	if err := syscall.Mkfifo(started, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nsleep 300 &\necho $! > '" + started + "'\nwait\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil { //nolint:gosec // it has to run
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, end := context.WithCancel(t.Context())
+	defer end()
+	over := make(chan error)
+	go func() {
+		_, err := git(ctx, "", "ls-remote")
+		over <- err
+	}()
+	helper, err := os.ReadFile(started)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end()
+	if err := <-over; err == nil {
+		t.Error("a git that was stopped answers")
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(helper)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil && !strings.Contains(string(state), ") Z ") {
+		t.Errorf("the program git started still runs: %s", state)
 	}
 }
 

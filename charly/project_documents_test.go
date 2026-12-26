@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -625,7 +626,8 @@ func TestAnErrorOfAProjectIsSaidOnce(t *testing.T) {
 func TestAPlaceIsTheSameWhateverEndsALine(t *testing.T) {
 	t.Parallel()
 	const doc = "repo: acme/shop\nplugin:\n  none: !!str \n\n    '@github.com/acme/none:v1'\n"
-	for _, text := range []string{doc, strings.ReplaceAll(doc, "\n", "\r\n")} {
+	for _, end := range []string{"\n", "\r\n", "\r", "\u0085", "\u2028", "\u2029"} {
+		text := strings.ReplaceAll(doc, "\n", end)
 		documents, _ := documentsOf(t, map[string]string{"charly.yml": text}, nil)
 		if got := reported(t, documents.Report); got != "charly.yml\n  5:5 @acme/none v1\n" {
 			t.Errorf("%q: %s", text, got)
@@ -647,5 +649,118 @@ func TestAnOverrideThatIsWrongIsSaidOnce(t *testing.T) {
 		if err == nil || strings.Count(err.Error(), "CHARLY_REPO_OVERRIDE") != 1 || documents.Report != nil {
 			t.Errorf("%s: the documents are %v, %v", value, documents.Report, err)
 		}
+	}
+}
+
+// verbPlugin is a plugin whose verb takes a repository reference and a repository.
+func verbPlugin() map[string]string {
+	return map[string]string{
+		"charly.yml":         "glow:\n  module: example.com/glow\n  provide: {verb: {glow: {}}}\n",
+		"cue.mod/module.cue": "module: \"example.com/glow@v0\"\nlanguage: version: \"v0.18.0\"\n",
+		"schema/a.cue":       "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#GlowCheck: {src?: schema.#RepositoryRef, from?: schema.#Repo, sub?: {a?: schema.#RepositoryRef, n?: int}}\n",
+	}
+}
+
+// TestAVerbNamesRepositories (D-PROTO-17, D-PROTO-18): what stands in the input of a verb counts like what stands in a kind,
+// also when a merge key brings the verb in. A value under a name the schema does not have is no reference, whatever the
+// fields beside it are.
+func TestAVerbNamesRepositories(t *testing.T) {
+	t.Parallel()
+	documents, _ := documentsOf(t, map[string]string{
+		"charly.yml":           "repo: acme/shop\ndiscover: [box]\nplugin: {glow: '@github.com/opencharly/plugin-glow:v1'}\n",
+		"box/plain/charly.yml": "one: {description: d, step: [{check: lit, glow: {src: '@github.com/acme/src:v1', from: acme/from}}]}\n",
+		"box/merge/charly.yml": "two: {description: d, step: [{check: lit, <<: {glow: {src: '@github.com/acme/merged:v1'}}}, {<<: {check: lit, glow: {from: acme/all}}}]}\n",
+		"box/other/charly.yml": "three: {description: d, step: [{check: lit, glow: {sub: {zzz: '@github.com/acme/not:v1'}}}]}\n",
+	}, map[string]map[string]string{"github.com/opencharly/plugin-glow:v1": verbPlugin()})
+	got := reported(t, documents.Report)
+	for _, line := range []string{"  1:55 @acme/src v1\n", " @acme/merged v1\n"} {
+		if !strings.Contains(got, line) {
+			t.Errorf("the documents lack %q:\n%s", line, got)
+		}
+	}
+	for repo, named := range map[spec.Repo]bool{"acme/src": true, "acme/from": true, "acme/merged": true, "acme/all": true, "acme/not": false} {
+		if documents.Repos[repo] != named {
+			t.Errorf("%s is named by a document: %t\n%s", repo, !named, got)
+		}
+	}
+	// Without the plugin, a merged verb refuses its document as a written one does.
+	documents, _ = documentsOf(t, map[string]string{
+		"charly.yml":           "repo: acme/shop\ndiscover: [box]\nplugin: {glow: '@github.com/opencharly/plugin-glow:v9'}\n",
+		"box/plain/charly.yml": "one: {description: d, step: [{check: lit, glow: {}}]}\n",
+		"box/merge/charly.yml": "two: {description: d, step: [{check: lit, <<: {glow: {}}}]}\n",
+		"box/all/charly.yml":   "three: {description: d, step: [{<<: {check: lit, glow: {}}}]}\n",
+	}, nil)
+	for _, file := range []string{"box/plain/charly.yml", "box/merge/charly.yml", "box/all/charly.yml"} {
+		if said := refusalOf(documents.Report, file); !strings.Contains(said, "plugin glow") {
+			t.Errorf("%s: the refusal is %q", file, said)
+		}
+	}
+}
+
+// TestTheOrderOfTheRevsSaysNothing (D-PROTO-17): a word that is a verb at one rev and a kind at the other is a kind, whichever
+// of them the project reaches first.
+func TestTheOrderOfTheRevsSaysNothing(t *testing.T) {
+	t.Parallel()
+	for _, revs := range [][]string{{"the word is a verb", ""}, {"", "the word is a verb"}} {
+		tools, repos := twoRevs("beam", revs...)
+		documents, _ := documentsOf(t, map[string]string{
+			"charly.yml":       "repo: acme/shop\ndiscover: [box]\nplugin: {" + tools + "}\n",
+			"box/a/charly.yml": "a: {beam: {description: d}}\n",
+		}, repos)
+		if got := reported(t, documents.Report); !strings.Contains(got, "box/a/charly.yml\n  1:1 a beam\n") || strings.Contains(got, "a.beam") {
+			t.Errorf("%q: the documents:\n%s", revs, got)
+		}
+	}
+}
+
+// TestTwoAnswersWithAsManyKindsAreOne: which of them comes first makes no difference to the nodes.
+func TestTwoAnswersWithAsManyKindsAreOne(t *testing.T) {
+	t.Parallel()
+	answer := func(kind spec.Word) documentAnswer {
+		return documentAnswer{Report: spec.DocumentReport{Node: []spec.NodePlace{{Name: "a", Kind: kind}}, Reference: &[]spec.ReferencePlace{}}}
+	}
+	one, other := answer("beam"), answer("glow")
+	if a, b := one.or(other).Report.Node, other.or(one).Report.Node; !slices.Equal(a, b) {
+		t.Errorf("the nodes are %v or %v", a, b)
+	}
+}
+
+// TestADocumentIsTheOnlyOneOfItsFile: a second one is refused, because nothing reads it.
+func TestADocumentIsTheOnlyOneOfItsFile(t *testing.T) {
+	t.Parallel()
+	documents, _ := documentsOf(t, map[string]string{
+		"charly.yml":       "---\nrepo: acme/shop\ndiscover: [box]\n",
+		"box/a/charly.yml": "a: {description: d}\n---\nb: {description: d}\n",
+	}, nil)
+	if said := refusalOf(documents.Report, "box/a/charly.yml"); !strings.Contains(said, "a second document begins") {
+		t.Errorf("two documents: the refusal is %q", said)
+	}
+	if said := refusalOf(documents.Report, "charly.yml"); said != "" {
+		t.Errorf("one document after its mark is refused: %s", said)
+	}
+}
+
+// TestAWrongDiscoverHidesNoDocument (D-PROTO-17, D-LOAD-7): an entry that goes through a file reaches nothing, and the
+// documents of the other entries are answered.
+func TestAWrongDiscoverHidesNoDocument(t *testing.T) {
+	t.Parallel()
+	documents, err := documentsOf(t, map[string]string{
+		"charly.yml": "repo: acme/shop\ndiscover: [note.txt/x, box]\n", "note.txt": "n", "box/a/charly.yml": "a: {description: d}\n",
+	}, nil)
+	if got := reported(t, documents.Report); !strings.Contains(got, "  1:1 a \n") {
+		t.Errorf("the documents, with %v:\n%s", err, got)
+	}
+}
+
+// TestAnOverrideIsAnAbsolutePath (D-PROTO-17), however it was typed.
+func TestAnOverrideIsAnAbsolutePath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("tool", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHARLY_REPO_OVERRIDE", "acme/plugin-tool=tool")
+	dir, overridden, err := repoOverrideRootFor("github.com/acme/plugin-tool")
+	if err != nil || !overridden || !filepath.IsAbs(dir) || filepath.Base(dir) != "tool" {
+		t.Errorf("the override is %q, %t, %v", dir, overridden, err)
 	}
 }

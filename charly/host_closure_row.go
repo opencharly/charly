@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/opencharly/charly/charly/internal/repository"
 	"github.com/opencharly/spec/spec"
@@ -505,7 +506,7 @@ func ofProject(tree fs.FS, dir string) (bool, error) {
 	if dir == "." {
 		return true, nil
 	}
-	if at, err := fs.Lstat(tree, dir); errors.Is(err, fs.ErrNotExist) || err == nil && !at.IsDir() {
+	if at, err := fs.Lstat(tree, dir); errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || err == nil && !at.IsDir() {
 		return false, nil
 	} else if err != nil {
 		return false, err
