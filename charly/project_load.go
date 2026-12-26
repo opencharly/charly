@@ -310,6 +310,9 @@ func (n *linkedNode) body() (spec.Resolved, error) {
 	if err != nil {
 		return spec.Resolved{}, fmt.Errorf("%s: %s: %w", n.at(), n.Identity, err)
 	}
+	if written, err = n.completed(written); err != nil {
+		return spec.Resolved{}, fmt.Errorf("%s: %s: %w", n.at(), n.Identity, err)
+	}
 	value, _ := written.(map[string]any)
 	data, err := json.Marshal(value)
 	if err != nil {

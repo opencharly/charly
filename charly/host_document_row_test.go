@@ -30,7 +30,7 @@ func askingIn(t *testing.T, files map[string]string) (*sdk.Executor, context.Con
 	before := builtinPlugins
 	builtinPlugins = schemaBuiltins()
 	t.Cleanup(func() { builtinPlugins = before })
-	asker := servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}}
+	asker := servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"get"}}
 	knowCaller(t, asker)
 	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: t.Context()})
 	recordCoreCall(otherCall, hostCoreCall{Key: "subcommand:other", Method: opRun, Context: t.Context()})

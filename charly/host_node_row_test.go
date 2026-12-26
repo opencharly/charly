@@ -1,0 +1,144 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/opencharly/sdk/storekit"
+	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/spec"
+)
+
+func nodeKey(kinds ...spec.Word) spec.StoreKeyWire {
+	return spec.StoreKeyWire{Node: &spec.NodeKey{Kind: kinds}}
+}
+
+// loadedHere makes the project in the working directory the one of this process, with no local document.
+func loadedHere(t *testing.T) {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadedWith(t, filepath.Join(dir, "none.yml"))
+}
+
+// loadedWith is loadedHere with the local document at local.
+func loadedWith(t *testing.T, local string) {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := openProject(dir, local, schemaBuiltins(), repoSource{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.load(local, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome.Store(&loadOutcome{project: p})
+	t.Cleanup(func() { outcome.Store(nil) })
+}
+
+const copies = "{description: d, file: {/etc/a: {copy: "
+
+// TestACommandReadsTheNodesOfTheLoad (D-PROTO-21): those of the asked kinds, inner ones and those of an import too, each
+// with the files of its own repository that it names, whose contents are then in the store.
+func TestACommandReadsTheNodesOfTheLoad(t *testing.T) {
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	config := t.TempDir()
+	t.Setenv("CHARLY_CONFIG_HOME", config)
+	// The local document is loaded, and a node it carries is none of the answer (D-PROTO-21).
+	local := filepath.Join(config, "charly.yml")
+	if err := os.WriteFile(local, []byte("localonly: {description: d}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host, ctx := askingIn(t, map[string]string{
+		"charly.yml":               "repo: acme/shop\nimport: {lib: {path: lib}}\nweb:\n  description: d\n  require: [lib.base]\n  file: {/etc/a: {copy: etc/a.conf}}\n  inner: " + copies + "in/i.conf}}}\nsrc: {source: {url: 'https://example.com/x'}}\n",
+		"etc/a.conf":               "root a",
+		"etc/references/deep/b.md": "beside a",
+		"in/i.conf":                "inner",
+		"lib/charly.yml":           "base: " + copies + "etc/a.conf}}}\n",
+		"lib/etc/a.conf":           "lib a",
+	})
+	loadedWith(t, local)
+	value, err := host.Get(ctx, nodeKey("candy"))
+	if err != nil || value.Node == nil {
+		t.Fatalf("%+v, %v", value, err)
+	}
+	store, err := storekit.OpenStore(storekit.ImageStoreName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for name, n := range *value.Node {
+		for file, digest := range n.File {
+			data, err := store.ReadBlob(string(digest))
+			if err != nil {
+				t.Errorf("%s: %s: %v", name, file, err)
+			}
+			got = append(got, name+" "+file+": "+string(data))
+		}
+	}
+	slices.Sort(got)
+	want := []string{"lib.base etc/a.conf: lib a", "web etc/a.conf: root a", "web etc/references/deep/b.md: beside a", "web.inner in/i.conf: inner"}
+	if !slices.Equal(got, want) {
+		t.Errorf("the files:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	web := (*value.Node)["web"]
+	if _, local := (*value.Node)["localonly"]; local {
+		t.Errorf("a node of the local document is in the answer: %+v", *value.Node)
+	}
+	if len(*value.Node) != 3 || web.Kind != "candy" || web.Reference["lib.base"] != "lib.base" || (*value.Node)["lib.base"].Identity != "base" || web.Body["description"] != "d" {
+		t.Errorf("the nodes: %+v", *value.Node)
+	}
+	if value, err := host.Get(ctx, nodeKey("harness")); err != nil || value.Node == nil || len(*value.Node) != 0 {
+		t.Errorf("a kind without a node: %+v, %v", value, err)
+	}
+	if _, err := host.Get(calledAs(madeUpCall), nodeKey("candy")); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("a call core did not make: %v", err)
+	}
+}
+
+// TestTheNodesAreAllThereOrNone (D-PROTO-21): a word that is no kind, a file that cannot be read and a load with errors
+// are each the error `invalid`, which says all that is wrong.
+func TestTheNodesAreAllThereOrNone(t *testing.T) {
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	host, ctx := askingIn(t, map[string]string{
+		"charly.yml": "repo: acme/shop\ngone: " + copies + "none.conf}}}\ndir: " + copies + "etc}}}\nout: " + copies + "out.conf}}}\nbeside: " + copies + "s/ok.conf}}}\nin: " + copies + "in.conf}}}\n",
+		"etc/a.conf": "a", "s/ok.conf": "ok", "s/references/ok.md": "ok",
+	})
+	if err := errors.Join(os.Symlink("/etc/passwd", "out.conf"), os.Symlink("../../..", "s/references/up"), os.Symlink("etc/a.conf", "in.conf")); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(what string, key spec.StoreKeyWire, says ...string) {
+		t.Helper()
+		_, err := host.Get(ctx, key)
+		var said *callerror.Error
+		if !errors.As(callerror.Received(err, nil), &said) || said.Said.Code != "invalid" || len(said.Said.Diagnostic) != len(says) {
+			t.Errorf("%s: %v", what, err)
+			return
+		}
+		for i, text := range says {
+			if !strings.Contains(said.Said.Diagnostic[i].Message, text) {
+				t.Errorf("%s: %q says nothing of %q", what, said.Said.Diagnostic[i].Message, text)
+			}
+		}
+	}
+	loadedHere(t)
+	refused("files", nodeKey("candy"), "s/references/up", "etc", "none.conf", "out.conf")
+	refused("no kind", nodeKey("box", "nope"), "box", "nope")
+	outcome.Store(&loadOutcome{err: errors.Join(errors.New("a fault"), errors.New("another"))})
+	refused("a load with errors", nodeKey("candy"), "a fault", "another")
+	outcome.Store(nil)
+	refused("outside a project", nodeKey("candy"), "outside a project")
+}
