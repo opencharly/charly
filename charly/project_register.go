@@ -246,9 +246,8 @@ func (p *project) parse(schema *documentSchema) error {
 		if doc == nil {
 			doc = &parsedDocument{File: file}
 		}
-		doc.Err = errors.Join(f.Err, err)
-		if doc.Err != nil {
-			errs = append(errs, doc.Err)
+		if doc.Err = err; err != nil {
+			errs = append(errs, err)
 		}
 		p.Docs = append(p.Docs, doc)
 		p.Words = append(p.Words, schema.Kinds.writtenWords(doc))

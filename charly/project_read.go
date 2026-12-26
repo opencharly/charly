@@ -45,12 +45,10 @@ func (e *importEntry) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// projectFile is one document of a project: its path below the project's directory, and its bytes, or why they
-// cannot be read.
+// projectFile is one document of a project: its path below the project's directory, and its bytes.
 type projectFile struct {
 	Name string
 	Data []byte
-	Err  error
 }
 
 // project is one project of a load: the root, or an import at one rev. Files holds the root document
@@ -199,7 +197,7 @@ func (p *project) readFiles(tree fs.FS) error {
 	for _, dir := range p.Head.Discover {
 		found, err := discoveredDocuments(tree, []string{dir})
 		errs, names = append(errs, err), append(names, found...)
-		if errors.As(err, new(*fs.PathError)) { // a directory that cannot be read; any other entry with an error reaches nothing
+		if errors.As(err, new(*fs.PathError)) { // one that cannot be read; any other entry with an error reaches nothing
 			p.Hidden = append(p.Hidden, err)
 		}
 	}
@@ -210,7 +208,11 @@ func (p *project) readFiles(tree fs.FS) error {
 			continue
 		}
 		data, err := fs.ReadFile(tree, name)
-		errs, p.Files = append(errs, err), append(p.Files, projectFile{Name: name, Data: data, Err: err})
+		if err != nil {
+			errs, p.Hidden = append(errs, err), append(p.Hidden, err)
+			continue
+		}
+		p.Files = append(p.Files, projectFile{Name: name, Data: data})
 	}
 	return errors.Join(errs...)
 }

@@ -314,8 +314,8 @@ func TestTheProjectOfADocumentThatCannotBeRead(t *testing.T) {
 	}
 }
 
-// TestAnAnswerLacksNoDocument (D-PROTO-17): a document that cannot be read is refused, and the others are answered. Where
-// core cannot tell which documents there are, the request has an error and no answer.
+// TestAnAnswerLacksNoDocument (D-PROTO-17): where core cannot tell which documents there are, the request has an error
+// and no answer.
 func TestAnAnswerLacksNoDocument(t *testing.T) {
 	const pod = "app: {pod: {description: d, from: web}}\n"
 	read := func(files map[string]string, hide string) (projectDocuments, error) {
@@ -333,15 +333,12 @@ func TestAnAnswerLacksNoDocument(t *testing.T) {
 		return projectDocumentsIn(t.Context(), dir, schemaBuiltins(), wordSource(t, nil), nil)
 	}
 	files := map[string]string{"charly.yml": "repo: acme/shop\ndiscover: [box]\n", "box/a/charly.yml": pod, "box/b/charly.yml": "web: {description: d}\n"}
-	documents, err := read(files, "box/b/charly.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := reported(t, documents.Report); got != "charly.yml\nbox/a/charly.yml\n  1:1 app pod\nbox/b/charly.yml refused invalid\n" {
-		t.Errorf("beside a document that cannot be read:\n%s", got)
-	}
-	if documents, err := read(files, "box/b"); err == nil || !strings.Contains(err.Error(), "permission denied") {
-		t.Errorf("beside a directory that cannot be read: %v\n%s", err, reported(t, documents.Report))
+	// Such a file may say that its directory is the root of another project, and then nothing in or below it is one of this.
+	files["box/b/c/charly.yml"] = "deep: {description: d}\n"
+	for _, hidden := range []string{"box/b/charly.yml", "box/b"} {
+		if documents, err := read(files, hidden); err == nil || !strings.Contains(err.Error(), "permission denied") {
+			t.Errorf("beside %s, which cannot be read: %v\n%s", hidden, err, reported(t, documents.Report))
+		}
 	}
 	files["charly.yml"] = "repo: acme/shop\ndiscover: {box: 1}\n"
 	if documents, err := read(files, ""); err == nil || !strings.Contains(err.Error(), "discover") {

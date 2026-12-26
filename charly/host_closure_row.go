@@ -516,10 +516,11 @@ func ofProject(tree fs.FS, dir string) (bool, error) {
 	} else if err != nil {
 		return false, err
 	}
-	// One that cannot be read is a document of the project, whose own reading says why. So does the parse of one that is
-	// written wrong.
-	data, _ := fs.ReadFile(tree, name)
-	head, _ := readHead(data)
+	data, err := fs.ReadFile(tree, name)
+	if err != nil {
+		return false, err // it may be the root of another project
+	}
+	head, _ := readHead(data) // the parse of the document reports what is wrong with it
 	return head.Repo == "", nil
 }
 
