@@ -41,10 +41,7 @@ func hostLogRow(ctx context.Context, key string, payload, headerJSON []byte, sen
 	if err != nil {
 		return nil, err
 	}
-	n := project.named[req.Identity]
-	if n == nil {
-		return nil, callerror.Errorf("denied", "%s: %q is no node of the project of the call (D-ROLE-7)", opLog, req.Identity)
-	}
+	n := project.named[req.Identity] // a node of the kind key, which permitNode judged (D-ROLE-7)
 	if !n.deployment() {
 		return nil, callerror.Errorf("denied", "%s: %q is of kind %s, which is no deployment kind (D-ROLE-7)", opLog, req.Identity, n.word())
 	}

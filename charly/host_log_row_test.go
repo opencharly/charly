@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -173,6 +174,21 @@ func TestTheLogRowReportsAFailedDriverStream(t *testing.T) {
 		if status.Code(callerror.Answer(err)) != c.code || err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v; want %s: %s", name, err, c.code, c.want)
 		}
+	}
+}
+
+// TestTheLogRowCallsNoDriverForACallThatIsOver (D-PROTO-8): a call whose context has ended returns before any driver
+// is asked.
+func TestTheLogRowCallsNoDriverForACallThatIsOver(t *testing.T) {
+	key := spec.Key("driver:podman")
+	driver := &logDriver{reply: `{}`}
+	served := provider{&pluginInstance{client: driver, methods: map[spec.Key][]spec.Word{key: {opLog}}}, "p@v1", key}
+	over, end := context.WithCancel(t.Context())
+	end()
+	in := spec.LogInput{Identity: "app", Body: spec.Opaque{}, Reference: map[string]spec.Resolved{}}
+	_, err := callLogStream(over, served, "app", in, func([]byte) error { return nil })
+	if !errors.Is(err, context.Canceled) || len(driver.asked) != 0 {
+		t.Errorf("err %v, asked %d; want context.Canceled and no driver asked", err, len(driver.asked))
 	}
 }
 
