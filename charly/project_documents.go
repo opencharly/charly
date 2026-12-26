@@ -82,13 +82,13 @@ type documentAnswer struct {
 	Report spec.DocumentReport
 	Repos  []spec.Repo // the ones it names, when it is not refused
 	Open   bool        // it writes a word whose schema core cannot have
-	Sure   int         // how far its nodes are to be trusted: 2 when it is right, 1 when it is refused, 0 when a schema is missing
+	Right  bool        // its nodes are those of a choice at which it is right
 }
 
 // or is the answer of two choices of revs. The order of the two says nothing about the nodes, the references and whether
-// the document is refused; of two reasons to refuse it, one is given. A document that is right at one of them is answered, with the references of every
-// one at which it is. One with a word whose schema core cannot have at either is refused, because it may write more
-// references than the other shows.
+// the document is refused; of two reasons to refuse it, one is given. A document that is right at one of them is
+// answered, with the references of every one at which it is. One with a word whose schema core cannot have at either is
+// refused, because it may write more references than the other shows.
 func (a documentAnswer) or(b documentAnswer) documentAnswer {
 	if b.before(a) {
 		a, b = b, a
@@ -96,19 +96,22 @@ func (a documentAnswer) or(b documentAnswer) documentAnswer {
 	switch {
 	case a.Open:
 	case b.Open:
-		b.Report.Node, b.Sure = a.Report.Node, a.Sure
+		b.Report.Node, b.Right = a.Report.Node, a.Right
 		return b
-	case b.Report.Error == nil: // and a too, being as sure or surer
+	case b.Report.Error == nil: // and of a too, which is before it
 		a.Report.Reference = new(inOrder(slices.Concat(*a.Report.Reference, *b.Report.Reference)))
 		a.Repos = slices.Concat(a.Repos, b.Repos)
 	}
 	return a
 }
 
-// before says whether the nodes of a are taken before those of b: the surer ones, and of two that are as sure
-// those that take more names for kinds.
+// before says whether the nodes of a are taken before those of b: those of a right document, then those that take more
+// names for kinds.
 func (a documentAnswer) before(b documentAnswer) bool {
-	return cmp.Or(cmp.Compare(b.Sure, a.Sure), cmp.Compare(kindsIn(b.Report.Node), kindsIn(a.Report.Node)),
+	if a.Right != b.Right {
+		return a.Right
+	}
+	return cmp.Or(cmp.Compare(kindsIn(b.Report.Node), kindsIn(a.Report.Node)),
 		cmp.Compare(fmt.Sprint(a.Report.Node), fmt.Sprint(b.Report.Node))) < 0
 }
 
@@ -210,14 +213,12 @@ func (r *projectRegistry) answersWith(scope *projectScope, words wordScope, src 
 		doc := scope.Project.Docs[i]
 		a.Report.Node = schema.Kinds.nodePlaces(doc)
 		if a.Report.Error, a.Open = r.refusal(scope, words, doc, scope.Project.Words[i], broken); a.Report.Error == nil {
-			a.Sure = 2
+			a.Right = true
 			places, repos, err := schema.Kinds.repositories(doc, src)
 			if err != nil {
 				return nil, err
 			}
 			a.Report.Reference, a.Repos = &places, repos
-		} else if !a.Open {
-			a.Sure = 1
 		}
 		out[i] = a
 	}
