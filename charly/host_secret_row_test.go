@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,18 +107,21 @@ func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
 
 // TestADriverWithoutAPluginNamesTheLocalDocument (D-DRV-1, D-PLUG-5): a project's `plugin:` does not choose it.
 func TestADriverWithoutAPluginNamesTheLocalDocument(t *testing.T) {
-	config := writeTree(t, map[string]string{spec.UnifiedFileName: "driver: {secret: gpg}\n"})
+	config := writeTree(t, map[string]string{spec.UnifiedFileName: "driver: {secret: gpg, pod: docker}\n"})
 	t.Setenv("CHARLY_CONFIG_HOME", config)
 	before := builtinPlugins
 	t.Cleanup(func() { builtinPlugins = before })
 	builtinPlugins = schemaBuiltins()
-	_, err := driverOf(t.Context(), "secret")
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("driverOf = %v", err)
-	}
-	for _, part := range []string{filepath.Join(config, spec.UnifiedFileName) + ": the secret driver gpg is served by no built-in plugin", "`plugin:`"} {
-		if !strings.Contains(err.Error(), part) {
-			t.Errorf("%q does not say %q", err, part)
+	for subsystem, word := range map[string]string{"secret": "gpg", "pod": "docker"} {
+		_, err := driverOf(t.Context(), subsystem)
+		if status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("driverOf = %v", err)
+		}
+		said := fmt.Sprintf("%s: the %s driver %s is served by no built-in plugin", filepath.Join(config, spec.UnifiedFileName), subsystem, word)
+		for _, part := range []string{said, "`plugin:`"} {
+			if !strings.Contains(err.Error(), part) {
+				t.Errorf("%q does not say %q", err, part)
+			}
 		}
 	}
 }

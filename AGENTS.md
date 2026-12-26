@@ -70,8 +70,9 @@ is a no-op; any generation exception requires RCA and a live schema spike. *Deta
   consistency, and never install it as a shared binary.
 - The core gate is what *Before every push* of `/charly-internals:go` lists. `charly/` is the module, so
   run Go there.
-- What `charly` itself needs from the operating system belongs in the `packaging:` section of
-  `packaging/charly.yml`. Repository maintenance is the `task:` nodes of
+- What core itself needs from the operating system belongs in the `packaging:` section of
+  `packaging/charly.yml`; what a plugin runs is a `package:` of that plugin's own candy.
+  Repository maintenance is the `task:` nodes of
   `charly.yml`, run via `charly task <name>`. The binary of this tree has no `task`: run it with a released
   `charly` that serves it; `charly --help` of a release lists what it serves.
 - A workflow that runs `go` on the fleet declares the fleet's `GOPROXY`. The fleet's egress

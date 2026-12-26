@@ -13,13 +13,6 @@ import:
     - vmdeploy: '@github.com/opencharly/plugin-deploy-vm:v2026.348.0512'
     # The VM stack the charly-dev candy composes, named `pod-virtualization.virtualization`.
     - pod-virtualization: '@github.com/opencharly/pod-virtualization:v2026.347.0548'
-# The boxes of this file are fixtures of its check deployments.
-discover:
-    # Runtime candies live in their own kind-prefixed repos and are referenced by
-    # @github pin. Discover tools/ — the declaration of the release-package command, which is not a
-    # deployable candy.
-    - path: tools
-      recursive: true
 default:
     image_registry: ghcr.io/opencharly
 vm:
@@ -203,7 +196,7 @@ charly-dev:
             The in-development charly toolchain installed from LOCAL SOURCE — the on-PATH
             charly CLI baked from the repo-root `bin/charly` that `scripts/bootstrap-charly.sh`
             produces, plus the composed VM / encrypted-storage / console-relay stack. This
-            is the CHECK-BED variant of the `charly` candy: it exists so a disposable check
+            is the CHECK-BED variant of the candy `charly` of `layer-charly`: it exists so a disposable check
             bed always tests the code under development, and it is the ONLY candy that
             installs a local binary, with `copy: bin/charly`.
             General-use boxes compose `charly` (which installs the binary from the published
@@ -3582,7 +3575,7 @@ check-kind-host-vm:
 # charly-skill-shelf — the concept candy owning the charly CLI's own skills.
 #
 # WHY IT EXISTS: a `skill:` node's `owner:` must
-# name a CANDY. This repo's candies are the toolchain (`charly`, `charly-dev`) and fixtures, so a
+# name a CANDY. This repo's candies are the toolchain (`charly-dev`) and fixtures, so a
 # skill about the CLI's own surface has no natural candy owner; this shelf is that
 # owner, the same shape opencharly/sdk and opencharly/spec use (`*-skill-shelf`).
 #
@@ -3815,27 +3808,3 @@ check-nested-overlay:
                   ${CHARLY_BIN} -C "$d" deploy add nested-parent
                 in_container: false
 
-release-package-verb-bed-base:
-    local:
-        description: |-
-            Minimal kind:local template for the release-package verb bed: installs nothing
-            and carries no plan; the check lives on the deploy that composes it.
-        candy: []
-check-release-package-verb:
-    local:
-        from: release-package-verb-bed-base
-        host: local
-        disposable: true
-        lifecycle: test
-        plan:
-            - check: the release-package verb resolves in the binary under test
-              id: verb-resolves
-              context: [runtime]
-              timeout: 300s
-              exit_status: 0
-              stdout:
-                contains: release-package (out-of-process command plugin)
-              command:
-                in_container: false
-                command: |
-                    ${CHARLY_BIN} release-package --help

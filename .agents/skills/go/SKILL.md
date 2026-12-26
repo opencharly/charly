@@ -31,9 +31,10 @@ before the first build or test run of the binary under change.
 6. **A schema change is CUE first, in the repository that owns the shape**: the plugin's when only its word uses
    it, `opencharly/spec` otherwise. The Go types are generated and never edited
    (`references/schema-change-recipe.md`).
-7. **What the `charly` program itself needs from the operating system goes into its package**
-   (`packaging/charly.yml`, `packaging.depend.<format>`, such as `gocryptfs`), which every install reads. A tool a
-   box needs is a package of that box's candy instead (`/charly-image:layer`).
+7. **A package of the operating system is declared by what runs it.** What core itself needs stands in
+   `packaging/charly.yml` (`packaging.depend.<format>`); what a plugin runs is a `package:` of that plugin's own
+   candy (`/charly-internals:plugin`), such as `gocryptfs`; a tool a box needs is a package of that box's candy
+   (`/charly-image:layer`).
 8. **Keep `TMPDIR`/`GOTMPDIR` short, on disk, one per worktree.** The system temp dir is often a
    capped or RAM-backed tmpfs, and the failures it produces read as tool bugs
    (`references/environment.md`).
