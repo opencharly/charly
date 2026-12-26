@@ -184,10 +184,10 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 		sent   map[string]string // what comes of it, or the error
 	}{
 		"#Args": {
-			`{"$defs":{"Form":{"enum":["x","y"]}},"additionalProperties":false,"properties":{"form":{"$ref":"#/$defs/Form","default":"x","description":"F."},"what":{"type":"string","description":"W."}},"required":["what"],"type":"object"}`,
+			`{"$defs":{"Form":{"enum":["x","y"]}},"additionalProperties":false,"properties":{"form":{"$ref":"#/$defs/Form","type":"string","default":"x","description":"F."},"what":{"type":"string","description":"W."}},"required":["what"],"type":"object"}`,
 			map[string]string{`{"what":"a"}`: `{"what":"a","form":"x"}`, `{"form":"y"}`: "it needs --what"}},
 		`#Args & {what: =~"^a"}`: {
-			`{"$defs":{"Form":{"enum":["x","y"]}},"additionalProperties":false,"properties":{"form":{"$ref":"#/$defs/Form","default":"x","description":"F."},"what":{"type":"string","pattern":"^a","description":"W."}},"required":["what"],"type":"object"}`,
+			`{"$defs":{"Form":{"enum":["x","y"]}},"additionalProperties":false,"properties":{"form":{"$ref":"#/$defs/Form","type":"string","default":"x","description":"F."},"what":{"type":"string","pattern":"^a","description":"W."}},"required":["what"],"type":"object"}`,
 			map[string]string{`{"what":"a"}`: `{"what":"a","form":"x"}`, `{"what":"b"}`: `what: "b" is not what it takes`}},
 		"{\n// Q.\nq!: bool\n// R.\nr: bool\n// S.\ns?: bool}": {
 			`{"additionalProperties":false,"properties":{"q":{"type":"boolean","default":false,"description":"Q."},"r":{"type":"boolean","default":false,"description":"R."},"s":{"type":"boolean","default":false,"description":"S."}},"required":[],"type":"object"}`,
@@ -199,6 +199,9 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 				`{"list":[1,2.0]}`: `{"list":[1,2],"near":3}`, `{"list":[1,2.5]}`: "list: 1, 2.5 is not what it takes", `{"list":7}`: "list: 7 is not what it takes",
 				`{"near":1e999999999}`: "near: 1e999999999 is not what it takes", `{"near":1e-999999999}`: "near: 1e-999999999 is not what it takes",
 				`{"text":3}`: "text: 3 is not what it takes", `{"text":["a"]}`: `text: "a" is not what it takes`, `{"text":null}`: "text: null is not what it takes"}},
+		"{\n// D.\nd?: list.Contains(\"a\") & [...string]\n// M.\nm?: list.MinItems(2) & [...string]\n// N.\nn?: !=\"\"\n}": {
+			`{"additionalProperties":false,"properties":{"d":{"type":"array","description":"D."},"m":{"type":"array","items":{"type":"string"},"minItems":2,"description":"M."},"n":{"type":"string","not":{"const":""},"description":"N."}},"required":[],"type":"object"}`,
+			map[string]string{`{"d":["a"],"m":["b","c"],"n":"x"}`: `{"d":["a"],"m":["b","c"],"n":"x"}`, `{"d":["b"]}`: `d: "b" is not what it takes`, `{"m":["b"]}`: `m: "b" is not what it takes`, `{"n":5}`: "n: 5 is not what it takes"}},
 		"{\n// F.\nfast?: bool\n// C.\ncount: int\nif fast {count: *9 | int}\nif !fast {count: *3 | int}\n// P.\nport?: string | int\nif !fast {port?: int}}": {
 			`{"additionalProperties":false,"properties":{"fast":{"type":"boolean","default":false,"description":"F."},"count":{"type":"integer","description":"C."},"port":{"anyOf":[{"type":"string"},{"type":"integer"}],"description":"P."}},"required":[],"type":"object"}`,
 			map[string]string{`{}`: `{"fast":false,"count":3}`, `{"fast":true,"port":"a"}`: `{"fast":true,"count":9,"port":"a"}`, `{"port":80}`: `{"fast":false,"count":3,"port":80}`, `{"port":"a"}`: `port: "a" is not what it takes`}},

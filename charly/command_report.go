@@ -102,6 +102,9 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 	types := make([]cue.Value, len(r.Fields))
 	for i, a := range r.Fields {
 		types[i] = a.Type
+		if _, err := jsonschema.Generate(a.Type, nil); a.List && err != nil {
+			types[i] = cuecontext.New().CompileString("[...]") // the generator has no word for a rule that the empty list breaks
+		}
 	}
 	exprs, shared, err := jsonschema.GenerateMany(types, "#/$defs", &jsonschema.GenerateConfig{DescriptionFunc: func(cue.Value) string { return "" }})
 	if err != nil {
@@ -120,6 +123,9 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 		property, err := asJSON(exprs[i])
 		if err != nil {
 			return nil, err
+		}
+		if a.Type.IncompleteKind() == cue.StringKind { // the generator leaves it out where only a rule says so
+			property["type"] = "string"
 		}
 		if a.Text != "" { // only a list `args` may be without one
 			property["description"] = a.Text
