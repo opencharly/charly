@@ -132,7 +132,7 @@ refused 'an unknown isolation' 's/{userns: {}}/{usrns: {}}/' "$(line 'isolation:
 refused 'a privilege by the name of a capability' 's/{rootful: {}}/{SYS_ADMIN: {}}/' "$(line 'privilege: {rootful')"
 refused 'an outbound address' 's/{internet: {}}/{example.com: {}}/' "$(line 'outbound: {internet')"
 refused 'a network with an address' 's/network: {backend: {}}$/network: {backend: {subnet: 10.0.0.0\/8}}/' "$(line 'network: {backend')"
-refused 'a need of a harness that does not exist' 's/harness: {clerk: {}}/harness: {clark: {}}/' "$(line 'harness: {clerk')"
+refused 'the use of a harness that does not exist' 's/harness: {clerk: {}}/harness: {clark: {}}/' "$(line 'harness: {clerk')"
 refused 'a device that does not exist' 's/device: {kvm: {}}/device: {kvn: {}}/' "$(line 'device: {kvm')"
 refused 'a bus check of an unknown bus' 's/{name: org.freedesktop.DBus}/{name: org.freedesktop.DBus, bus: sesion}/' "$(line 'dbus: {name')"
 refused 'a browser check without an endpoint' 's/{endpoint: page}/{}/' "$(line 'cdp: {status')"
