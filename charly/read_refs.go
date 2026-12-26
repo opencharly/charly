@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/opencharly/charly/charly/internal/repository"
@@ -49,11 +50,16 @@ func prepareRepositories(ctx context.Context, refs []repository.Reference) {
 }
 
 // repoOverrideRootFor answers whether repoPath is served from a local CHARLY_REPO_OVERRIDE tree, and
-// which one (D-REF-9). An empty repoPath, a plugin with no remote repository, matches no override. A
+// the absolute path of it (D-REF-9). An empty repoPath, a plugin with no remote repository, matches no override. A
 // malformed entry or a target that is no directory is an error: the override was set on purpose.
 func repoOverrideRootFor(repoPath string) (string, bool, error) {
 	if repoPath == "" {
 		return "", false, nil
 	}
-	return proc.RepoOverrideDir(repoPath, os.Getenv(proc.RepoOverrideEnv))
+	dir, overridden, err := proc.RepoOverrideDir(repoPath, os.Getenv(proc.RepoOverrideEnv))
+	if err != nil || !overridden {
+		return "", false, err
+	}
+	dir, err = filepath.Abs(dir)
+	return dir, true, err
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -81,30 +82,45 @@ type documentAnswer struct {
 	Report spec.DocumentReport
 	Repos  []spec.Repo // the ones it names, when it is not refused
 	Open   bool        // it writes a word whose schema core cannot have
-	Known  bool        // its nodes are those of a choice at which it is right
+	Sure   int         // how far its nodes are to be trusted: 2 when it is right, 1 when it is refused, 0 when a schema is missing
 }
 
-// or is the answer of two choices of revs. A document that is right at one of them is answered, with the references of
-// both. One with a word whose schema core cannot have at either of them is refused, because it may write more
+// or is the answer of two choices of revs. The order of the two says nothing about the nodes, the references and whether
+// the document is refused; of two reasons to refuse it, one is given. A document that is right at one of them is answered, with the references of every
+// one at which it is. One with a word whose schema core cannot have at either is refused, because it may write more
 // references than the other shows.
 func (a documentAnswer) or(b documentAnswer) documentAnswer {
+	if b.before(a) {
+		a, b = b, a
+	}
 	switch {
 	case a.Open:
-		if b.Report.Error == nil || !a.Known && !b.Open {
-			a.Report.Node, a.Known = b.Report.Node, b.Report.Error == nil
-		}
-		return a
 	case b.Open:
-		return b.or(a)
-	case b.Report.Error != nil:
-		return a
-	case a.Report.Error != nil:
+		b.Report.Node, b.Sure = a.Report.Node, a.Sure
 		return b
+	case b.Report.Error == nil: // and a too, being as sure or surer
+		a.Report.Reference = new(inOrder(slices.Concat(*a.Report.Reference, *b.Report.Reference)))
+		a.Repos = slices.Concat(a.Repos, b.Repos)
 	}
-	places := slices.Concat(*a.Report.Reference, *b.Report.Reference)
-	a.Report.Reference = new(inOrder(places))
-	a.Repos = slices.Concat(a.Repos, b.Repos)
 	return a
+}
+
+// before says whether the nodes of a are taken before those of b: the surer ones, and of two that are as sure
+// those that take more names for kinds.
+func (a documentAnswer) before(b documentAnswer) bool {
+	return cmp.Or(cmp.Compare(b.Sure, a.Sure), cmp.Compare(kindsIn(b.Report.Node), kindsIn(a.Report.Node)),
+		cmp.Compare(fmt.Sprint(a.Report.Node), fmt.Sprint(b.Report.Node))) < 0
+}
+
+// kindsIn is how many of the nodes have a kind word.
+func kindsIn(nodes []spec.NodePlace) int {
+	n := 0
+	for _, node := range nodes {
+		if node.Kind != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // choices is the scope once for each choice of revs that the project could make for a document, by a name of the choice:
@@ -194,11 +210,14 @@ func (r *projectRegistry) answersWith(scope *projectScope, words wordScope, src 
 		doc := scope.Project.Docs[i]
 		a.Report.Node = schema.Kinds.nodePlaces(doc)
 		if a.Report.Error, a.Open = r.refusal(scope, words, doc, scope.Project.Words[i], broken); a.Report.Error == nil {
+			a.Sure = 2
 			places, repos, err := schema.Kinds.repositories(doc, src)
 			if err != nil {
 				return nil, err
 			}
 			a.Report.Reference, a.Repos = &places, repos
+		} else if !a.Open {
+			a.Sure = 1
 		}
 		out[i] = a
 	}
@@ -384,11 +403,15 @@ func (t kindTable) repositories(doc *parsedDocument, src repoSource) ([]spec.Ref
 	var repos []spec.Repo
 	var errs []error
 	walk := schemaWalk{table: t, scalar: func(value *yaml.Node, fields []cue.Value) {
-		if slices.ContainsFunc(fields, func(f cue.Value) bool { return admits(f, "#Repo") }) {
+		// A field takes one or the other, and a value that has not its form names no repository (D-REF-3).
+		writes := func(definition string, form cue.Value) bool {
+			return slices.ContainsFunc(fields, func(f cue.Value) bool { return admits(f, definition) }) &&
+				form.Unify(t.ctx.Encode(value.Value)).Validate() == nil
+		}
+		if writes("#Repo", t.repo) {
 			repos = append(repos, spec.Repo(value.Value))
 		}
-		if !slices.ContainsFunc(fields, func(f cue.Value) bool { return admits(f, "#RepositoryRef") }) ||
-			t.repository.Unify(t.ctx.Encode(value.Value)).Validate() != nil {
+		if !writes("#RepositoryRef", t.repository) {
 			return
 		}
 		repo, at, err := parseReference(spec.RepositoryRef(value.Value))
@@ -423,6 +446,9 @@ func (t kindTable) repositories(doc *parsedDocument, src repoSource) ([]spec.Ref
 	return inOrder(places), repos, errors.Join(errs...)
 }
 
+// lineEnd is what the parser counts as the end of a line.
+var lineEnd = regexp.MustCompile("\r\n|[\n\r\u0085\u2028\u2029]")
+
 // placeOf is where a key or a value starts in a document. The parser places one that has an anchor or a tag at that,
 // which stands before it.
 func (d *parsedDocument) placeOf(n *yaml.Node) spec.ReferencePlace {
@@ -430,7 +456,7 @@ func (d *parsedDocument) placeOf(n *yaml.Node) spec.ReferencePlace {
 	if n.Anchor == "" && n.Style&yaml.TaggedStyle == 0 {
 		return at
 	}
-	lines := strings.Split(string(d.Source), "\n")
+	lines := lineEnd.Split(string(d.Source), -1)
 	property := false
 	for l := n.Line - 1; l < len(lines); l++ {
 		text := []rune(lines[l])
@@ -439,7 +465,7 @@ func (d *parsedDocument) placeOf(n *yaml.Node) spec.ReferencePlace {
 			c = n.Column - 1
 		}
 		for ; c < len(text); c++ {
-			space := text[c] == ' ' || text[c] == '\t' || text[c] == '\r'
+			space := text[c] == ' ' || text[c] == '\t'
 			switch {
 			case space:
 				property = false

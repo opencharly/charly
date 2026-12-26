@@ -80,7 +80,7 @@ func TestACommandReadsTheDocumentsAsTheyStand(t *testing.T) {
 // asked for each time, and never the working tree that stands in for it.
 func TestACommandLearnsTheNewestReleaseFromItsHost(t *testing.T) {
 	host, ctx := askingIn(t, map[string]string{
-		"charly.yml":     "repo: acme/shop\ndiscover: [box]\nplugin: {tool: '@github.com/acme/plugin-tool:v2026.300.0100', none: '@git.example.org/acme/plugin-none:v1', gone: '@github.com/acme/plugin-gone:v1'}\n",
+		"charly.yml":     "repo: acme/shop\ndiscover: [box]\nplugin: {tool: '@github.com/acme/plugin-tool:v2026.300.0100', none: '@git.example.org/acme/plugin-none:v1', gone: '@github.com/acme/plugin-gone:v1'}\nwork: {description: d, step: [{harness_run: r, harness: a, checkout: [nonsense, github.com/acme/shop]}]}\n",
 		"box/charly.yml": "bad: [\n# '@github.com/acme/refused:v1'\n",
 	})
 	t.Setenv("CHARLY_REPO_OVERRIDE", "acme/plugin-tool="+writeTree(t, map[string]string{"charly.yml": commandDoc("tool")})+
@@ -112,6 +112,7 @@ func TestACommandLearnsTheNewestReleaseFromItsHost(t *testing.T) {
 	for repo, want := range map[spec.Repo]codes.Code{
 		"git.example.org/acme/plugin-none": codes.NotFound, "acme/plugin-gone": codes.Unavailable, "acme/shop": codes.Unavailable,
 		"acme/refused": codes.PermissionDenied, "acme/unnamed": codes.PermissionDenied,
+		"nonsense": codes.InvalidArgument, "github.com/acme/shop": codes.InvalidArgument,
 	} {
 		together.Go(func() {
 			if _, err := host.Get(ctx, spec.StoreKeyWire{Release: repo}); status.Code(err) != want {
