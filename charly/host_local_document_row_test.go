@@ -27,6 +27,7 @@ import (
 // documentCaller is a plugin that asks for the local document in one call core made for it.
 type documentCaller struct {
 	t      *testing.T
+	caller string
 	client pb.CharlyClient
 	header []byte
 }
@@ -45,7 +46,7 @@ func calling(t *testing.T, key, method string, rows ...spec.Word) documentCaller
 	if err != nil {
 		t.Fatal(err)
 	}
-	return documentCaller{t, overSocket(t, coreHostServerFor(id)), header}
+	return documentCaller{t, id, overSocket(t, coreHostServerFor(id)), header}
 }
 
 // aWriter is the run of a command whose candy lists the store.
@@ -94,6 +95,14 @@ func documentHost(t *testing.T, content string) string {
 	builtinPlugins = schemaBuiltins()
 	t.Cleanup(func() { builtinPlugins = before })
 	return filepath.Join(dir, "charly.yml")
+}
+
+// withoutAHome is an environment that names no place for anything of charly.
+func withoutAHome(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"CHARLY_CONFIG_HOME", "CHARLY_STATE_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "HOME"} {
+		t.Setenv(name, "")
+	}
 }
 
 func holds(t *testing.T, file, want string) {
@@ -360,6 +369,114 @@ func TestAPutWritesOnlyUnderTheLock(t *testing.T) {
 	}
 	if beside, err := os.ReadDir(filepath.Dir(file)); err != nil || len(beside) != 1 {
 		t.Errorf("beside the document: %v, %v", beside, err)
+	}
+}
+
+// TestALocalDocumentThatCannotBeReadOrWritten (D-PROTO-19): no get and no put reports success then.
+func TestALocalDocumentThatCannotBeReadOrWritten(t *testing.T) {
+	file := documentHost(t, "")
+	c := aWriter(t)
+	_, empty, err := c.get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	running(t, builtinCandy(t).Key, meanwhile{do: func() { // the place of the document goes while the new one is judged
+		if err := os.RemoveAll(filepath.Dir(file)); err != nil {
+			t.Error(err)
+		}
+	}}, "kind:candy", "validate", "resolve")
+	if digest, err := c.put("mine: {description: d}\n", empty); digest != "" || status.Code(err) != codes.Unavailable {
+		t.Errorf("a put that cannot write: %q, %v", digest, err)
+	}
+	if err := os.MkdirAll(file, 0o700); err != nil { // a directory in its place
+		t.Fatal(err)
+	}
+	if _, _, err := c.get(); status.Code(err) != codes.Unavailable {
+		t.Errorf("a get of a document that cannot be read: %v", err)
+	}
+	if _, err := c.put("driver: {}\n", empty); status.Code(err) != codes.Unavailable {
+		t.Errorf("a put over a document that cannot be read: %v", err)
+	}
+	ctx := withHostCaller(t.Context(), c.caller)
+	if _, err := hostPutLocalDocument(ctx, spec.LocalDocument{Content: "%", Read: empty}, c.header); err == nil || !strings.Contains(err.Error(), "illegal base64") {
+		t.Errorf("a content that is no base64: %v", err)
+	}
+	if err := errors.Join(os.Remove(file), os.WriteFile(file, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHARLY_CACHE_HOME", filepath.Join(file, "cache"))
+	if _, err := c.put("driver: {}\n", empty); err == nil {
+		t.Error("a put is judged on a host whose cache cannot be opened")
+	}
+	holds(t, file, "")
+	withoutAHome(t)
+	_, _, got := c.get()
+	_, put := c.put("driver: {}\n", empty)
+	for _, err := range []error{got, put} {
+		if err == nil || !strings.Contains(err.Error(), "resolve config root") {
+			t.Errorf("a host without a place for it: %v", err)
+		}
+	}
+}
+
+// TestAStalePutIsNotJudged (D-PROTO-19): judging can fetch what the document names, so a put that has lost already does
+// not come to it. A document with a plugin that may not be there is refused.
+func TestAStalePutIsNotJudged(t *testing.T) {
+	documentHost(t, "")
+	judged := 0
+	running(t, builtinCandy(t).Key, meanwhile{do: func() { judged++ }}, "kind:candy", "validate", "resolve")
+	c := aWriter(t)
+	if _, err := c.put("mine: {description: d}\n", spec.Digest(contentDigest([]byte("another one")))); status.Code(err) != codes.Aborted || judged > 0 {
+		t.Errorf("%v, judged %d times, want a conflict and no judgement", err, judged)
+	}
+	_, read, err := c.get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := writeTree(t, map[string]string{
+		"cue.mod/module.cue": "module: \"github.com/acme/plugin-p@v0\"\nlanguage: {version: \"v0.18.0\"}\n", "schema/p.cue": "package schema\n#PSubcommand: {}\n",
+		"charly.yml": "repo: acme/plugin-p\np:\n  module: example.com/p\n  need: {host: {local_document: {}}}\n  provide: {subcommand: {p: {}}}\n",
+	})
+	t.Setenv("CHARLY_REPO_OVERRIDE", "acme/plugin-p="+foreign)
+	if _, err := c.put("plugin: {p: '@github.com/acme/plugin-p:0123456789012345678901234567890123456789'}\n", read); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "only charly's own plugins may") {
+		t.Errorf("a document with a plugin that may not list the row: %v", err)
+	}
+}
+
+// TestTheWaitForAHostLockHasNoOtherEnd (D-PROTO-8): a call without a deadline waits until the holder is done, and a state
+// root that holds no lock is told.
+func TestTheWaitForAHostLockHasNoOtherEnd(t *testing.T) {
+	documentHost(t, "")
+	release, err := lockHost(t.Context(), "local_document")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan error, 1)
+	go func() {
+		again, err := lockHost(t.Context(), "local_document")
+		if err == nil {
+			err = again()
+		}
+		got <- err
+	}()
+	select {
+	case err := <-got:
+		t.Fatalf("it does not wait: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-got; err != nil {
+		t.Errorf("after the holder is done: %v", err)
+	}
+	t.Setenv("CHARLY_STATE_HOME", filepath.Join(writeTree(t, map[string]string{"state": ""}), "state"))
+	if release, err := lockHost(t.Context(), "local_document"); release != nil || status.Code(callerror.Answer(err)) != codes.Unavailable {
+		t.Errorf("a state root that is a file: %v", err)
+	}
+	withoutAHome(t)
+	if release, err := lockHost(t.Context(), "local_document"); release != nil || err == nil || !strings.Contains(err.Error(), "resolve state root") {
+		t.Errorf("a host without a state root: %v", err)
 	}
 }
 

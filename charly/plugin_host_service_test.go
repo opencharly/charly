@@ -114,6 +114,10 @@ func TestARequestAboutANodeNeverGoesOn(t *testing.T) {
 			t.Errorf("%s: %s, %v; want %s: %s", name, out, err, c.code, c.want)
 		}
 	}
+	builds, header := asking(t, servingPlugin{Key: "builds@v1", Provide: []spec.Key{"subcommand:builds"}, Rows: []spec.Word{opBuild}}, "subcommand:builds", "")
+	if out, err := relayHostRow(builds, opBuild, "kind:candy", []byte(`{"identity":"absent","form":"image"}`), header); status.Code(callerror.Answer(err)) != codes.PermissionDenied || !strings.Contains(err.Error(), `"absent" is no node of the kind candy`) {
+		t.Errorf("a command that may build, about no node: %s, %v", out, err)
+	}
 }
 
 // TestHostCallScopeOwnsDeploymentKind drives the real ScopeFor wiring over statestore: the plugin

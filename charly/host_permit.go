@@ -1,8 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/opencharly/charly/charly/internal/hostsvc"
@@ -77,7 +80,7 @@ func (c hostCoreCall) has(permission, row string, identity spec.Ref) (bool, erro
 			return false, nil
 		}
 		_, n, err := c.node(row, identity)
-		if n == nil || err != nil {
+		if n == nil {
 			return false, err
 		}
 		return c.serves(n)
@@ -107,15 +110,22 @@ func (c hostCoreCall) permitVenue(row string, identity spec.Ref) error {
 	if n == nil {
 		return callerror.Errorf("denied", "%s of %q: it is no node of the call (D-ROLE-7)", row, venue)
 	}
-	for ref, inner := range load.named {
+	var unknown error // the driver of an inner one that nothing serves, which matters only when no other one permits it
+	for _, ref := range slices.Sorted(maps.Keys(load.named)) {
 		if !strings.HasPrefix(string(ref), venue+".") {
 			continue
 		}
-		if serves, err := c.serves(inner); serves || err != nil {
-			return err
+		serves, err := c.serves(load.named[ref])
+		if serves {
+			return nil
 		}
+		unknown = cmp.Or(unknown, err)
 	}
-	return c.permit(row, spec.MethodPermits[row], identity)
+	refused := c.permit(row, spec.MethodPermits[row], identity)
+	if refused == nil {
+		return nil
+	}
+	return cmp.Or(unknown, refused)
 }
 
 // observes reports whether the call is a check that observes venue.
@@ -142,10 +152,11 @@ const clusterSubsystem = "kubernetes"
 
 // subsystem is the one whose driver drives the deployment n.
 func (n *linkedNode) subsystem() string {
-	if n.Parent != nil && n.Parent.word() == clusterSubsystem {
+	word := string(n.word())
+	if (word == "pod" || word == "vm") && n.Parent != nil && string(n.Parent.word()) == clusterSubsystem {
 		return clusterSubsystem
 	}
-	return string(n.word())
+	return word
 }
 
 // hostCallerDrives reports whether the plugin serves a driver.

@@ -139,14 +139,15 @@ func TestAValidateFindsNodesAndNoValue(t *testing.T) {
 }
 
 // TestAPutIsJudgedByTheNewDocument (D-ROLE-7): a kind that asks while a new local document is validated finds the nodes
-// of that one, and none that only the document in its place has.
+// of the project and those of the new document, and none that only the document in its place has.
 func TestAPutIsJudgedByTheNewDocument(t *testing.T) {
 	const document = "base: {source: {url: 'https://example.com/x'}}\nstore: {description: d, from: base}\n%s: {pod: {description: d, from: store}}\n"
 	documentHost(t, fmt.Sprintf(document, "old"))
 	running(t, builtinCandy(t).Key, pickyKind{}, "kind:candy", "validate")
 	running(t, hostPlugin(t, "kind:source").Key, pickyKind{}, "kind:source", "validate")
 	pod := hostPlugin(t, "kind:pod")
-	kind := &askingKind{caller: pod.Key, about: []spec.Ref{"new", "old"}}
+	deployed(t, map[spec.Ref]string{"app": pod.Key})
+	kind := &askingKind{caller: pod.Key, about: []spec.Ref{"new", "old", "app"}}
 	knowCaller(t, servingPlugin{Key: pod.Key, Provide: []spec.Key{"kind:pod"}})
 	running(t, pod.Key, kind, "kind:pod", "validate")
 	c := aWriter(t)
@@ -160,7 +161,7 @@ func TestAPutIsJudgedByTheNewDocument(t *testing.T) {
 	if len(kind.state) != 1 {
 		t.Fatalf("the kind was asked %d times, want once", len(kind.state))
 	}
-	if said := kind.state[0]; said["new"] != nil || status.Code(said["old"]) != codes.PermissionDenied {
+	if said := kind.state[0]; said["new"] != nil || said["app"] != nil || status.Code(said["old"]) != codes.PermissionDenied {
 		t.Errorf("while the new document is judged: %v", said)
 	}
 }
@@ -188,22 +189,23 @@ func TestALocalDocumentIsLoadedAgainWhenAnImportChanges(t *testing.T) {
 }
 
 // TestADriverReachesTheDeploymentsItDrives (D-ROLE-7, D-DRV-1): the plugin of the driver the host selects has the state
-// and the venue of a deployment as the plugin of its kind does, and that of another driver has neither. The driver of a cluster has those of what is written inside it.
+// and the venue of a deployment as the plugin of its kind does, and that of another driver has neither. The driver of a cluster has those of the pods and vms inside it, and not of an agent there.
 func TestADriverReachesTheDeploymentsItDrives(t *testing.T) {
-	documentHost(t, "driver: {pod: podman, kubernetes: kind}\n")
+	documentHost(t, "driver: {pod: podman, kubernetes: kind, agent: pi}\n")
 	driving := func(word, definition string) servingPlugin {
 		p := builtinOf(schemaPlugin(word, definition+": {}\n", spec.Key("driver:"+word)))
 		builtinPlugins = append(builtinPlugins, p)
 		return servingPlugin{Key: p.Repo + "@" + string(p.Rev), Provide: []spec.Key{spec.Key("driver:" + word)}}
 	}
 	selected, other := driving("podman", "#PodmanDriver"), driving("docker", "#DockerDriver")
-	cluster := driving("kind", "#KindDriver")
+	cluster, agent := driving("kind", "#KindDriver"), driving("pi", "#PiDriver")
 	deployed(t, map[spec.Ref]string{
 		"web": "pod@v1", "web.inner": "pod@v1", "host": "vm@v1",
-		"cluster": "kubernetes@v1", "cluster.app": "pod@v1", "cluster.vm": "vm@v1",
+		"cluster": "kubernetes@v1", "cluster.app": "pod@v1", "cluster.vm": "vm@v1", "cluster.helper": "agent@v1",
 	})
 	named := outcome.Load().project.named
-	for _, ref := range []spec.Ref{"cluster.app", "cluster.vm"} {
+	named["web.inner"].Parent = named["web"]
+	for _, ref := range []spec.Ref{"cluster.app", "cluster.vm", "cluster.helper"} {
 		named[ref].Parent = named["cluster"]
 	}
 	for _, c := range []struct {
@@ -212,7 +214,8 @@ func TestADriverReachesTheDeploymentsItDrives(t *testing.T) {
 	}{
 		{selected, map[spec.Ref]bool{"web": true, "web.inner": true, "host": false, "nowhere": false, "cluster": false, "cluster.app": false}},
 		{other, map[spec.Ref]bool{"web": false, "web.inner": false, "host": false}},
-		{cluster, map[spec.Ref]bool{"web": false, "host": false, "cluster": true, "cluster.app": true, "cluster.vm": true}},
+		{cluster, map[spec.Ref]bool{"web": false, "host": false, "cluster": true, "cluster.app": true, "cluster.vm": true, "cluster.helper": false}},
+		{agent, map[spec.Ref]bool{"cluster.app": false, "cluster.helper": true}},
 	} {
 		key := string(c.by.Provide[0])
 		ctx, header := asking(t, c.by, key, "")
@@ -256,5 +259,77 @@ func TestAPluginReachesItsDeploymentsOfTheLocalDocument(t *testing.T) {
 				t.Errorf("%s: exec in %s: %v", c.key, ref, err)
 			}
 		}
+	}
+}
+
+// TestAnInnerDeploymentWhoseDriverIsUnknown (D-ROLE-7): the venue of a deployment is open to the plugin of any one written
+// in it, also when nothing serves the driver of another one there. That is the answer only when none permits the call.
+func TestAnInnerDeploymentWhoseDriverIsUnknown(t *testing.T) {
+	documentHost(t, "driver: {vm: libvirt}\n")
+	driver := builtinOf(schemaPlugin("podman", "#PodmanDriver: {}\n", "driver:podman"))
+	builtinPlugins = append(builtinPlugins, driver)
+	caller := servingPlugin{Key: driver.Repo + "@" + string(driver.Rev), Provide: []spec.Key{"driver:podman"}}
+	ctx, header := asking(t, caller, "driver:podman", "")
+	for name, c := range map[string]struct {
+		served map[spec.Ref]string
+		code   codes.Code
+	}{
+		"one beside it is the caller's":  {map[spec.Ref]string{"web": "agent@v1", "web.a": "vm@v1", "web.b": "pod@v1"}, codes.OK},
+		"the outer one is the caller's":  {map[spec.Ref]string{"web": "pod@v1", "web.a": "vm@v1"}, codes.OK},
+		"none is the caller's":           {map[spec.Ref]string{"web": "candy@v1", "web.a": "vm@v1"}, codes.FailedPrecondition},
+		"none is, and each one is known": {map[spec.Ref]string{"web": "candy@v1", "web.a": "candy@v1"}, codes.PermissionDenied},
+	} {
+		deployed(t, c.served)
+		for _, n := range outcome.Load().project.named {
+			if n.Kind == "candy" {
+				n.Project.kinds.Kinds["candy"] = kindRow{}
+			}
+		}
+		if _, _, err := hostExecCall(ctx, "web", header); status.Code(callerror.Answer(err)) != c.code {
+			t.Errorf("%s: %v, want %s", name, err, c.code)
+		}
+	}
+	documentHost(t, "driver: {vm: nowhere}\n")
+	deployed(t, map[spec.Ref]string{"web.a": "vm@v1"})
+	builtinPlugins = append(builtinPlugins, driver)
+	if _, _, err := hostExecCall(ctx, "web.a", header); err == nil || !strings.Contains(err.Error(), "driver.vm: is none of") {
+		t.Errorf("a selection that is no driver: %v", err)
+	}
+	documentHost(t, "driver: [\n")
+	if _, _, err := hostExecCall(ctx, "web.a", header); err == nil || !strings.Contains(err.Error(), "yaml") {
+		t.Errorf("a local document that is none: %v", err)
+	}
+}
+
+// TestALocalDocumentThatDoesNotLoadIsTold (D-ROLE-7): a request about a node hears that, and not that the node is missing
+// or not its own. A request that names no node loads nothing.
+func TestALocalDocumentThatDoesNotLoadIsTold(t *testing.T) {
+	inUse(t)
+	file := documentHost(t, "")
+	pod := servingPlugin{Key: "pod@v1", Provide: []spec.Key{"kind:pod"}}
+	ctx, header := asking(t, pod, "kind:pod", "")
+	call, err := servedCall(ctx, "get", header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, spoil := range map[string]func() error{
+		"it is wrong":       func() error { return os.WriteFile(file, []byte("mine: [\n"), 0o600) },
+		"it cannot be read": func() error { return os.Mkdir(file, 0o700) },
+	} {
+		if err := errors.Join(os.RemoveAll(file), spoil()); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := hostExecCall(ctx, "mine", header); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
+			t.Errorf("%s: %v", name, err)
+		}
+		for _, permission := range []string{"project_node", "own_deployment"} {
+			if permitted, err := call.has(permission, "get", ""); permitted || err != nil {
+				t.Errorf("%s: %s about no node = %v, %v", name, permission, permitted, err)
+			}
+		}
+	}
+	withoutAHome(t)
+	if _, _, err := hostExecCall(ctx, "mine", header); err == nil || !strings.Contains(err.Error(), "resolve config root") {
+		t.Errorf("a host without a place for it: %v", err)
 	}
 }
