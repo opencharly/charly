@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -129,7 +131,7 @@ func makesSecretCallers(t *testing.T) (vm, vmNext, pod, command, unlisted, stray
 	serve := func(repo, rev, key, identity, method string, rows ...spec.Word) secretCaller {
 		c := secretCaller{key: pluginKey(repo, rev), call: contentDigest([]byte(repo + rev))[7:39], serves: key}
 		knowCaller(t, servingPlugin{Key: c.key, Provide: []spec.Key{spec.Key(key)}, Rows: rows})
-		recordCoreCall(c.call, hostCoreCall{Key: key, Method: method, Project: aProject, Identity: identity, Context: t.Context()})
+		recordCoreCall(c.call, hostCoreCall{Key: key, Method: method, Identity: identity, Context: t.Context()})
 		t.Cleanup(func() { forgetCoreCall(c.call) })
 		return c
 	}
@@ -139,8 +141,7 @@ func makesSecretCallers(t *testing.T) (vm, vmNext, pod, command, unlisted, stray
 	command = serve("github.com/opencharly/plugin-secret", "v1", "subcommand:secret", "", opRun, "secret")
 	unlisted = serve("github.com/acme/plugin-ask", "v1", "subcommand:ask", "", opRun)
 	stray = serve("github.com/acme/plugin-stray", "v1", "kind:pod", "app", "realize")
-	recordDeploymentOwners(aProject, map[string]string{"guest": vm.key, "later": vmNext.key, "app": pod.key})
-	t.Cleanup(func() { recordDeploymentOwners(aProject, nil) })
+	deployed(t, map[spec.Ref]string{"guest": vm.key, "later": vmNext.key, "app": pod.key})
 	return
 }
 
@@ -182,6 +183,58 @@ func TestAPluginStoresASecret(t *testing.T) {
 	}
 }
 
+// TestAPluginStoresASecretOfALocalDeployment (D-ROLE-7, D-PLUG-5): a deployment of the local document is one of its
+// plugin's too. When that document does not load, core cannot tell whose it is, and stores nothing. A command names no
+// deployment, so it stores all the same.
+func TestAPluginStoresASecretOfALocalDeployment(t *testing.T) {
+	k := &keyring{held: map[spec.Name]spec.Base64{}}
+	selectsKeyring(t, k)
+	pod, candy := hostPlugin(t, "kind:pod"), hostPlugin(t, "kind:candy")
+	for key, p := range map[spec.Key]servingPlugin{"kind:pod": pod, "kind:candy": candy, "kind:source": hostPlugin(t, "kind:source")} {
+		running(t, p.Key, pickyKind{}, key, "validate")
+	}
+	_, _, _, command, _, _ := makesSecretCallers(t)
+	about := func(p servingPlugin, key, identity string) secretCaller {
+		c := secretCaller{key: p.Key, call: contentDigest([]byte(key + identity))[7:39], serves: key}
+		p.Provide = []spec.Key{spec.Key(key)}
+		knowCaller(t, p)
+		recordCoreCall(c.call, hostCoreCall{Key: key, Method: "realize", Identity: identity, Context: t.Context()})
+		t.Cleanup(func() { forgetCoreCall(c.call) })
+		return c
+	}
+	mine, notMine, box := about(pod, "kind:pod", "mine"), about(candy, "kind:candy", "mine"), about(candy, "kind:candy", "store")
+	const document = "base: {source: {url: 'https://example.com/x'}}\nstore: {description: d, from: base}\nmine: {pod: {description: d, from: store}}\n"
+	const broken = "mine: {pod: {description: d, from: nowhere}}\n"
+	file := filepath.Join(os.Getenv("CHARLY_CONFIG_HOME"), spec.UnifiedFileName)
+	for _, step := range []struct {
+		document string
+		by       secretCaller
+		name     spec.Name
+		code     codes.Code
+	}{
+		{document, mine, "local-key", codes.OK},
+		{document, mine, "local-key", codes.OK},
+		{document, notMine, "free", codes.PermissionDenied},
+		{document, box, "free", codes.PermissionDenied},
+		{broken, mine, "local-key", codes.FailedPrecondition},
+		{broken, command, "by-command", codes.OK},
+	} {
+		if err := os.WriteFile(file, []byte(step.document), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := step.by.put(t, step.name, step.document); status.Code(callerror.Answer(err)) != step.code {
+			t.Errorf("%s puts %s: %v, want %s", step.by.call, step.name, err, step.code)
+		}
+	}
+	if want := base64.StdEncoding.EncodeToString([]byte(document)); string(k.held["local-key"]) != want || k.held["free"] != "" {
+		t.Errorf("the driver holds %v", k.held)
+	}
+	ctx, header := mine.ctx(t)
+	if _, err := hostSecretRow(ctx, "local-key", header); status.Code(callerror.Answer(err)) != codes.FailedPrecondition {
+		t.Errorf("a read while the document does not load: %v", err)
+	}
+}
+
 // TestOnePluginGetsAFreeName: while core finds a name free for one plugin, no other gets it. The second plugin asks
 // inside the driver's `read` for the first, between that check and the write, so it always comes at the wrong moment.
 func TestOnePluginGetsAFreeName(t *testing.T) {
@@ -199,7 +252,7 @@ func TestOnePluginGetsAFreeName(t *testing.T) {
 	if err := vm.put(t, "free", "vm"); err != nil {
 		t.Fatal(err)
 	}
-	if status.Code(meanwhile) != codes.Unavailable || !strings.Contains(meanwhile.Error(), "secret.lock") {
+	if status.Code(callerror.Answer(meanwhile)) != codes.DeadlineExceeded || !strings.Contains(meanwhile.Error(), "another charly holds it") {
 		t.Errorf("the second plugin gets %v, want to wait for the lock until its request ends", meanwhile)
 	}
 	if err := pod.put(t, "free", "pod"); status.Code(err) != codes.PermissionDenied || k.held["free"] != "dm0=" {
@@ -234,7 +287,7 @@ func TestThePutRowReachesTheSecretDriver(t *testing.T) {
 	vm, _, _, _, _, _ := makesSecretCallers(t)
 	client := overSocket(t, coreHostServerFor(vm.key))
 	header := []byte(`{"call_id":"` + "11111111111111111111111111111111" + `","key":"kind:vm","project":"` + aProject + `","deadline":"60s","grace":"10s"}`)
-	recordCoreCall("11111111111111111111111111111111", hostCoreCall{Key: "kind:vm", Project: aProject, Identity: "guest", Context: t.Context()})
+	recordCoreCall("11111111111111111111111111111111", hostCoreCall{Key: "kind:vm", Identity: "guest", Context: t.Context()})
 	t.Cleanup(func() { forgetCoreCall("11111111111111111111111111111111") })
 	out, err := client.Put(t.Context(), &pb.PutInput{Put: []byte(`{"secret":"b25l","key":"wire"}`), HeaderJson: header})
 	if err := callerror.Received(err, out.GetErrorJson()); err != nil {
@@ -255,9 +308,9 @@ func TestACallerOfNoRepositoryIsRefused(t *testing.T) {
 	p := servingPlugin{Key: nobody.key, Provide: []spec.Key{"kind:vm"}}
 	recordHostCaller(p) // knowCaller would fill in a repository
 	t.Cleanup(func() { forgetCaller(p) })
-	recordCoreCall(nobody.call, hostCoreCall{Key: "kind:vm", Method: "realize", Project: aProject, Identity: "guest", Context: t.Context()})
+	recordCoreCall(nobody.call, hostCoreCall{Key: "kind:vm", Method: "realize", Identity: "guest", Context: t.Context()})
 	t.Cleanup(func() { forgetCoreCall(nobody.call) })
-	recordDeploymentOwners(aProject, map[string]string{"guest": nobody.key})
+	deployed(t, map[spec.Ref]string{"guest": nobody.key})
 	ctx, header := nobody.ctx(t)
 	if err := nobody.put(t, "by-hand", "taken"); status.Code(err) != codes.PermissionDenied || k.held["by-hand"] != "aGFuZA==" {
 		t.Errorf("put secret: %v; the driver holds %q", err, k.held["by-hand"])

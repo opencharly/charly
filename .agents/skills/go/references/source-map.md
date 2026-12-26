@@ -35,11 +35,14 @@ plugin is documented in its own repository.
 | `plugin_host_service.go` | Core's answers to the rows, and the relay of an api's call to its owner (D-ROLE-3) |
 | `host_permit.go` | Whether a request is permitted at all, by the permissions `spec` gives its row in `schema/method_table.cue` and `schema/store.cue` (D-ROLE-7). Whether a plugin of another owner may list the row in its candy is decided when the project loads, by `mayList` in `closure_words.go` |
 | `api_messages.go` | The messages of an api, held to the module of the plugin that owns it (D-API-1) |
+| `call_nodes.go` | The nodes of a call: those of its project, then those of the local document as it stands, and while a load is validated its own (D-ROLE-7) |
 | `host_authorizer.go` | Who asks, and for which call of core (D-PROTO-12) |
 | `host_closure_row.go` | The `closure` row, and the walk over the declarations (D-PLUG-6) |
 | `host_secret_row.go` | The `secret` store of `get`: which secrets the caller may read, those its candy lists and those its plugin made (D-CAP-10, D-ROLE-7), and `driverOf`, the driver the local document selects for a subsystem, such as the secret driver (D-DRV-1) |
 | `host_secret_store.go` | The `secret` store of `put`, `delete` and `list`: which secrets the caller may store or delete, who may see their names, and the record of which plugin made each (D-ROLE-7, D-PROTO-20) |
 | `host_config_row.go` | The `config` store of `get`: the section of the local document that is the caller's own, with the defaults of its plugin's schema (D-STORE-2, D-SCH-10) |
+| `host_lock.go` | The lock of a store that every charly of the host writes, a file in the state root (D-LAW-6, D-PROTO-8) |
+| `host_local_document_row.go` | The `local_document` store: who may ask, and the comparison and the write as one step (D-PROTO-19) |
 | `host_project.go` | The digest of the loaded project, which each call header names (D-LOAD-4) |
 
 ## Everything else
