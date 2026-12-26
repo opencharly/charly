@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"iter"
 	"maps"
@@ -16,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/opencharly/charly/charly/internal/repository"
 	"github.com/opencharly/spec/spec"
@@ -135,6 +134,15 @@ func parseReference(ref spec.RepositoryRef) (repo, at string, err error) {
 	return repo, rest[i+1:], nil
 }
 
+// lostPlugin is a declaration whose plugin cannot be read: its repository, if the entry names one, the name its
+// words have (D-PLUG-1), where it is declared, and why.
+type lostPlugin struct {
+	Repo   string
+	Word   spec.Name
+	Origin origin
+	Err    error
+}
+
 // overrideKey is the rev part of the one key every reference to an overridden repository shares.
 const overrideKey = "override"
 
@@ -171,13 +179,12 @@ func (s repoSource) prepare(refs iter.Seq[spec.RepositoryRef]) {
 // declarationWalk walks the root project's own `plugin:`, each import's under its namespace, and, recursively, each plugin's own repository
 // document at its rev (D-PLUG-4), returning one declaration per `(repo, rev)` with every tag and
 // path that brought it in (D-PLUG-8). Every reference to an overridden repository is the one working
-// tree, whatever it names (D-REF-9).
-func declarationWalk(scopes []*projectScope, src repoSource) ([]declaration, error) {
-	var out []declaration
+// tree, whatever it names (D-REF-9). A plugin that cannot be read is among the lost ones, and the walk goes on.
+func declarationWalk(scopes []*projectScope, src repoSource) (out []declaration, lost []lostPlugin) {
 	index := map[string]int{}   // `repo@rev` to its declaration
 	read := map[string]string{} // `repo:tag or rev` to the key it resolved to
-	var expand func(ds []pendingDeclaration) error
-	expand = func(ds []pendingDeclaration) error {
+	var expand func(ds []pendingDeclaration)
+	expand = func(ds []pendingDeclaration) {
 		src.prepare(func(yield func(spec.RepositoryRef) bool) {
 			for _, d := range ds {
 				if !yield(d.ref) {
@@ -186,17 +193,27 @@ func declarationWalk(scopes []*projectScope, src repoSource) ([]declaration, err
 			}
 		})
 		for _, d := range ds {
+			lose := func(repo string, err error) {
+				word := spec.Name(d.name)
+				if repo != "" {
+					word = pluginWord(repo)
+				}
+				lost = append(lost, lostPlugin{Repo: repo, Word: word, Origin: d.origin, Err: err})
+			}
 			repo, at, err := parseReference(d.ref)
 			if err != nil {
-				return fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(d.via), "."), err)
+				lose("", fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(d.via), "."), err))
+				continue
 			}
 			if want := pluginWord(repo); spec.Name(d.name) != want {
-				return fmt.Errorf("closure: plugin %s: the entry of %s is written `%s:`, the name of its repository (D-PLUG-4)", strings.Join(namesOf(d.via), "."), repo, want)
+				lose(repo, fmt.Errorf("closure: plugin %s: the entry of %s is written `%s:`, the name of its repository (D-PLUG-4)", strings.Join(namesOf(d.via), "."), repo, want))
+				continue
 			}
 			overridden := false
 			if src.Override != nil {
 				if _, overridden, err = src.Override(repo); err != nil {
-					return err
+					lose(repo, err)
+					continue
 				}
 			}
 			if overridden {
@@ -206,7 +223,8 @@ func declarationWalk(scopes []*projectScope, src repoSource) ([]declaration, err
 			var got repoRead
 			if !seen {
 				if got, err = src.Read(repo, at); err != nil {
-					return fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(d.via), "."), err)
+					lose(repo, fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(d.via), "."), err))
+					continue
 				}
 				key = pluginKey(repo, string(got.Rev))
 				if overridden {
@@ -237,7 +255,7 @@ func declarationWalk(scopes []*projectScope, src repoSource) ([]declaration, err
 			if known {
 				continue
 			}
-			var own []pendingDeclaration
+			own := make([]pendingDeclaration, 0, len(got.Doc.Plugin))
 			for _, name := range sortedKeys(got.Doc.Plugin) {
 				own = append(own, pendingDeclaration{
 					name:   name,
@@ -246,16 +264,11 @@ func declarationWalk(scopes []*projectScope, src repoSource) ([]declaration, err
 					origin: origin{Scope: scopePlugin, Namespace: d.origin.Namespace, Project: d.origin.Project, Owner: key},
 				})
 			}
-			if err := expand(own); err != nil {
-				return err
-			}
+			expand(own)
 		}
-		return nil
 	}
-	if err := expand(rootDeclarations(scopes)); err != nil {
-		return nil, err
-	}
-	return out, nil
+	expand(rootDeclarations(scopes))
+	return out, lost
 }
 
 // pluginKey is the identity of a plugin: its repository at a rev (D-PROTO-4).
@@ -343,18 +356,20 @@ type repoRead struct {
 }
 
 // gitRepoSource reads each document from the repository's own fetch (D-STORE-3), or from the working
-// tree an authorized repository override names.
-var gitRepoSource = repoSource{
-	Override: repoOverrideRootFor,
-	Prepare:  prepareRepositories,
-	Read: func(repo, at string) (repoRead, error) {
-		dir, rev, err := repositoryFiles(repo, at)
-		if err != nil {
-			return repoRead{}, err
-		}
-		doc, err := repoDocumentAt(dir, repo, at)
-		return repoRead{Rev: rev, Doc: doc, Dir: dir, Tree: os.DirFS(dir)}, err
-	},
+// tree an authorized repository override names. A fetch ends with ctx.
+func gitRepoSource(ctx context.Context) repoSource {
+	return repoSource{
+		Override: repoOverrideRootFor,
+		Prepare:  func(refs []repository.Reference) { prepareRepositories(ctx, refs) },
+		Read: func(repo, at string) (repoRead, error) {
+			dir, rev, err := repositoryFiles(ctx, repo, at)
+			if err != nil {
+				return repoRead{}, err
+			}
+			doc, err := repoDocumentAt(dir, repo, at)
+			return repoRead{Rev: rev, Doc: doc, Dir: dir, Tree: os.DirFS(dir)}, err
+		},
+	}
 }
 
 // repoDocumentAt reads the repository document that sits in dir.
@@ -395,45 +410,46 @@ func (d *pluginRepoDoc) read(tree fs.FS, name, label string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: reading its document: %w", label, err)
 	}
+	root, err := readYAML(at, data)
+	if err != nil {
+		return nil, err
+	}
+	var raw map[string]yaml.Node
+	if err := root.Decode(&raw); err != nil {
+		return nil, fmt.Errorf("%s: decoding: %w", at, err)
+	}
 	var discover []string
-	for dec := yaml.NewDecoder(bytes.NewReader(data)); ; {
-		var raw map[string]yaml.Node
-		if err := dec.Decode(&raw); errors.Is(err, io.EOF) {
-			return discover, nil
-		} else if err != nil {
-			return nil, fmt.Errorf("%s: decoding: %w", at, err)
+	for _, k := range slices.Sorted(maps.Keys(raw)) {
+		v := raw[k]
+		if name == spec.UnifiedFileName && (k == "plugin" || k == "discover") {
+			into := any(&d.Plugin)
+			if k == "discover" {
+				into = &discover
+			}
+			if err := v.Decode(into); err != nil {
+				return nil, fmt.Errorf("%s: decoding its %s: %w", at, k, err)
+			}
+			continue
 		}
-		for _, k := range slices.Sorted(maps.Keys(raw)) {
-			v := raw[k]
-			if name == spec.UnifiedFileName && (k == "plugin" || k == "discover") {
-				into := any(&d.Plugin)
-				if k == "discover" {
-					into = &discover
-				}
-				if err := v.Decode(into); err != nil {
-					return nil, fmt.Errorf("%s: decoding its %s: %w", at, k, err)
-				}
-				continue
+		m := manifestOf(v).Module
+		if m == "" {
+			continue
+		}
+		if d.Module != "" && d.Module != m {
+			return nil, fmt.Errorf("%s: node %q names the module %s and another node names %s, and a repository holds one plugin", at, k, m, d.Module)
+		}
+		d.Module, d.Dir = m, path.Dir(name)
+		d.Keys = append(d.Keys, provideOf(v)...)
+		d.APIs = append(d.APIs, listedUnder(v, "api")...)
+		d.Rows = append(d.Rows, listedUnder(v, "host")...)
+		for name, src := range secretsOf(v) {
+			if d.Secrets == nil {
+				d.Secrets = map[spec.Name]spec.HostPath{}
 			}
-			m := manifestOf(v).Module
-			if m == "" {
-				continue
-			}
-			if d.Module != "" && d.Module != m {
-				return nil, fmt.Errorf("%s: node %q names the module %s and another node names %s, and a repository holds one plugin", at, k, m, d.Module)
-			}
-			d.Module, d.Dir = m, path.Dir(name)
-			d.Keys = append(d.Keys, provideOf(v)...)
-			d.APIs = append(d.APIs, listedUnder(v, "api")...)
-			d.Rows = append(d.Rows, listedUnder(v, "host")...)
-			for name, src := range secretsOf(v) {
-				if d.Secrets == nil {
-					d.Secrets = map[spec.Name]spec.HostPath{}
-				}
-				d.Secrets[name] = src
-			}
+			d.Secrets[name] = src
 		}
 	}
+	return discover, nil
 }
 
 // discoveredDocuments lists every document the entries of a `discover:` reach, sorted, each once (D-LOAD-7).
@@ -489,7 +505,7 @@ func ofProject(tree fs.FS, dir string) (bool, error) {
 	if dir == "." {
 		return true, nil
 	}
-	if at, err := fs.Lstat(tree, dir); errors.Is(err, fs.ErrNotExist) || err == nil && !at.IsDir() {
+	if at, err := fs.Lstat(tree, dir); errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || err == nil && !at.IsDir() {
 		return false, nil
 	} else if err != nil {
 		return false, err
@@ -502,10 +518,10 @@ func ofProject(tree fs.FS, dir string) (bool, error) {
 	}
 	data, err := fs.ReadFile(tree, name)
 	if err != nil {
-		return false, err
+		return false, err // it may be the root of another project
 	}
 	head, _ := readHead(data) // the parse of the document reports what is wrong with it
-	return head.Repo == "", nil
+	return !head.Root, nil
 }
 
 func namesOf(ns []spec.Name) []string {

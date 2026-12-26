@@ -39,13 +39,13 @@ var thisProject = sync.OnceValues(func() (*projectRegistry, error) {
 	if err != nil {
 		return nil, err
 	}
-	return openProject(root, local, builtinPlugins, gitRepoSource, fetchProject)
+	return openProject(root, local, builtinPlugins, gitRepoSource(context.Background()), fetchProject(context.Background()))
 })
 
 // builtinsAlone registers the built-in plugins without a project. An override of the repository of one still
 // serves its words (D-REF-9).
 func builtinsAlone(builtin []builtinPlugin) (*projectRegistry, error) {
-	return registerProjects(&project{}, builtin, gitRepoSource)
+	return registerProjects(&project{}, builtin, gitRepoSource(context.Background()))
 }
 
 // loadOutcome is what became of the load of this process's project.
@@ -76,7 +76,7 @@ func loadThis(ctx context.Context) (*loadedProject, error) {
 	}
 	if registered.Scopes[0].Project.Key == local {
 		dir, err := os.Getwd()
-		return nil, errors.Join(err, fmt.Errorf("%s is in no project: no %s with `repo:` stands in it or above it", dir, spec.UnifiedFileName))
+		return nil, errors.Join(err, inNoProject(dir))
 	}
 	loaded, err := registered.load(local, askKind)
 	if err != nil {

@@ -79,14 +79,24 @@ type schemaWalk struct {
 	step      func(step *yaml.Node)
 	file      func(path, file *yaml.Node)
 	relPath   func(path *yaml.Node)
-	field     string // the field the value stands in
+	scalar    func(value *yaml.Node, fields []cue.Value) // each one that stands in a field or a list, with what the schema says of it
+	field     string                                     // the field the value stands in
+}
+
+// written goes through the value of a field or an element of a list, fields being what the schema says of it.
+func (w schemaWalk) written(n *yaml.Node, fields []cue.Value) {
+	n = resolved(n)
+	if w.scalar != nil && n.Kind == yaml.ScalarNode {
+		w.scalar(n, fields)
+	}
+	w.value(n, shapesOf(fields))
 }
 
 // value goes through one written value, forms being the shapes the schema gives it.
 func (w schemaWalk) value(n *yaml.Node, forms []cue.Value) {
 	n = resolved(n)
 	if slices.ContainsFunc(forms, isDriver) {
-		for _, driver := range entries(n) {
+		for _, driver := range entriesAndMerged(n) {
 			w.saw("driver", driver)
 		}
 		return
@@ -97,7 +107,7 @@ func (w schemaWalk) value(n *yaml.Node, forms []cue.Value) {
 	case yaml.SequenceNode:
 		elements := elementsOf(forms)
 		for _, element := range n.Content {
-			w.value(element, shapesOf(elements))
+			w.written(element, elements)
 		}
 	}
 }
@@ -121,36 +131,33 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 			w.step(n)
 		}
 		// A step is the alternative of its intent (D-LOAD-5).
-		for key := range entries(n) {
+		for key := range entriesAndMerged(n) {
 			verbs = verbs || key.Value == checkIntent
 			if step, ok := w.table.steps[key.Value]; ok {
 				forms = shapesOf([]cue.Value{step})
 			}
 		}
 	}
-	for key, value := range entries(n) {
+	for key, value := range entriesAndMerged(n) {
 		common, ok := w.table.checkField[key.Value]
 		if verbs && !ok {
 			w.saw("verb", key)
+			w.field = key.Value
+			if input, ok := w.table.verbs[key.Value]; ok {
+				w.written(value, []cue.Value{input})
+			}
 			continue
 		}
 		if types && key.Value == string(ClassHost) {
 			continue // core's own rows, which the schema names (D-ROLE-7, D-CAP-2)
 		}
 		if types && slices.Contains(spec.ProviderClasses, key.Value) {
-			// A role word is core's own (D-CAP-2). What a node needs under it are words of that role; what it
-			// provides are the plugin's own, which it names without its namespace (D-PLUG-7). An api it uses may
-			// have no owner (D-API-2).
-			for name := range entries(resolved(value)) {
-				if w.field != "provide" && (w.field != "use" || key.Value != string(ClassAPI)) {
-					w.saw(key.Value, name)
-				}
-			}
+			w.roleWords(key.Value, value)
 			continue
 		}
 		if types {
 			w.saw("type", key)
-			for name := range entries(resolved(value)) {
+			for name := range entriesAndMerged(resolved(value)) {
 				if w.table.driverTypes[key.Value] {
 					w.saw("driver", name)
 				}
@@ -158,6 +165,10 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 			}
 		}
 		fields := fieldsOf(forms, key.Value)
+		if w.scalar != nil && len(fields) == 0 {
+			// A name no entry can have is one more error of the load, and its value stands where an entry's does.
+			fields = entriesOf(forms)
+		}
 		if verbs {
 			fields = []cue.Value{common}
 		}
@@ -176,7 +187,56 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 			continue
 		}
 		w.field = key.Value
-		w.value(value, shapesOf(fields))
+		w.written(value, fields)
+	}
+}
+
+// mergeTag is what the parser says of the key `<<`, which takes the entries of another mapping in.
+const mergeTag = "!!merge"
+
+// merged are the mappings a merge key brings in, one or a list of them. What each writes counts as if it stood where the
+// key does.
+func merged(value *yaml.Node) []*yaml.Node {
+	if value.Kind == yaml.MappingNode {
+		return []*yaml.Node{value}
+	}
+	var from []*yaml.Node
+	for _, each := range value.Content {
+		from = append(from, resolved(each))
+	}
+	return from
+}
+
+// entriesAndMerged are the entries of a mapping, and those which a merge key brings in.
+func entriesAndMerged(n *yaml.Node) iter.Seq2[*yaml.Node, *yaml.Node] {
+	return func(yield func(key, value *yaml.Node) bool) { eachEntry(n, yield) }
+}
+
+func eachEntry(n *yaml.Node, yield func(key, value *yaml.Node) bool) bool {
+	for key, value := range entries(n) {
+		if key.Tag != mergeTag {
+			if !yield(key, value) {
+				return false
+			}
+			continue
+		}
+		for _, from := range merged(value) {
+			if !eachEntry(from, yield) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// roleWords reports the words under a role word, which is core's own (D-CAP-2). What a node needs there are words of
+// that role; what it provides are the plugin's own, which it names without its namespace (D-PLUG-7). An api it uses may
+// have no owner (D-API-2).
+func (w schemaWalk) roleWords(role string, value *yaml.Node) {
+	for name := range entriesAndMerged(resolved(value)) {
+		if w.field != "provide" && (w.field != "use" || role != string(ClassAPI)) {
+			w.saw(role, name)
+		}
 	}
 }
 
@@ -243,6 +303,19 @@ func refersTo(v cue.Value, definitions ...string) bool {
 	return op == cue.AndOp && slices.ContainsFunc(args, func(arg cue.Value) bool { return refersTo(arg, definitions...) })
 }
 
+// admits says whether a value is the definition, or one of several things and the definition is one of them.
+func admits(v cue.Value, definition string) bool {
+	if refersTo(v, definition) {
+		return true
+	}
+	for _, at := range []cue.Value{v, cue.Dereference(v)} {
+		if op, args := at.Expr(); op == cue.OrOp {
+			return slices.ContainsFunc(args, func(arg cue.Value) bool { return admits(arg, definition) })
+		}
+	}
+	return false
+}
+
 // fieldsOf is a field as each of forms declares it.
 func fieldsOf(forms []cue.Value, name string) []cue.Value {
 	var out []cue.Value
@@ -253,6 +326,23 @@ func fieldsOf(forms []cue.Value, name string) []cue.Value {
 				break
 			}
 		}
+	}
+	return out
+}
+
+// entriesOf is what each of forms declares for the names it does not know.
+func entriesOf(forms []cue.Value) []cue.Value {
+	var out []cue.Value
+	for _, form := range forms {
+		declared, err := declaredFields(form)
+		if err != nil {
+			continue // it is no struct, and has no entries
+		}
+		name := "a"
+		for _, known := declared[name]; known; _, known = declared[name] {
+			name += "a"
+		}
+		out = append(out, fieldsOf([]cue.Value{form}, name)...)
 	}
 	return out
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -53,7 +54,7 @@ func TestClosureOfWalksDeclarationsUnderOverride(t *testing.T) {
 	writeDoc(t, foo, "plugin-foo:\n  module: github.com/opencharly/plugin-foo\n  provide:\n    kind: {foo: {}}\n    verb: {foo: {}}\n")
 	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box+",github.com/opencharly/plugin-foo="+foo)
 
-	out, err := closureOf(walked(t, "plugin:\n  box: '@github.com/opencharly/plugin-box:v2026.1.1'\n  foo: '@github.com/opencharly/plugin-foo:v2026.1.1'\n", nil), nil, gitRepoSource)
+	out, err := closureOf(walked(t, "plugin:\n  box: '@github.com/opencharly/plugin-box:v2026.1.1'\n  foo: '@github.com/opencharly/plugin-foo:v2026.1.1'\n", nil), nil, gitRepoSource(t.Context()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +98,7 @@ func TestAnOverrideServesABuiltinWithoutAProject(t *testing.T) {
 
 // TestClosureOfEmptyIsAnEmptyList answers a project with no plugin with an initialized empty list.
 func TestClosureOfEmptyIsAnEmptyList(t *testing.T) {
-	out, err := closureOf(walked(t, "", nil), nil, gitRepoSource)
+	out, err := closureOf(walked(t, "", nil), nil, gitRepoSource(t.Context()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +116,7 @@ func TestClosureOfWalksTheImportsUnderTheirNamespace(t *testing.T) {
 	writeDoc(t, box, "plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide:\n    subcommand: {box: {}}\n")
 	t.Setenv("CHARLY_REPO_OVERRIDE", "github.com/opencharly/plugin-box="+box)
 	lib := walked(t, "plugin:\n  box: '@github.com/opencharly/plugin-box:v2026.1.1'\n", nil)
-	out, err := closureOf(walked(t, "", map[string]*project{"lib": lib}), nil, gitRepoSource)
+	out, err := closureOf(walked(t, "", map[string]*project{"lib": lib}), nil, gitRepoSource(t.Context()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +228,7 @@ func treesSource(trees, revs map[string]string) repoSource {
 
 // projectClosure is the closure of the project at root.
 func projectClosure(root string, builtin []builtinPlugin) (spec.ClosureOutput, error) {
-	r, err := openProject(root, filepath.Join(root, "none.yml"), builtin, gitRepoSource, fetchProject)
+	r, err := openProject(root, filepath.Join(root, "none.yml"), builtin, gitRepoSource(context.Background()), fetchProject(context.Background()))
 	if err != nil {
 		return spec.ClosureOutput{}, err
 	}
@@ -271,9 +272,9 @@ func TestDeclarationWalkCoalescesByRev(t *testing.T) {
 // TestDeclarationWalkRefusesAValueThatIsNoReference: a `plugin:` value in another form fails naming
 // its path (D-REF-3).
 func TestDeclarationWalkRefusesAValueThatIsNoReference(t *testing.T) {
-	_, err := declarationWalk(projectScopes(walked(t, "plugin:\n  box: opencharly/plugin-box\n", nil)), treesSource(nil, nil))
-	if err == nil || !strings.Contains(err.Error(), "plugin box") || !strings.Contains(err.Error(), "repository reference") {
-		t.Fatalf("error = %v", err)
+	_, lost := declarationWalk(projectScopes(walked(t, "plugin:\n  box: opencharly/plugin-box\n", nil)), treesSource(nil, nil))
+	if len(lost) != 1 || !strings.Contains(lost[0].Err.Error(), "plugin box") || !strings.Contains(lost[0].Err.Error(), "repository reference") {
+		t.Fatalf("lost = %v", lost)
 	}
 }
 
@@ -289,9 +290,9 @@ func TestDeclarationOriginDistinguishesAnImportFromAPluginsOwnDocument(t *testin
 	p := walked(t, "plugin:\n  box: '@github.com/opencharly/plugin-box:v2026.1.1'\n", map[string]*project{
 		"box": walked(t, "plugin:\n  foo: '@github.com/opencharly/plugin-foo:v2026.1.1'\n", nil),
 	})
-	ds, err := declarationWalk(projectScopes(p), treesSource(map[string]string{"github.com/opencharly/plugin-box": box, "github.com/opencharly/plugin-foo": foo}, nil))
-	if err != nil {
-		t.Fatal(err)
+	ds, lost := declarationWalk(projectScopes(p), treesSource(map[string]string{"github.com/opencharly/plugin-box": box, "github.com/opencharly/plugin-foo": foo}, nil))
+	if lost != nil {
+		t.Fatal(lost)
 	}
 	var fooDecl declaration
 	for _, d := range ds {
@@ -369,9 +370,9 @@ func TestOverrideCollapsesEveryReferenceToARepository(t *testing.T) {
 	repo := "github.com/opencharly/plugin-box"
 	var reads []string
 	p := walked(t, boxDecl(repo, "v2026.1.2"), map[string]*project{"lib": walked(t, boxDecl(repo, "v2026.1.1"), nil)})
-	ds, err := declarationWalk(projectScopes(p), overrideSource(map[string]bool{repo: true}, &reads))
-	if err != nil {
-		t.Fatal(err)
+	ds, lost := declarationWalk(projectScopes(p), overrideSource(map[string]bool{repo: true}, &reads))
+	if lost != nil {
+		t.Fatal(lost)
 	}
 	if len(ds) != 1 || len(ds[0].Paths) != 2 || !ds[0].Override || ds[0].Rev != "" || len(ds[0].Tags) != 0 || len(reads) != 1 {
 		t.Fatalf("declarations = %+v, reads = %v", ds, reads)

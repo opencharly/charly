@@ -17,15 +17,14 @@ import (
 // (D-STORE-2), judged and filled by the definition its module gives it (D-SCH-10). Without a definition the plugin
 // takes none.
 func hostConfigRow(ctx context.Context, headerJSON []byte) (spec.Opaque, error) {
-	call, err := servedCall(ctx, "get config", headerJSON)
+	call, err := permitStore(ctx, "config", headerJSON)
 	if err != nil {
 		return nil, err
 	}
-	if err := call.permit("config", spec.StorePermits["config"], ""); err != nil {
-		return nil, err
-	}
+	ctx, end := call.within(ctx)
+	defer end()
 	word := pluginWord(call.pluginRepo())
-	written, err := writtenSection(word)
+	written, err := writtenSection(ctx, word)
 	if err != nil {
 		return nil, err
 	}
@@ -58,8 +57,8 @@ func hostConfigRow(ctx context.Context, headerJSON []byte) (spec.Opaque, error) 
 }
 
 // writtenSection is what the local document writes for the plugin with this word, nil when it writes nothing.
-func writtenSection(word spec.Name) (spec.Opaque, error) {
-	host, err := hostProject()
+func writtenSection(ctx context.Context, word spec.Name) (spec.Opaque, error) {
+	host, err := hostProject(ctx)
 	if err != nil {
 		return nil, err
 	}
