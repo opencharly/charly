@@ -60,7 +60,7 @@ type project struct {
 	Files   []projectFile
 	Imports map[string]*project // by namespace
 	Unread  []error             // why a plugin that it or an import of it declares may be unknown
-	Hidden  []error             // why it may have documents that are not among Files
+	Hidden  []error             // why it may have documents that are not among Files, none of which could declare a plugin
 	Docs    []*parsedDocument
 	Words   []documentWords
 	kinds   kindTable // of its own document schema
@@ -108,7 +108,7 @@ func (r *projectReader) read(dir, key string, fetched bool) (*project, error) {
 	var errs []error
 	if err := p.readFiles(os.DirFS(dir)); err != nil {
 		errs = append(errs, fmt.Errorf("%s: %w", key, err))
-		if len(p.Files) == 0 {
+		if len(p.Files) == 0 { // its root document cannot be read, and no other one declares a plugin or an import
 			p.Unread = append(p.Unread, err)
 		}
 	}

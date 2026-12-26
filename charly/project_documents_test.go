@@ -351,6 +351,42 @@ func TestAnAnswerLacksNoDocument(t *testing.T) {
 	}
 }
 
+// TestAnImportLeavesAWordOpenOnlyByItsRootDocument (D-PROTO-17, D-PLUG-4, D-PLUG-8): `plugin:` and `import:` stand in the
+// root document of a project, so no other document of an import can bring in the plugin that serves a word here.
+func TestAnImportLeavesAWordOpenOnlyByItsRootDocument(t *testing.T) {
+	const pod = "app: {pod: {description: d, from: web}}\n"
+	for hidden, refused := range map[string]bool{"lib/box/x/charly.yml": false, "lib/box/x": false, "lib/charly.yml": true} {
+		dir := writeTree(t, map[string]string{
+			"charly.yml":     "repo: acme/shop\nimport: {lib: {path: lib}}\n" + pod,
+			"lib/charly.yml": "repo: acme/lib\ndiscover: [box]\n", "lib/box/x/charly.yml": "web: {description: d}\n",
+		})
+		at := filepath.Join(dir, hidden)
+		if err := os.Chmod(at, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(at, 0o700) }) //nolint:gosec // a directory of the test, which removes it
+		if _, err := os.ReadFile(filepath.Join(dir, "lib/box/x/charly.yml")); err == nil && !refused {
+			t.Skip("this user reads everything")
+		}
+		if _, err := openProject(dir, "", schemaBuiltins(), wordSource(t, nil), nil); err == nil || !strings.Contains(err.Error(), "permission denied") {
+			t.Errorf("the load beside %s, which cannot be read: %v", hidden, err)
+		}
+		documents, err := projectDocumentsIn(t.Context(), dir, schemaBuiltins(), wordSource(t, nil), nil)
+		if err != nil || len(documents.Report) != 1 {
+			t.Fatalf("%v\n%s", err, reported(t, documents.Report))
+		}
+		if said := refusalOf(documents.Report, "charly.yml"); (said != "") != refused || refused && !strings.Contains(said, `import "lib"`) {
+			t.Errorf("beside %s, which cannot be read, the root document is refused with %q", hidden, said)
+		}
+	}
+	// One that writes `plugin:` all the same declares nothing: the load refuses it (TestParseDocumentDirectives).
+	documents, _ := documentsOf(t, map[string]string{"charly.yml": "repo: acme/shop\nimport: {lib: '@github.com/acme/lib:v1'}\n" + pod}, map[string]map[string]string{
+		"github.com/acme/lib:v1": {"charly.yml": "repo: acme/lib\ndiscover: [box]\n", "box/x/charly.yml": "plugin: {tool: '@github.com/acme/plugin-tool:v9'}\n"}})
+	if said := refusalOf(documents.Report, "charly.yml"); said != "" {
+		t.Errorf("the root document is refused with %q", said)
+	}
+}
+
 // TestTheDocumentsSayWhereTheyWriteThings (D-PROTO-17): every node by its identity and every repository reference, in
 // a project that does not load, and nothing of an import. Columns count characters.
 func TestTheDocumentsSayWhereTheyWriteThings(t *testing.T) {
