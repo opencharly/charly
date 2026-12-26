@@ -47,6 +47,17 @@ func (d *logDriver) Log(_ context.Context, in *pb.LogInput, _ ...grpc.CallOption
 	return &logStream{frames: frames, err: d.err}, nil
 }
 
+// TestTheLogRowSendsNoRequestOutsideItsDefinition (D-PROTO-6): the #LogInput core sends the driver is held to its
+// definition before the call, and a request that is not is refused without calling the driver.
+func TestTheLogRowSendsNoRequestOutsideItsDefinition(t *testing.T) {
+	key := spec.Key("driver:podman")
+	served := provider{&pluginInstance{client: &logDriver{reply: `{}`}, methods: map[spec.Key][]spec.Word{key: {opLog}}}, "p@v1", key}
+	in := spec.LogInput{Identity: "web", Body: spec.Opaque{}, Reference: map[string]spec.Resolved{"web": {Kind: "candy", Digest: "not-a-digest", Value: spec.Opaque{}}}}
+	if _, err := callLogStream(t.Context(), served, "web", in, func([]byte) error { return nil }); status.Code(callerror.Answer(err)) != codes.InvalidArgument || err == nil || !strings.Contains(err.Error(), "its request") {
+		t.Errorf("%v; want invalid: its request", err)
+	}
+}
+
 // logStream is the client side of one `log` call of the fake driver.
 type logStream struct {
 	grpc.ClientStream
@@ -152,9 +163,10 @@ func TestTheLogRowReportsAFailedDriverStream(t *testing.T) {
 		code   codes.Code
 		want   string
 	}{
-		"an arm that is no #Stream": {&logDriver{arms: []string{`{"chunk":{"stream":"terminal","data":""}}`}, reply: `{}`}, codes.InvalidArgument, "its stream"},
-		"no output":                 {&logDriver{arms: []string{`{"chunk":{"stream":"stdout","data":"aGk="}}`}, noReply: true}, codes.InvalidArgument, "ended without the output"},
-		"the driver failed":         {&logDriver{err: status.Error(codes.Unavailable, "engine down")}, codes.Unavailable, "engine down"},
+		"an arm that is no #Stream":  {&logDriver{arms: []string{`{"chunk":{"stream":"terminal","data":""}}`}, reply: `{}`}, codes.InvalidArgument, "its stream"},
+		"no output":                  {&logDriver{arms: []string{`{"chunk":{"stream":"stdout","data":"aGk="}}`}, noReply: true}, codes.InvalidArgument, "ended without the output"},
+		"an answer that is no #Done": {&logDriver{reply: `[]`}, codes.InvalidArgument, "its answer"},
+		"the driver failed":          {&logDriver{err: status.Error(codes.Unavailable, "engine down")}, codes.Unavailable, "engine down"},
 	} {
 		_, ctx, header := logProject(t, c.driver, "log")
 		_, err := hostLogRow(ctx, "kind:pod", []byte(`{"identity":"app"}`), header, func([]byte) error { return nil })
