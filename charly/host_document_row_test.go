@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/opencharly/charly/charly/internal/repository"
+	"github.com/opencharly/charly/charly/internal/repository/repositorytest"
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
@@ -186,7 +186,6 @@ func TestARequestThatEndedSaysSo(t *testing.T) {
 // TestARequestEndsWithTheCallItIsMadeFor (D-PROTO-8): a request has no more time than what is left of its call.
 func TestARequestEndsWithTheCallItIsMadeFor(t *testing.T) {
 	_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}\n"})
-	t.Setenv("GIT_CONFIG_GLOBAL", silentHost(t))
 	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"get"}})
 	made, _ := exec.CallHeaderFromContext(asking)
 	header, err := json.Marshal(made)
@@ -202,38 +201,20 @@ func TestARequestEndsWithTheCallItIsMadeFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, key := range []string{`{"document":{}}`, `{"release":"acme/shop"}`, `{"config":{}}`, `{"plugin_package":{}}`} {
-		call, over := context.WithTimeout(t.Context(), time.Second)
-		recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: call})
-		start := time.Now()
-		_, err := coreHostServerFor("plugin-asker").Get(t.Context(), &pb.GetInput{Get: []byte(key), HeaderJson: header})
-		over()
-		if status.Code(err) != codes.DeadlineExceeded {
-			t.Errorf("%s: %v, want the end of the call", key, err)
-		}
-		if took := time.Since(start); took > 15*time.Second { // git itself gives up after 30
-			t.Errorf("%s went on for %s", key, took)
-		}
+		t.Run(key, func(t *testing.T) {
+			call, over := context.WithCancel(t.Context())
+			defer over()
+			repositorytest.EndlessHost(t, over)
+			recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: call})
+			if _, err := coreHostServerFor("plugin-asker").Get(t.Context(), &pb.GetInput{Get: []byte(key), HeaderJson: header}); status.Code(err) != codes.Canceled {
+				t.Errorf("%v, want the end of the call", err)
+			}
+		})
 	}
 }
 
-// silentHost is a git configuration in which the host silent.example.org never answers.
-func silentHost(t *testing.T) string {
-	t.Helper()
-	silent, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = silent.Close() })
-	config := filepath.Join(t.TempDir(), "gitconfig")
-	if err := os.WriteFile(config, []byte("[url \"http://"+silent.Addr().String()+"/\"]\n\tinsteadOf = https://silent.example.org/\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return config
-}
-
-// TestAFetchEndsWithTheRequestItIsFor (D-PROTO-8): the host of a plugin and that of an import never answer.
+// TestAFetchEndsWithTheRequestItIsFor (D-PROTO-8): that of a plugin and that of an import.
 func TestAFetchEndsWithTheRequestItIsFor(t *testing.T) {
-	t.Setenv("GIT_CONFIG_GLOBAL", silentHost(t))
 	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
 	for _, names := range []string{"plugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}", "import: {lib: '@silent.example.org/acme/lib:v1'}"} {
 		_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n" + names + "\n"})
@@ -244,16 +225,14 @@ func TestAFetchEndsWithTheRequestItIsFor(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, store := range []string{"document", "plugin_package"} {
-			ctx, over := context.WithTimeout(t.Context(), time.Second)
-			start := time.Now()
-			_, err = coreHostServerFor("plugin-asker").Get(ctx, &pb.GetInput{Get: []byte(`{"` + store + `":{}}`), HeaderJson: header})
-			over()
-			if status.Code(err) != codes.DeadlineExceeded {
-				t.Errorf("%s: %s: %v, want the end of the request", store, names, err)
-			}
-			if took := time.Since(start); took > 15*time.Second { // git itself gives up after 30
-				t.Errorf("%s: %s: the request went on for %s", store, names, took)
-			}
+			t.Run(store+" "+names, func(t *testing.T) {
+				ctx, over := context.WithCancel(t.Context())
+				defer over()
+				repositorytest.EndlessHost(t, over)
+				if _, err := coreHostServerFor("plugin-asker").Get(ctx, &pb.GetInput{Get: []byte(`{"` + store + `":{}}`), HeaderJson: header}); status.Code(err) != codes.Canceled {
+					t.Errorf("%v, want the end of the request", err)
+				}
+			})
 		}
 	}
 }

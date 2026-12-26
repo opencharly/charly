@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/opencharly/charly/charly/internal/repository/repositorytest"
 	"github.com/opencharly/sdk/storekit"
 )
 
@@ -194,21 +195,13 @@ func TestATagIsWhatTheDesignSays(t *testing.T) {
 	}
 }
 
-// TestAQuestionEndsWithItsRequest: also while the host is silent, which the program git asks it with waits for.
+// TestAQuestionEndsWithItsRequest, and so does the program git asks the host with.
 func TestAQuestionEndsWithItsRequest(t *testing.T) {
-	host, err := net.Listen("tcp", "127.0.0.1:0") // it never answers
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = host.Close() })
-	ctx, end := context.WithTimeout(t.Context(), time.Second)
+	ctx, end := context.WithCancel(t.Context())
 	defer end()
-	start := time.Now()
-	if _, _, err := newestOf(ctx, "http://"+host.Addr().String()+"/acme/shop"); err == nil {
-		t.Error("a silent host has a newest release")
-	}
-	if took := time.Since(start); took > 15*time.Second { // git itself gives up after 30
-		t.Errorf("the question went on for %s", took)
+	repositorytest.EndlessHost(t, end)
+	if _, _, err := newestOf(ctx, "https://example.org/acme/shop"); err == nil {
+		t.Error("a host that is still answering has a newest release")
 	}
 }
 
