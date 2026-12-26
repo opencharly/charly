@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	specexec "github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/shellquote"
@@ -171,17 +172,19 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	defer context.AfterFunc(call, func() { stop(context.Cause(call)) })()
-	go func() {
-		if _, err := stream.Recv(); err == nil {
-			stop(callerror.Errorf("unavailable", "exec: a command in the venue %q takes no input", venue))
-		}
-	}()
+	input, err := execInput(stream, first, stop)
+	if err != nil {
+		return err
+	}
+	if input != nil {
+		defer func() { _ = input.Close() }()
+	}
 
-	stdout, stderr, exit, err := specexec.RunCaptureAs(ctx, ex, script, in.Run_as)
+	stdout, stderr, exit, err := specexec.RunCaptureInputAs(ctx, ex, script, in.Run_as, input)
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
-	if err != nil && exit == 0 {
+	if err != nil {
 		return callerror.Errorf("unavailable", "exec: the command did not run in the venue %q: %s", in.Identity, err)
 	}
 	if stdout != "" {
@@ -210,6 +213,58 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 }
 
 // state gives the store and the scope of the caller in it, nil when it has none, which the store denies.
+// execInput is the input of the command, up to the end of the plugin's messages, or nil when its first message has no
+// chunk of `stdin`: then a further message is refused. A message that is no such chunk stops the call.
+func execInput(stream pb.Charly_ExecServer, first *pb.TerminalFrame, stop context.CancelCauseFunc) (io.ReadCloser, error) {
+	if len(first.GetStreamJson()) == 0 {
+		go func() {
+			if _, err := stream.Recv(); err == nil {
+				stop(callerror.Errorf("invalid", "exec: a message follows, and the first one announces no input"))
+			}
+		}()
+		return nil, nil
+	}
+	start, err := stdinChunk(first)
+	if err != nil {
+		return nil, err
+	}
+	input, to := io.Pipe()
+	go func() {
+		for data := start; ; {
+			if _, err := to.Write(data); err != nil {
+				return // the command has ended
+			}
+			frame, err := stream.Recv()
+			if err != nil {
+				_ = to.CloseWithError(err) // io.EOF is the end of the input
+				return
+			}
+			if data, err = stdinChunk(frame); err != nil {
+				stop(err)
+				_ = to.CloseWithError(err)
+				return
+			}
+		}
+	}()
+	return input, nil
+}
+
+// stdinChunk is what a message adds to the input of the command.
+func stdinChunk(frame *pb.TerminalFrame) ([]byte, error) {
+	var m spec.StreamWire
+	if err := climodel.DecodeReceivedJSON("#Stream", frame.GetStreamJson(), &m); err != nil {
+		return nil, callerror.Errorf("invalid", "exec: %s", err)
+	}
+	if m.Chunk == nil || m.Chunk.Stream != "stdin" {
+		return nil, callerror.Errorf("invalid", "exec: a command takes chunks of stdin")
+	}
+	data, err := base64.StdEncoding.DecodeString(string(m.Chunk.Data))
+	if err != nil {
+		return nil, callerror.Errorf("invalid", "exec: #StreamChunk.data: %s", err)
+	}
+	return data, nil
+}
+
 func (s *Server) state(ctx context.Context, row string, headerJSON []byte) (*statestore.Store, *statestore.Scope, error) {
 	if s.Store == nil {
 		return nil, nil, callerror.Errorf("unavailable", "host has no state store")
