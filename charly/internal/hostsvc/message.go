@@ -29,16 +29,11 @@ func CheckCallerRequest(method string, request []byte) error {
 	return check("callerRequest."+method, request)
 }
 
+// check is the answer `invalid` to a message its definition refuses.
 func check(definition string, message []byte) error {
 	var held any
-	return Refused(climodel.DecodeReceivedJSON(definition, message, &held))
-}
-
-// Refused is the answer to a message its definition refuses. The refusal names the definition and each place that is
-// wrong, and never the value there (D-SEC-1).
-func Refused(refusal error) error {
-	if refusal == nil {
-		return nil
+	if err := climodel.DecodeReceivedJSON(definition, message, &held); err != nil {
+		return callerror.Errorf("invalid", "%s", err)
 	}
-	return callerror.Errorf("invalid", "%s", refusal)
+	return nil
 }
