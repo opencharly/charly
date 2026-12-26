@@ -189,7 +189,9 @@ func TestALocalDocumentIsLoadedAgainWhenAnImportChanges(t *testing.T) {
 }
 
 // TestADriverReachesTheDeploymentsItDrives (D-ROLE-7, D-DRV-1): the plugin of the driver the host selects has the state
-// and the venue of a deployment as the plugin of its kind does, and that of another driver has neither. The driver of a cluster has those of the pods and vms inside it, and not of an agent there.
+// and the venue of a deployment as the plugin of its kind does, and that of another driver has neither. The driver of a cluster has those of the inner nodes
+// its row names, the pods and vms, and not of an agent there nor of a node beside it; where
+// another driver drives the cluster itself, that one has them.
 func TestADriverReachesTheDeploymentsItDrives(t *testing.T) {
 	documentHost(t, "driver: {pod: podman, kubernetes: kind, agent: pi}\n")
 	driving := func(word, definition string) servingPlugin {
@@ -201,20 +203,27 @@ func TestADriverReachesTheDeploymentsItDrives(t *testing.T) {
 	cluster, agent := driving("kind", "#KindDriver"), driving("pi", "#PiDriver")
 	deployed(t, map[spec.Ref]string{
 		"web": "pod@v1", "web.inner": "pod@v1", "host": "vm@v1",
-		"cluster": "kubernetes@v1", "cluster.app": "pod@v1", "cluster.vm": "vm@v1", "cluster.helper": "agent@v1",
+		"cluster": "kubernetes@v1", "cluster.app": "pod@v1", "cluster.vm": "vm@v1", "cluster.helper": "agent@v1", "beside": "pod@v1",
+		"host.cluster": "kubernetes@v1", "host.cluster.app": "pod@v1",
 	})
 	named := outcome.Load().project.named
 	named["web.inner"].Parent = named["web"]
-	for _, ref := range []spec.Ref{"cluster.app", "cluster.vm", "cluster.helper"} {
+	for _, ref := range []spec.Ref{"cluster.app", "cluster.vm", "cluster.helper", "beside"} {
 		named[ref].Parent = named["cluster"]
 	}
+	named["beside"].IsBeside = true
+	named["host.cluster"].Parent, named["host.cluster.app"].Parent = named["host"], named["host.cluster"]
+	for _, ref := range []spec.Ref{"cluster", "host.cluster"} {
+		named[ref].Project.kinds.Kinds["kubernetes"] = kindRow{Deployment: true, Drive: []string{"pod", "vm"}}
+	}
+	named["host"].Project.kinds.Kinds["vm"] = kindRow{Deployment: true, Drive: []string{"kubernetes"}}
 	for _, c := range []struct {
 		by    servingPlugin
 		owned map[spec.Ref]bool
 	}{
-		{selected, map[spec.Ref]bool{"web": true, "web.inner": true, "host": false, "nowhere": false, "cluster": false, "cluster.app": false}},
+		{selected, map[spec.Ref]bool{"web": true, "web.inner": true, "host": false, "nowhere": false, "cluster": false, "cluster.app": false, "beside": true}},
 		{other, map[spec.Ref]bool{"web": false, "web.inner": false, "host": false}},
-		{cluster, map[spec.Ref]bool{"web": false, "host": false, "cluster": true, "cluster.app": true, "cluster.vm": true, "cluster.helper": false}},
+		{cluster, map[spec.Ref]bool{"web": false, "host": false, "cluster": true, "cluster.app": true, "cluster.vm": true, "cluster.helper": false, "beside": false, "host.cluster": false, "host.cluster.app": false}},
 		{agent, map[spec.Ref]bool{"cluster.app": false, "cluster.helper": true}},
 	} {
 		key := string(c.by.Provide[0])

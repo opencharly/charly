@@ -22,6 +22,7 @@ const defaultKind = "candy"
 type kindRow struct {
 	Fields        map[string]bool
 	Admit, Beside []string
+	Drive         []string    // the inner kinds its own driver drives (D-DRV-1)
 	Deployment    bool        // it has a row in the table of the deployment kinds
 	OnlyInner     bool        // it never stands at the top or beside another node (D-NEST-6)
 	forms         []cue.Value // the body's alternatives
@@ -413,11 +414,11 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 			}
 		}
 		if declared, ok := rows[word]; ok {
-			var nesting struct{ Admit, Beside []string }
+			var nesting struct{ Admit, Beside, Drive []string }
 			if err := declared.Decode(&nesting); err != nil {
 				return t, fmt.Errorf("document schema: kind %s: %w", word, err)
 			}
-			row.Admit, row.Beside, row.Deployment = nesting.Admit, nesting.Beside, true
+			row.Admit, row.Beside, row.Drive, row.Deployment = nesting.Admit, nesting.Beside, nesting.Drive, true
 			maps.Copy(t.deployField, row.Fields)
 		}
 		t.Kinds[word] = row

@@ -147,16 +147,13 @@ func (c hostCoreCall) serves(n *linkedNode) (bool, error) {
 	return driver.Key == c.Caller, err
 }
 
-// clusterSubsystem is the subsystem whose driver also drives the pods and vms written inside its nodes (D-DRV-1).
-const clusterSubsystem = "kubernetes"
-
-// subsystem is the one whose driver drives the deployment n.
+// subsystem is the one whose driver drives the deployment n: that of its kind's word, or that of the deployment it is
+// written in, whose row names the inner kinds its driver drives itself (D-DRV-1).
 func (n *linkedNode) subsystem() string {
-	word := string(n.word())
-	if (word == "pod" || word == "vm") && n.Parent != nil && string(n.Parent.word()) == clusterSubsystem {
-		return clusterSubsystem
+	if n.Parent != nil && !n.IsBeside && slices.Contains(n.Parent.Project.kinds.Kinds[n.Parent.Kind].Drive, string(n.word())) {
+		return n.Parent.subsystem()
 	}
-	return word
+	return string(n.word())
 }
 
 // hostCallerDrives reports whether the plugin serves a driver.

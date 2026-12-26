@@ -40,7 +40,7 @@ func schemaScope() []wordPlugin {
 		schemaPlugin("pod", `#PodKind: {create: {schema.#MachineFields...}, top: ["create"], admit: ["pod", "local", "inlet"], beside: ["pod"]}
 `, "kind:pod"),
 		schemaPlugin("inlet", "#InletKind: {create: {}, admit: []}\n", "kind:inlet"),
-		schemaPlugin("cluster", `#ClusterKind: {create: {from?: schema.#Ref @ref(cluster), default?: schema.#NodeDefault}, top: ["create"], admit: ["pod"]}
+		schemaPlugin("cluster", `#ClusterKind: {create: {from?: schema.#Ref @ref(cluster), default?: schema.#NodeDefault}, top: ["create"], admit: ["pod", "inlet"], drive: ["pod"]}
 `, "kind:cluster"),
 		schemaPlugin("local", `#LocalKind: {create: {install_opt?: schema.#Text}, connect: ["shell"], top: ["connect"], admit: ["candy"], content: true, connect_create: true}
 #LampDriverDriver: {}
@@ -55,6 +55,9 @@ func TestTheDocumentSchemaHoldsAScopesWords(t *testing.T) {
 	schema, err := composeDocumentSchema(schemaScope())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if drive := schema.Kinds.Kinds["cluster"].Drive; !slices.Equal(drive, []string{"pod"}) {
+		t.Errorf("the driver of a cluster drives %v inside it, want what its row says", drive)
 	}
 	at := func(path cue.Path, node string) error {
 		alternative := schema.Instance.Value.LookupPath(path)
