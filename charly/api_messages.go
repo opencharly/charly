@@ -178,7 +178,7 @@ func (m *apiMessages) check(key spec.Key, part string, message []byte) (string, 
 			return "", callerror.Errorf("invalid", "%s: it has no method %q", table, method)
 		}
 		of := cue.MakePath(append(row.Selectors(), cue.Str(part))...).String()
-		return method, hostsvc.Refused(of, climodel.ValidateCUEValue(composed.Ctx, composed.Value, of, body))
+		return method, hostsvc.Refused(climodel.ValidateCUEValue(composed.Ctx, composed.Value, of, body))
 	}
 	return "", nil
 }
