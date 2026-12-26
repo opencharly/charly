@@ -426,6 +426,21 @@ func TestTheEntryOfATagSaysWhenItWasAsked(t *testing.T) {
 	}
 }
 
+// The key of an entry is a digest, so only its record can tell a reader of the store what it holds.
+func TestTheEntryOfTheFilesNamesThem(t *testing.T) {
+	h := newHost(t)
+	rev := h.git(repo, "rev-parse", "HEAD")
+	r := h.run(false)
+	h.want(r, "main", rev, "first")
+	entry, ok, err := r.store.LookupEntry(storekit.KeyOf("repository", repo+"@"+rev))
+	if err != nil || !ok {
+		t.Fatalf("the entry of the files: %t, %v", ok, err)
+	}
+	if name := entry.Annotations[storekit.AnnotationRefName]; name != repo+"@"+rev {
+		t.Errorf("the entry is of %q", name)
+	}
+}
+
 func TestSubmodulesAndLinksComeAlong(t *testing.T) {
 	h := newHost(t)
 	h.git("example.org/o/lib", "init", "--quiet")
