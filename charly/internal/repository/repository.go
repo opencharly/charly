@@ -153,6 +153,11 @@ func (r *Repositories) resolve(ref Reference) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	written, err := r.store.Writing()
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = written() }()
 	payload, err := r.store.PutBlob([]byte(rev))
 	if err != nil {
 		return "", err
@@ -245,6 +250,11 @@ func (r *Repositories) files(repo, rev string) (string, error) {
 	if err := removeGitData(checkout); err != nil {
 		return "", err
 	}
+	written, err := r.store.Writing()
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = written() }()
 	tree, err := r.store.PutTree(checkout, mediaTypeFiles)
 	if err != nil {
 		return "", err

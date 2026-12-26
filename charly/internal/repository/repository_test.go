@@ -2,6 +2,7 @@ package repository
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/opencharly/charly/charly/internal/sweeptest"
 	"github.com/opencharly/sdk/storekit"
 )
 
@@ -290,4 +292,20 @@ func TestTheViewsStandWhereTheUserSays(t *testing.T) {
 	if !strings.HasPrefix(files.Dir, there+string(filepath.Separator)) {
 		t.Errorf("the view is %s, want it below %s", files.Dir, there)
 	}
+}
+
+func TestASweepTakesNoRepository(t *testing.T) {
+	h := newHost(t)
+	stop := sweeptest.Start(t, h.run(false).store)
+	for n := range 12 {
+		content := fmt.Sprint("content ", n)
+		h.want(h.run(true), "main", h.commit(repo, content), content)
+	}
+	for n := range 60 { // the rev alone is stored in an instant, so it takes more of them
+		rev := h.commit(repo, fmt.Sprint("rev ", n))
+		if got, err := h.run(true).resolve(Reference{repo, "main"}); err != nil || got != rev {
+			t.Fatalf("%s, %v, want %s", got, err, rev)
+		}
+	}
+	stop()
 }

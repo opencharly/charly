@@ -97,6 +97,11 @@ func record(store *storekit.Store, digest spec.Digest, verdict loadVerdict) erro
 	if err != nil {
 		return err
 	}
+	written, err := store.Writing()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = written() }()
 	payload, err := store.PutBlob(data)
 	if err != nil {
 		return err
