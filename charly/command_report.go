@@ -8,8 +8,10 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/encoding/jsonschema"
 	"github.com/opencharly/spec/callerror"
@@ -63,7 +65,8 @@ func commandReports(ctx context.Context, served map[string]commandServing) ([]sp
 			if before, after, ok := strings.Cut(word, "."); ok {
 				namespace, name = before, after
 			}
-			report.Namespace, report.Word, report.Summary = spec.Name(namespace), spec.KeyWord(name), spec.Text(definition.Summary)
+			report.Namespace, report.Word, report.Summary = spec.Name(namespace), spec.KeyWord(name), spec.Text(cmp.Or(definition.Summary, undescribed(word)))
+			report.Description = cmp.Or(report.Description, report.Summary)
 			reports = append(reports, report)
 		}
 	}
@@ -89,38 +92,80 @@ func (r commandRow) report() (spec.CommandReport, error) {
 	}
 	return spec.CommandReport{
 		Path: spec.CommandPath(strings.Join(r.Path, " ")), Description: spec.Text(r.Text), Argument: argument,
-		Place: place, Rest: spec.ArgumentName(r.Rest), Deadline: r.Deadline.String(), Mutates: r.Mutates,
+		Place: place, Rest: spec.ArgumentName(r.Rest), Deadline: durationText(r.Deadline), Mutates: r.Mutates,
 	}, err
 }
 
-// jsonSchema is the JSON Schema of the arguments, with the doc comment and the default of each (D-PROTO-25). CUE writes
-// neither the comment of an argument that refers to a definition nor any default.
+// jsonSchema is the JSON Schema of the arguments, with the doc comment and the default of each (D-PROTO-25). CUE's
+// generator has the type of each; what is required, and what is there by default, is what core itself asks for.
 func (r commandRow) jsonSchema() (spec.Opaque, error) {
-	expr, err := jsonschema.Generate(r.Argument, &jsonschema.GenerateConfig{DescriptionFunc: func(cue.Value) string { return "" }})
+	types := make([]cue.Value, len(r.Fields))
+	for i, a := range r.Fields {
+		types[i] = a.Type
+	}
+	exprs, shared, err := jsonschema.GenerateMany(types, "#/$defs", &jsonschema.GenerateConfig{DescriptionFunc: func(cue.Value) string { return "" }})
 	if err != nil {
 		return nil, err
 	}
-	data, err := cuecontext.New().BuildExpr(expr).MarshalJSON()
+	bare, err := r.values(nil)
 	if err != nil {
 		return nil, err
 	}
-	var schema spec.Opaque
-	if err := decodeExact(data, &schema); err != nil {
+	byDefault, err := r.arguments(bare)
+	if err != nil {
 		return nil, err
 	}
-	schema["additionalProperties"] = false // core refuses an argument the definition does not have
-	properties, _ := schema["properties"].(map[string]any)
-	for _, a := range r.Fields {
-		property, ok := properties[a.Name].(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("the argument %s is not in its JSON Schema", a.Name)
+	properties, required := map[string]any{}, []string{}
+	for i, a := range r.Fields {
+		property, err := asJSON(exprs[i])
+		if err != nil {
+			return nil, err
 		}
-		property["description"] = a.Text
+		if a.Text != "" { // only a list `args` may be without one
+			property["description"] = a.Text
+		}
 		if a.flag() {
 			property["default"] = false
 		} else if a.Default.Exists() {
 			property["default"] = a.Default
 		}
+		if a.Required && !writtenDefault(byDefault[a.Name]).Exists() {
+			required = append(required, a.Name)
+		}
+		properties[a.Name] = property
+	}
+	schema := spec.Opaque{"$schema": jsonschema.VersionDraft2020_12.String(), "type": "object", "properties": properties,
+		"required": required, "additionalProperties": false}
+	if len(shared) > 0 {
+		defs := map[string]any{}
+		for name, expr := range shared {
+			if defs[name], err = asJSON(expr); err != nil {
+				return nil, err
+			}
+		}
+		schema["$defs"] = defs
 	}
 	return schema, nil
+}
+
+func asJSON(expr ast.Expr) (map[string]any, error) {
+	data, err := cuecontext.New().BuildExpr(expr).MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	var value map[string]any
+	return value, decodeExact(data, &value)
+}
+
+// durationText is a duration in the one unit a #Duration has.
+func durationText(d time.Duration) string {
+	for _, unit := range []struct {
+		is   time.Duration
+		name string
+	}{{time.Hour, "h"}, {time.Minute, "m"}, {time.Second, "s"}} {
+		if d%unit.is == 0 {
+			return fmt.Sprintf("%d%s", d/unit.is, unit.name)
+		}
+	}
+	return fmt.Sprintf("%dms", d.Milliseconds())
 }

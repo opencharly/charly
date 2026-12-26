@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/opencharly/charly/charly/internal/hostsvc"
@@ -93,6 +94,9 @@ func (c pluginCommand) start(ctx context.Context, request []byte) error {
 	call, err := definition.started(in.Config)
 	if err != nil {
 		return callerror.Errorf("invalid", "run: command %q: %s", typedName(c.word), err)
+	}
+	if info, err := os.Stat(string(in.Directory)); err != nil || !info.IsDir() {
+		return callerror.Errorf("invalid", "run: %s is no directory", in.Directory)
 	}
 	call.Format = in.Format
 	return c.run(ctx, call, string(in.Directory))

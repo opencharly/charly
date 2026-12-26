@@ -47,9 +47,12 @@ func commandHolder(word string) any {
 	}})
 	return reflect.New(reflect.StructOf([]reflect.StructField{{
 		Name: exportedCommandField(word), Type: reflect.PointerTo(arguments),
-		Tag: reflect.StructTag(fmt.Sprintf(`cmd:"" passthrough:"" name:%q help:%q`, typedName(word), typedName(word)+", a command of a plugin")),
+		Tag: reflect.StructTag(fmt.Sprintf(`cmd:"" passthrough:"" name:%q help:%q`, typedName(word), undescribed(word))),
 	}})).Interface()
 }
+
+// undescribed says what a command is whose definition does not.
+func undescribed(word string) string { return typedName(word) + ", a command of a plugin" }
 
 // args are the arguments the command line gave the command.
 func (c pluginCommand) args() []string {

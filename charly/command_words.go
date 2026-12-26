@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"math"
+	"math/big"
 	"regexp"
 	"slices"
 	"strconv"
@@ -82,7 +85,14 @@ func (d commandDefinition) started(config spec.Opaque) (commandCall, error) {
 		}
 		row, arguments = &calls[i], given
 	}
-	filled, err := row.filled(arguments)
+	sent := map[string]givenValue{}
+	for _, name := range slices.Sorted(maps.Keys(arguments)) {
+		if _, ok := row.argument(name); !ok {
+			return commandCall{}, fmt.Errorf("it has no argument %s", name)
+		}
+		sent[name] = sentValue(arguments[name])
+	}
+	filled, err := row.filled(sent)
 	if err != nil {
 		return commandCall{}, err
 	}
@@ -192,33 +202,86 @@ func (r *commandReader) set(a commandArgument, typedAs, word string) error {
 // writtenNumber is a number as CUE and JSON both write one.
 var writtenNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?$`)
 
-// value is what was typed as a value of the argument's type, a list for all its words. Each is a text, or where the
-// type has none a number, which stays as it is written, however long.
-func (a commandArgument) value(words ...string) (any, error) {
-	quoted := make([]string, len(words))
-	for i, word := range words {
-		if quoted[i] = strconv.Quote(word); !utf8.ValidString(word) {
-			return nil, fmt.Errorf("%s is not UTF-8", quoted[i])
+// givenValue is what somebody gave for an argument: for each of its elements, or for the one value it is, the forms it can
+// be taken in, best first.
+type givenValue struct {
+	list  bool
+	shown []string
+	forms [][]any
+}
+
+// typedValue is what was typed for an argument. Each word is a text, or where the type has none a number, which stays as
+// it is written, however long.
+func (a commandArgument) typedValue(words []string) (givenValue, error) {
+	v := givenValue{list: a.List}
+	for _, word := range words {
+		quoted := strconv.Quote(word)
+		if !utf8.ValidString(word) {
+			return v, fmt.Errorf("%s is not UTF-8", quoted)
+		}
+		v.shown = append(v.shown, quoted)
+		v.forms = append(v.forms, []any{word, numberOr(word, ""), numberOr(word, ".0")}) // a float is no integer in CUE
+	}
+	return v, nil
+}
+
+// sentValue is what a request has for an argument. A client of the JSON Schema may write 3 for a float and 3.0 for an
+// integer, which are one number to it.
+func sentValue(value any) givenValue {
+	elements, list := value.([]any)
+	if !list {
+		elements = []any{value}
+	}
+	v := givenValue{list: list}
+	for _, element := range elements {
+		shown, _ := json.Marshal(element) // it was read from JSON
+		forms := []any{element}
+		if n, ok := element.(json.Number); ok {
+			forms = append(forms, otherNumber(n))
+		}
+		v.shown, v.forms = append(v.shown, string(shown)), append(v.forms, forms)
+	}
+	return v
+}
+
+// otherNumber is an integer as a float, and a float without a fraction as an integer.
+func otherNumber(n json.Number) json.Number {
+	if !strings.ContainsAny(n.String(), ".eE") {
+		return n + ".0"
+	}
+	double, err := n.Float64()
+	exact, ok := new(big.Rat).SetString(n.String())
+	if err != nil || math.Abs(double) < 1 && double != 0 || !ok || !exact.IsInt() {
+		return n
+	}
+	return json.Number(exact.Num().String())
+}
+
+// value is what was given as a value of the argument's type.
+func (a commandArgument) value(given givenValue) (any, error) {
+	if given.list {
+		first := make([]any, len(given.forms))
+		for i, forms := range given.forms {
+			first[i] = forms[0]
+		}
+		if a.allows(asCUE(first)) { // in one step, for a list can be long
+			return first, nil
 		}
 	}
-	if a.List && a.allows(asCUE(words)) { // in one step, for a list can be long
-		return words, nil
-	}
-	values := make([]any, 0, len(words))
-	for i, word := range words {
-		forms := []any{word, numberOr(word, ""), numberOr(word, ".0")} // a float is no integer in CUE
+	values := make([]any, 0, len(given.forms))
+	for i, forms := range given.forms {
 		fits := slices.IndexFunc(forms, func(form any) bool {
-			if !a.List {
+			if !given.list {
 				return a.allows(asCUE(form))
 			}
-			return a.allows(asCUE(append(values, form), len(words)-i-1))
+			return a.allows(asCUE(append(values, form), len(given.forms)-i-1))
 		})
 		if fits < 0 {
-			return nil, fmt.Errorf("%s is not what it takes, %v", strings.Join(quoted, ", "), a.Type)
+			return nil, fmt.Errorf("%s is not what it takes, %v", strings.Join(given.shown, ", "), a.Type)
 		}
 		values = append(values, forms[fits])
 	}
-	if a.List {
+	if given.list {
 		return values, nil
 	}
 	return values[0], nil
@@ -266,28 +329,33 @@ func (r commandRow) arguments(values map[string]any) (map[string]cue.Value, erro
 	return arguments, nil
 }
 
-// values are the typed arguments. What one can be may depend on another, so each is read beside those read before it,
-// and one that does not fit has its turn again after the others.
-func (r *commandReader) values() (map[string]any, error) {
+// values are the given arguments, and false for a bool that is not given. What one can be may depend on another, so each
+// is read beside those read before it, and one that does not fit has its turn again after the others.
+func (r commandRow) values(given map[string]givenValue) (map[string]any, error) {
 	values := map[string]any{}
-	open := slices.DeleteFunc(slices.Clone(r.row.Fields), func(a commandArgument) bool {
-		if a.flag() && r.typed[a.Name] != nil {
-			values[a.Name] = true
+	open := make([]commandArgument, 0, len(r.Fields))
+	for _, a := range r.Fields {
+		_, ok := given[a.Name]
+		if a.flag() && !ok {
+			values[a.Name] = false
 		}
-		return a.flag() || r.typed[a.Name] == nil
-	})
+		if ok {
+			open = append(open, a)
+		}
+	}
+	slices.SortStableFunc(open, func(a, b commandArgument) int { return cmp.Compare(order(a), order(b)) })
 	for len(open) > 0 {
 		var wrong error
 		left := make([]commandArgument, 0, len(open))
 		for _, a := range open {
-			arguments, err := r.row.arguments(values)
+			arguments, err := r.arguments(values)
 			if err != nil {
 				return nil, err
 			}
 			a.Type = arguments[a.Name]
-			value, err := a.value(r.typed[a.Name].([]string)...)
+			value, err := a.value(given[a.Name])
 			if err != nil {
-				left, wrong = append(left, a), errors.Join(wrong, fmt.Errorf("%s: %w", r.row.nameOf(a), err))
+				left, wrong = append(left, a), errors.Join(wrong, fmt.Errorf("%s: %w", r.nameOf(a), err))
 				continue
 			}
 			values[a.Name] = value
@@ -300,21 +368,38 @@ func (r *commandReader) values() (map[string]any, error) {
 	return values, nil
 }
 
+// order puts the bools first, on which the others may depend.
+func order(a commandArgument) int {
+	if a.flag() {
+		return 0
+	}
+	return 1
+}
+
 // config is every argument by its name.
 func (r *commandReader) config() (spec.Opaque, error) {
-	values, err := r.values()
-	if err != nil {
-		return nil, err
+	given := map[string]givenValue{}
+	for _, a := range r.row.Fields {
+		switch typed := r.typed[a.Name].(type) {
+		case nil:
+		case []string:
+			value, err := a.typedValue(typed)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", r.row.nameOf(a), err)
+			}
+			given[a.Name] = value
+		default:
+			given[a.Name] = sentValue(true)
+		}
 	}
-	return r.row.filled(values)
+	return r.row.filled(given)
 }
 
 // filled is the given arguments and the defaults of the others, which may depend on them, when the definition has them.
-func (r commandRow) filled(values map[string]any) (spec.Opaque, error) {
-	for _, name := range slices.Sorted(maps.Keys(values)) {
-		if _, ok := r.argument(name); !ok {
-			return nil, fmt.Errorf("it has no argument %s", name)
-		}
+func (r commandRow) filled(given map[string]givenValue) (spec.Opaque, error) {
+	values, err := r.values(given)
+	if err != nil {
+		return nil, err
 	}
 	arguments, err := r.arguments(values)
 	if err != nil {
@@ -325,12 +410,9 @@ func (r commandRow) filled(values map[string]any) (spec.Opaque, error) {
 		if _, ok := values[a.Name]; ok {
 			continue
 		}
-		switch byDefault := writtenDefault(arguments[a.Name]); {
-		case a.flag():
-			values[a.Name] = false
-		case byDefault.Exists():
+		if byDefault := writtenDefault(arguments[a.Name]); byDefault.Exists() {
 			values[a.Name] = byDefault
-		case a.Required:
+		} else if a.Required {
 			missing = append(missing, r.typedAs(a))
 		}
 	}

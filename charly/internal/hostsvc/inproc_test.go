@@ -66,3 +66,33 @@ func TestInProcClientBidiStream(t *testing.T) {
 		t.Errorf("frames = %d, want 2", frames)
 	}
 }
+
+// TestAnInProcStreamEndsWithItsMethod: as over a socket, whoever still reads or sends then is let go.
+func TestAnInProcStreamEndsWithItsMethod(t *testing.T) {
+	left := make(chan error, 1)
+	client, err := NewInProcClient(&Server{OnRun: func(stream pb.Charly_RunServer) error {
+		go func() {
+			_, err := stream.Recv()
+			left <- err
+		}()
+		return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":0}}`)})
+	}}).Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Recv(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Recv(); !errors.Is(err, io.EOF) {
+		t.Errorf("the end of the stream: %v", err)
+	}
+	if err := <-left; err == nil {
+		t.Error("something was received after the end")
+	}
+	for range 100 { // more than the stream holds
+		err = client.Send(&pb.TerminalFrame{})
+	}
+	if !errors.Is(err, io.EOF) {
+		t.Errorf("a frame sent after the end: %v", err)
+	}
+}

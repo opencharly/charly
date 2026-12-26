@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
@@ -48,7 +50,6 @@ const startedDefinitions = `
 
 // The old way.
 #OldSubcommand: {
-	// Its words.
 	args!: [...string]
 }
 `
@@ -94,16 +95,22 @@ func TestACommandReadsEveryCommand(t *testing.T) {
 	}
 	got := make([]string, 0, len(value.Command))
 	for _, r := range value.Command {
+		if err := climodel.ValidateGenerated("#CommandReport", r); err != nil {
+			t.Error(err)
+		}
 		got = append(got, strings.Join([]string{string(r.Namespace), string(r.Word), string(r.Path), string(r.Summary), string(r.Description), r.Deadline}, "|"))
 	}
 	want := []string{
-		"|x||Look at things.|Look at things.|2m0s",
-		"x|old||The old way.|The old way.|" + openDeadline.String(),
-		"x|part|add|Work with parts.|One more part.|1m0s",
-		"x|part|list|Work with parts.|Every part.|1m0s",
+		"|x||Look at things.|Look at things.|2m",
+		"x|old||The old way.|The old way.|2h",
+		"x|part|add|Work with parts.|One more part.|1m",
+		"x|part|list|Work with parts.|Every part.|1m",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("the commands:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if _, ok := value.Command[1].Argument["properties"].(map[string]any)["args"].(map[string]any)["description"]; ok {
+		t.Errorf("words without a doc comment are described: %v", value.Command[1].Argument)
 	}
 	look := value.Command[0]
 	properties := look.Argument["properties"].(map[string]any)
@@ -166,6 +173,81 @@ func TestOnlyAPluginThatListsTheRowsUsesThem(t *testing.T) {
 	}
 	if _, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`"}`); status.Code(err) != codes.PermissionDenied {
 		t.Errorf("run: %v", err)
+	}
+}
+
+// TestTheSchemaOfTheArgumentsIsWhatCoreTakes: a caller that goes by it sends what core accepts, and the other way round.
+func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
+	const form = "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1500ms\", argument: %s}\n#Form: *\"x\" | \"y\"\n#Args: {\n// W.\nwhat!: string\n// F.\nform: #Form}\n"
+	for argument, c := range map[string]struct {
+		schema string
+		sent   map[string]string // what comes of it, or the error
+	}{
+		"#Args": {
+			`{"$defs":{"Form":{"enum":["x","y"]}},"additionalProperties":false,"properties":{"form":{"$ref":"#/$defs/Form","default":"x","description":"F."},"what":{"type":"string","description":"W."}},"required":["what"],"type":"object"}`,
+			map[string]string{`{"what":"a"}`: `{"what":"a","form":"x"}`, `{"form":"y"}`: "it needs --what"}},
+		`#Args & {what: =~"^a"}`: {
+			`{"$defs":{"Form":{"enum":["x","y"]}},"additionalProperties":false,"properties":{"form":{"$ref":"#/$defs/Form","default":"x","description":"F."},"what":{"type":"string","pattern":"^a","description":"W."}},"required":["what"],"type":"object"}`,
+			map[string]string{`{"what":"a"}`: `{"what":"a","form":"x"}`, `{"what":"b"}`: `what: "b" is not what it takes`}},
+		"{\n// Q.\nq!: bool\n// R.\nr: bool\n// S.\ns?: bool}": {
+			`{"additionalProperties":false,"properties":{"q":{"type":"boolean","default":false,"description":"Q."},"r":{"type":"boolean","default":false,"description":"R."},"s":{"type":"boolean","default":false,"description":"S."}},"required":[],"type":"object"}`,
+			map[string]string{`{}`: `{"q":false,"r":false,"s":false}`, `{"s":true}`: `{"q":false,"r":false,"s":true}`, `{"q":"yes"}`: "q: \"yes\" is not what it takes"}},
+		"{\n// R.\nratio?: float\n// N.\nnear: *3 | int\n// L.\nlist?: [...int]\n// T.\ntext?: string}": {
+			`{"additionalProperties":false,"properties":{"ratio":{"type":"number","description":"R."},"near":{"type":"integer","default":3,"description":"N."},"list":{"type":"array","items":{"type":"integer"},"description":"L."},"text":{"type":"string","description":"T."}},"required":[],"type":"object"}`,
+			map[string]string{
+				`{"ratio":3}`: `{"ratio":3.0,"near":3}`, `{"near":4.0}`: `{"near":4}`, `{"near":1e2}`: `{"near":100}`, `{"near":0.0}`: `{"near":0}`,
+				`{"list":[1,2.0]}`: `{"list":[1,2],"near":3}`, `{"list":[1,2.5]}`: "list: 1, 2.5 is not what it takes", `{"list":7}`: "list: 7 is not what it takes",
+				`{"near":1e999999999}`: "near: 1e999999999 is not what it takes", `{"near":1e-999999999}`: "near: 1e-999999999 is not what it takes",
+				`{"text":3}`: "text: 3 is not what it takes", `{"text":["a"]}`: `text: "a" is not what it takes`, `{"text":null}`: "text: null is not what it takes"}},
+		"{\n// F.\nfast?: bool\n// C.\ncount: int\nif fast {count: *9 | int}\nif !fast {count: *3 | int}\n// P.\nport?: string | int\nif !fast {port?: int}}": {
+			`{"additionalProperties":false,"properties":{"fast":{"type":"boolean","default":false,"description":"F."},"count":{"type":"integer","description":"C."},"port":{"anyOf":[{"type":"string"},{"type":"integer"}],"description":"P."}},"required":[],"type":"object"}`,
+			map[string]string{`{}`: `{"fast":false,"count":3}`, `{"fast":true,"port":"a"}`: `{"fast":true,"count":9,"port":"a"}`, `{"port":80}`: `{"fast":false,"count":3,"port":80}`, `{"port":"a"}`: `port: "a" is not what it takes`}},
+	} {
+		definition, err := defined(t, fmt.Sprintf(form, argument))
+		if err != nil {
+			t.Errorf("%s: %v", argument, err)
+			continue
+		}
+		report, err := definition.calls()[0].report()
+		if err != nil {
+			t.Errorf("%s: %v", argument, err)
+			continue
+		}
+		delete(report.Argument, "$schema")
+		if got, err := json.Marshal(report.Argument); err != nil || !sameJSON(t, string(got), c.schema) {
+			t.Errorf("%s: %v, the schema\n%s\nwant\n%s", argument, err, got, c.schema)
+		}
+		if report.Deadline != "1500ms" {
+			t.Errorf("the deadline is %s", report.Deadline)
+		}
+		for sent, want := range c.sent {
+			var config spec.Opaque
+			if err := decodeExact([]byte(sent), &config); err != nil {
+				t.Fatal(err)
+			}
+			call, err := definition.started(config)
+			if err != nil {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("%s of %s: %v, want %s", sent, argument, err, want)
+				}
+				continue
+			}
+			if got, err := json.Marshal(call.Config); err != nil || want[0] != '{' || !sameJSON(t, string(got), want) {
+				t.Errorf("%s of %s: %s, %v, want %s", sent, argument, got, err, want)
+			}
+		}
+	}
+}
+
+// TestACommandNobodyDescribedHasAnEntry: a definition that is a list `args` may say nothing.
+func TestACommandNobodyDescribedHasAnEntry(t *testing.T) {
+	plugin := servingPlugin{Key: "plugin-x", Tree: filesOf(withCommands("#XSubcommand: {args!: [...string]}\n", ""))}
+	reports, err := commandReports(t.Context(), map[string]commandServing{"x": {Plugin: plugin}})
+	if err != nil || len(reports) != 1 {
+		t.Fatalf("%v, %v", reports, err)
+	}
+	if err := climodel.ValidateGenerated("#CommandReport", reports[0]); err != nil || reports[0].Summary != "x, a command of a plugin" {
+		t.Errorf("%+v, %v", reports[0], err)
 	}
 }
 
@@ -329,6 +411,9 @@ func TestACommandIsStartedByNameAndPath(t *testing.T) {
 		if err := json.Unmarshal(plugin.first.Load().GetInputJson(), &in); err != nil || !sameJSON(t, string(in.Config), c.config) {
 			t.Errorf("%s %s: it got %s, %v", c.key, c.request, in.Config, err)
 		}
+	}
+	if _, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`/gone"}`); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "/gone is no directory") {
+		t.Errorf("a directory that is not there: %v", err)
 	}
 	if _, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]}}`); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("a request without a directory: %v", err)

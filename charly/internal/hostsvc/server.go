@@ -141,6 +141,8 @@ func execScript(command []spec.Text) string {
 // Exec answers the `exec` row: the plugin's first frame carries {"identity","command","run_as"}; the host resolves
 // the venue by identity, runs the command and streams chunk frames and one exit frame. The executor of a venue runs
 // a script without input, so a second frame ends the command.
+func (s *Server) Exec(stream pb.Charly_ExecServer) error { return callerror.Answer(s.exec(stream)) }
+
 // Run starts a command of charly for a plugin.
 func (s *Server) Run(stream pb.Charly_RunServer) error {
 	if s.OnRun == nil {
@@ -148,8 +150,6 @@ func (s *Server) Run(stream pb.Charly_RunServer) error {
 	}
 	return callerror.Answer(s.OnRun(stream))
 }
-
-func (s *Server) Exec(stream pb.Charly_ExecServer) error { return callerror.Answer(s.exec(stream)) }
 
 func (s *Server) exec(stream pb.Charly_ExecServer) error {
 	first, err := stream.Recv()
