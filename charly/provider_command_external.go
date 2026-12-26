@@ -71,17 +71,26 @@ func typedCommand(parsed string, commands map[string]pluginCommand) (pluginComma
 // wherever it runs. The project is loaded first, because the call names it. A project that does not load
 // does not stop the command: the rows that need the project say why it did not load, and a command that
 // repairs a project has to run in it.
-func dispatchCommand(c pluginCommand) error {
+func dispatchCommand(c pluginCommand, format string) error {
 	if c.Err != nil {
 		return fmt.Errorf("command %q %w", typedName(c.word), c.Err)
 	}
+	call, err := c.call(format)
+	if err != nil {
+		return err
+	}
+	if call.Help != "" {
+		_, err := fmt.Fprint(os.Stdout, call.Help)
+		return err
+	}
 	_, _ = thisLoad()
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), call.Row.Deadline)
+	defer cancel()
 	prov, err := providerIn(ctx, c.Plugin, ClassCommand, c.word)
 	if err != nil {
 		return fmt.Errorf("command %q: %w", typedName(c.word), err)
 	}
-	params, err := commandRunParams(c)
+	params, err := commandRunParams(c.word, call)
 	if err != nil {
 		return err
 	}
@@ -91,22 +100,42 @@ func dispatchCommand(c pluginCommand) error {
 	return nil
 }
 
+// call is what the command line says after the word of the command, read by its definition. No command starts whose
+// definition does not have it (D-CLI-8). format is the form asked for before the word.
+func (c pluginCommand) call(format string) (commandCall, error) {
+	name := typedName(c.word)
+	definition, err := definedCommand(c.Plugin, c.word)
+	if err != nil {
+		return commandCall{}, err
+	}
+	call := commandCall{Config: spec.Opaque{"args": append([]string{}, c.args()...)}, Row: &commandRow{Deadline: definition.Open}} // without arguments an empty list, never null
+	if len(definition.Rows) > 0 {
+		if call, err = definition.read(c.args()); err != nil {
+			return call, fmt.Errorf("command %q: %w (`charly %s --help` says what it takes)", name, err, name)
+		}
+	}
+	if call.Format == "" {
+		call.Format = format
+	}
+	return call, nil
+}
+
 // commandRunParams is the #RunInput of a command: its arguments, the directory it runs in and the root of the
 // project that is in. The plugin runs elsewhere, so it knows neither by itself (D-PROTO-16).
-func commandRunParams(c pluginCommand) ([]byte, error) {
+func commandRunParams(word string, call commandCall) ([]byte, error) {
 	directory, err := os.Getwd()
 	if err != nil {
-		return nil, fmt.Errorf("command %q: %w", typedName(c.word), err)
+		return nil, fmt.Errorf("command %q: %w", typedName(word), err)
 	}
 	root, err := projectRoot(directory)
 	if err != nil {
-		return nil, fmt.Errorf("command %q: %w", typedName(c.word), err)
+		return nil, fmt.Errorf("command %q: %w", typedName(word), err)
 	}
-	return json.Marshal(spec.RunInput{
-		Config:    spec.Opaque{"args": append([]string{}, c.args()...)}, // without arguments an empty list, never null
-		Directory: spec.Directory(directory),
-		Repo_root: spec.Directory(root),
-	})
+	input := spec.RunInput{Config: call.Config, Directory: spec.Directory(directory), Repo_root: spec.Directory(root)}
+	if call.Format != outputFormats[0] { // the default goes unsaid: a plugin from before the field refuses it (D-PLUG-9)
+		input.Format = call.Format
+	}
+	return json.Marshal(input)
 }
 
 // exportedCommandField makes an exported (capitalized, alnum-only) Go field name from a

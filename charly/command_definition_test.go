@@ -1,0 +1,309 @@
+package main
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/opencharly/spec/spec"
+)
+
+// withCommands is the tree of a plugin with its document and what its schema defines for its commands.
+func withCommands(definitions, document string) map[string]string {
+	return map[string]string{
+		"charly.yml":         document,
+		"cue.mod/module.cue": "module: \"example.com/commands@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
+		"schema/command.cue": "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n_name: schema.#Name\n" + definitions,
+	}
+}
+
+// defined is the definition of the one command word x.
+func defined(t *testing.T, definition string) (commandDefinition, error) {
+	t.Helper()
+	return definedCommand(schemaPlugin("x", definition, "subcommand:x").serving(), "x")
+}
+
+func (p wordPlugin) serving() servingPlugin {
+	return servingPlugin{Key: p.Label, Tree: p.Tree, Words: p.Keys}
+}
+
+const boxDefinition = `
+// Work with boxes.
+#XSubcommand: schema.#CommandTable & {
+	// Start a project.
+	"new project": {deadline: "60s", argument: close({
+		// Where it goes.
+		dir!: string
+	}), place: ["dir"]}
+	// Start something else.
+	new: {deadline: "60s", argument: close({
+		// What it is.
+		what?: string
+	}), place: ["what"]}
+	// Align the pins.
+	reconcile: {deadline: "10m", argument: close({
+		// The repositories to align. All of them without one.
+		repository?: [...string]
+		// Only say what would change.
+		check?: bool
+	}), place: ["repository"]}
+	// Build a box.
+	// It takes a while.
+	build: {deadline: "6h", mutates: true, argument: close({
+		// The box.
+		box!: schema.#Name
+		// The form of the artifact.
+		form: *"image" | "disk"
+		// A tag it gets.
+		tag?: [...string]
+		// How many steps run at once.
+		job?: int & >0
+		// A share of the memory, or all.
+		memory?: number | "all"
+		// Only show the steps.
+		dry_run: *false | bool
+	}), place: ["box"]}
+}
+`
+
+const cmdDefinition = `
+// Run a tool in a deployment.
+#XSubcommand: schema.#CommandRow & {deadline: "24h", argument: close({
+	// The deployment.
+	deployment!: schema.#Name
+	// The tool and its arguments.
+	tool!: [string, ...string]
+	// The account it runs as.
+	user!: string
+}), place: ["deployment"], rest: "tool"}
+`
+
+// TestACommandLineIsReadByItsDefinition: every word is read as the type of its argument, a default fills in what is
+// not typed, and what the definition does not have is refused (D-CLI-8).
+func TestACommandLineIsReadByItsDefinition(t *testing.T) {
+	box, err := defined(t, boxDefinition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := defined(t, cmdDefinition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		definition      commandDefinition
+		line, want, err string
+		format          string
+	}{
+		{definition: box, line: "new project ./web", want: `{"new project":{"dir":"./web"}}`},
+		{definition: box, line: "new projects", want: `{"new":{"what":"projects"}}`},
+		{definition: box, line: "new", want: `{"new":{}}`},
+		{definition: box, line: "reconcile", want: `{"reconcile":{"check":false}}`},
+		{definition: box, line: "reconcile a --check b", want: `{"reconcile":{"check":true,"repository":["a","b"]}}`},
+		{definition: box, line: "build web", want: `{"build":{"box":"web","dry_run":false,"form":"image"}}`},
+		{definition: box, line: "build --dry-run --form disk --tag x --tag=y=z --job 3 web --format json", want: `{"build":{"box":"web","dry_run":true,"form":"disk","job":3,"tag":["x","y=z"]}}`, format: "json"},
+		{definition: box, line: "build web --memory all --format=text", want: `{"build":{"box":"web","dry_run":false,"form":"image","memory":"all"}}`, format: "text"},
+		{definition: box, line: "build web --memory 0.5", want: `{"build":{"box":"web","dry_run":false,"form":"image","memory":0.5}}`},
+		{definition: cmd, line: "web --user root ls --all -l --user x", want: `{"deployment":"web","tool":["ls","--all","-l","--user","x"],"user":"root"}`},
+		{definition: box, line: "build web --dry_run", err: "it has no option --dry_run"},
+		{definition: box, line: "build --box web", err: "it has no option --box"},
+		{definition: box, line: "build web -d", err: "it has no option -d"},
+		{definition: box, line: "build web --job many", err: `--job: "many" is not what it takes`},
+		{definition: box, line: "build web --job 0", err: `--job: "0" is not what it takes`},
+		{definition: box, line: "build web --form tar", err: `--form: "tar" is not what it takes, *"image" | "disk"`},
+		{definition: box, line: "build Web", err: `box: "Web" is not what it takes`},
+		{definition: box, line: "build web --form disk --form image", err: "--form is typed twice"},
+		{definition: box, line: "build web --form", err: "--form needs a value"},
+		{definition: box, line: "build web --format yaml", err: `--format: it is text or json, not "yaml"`},
+		{definition: box, line: "reconcile --check=false", err: "--check takes no value"},
+		{definition: box, line: "build", err: "it needs <box>"},
+		{definition: box, line: "build web two", err: `"two" is one word too many`},
+		{definition: box, line: "gone web", err: `it has no subcommand "gone web"`},
+		{definition: cmd, line: "web", err: "it needs <tool>... and --user <user>"},
+	} {
+		call, err := c.definition.read(strings.Fields(c.line))
+		if c.err != "" {
+			if err == nil || !strings.Contains(err.Error(), c.err) {
+				t.Errorf("%q: %v, want the error %q", c.line, err, c.err)
+			}
+			continue
+		}
+		got, _ := json.Marshal(call.Config)
+		if err != nil || string(got) != c.want || call.Format != c.format {
+			t.Errorf("%q: %s, format %q, %v, want %s", c.line, got, call.Format, err, c.want)
+		}
+	}
+}
+
+// TestADefinitionThatBreaksARuleIsALoadError names the command and the argument (D-CLI-8).
+func TestADefinitionThatBreaksARuleIsALoadError(t *testing.T) {
+	row := func(rest string) string {
+		return "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", " + rest + "}\n"
+	}
+	const a, list = "\n// A.\na!: string\n", "\n// L.\nl?: [...string]\n"
+	for definition, want := range map[string]string{
+		row("argument: {a?: string}"):                                                                               "the argument a has no doc comment",
+		"#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: {}}\n":                                     "its definition has no doc comment",
+		"// It.\n#XSubcommand: schema.#CommandTable & {new: {deadline: \"1m\", argument: {}}}\n":                    "new: it has no doc comment",
+		"// It.\n#XSubcommand: schema.#CommandTable & {\n// N.\nnew: {deadline: \"1m\", argument: {a?: string}}}\n": "new: the argument a has no doc comment",
+		"// It.\n#XSubcommand: schema.#CommandTable\n":                                                              "it has no subcommand",
+		"// It.\n#XSubcommand: schema.#CommandTable & {\n// N.\nNew: {deadline: \"1m\", argument: {}}}\n":           "New",
+		"// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"0s\", argument: {}}\n":                             "deadline",
+		"// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\"}\n":                                           "it has no `argument`",
+		row("argument: {\n// R.\nrefresh?: bool}"):                                                                  "the argument refresh is the option --refresh, and charly itself has one of that name",
+		row("argument: {\n// R.\nhost_option?: string}"):                                                            "the argument host_option is the option --host-option",
+		row("argument: {\n// R.\nformat?: string}"):                                                                 "the argument format is the option --format",
+		row("argument: {\n// R.\nhelp?: bool}"):                                                                     "the argument help is the option --help",
+		row("argument: {\n// S.\ns?: {b: string}}"):                                                                 "the argument s is a struct, which no word can be",
+		row("argument: {" + a + "}, place: [\"b\"]"):                                                                "the argument b of `place` is not defined",
+		row("argument: {\n// F.\nf?: bool}, place: [\"f\"]"):                                                        "the argument f of `place` is a bool",
+		row("argument: {" + a + list + "}, place: [\"l\", \"a\"]"):                                                  "the argument l of `place` is a list, and not the last one typed",
+		row("argument: {" + a + list + "\n// M.\nm?: [...string]}, place: [\"l\"], rest: \"m\""):                    "the argument l of `place` is a list, and not the last one typed",
+		row("argument: {" + a + "\n// B.\nb?: string}, place: [\"b\", \"a\"]"):                                      "the argument a of `place` is required, and stands after b, which is not",
+		row("argument: {" + a + "}, rest: \"b\""):                                                                   "the argument b of `rest` is not defined",
+		row("argument: {" + a + "}, rest: \"a\""):                                                                   "the argument a of `rest` is no list",
+		row("argument: {" + list + "}, place: [\"l\"], rest: \"l\""):                                                "the argument l stands in `place` and in `rest`",
+	} {
+		_, err := defined(t, definition)
+		if err == nil || !strings.Contains(err.Error(), `command "x"`) && !strings.Contains(err.Error(), "#XSubcommand.") || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s\n%v, want %q", definition, err, want)
+		}
+	}
+	for name, definition := range map[string]string{
+		"an argument typed by place may have the name of an option of charly": row("argument: {\n// D.\ndir!: string}, place: [\"dir\"]"),
+		"the rest may too":                   row("argument: {\n// H.\nhost?: [...string]}, rest: \"host\""),
+		"one with a default is not required": row("argument: {\n// B.\nb: *\"x\" | string\n// C.\nc?: string}, place: [\"b\", \"c\"]"),
+	} {
+		if _, err := defined(t, definition); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	broken := schemaPlugin("odd", "// It.\n#GreetSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: {a?: string}}\n", "subcommand:odd.greet")
+	if _, err := composeDocumentSchema(append(schemaScope(), broken)); err == nil || !strings.Contains(err.Error(), `command "odd.greet": the argument a has no doc comment`) {
+		t.Errorf("the load says %v", err)
+	}
+}
+
+// TestHelpIsTheDocComments of the definition, its commands and their arguments (D-SCH-4).
+func TestHelpIsTheDocComments(t *testing.T) {
+	box, err := defined(t, boxDefinition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := defined(t, cmdDefinition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const build = `charly x build [options] <box>
+  Build a box.
+  It takes a while.
+
+<box>
+  The box.
+
+--form <form>
+  The form of the artifact.
+  Its default is "image".
+
+--tag <tag>
+  A tag it gets.
+
+--job <job>
+  How many steps run at once.
+
+--memory <memory>
+  A share of the memory, or all.
+
+--dry-run
+  Only show the steps.
+`
+	const all = `charly x — Work with boxes.
+
+charly x new project <dir>
+  Start a project.
+
+charly x new [<what>]
+  Start something else.
+
+charly x reconcile [options] [<repository>...]
+  Align the pins.
+
+charly x build [options] <box>
+  Build a box.
+  It takes a while.
+`
+	for line, want := range map[string]string{"build --help": build, "build web -h --nonsense": build, "--help": all, "": all, "gone --help": all, "new project --help": "charly x new project <dir>\n  Start a project.\n\n<dir>\n  Where it goes.\n"} {
+		if call, err := box.read(strings.Fields(line)); err != nil || call.Help != want {
+			t.Errorf("%q: %v\n%s", line, err, call.Help)
+		}
+	}
+	if call, err := cmd.read([]string{"--help"}); err != nil || !strings.HasPrefix(call.Help, "charly x [options] <deployment> <tool>...\n  Run a tool in a deployment.\n") {
+		t.Errorf("%v\n%s", err, call.Help)
+	}
+	if call, err := cmd.read(strings.Fields("web --user root git --help")); err != nil || call.Help != "" {
+		t.Errorf("the help of the tool: %v\n%s", err, call.Help)
+	}
+}
+
+// TestACommandStartsWithWhatItsDefinitionSays: the plugin gets the arguments by name, the format somebody asked
+// for and the deadline of the row, and it does not start for a line its definition refuses or for help.
+func TestACommandStartsWithWhatItsDefinitionSays(t *testing.T) {
+	src := wordSource(t, map[string]map[string]string{
+		"github.com/opencharly/plugin-x:v1": withCommands(boxDefinition+strings.Replace(cmdDefinition, "#X", "#Tool", 1)+"#OldSubcommand: {args!: [...string]}\n#AgedSubcommand: {args!: [...string], schema.#CommandDeadline..., deadline: \"1m\"}\n", "x:\n  module: example.com/x\n  provide: {subcommand: {x: {}, tool: {}, old: {}, aged: {}}}\n"),
+	})
+	dir := writeTree(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: {x: '@github.com/opencharly/plugin-x:v1'}\n"})
+	r, err := openProject(dir, filepath.Join(t.TempDir(), "charly.yml"), nil, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	for _, c := range []struct {
+		word, line, format, config string
+		deadline, sent             string
+		runs                       int32
+		err                        string
+	}{
+		{word: "x", line: "x build web", format: "text", config: `{"build":{"box":"web","dry_run":false,"form":"image"}}`, deadline: "2159", runs: 1},
+		{word: "x", line: "x reconcile", format: "json", config: `{"reconcile":{"check":false}}`, deadline: "59", sent: "json", runs: 1},
+		{word: "x", line: "x reconcile --format text", format: "json", config: `{"reconcile":{"check":false}}`, deadline: "59", runs: 1},
+		{word: "x.tool", line: "x.tool web --user me ls -l", format: "text", config: `{"deployment":"web","tool":["ls","-l"],"user":"me"}`, deadline: "863", runs: 1},
+		{word: "x.old", line: "x.old a --help --format json", format: "text", config: `{"args":["a","--help","--format","json"]}`, deadline: "719", runs: 1},
+		{word: "x.old", line: "x.old", format: "text", config: `{"args":[]}`, deadline: "719", runs: 1},
+		{word: "x.aged", line: "x.aged a", format: "text", config: `{"args":["a"]}`, deadline: "59", runs: 1},
+		{word: "x", line: "x build", format: "text", err: "command \"x\": it needs <box> (`charly x --help` says what it takes)"},
+		{word: "x", line: "x build --help", format: "text"},
+	} {
+		plugin := &recordingCommand{}
+		running(t, "github.com/opencharly/plugin-x@v1", overSocket(t, plugin), spec.Key("subcommand:"+strings.TrimPrefix(c.word, "x.")), "run")
+		command, ok := parsedCommand(t, r, strings.Fields(c.line)...)
+		if !ok {
+			t.Fatalf("%s is not in the grammar", c.word)
+		}
+		err := dispatchCommand(command, c.format)
+		if c.err != "" && (err == nil || err.Error() != c.err) || c.err == "" && err != nil {
+			t.Errorf("%q: %v, want %q", c.line, err, c.err)
+		}
+		if got := plugin.runs.Load(); got != c.runs {
+			t.Errorf("%q: the plugin ran %d times, want %d", c.line, got, c.runs)
+			continue
+		}
+		if c.runs == 0 {
+			continue
+		}
+		first := plugin.first.Load()
+		var in struct {
+			Config json.RawMessage `json:"config"`
+			Format string          `json:"format"`
+		}
+		var header spec.CallHeader
+		if err := json.Unmarshal(first.GetInputJson(), &in); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(first.GetHeaderJson(), &header); err != nil {
+			t.Fatal(err)
+		}
+		if string(in.Config) != c.config || in.Format != c.sent || !strings.HasPrefix(string(header.Deadline), c.deadline) {
+			t.Errorf("%q: the plugin gets %s, deadline %s", c.line, first.GetInputJson(), header.Deadline)
+		}
+	}
+}

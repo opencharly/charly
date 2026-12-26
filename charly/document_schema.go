@@ -57,6 +57,9 @@ func composeDocumentSchema(plugins []wordPlugin) (*documentSchema, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, err := commandDefinitions(instance.Value, instance.Build.ID()); err != nil {
+		return nil, err
+	}
 	kinds.digest, err = schemaDigest(source, modules)
 	return &documentSchema{Instance: instance, Kinds: kinds}, err
 }
@@ -159,7 +162,7 @@ func needsDefinition(key spec.Key) bool {
 // documentRows are the rows core writes from a scope's registry, by the table they stand in.
 type documentRows struct {
 	kind, deploymentKind, verb, capability []string
-	driver                                 []string
+	driver, command                        []string
 	candy                                  string // the import that defines the candy
 	candyField                             []string
 }
@@ -269,7 +272,7 @@ func (r *documentRows) add(p wordPlugin, key spec.Key, from string, defined map[
 	case role == "type":
 		return row(&r.capability, spread, definitionOf(word, "Type"))
 	case role == "subcommand":
-		return false, need(definitionOf(word, "Subcommand"))
+		return row(&r.command, whole, definitionOf(word, "Subcommand"))
 	case role == "api":
 		return false, need(definitionOf(word, "Api"))
 	case role == "driver":
@@ -292,7 +295,7 @@ func quoted(words []string) string {
 
 // source is the CUE file with its rows in their tables.
 func (r *documentRows) source(imports []string) string {
-	for _, table := range [][]string{r.kind, r.deploymentKind, r.verb, r.capability, r.driver} {
+	for _, table := range [][]string{r.kind, r.deploymentKind, r.verb, r.capability, r.driver, r.command} {
 		slices.SortFunc(table, cmp.Compare[string])
 	}
 	check := ""
@@ -306,6 +309,7 @@ func (r *documentRows) source(imports []string) string {
 		"VERBS", strings.Join(r.verb, ""),
 		"TYPES", strings.Join(r.capability, ""),
 		"DRIVERS", strings.Join(r.driver, ", "),
+		"COMMANDS", strings.Join(r.command, ""),
 		"CHECK", check,
 		"FIELDS", quoted(r.candyField),
 		"CANDY", r.candy,
@@ -327,6 +331,13 @@ IMPORTS)
 // The kinds that are no deployment, and the row of each deployment kind.
 _kind: {
 KINDS}
+
+// The definitions of the commands, and the two forms of one (D-CLI-8).
+_command: {
+COMMANDS}
+_commandRow:   schema.#CommandRow
+_commandTable: schema.#CommandTable
+
 _deploymentKind: [string]: schema.#DeploymentKindRow
 _deploymentKind: {
 DEPLOYMENTS}

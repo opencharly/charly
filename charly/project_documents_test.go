@@ -149,7 +149,7 @@ func twoRevs(word string, revs ...string) (tools string, repos map[string]map[st
 			"schema/a.cue":       "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#" + definition + ": {description!: schema.#Text, " + fields + "}\n",
 		}
 		repos["github.com/acme/plugin-"+tool+":v1"] = map[string]string{"charly.yml": "plugin: {" + word + ": '@github.com/opencharly/plugin-" + word + ":" + at + "'}\n" + commandDoc(tool),
-			"cue.mod/module.cue": "module: \"example.com/" + tool + "@v0\"\nlanguage: version: \"v0.18.0\"\n", "schema/a.cue": fmt.Sprintf("package schema\n\n#%s%dSubcommand: {}\n", definition, i+1)}
+			"cue.mod/module.cue": "module: \"example.com/" + tool + "@v0\"\nlanguage: version: \"v0.18.0\"\n", "schema/a.cue": fmt.Sprintf("package schema\n\n#%s%dSubcommand: {args!: [...string]}\n", definition, i+1)}
 		tools += tool + ": '@github.com/acme/plugin-" + tool + ":v1', "
 	}
 	return tools, repos

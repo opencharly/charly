@@ -119,7 +119,7 @@ func run() int {
 
 	var err error
 	if command, ok := typedCommand(ctx.Command(), commands); ok {
-		err = dispatchCommand(command)
+		err = dispatchCommand(command, cli.Format)
 	} else {
 		err = ctx.Run()
 	}
