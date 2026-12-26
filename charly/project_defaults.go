@@ -16,6 +16,7 @@ import (
 // scope of a reference in it stay known.
 func (l *projectLink) withDefaults(n *linkedNode) *yaml.Node {
 	forms := n.forms
+	n.cleared = nil
 	// What the author wrote stays whole. A default that would make a second form of it is left out.
 	out := without(n.Body, func(key string) bool { return len(fieldsOf(forms, key)) == 0 })
 	for _, step := range append(l.defaultSteps(n), schemaDefault(forms)) {
@@ -227,6 +228,12 @@ func clears(value *yaml.Node, fields []cue.Value) bool {
 // entry default reaches each entry of its map, and, where the schema marks the map as covering a
 // declaration, each declared name the map does not write (D-DEF-4, D-DEF-5, D-DEF-6).
 func (l *projectLink) expand(n *linkedNode, body *yaml.Node, forms []cue.Value) *yaml.Node {
+	return l.expandAt(n, body, forms, nil)
+}
+
+// expandAt is expand at a place of the body: a field an explicit null clears and that is no map of named entries goes,
+// and its place is kept, so that the schema's own default is not put back there (D-DEF-5).
+func (l *projectLink) expandAt(n *linkedNode, body *yaml.Node, forms []cue.Value, path []any) *yaml.Node {
 	out := &yaml.Node{Kind: yaml.MappingNode, Line: body.Line}
 	for key, value := range entries(body) {
 		value = resolved(value)
@@ -236,6 +243,8 @@ func (l *projectLink) expand(n *linkedNode, body *yaml.Node, forms []cue.Value) 
 			if namesEntries(shapes) {
 				// An absent map would take the schema's default again.
 				out.Content = append(out.Content, key, &yaml.Node{Kind: yaml.MappingNode, Line: value.Line})
+			} else {
+				n.cleared = append(n.cleared, append(slices.Clone(path), key.Value))
 			}
 			continue
 		}
@@ -243,7 +252,7 @@ func (l *projectLink) expand(n *linkedNode, body *yaml.Node, forms []cue.Value) 
 			if entry := field(value, "default"); entry != nil && namesEntries(shapes) {
 				value = l.eachEntry(n, value, entry, shapes, covers(fields))
 			}
-			value = l.expand(n, value, shapes)
+			value = l.expandAt(n, value, shapes, append(path, key.Value))
 		}
 		out.Content = append(out.Content, key, value)
 	}

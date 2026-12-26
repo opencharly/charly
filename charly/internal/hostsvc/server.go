@@ -88,9 +88,10 @@ type Server struct {
 	OnDeleteSecret func(ctx context.Context, name spec.Name, headerJSON []byte) error
 	// OnConfig gives the section of the local document that is the caller's own (D-STORE-2); a nil callback gives none.
 	OnConfig func(ctx context.Context, headerJSON []byte) (spec.Opaque, error)
-	// OnDocument and OnRelease answer the `document` and `release` stores of `get` (D-PROTO-17, D-PROTO-18); without
-	// them Store refuses the row by its name.
+	// OnDocument, OnNode and OnRelease answer the `document`, `node` and `release` stores of `get` (D-PROTO-17,
+	// D-PROTO-21, D-PROTO-18); without them Store refuses the row by its name.
 	OnDocument func(ctx context.Context, headerJSON []byte) ([]spec.DocumentReport, error)
+	OnNode     func(ctx context.Context, key spec.NodeKey, headerJSON []byte) (spec.NodeSet, error)
 	OnRelease  func(ctx context.Context, repo spec.Repo, headerJSON []byte) (spec.Release, error)
 	// OnGetLocalDocument and OnPutLocalDocument answer the `local_document` store (D-PROTO-19).
 	OnGetLocalDocument func(ctx context.Context, headerJSON []byte) (spec.LocalDocument, error)
@@ -253,6 +254,9 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	case key.Document != nil && s.OnDocument != nil:
 		documents, err := s.OnDocument(ctx, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{Document: &documents}, err)
+	case key.Node != nil && s.OnNode != nil:
+		nodes, err := s.OnNode(ctx, *key.Node, in.GetHeaderJson())
+		return entry(spec.StoreValueWire{Node: &nodes}, err)
 	case key.Release != "" && s.OnRelease != nil:
 		release, err := s.OnRelease(ctx, key.Release, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{Release: release}, err)
