@@ -1,0 +1,9 @@
+repo: opencharly/plugin-volume
+
+plugin-volume:
+    description: |-
+        The kind `volume`: a named volume with its own lifecycle, which pods and virtual machines mount.
+        Validation also checks who writes one volume at a time, and that no two volumes have one place.
+    module: github.com/opencharly/plugin-volume
+    provide:
+        kind: {volume: {}}

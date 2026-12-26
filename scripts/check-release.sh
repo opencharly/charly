@@ -43,12 +43,19 @@ arch-image:
 tools:
   description: A tool, and the check that it is there.
   package: [jq]
+  need:
+    parameter: {size: {one_of: [small, large]}}
   use:
+    device: {kvm: {}}
     secret: {shop-token: {}}
   step:
     - check: jq answers
       command: jq --version
       stdout: {contains: jq}
+    - check: the bus has a name
+      dbus: {name: {name: org.freedesktop.DBus}}
+    - check: the browser names its tab
+      cdp: {status: {endpoint: page}}
 web:
   description: A box with the tool.
   from: arch-image
@@ -59,6 +66,10 @@ shop:
   skill: {description: How the shop is run., location: .agents/skills/shop/SKILL.md, family: core, owner: tools}
 guard:
   hook: {description: Looks at a command before it runs., location: guard.sh, event: pre_tool_use, matcher: Bash}
+stock:
+  volume: {description: What outlives the shop.}
+clerk:
+  harness: {description: A program that works on a prompt., argv: [clerk]}
 site:
   doc: {description: The pages of the shop., projection: [landing]}
 YML
@@ -102,6 +113,12 @@ refused 'a box that starts from nothing' 's/from: arch-image/from: arch-imag/' "
 refused 'an os with an unknown field' 's/family: arch$/famly: arch/' "$(line 'family: arch')"
 refused 'a builder of a box that does not exist' 's/{npm: web}/{npm: wab}/' "$(line '{npm: web}')"
 refused 'a secret with a wrong field' 's/{shop-token: {}}/{shop-token: {value: x}}/' "$(line 'shop-token')"
+refused 'a parameter without its choices' 's/{one_of: \[small, large\]}/{}/' "$(line 'parameter: {size')"
+refused 'a device that does not exist' 's/device: {kvm: {}}/device: {kvn: {}}/' "$(line 'device: {kvm')"
+refused 'a bus check of an unknown bus' 's/{name: org.freedesktop.DBus}/{name: org.freedesktop.DBus, bus: sesion}/' "$(line 'dbus: {name')"
+refused 'a browser check without an endpoint' 's/{endpoint: page}/{}/' "$(line 'cdp: {status')"
+refused 'a volume of an unknown type' 's/{description: What outlives the shop.}/{description: What outlives the shop., type: bnd}/' "$(line 'volume: {description')"
+refused 'a harness without its command' 's/, argv: \[clerk\]//' "$(line 'harness: {description')"
 refused 'a hook on an event that does not exist' 's/pre_tool_use/PreToolUse/' "$(line 'pre_tool_use')"
 refused 'a page that does not exist' 's/\[landing\]/[nothing]/' "$(line '[landing]')"
 refused 'a skill whose file is not there' 's#shop/SKILL.md#other/SKILL.md#' 'there is no file at its location .agents/skills/other/SKILL.md'

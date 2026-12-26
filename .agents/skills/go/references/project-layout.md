@@ -15,7 +15,7 @@ project/
 ├── packaging/charly.yml           # What the package of each distribution is built from
 ├── box/<distro>/                  # Git submodules, each the repository distro-<distro>
 ├── check/                         # Projects the checks use
-└── templates/                     # supervisord.header.conf (init.supervisord.header_file)
+└── tools/generate-packages/       # The declaration of the command `release-package`
 ```
 
 The contract modules (`github.com/opencharly/sdk`, `github.com/opencharly/spec`) are NOT
