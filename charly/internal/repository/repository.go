@@ -166,27 +166,19 @@ func (r *Repositories) resolve(ref Reference) (string, error) {
 	return rev, err
 }
 
-// stored is the rev an entry has. A refresh in another process may have replaced the entry, and a sweep may have taken
-// its rev, between the two reads. So a rev that is damaged or lost is read once more while no sweep runs.
+// stored is the rev an entry has. A refresh in another process may replace the entry between the two reads.
 func (r *Repositories) stored(key string) (rev string, ok bool, err error) {
-	read := func() (string, bool, error) {
-		entry, ok, err := r.store.LookupEntry(key)
-		if err != nil || !ok {
-			return "", false, err
+	err = r.store.Settled(func() error {
+		rev, ok = "", false
+		entry, found, err := r.store.LookupEntry(key)
+		if err != nil || !found {
+			return err
 		}
 		content, err := r.store.ReadBlob(entry.Payload)
-		return string(content), err == nil, err
-	}
-	rev, ok, err = read()
-	if !errors.Is(err, storekit.ErrDamaged) {
-		return rev, ok, err
-	}
-	written, err := r.store.Writing()
-	if err != nil {
-		return "", false, err
-	}
-	defer func() { _ = written() }()
-	return read()
+		rev, ok = string(content), err == nil
+		return err
+	})
+	return rev, ok, err
 }
 
 // askHost asks a repository's host which commit a tag is (D-REF-11).
