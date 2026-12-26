@@ -120,4 +120,6 @@ func TestTheNodesAreAllThereOrNone(t *testing.T) {
 	refused("no kind", nodeKey("box", "nope"), "box", "nope")
 	outcome.Store(&loadOutcome{err: errors.Join(errors.New("a fault"), errors.New("another"))})
 	refused("a load with errors", nodeKey("candy"), "a fault", "another")
+	outcome.Store(nil)
+	refused("outside a project", nodeKey("candy"), "outside a project")
 }

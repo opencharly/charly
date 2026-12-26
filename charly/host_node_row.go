@@ -23,8 +23,12 @@ func hostNodeRow(ctx context.Context, key spec.NodeKey, headerJSON []byte) (spec
 		return nil, err
 	}
 	done := outcome.Load()
-	if done == nil {
-		return nil, fmt.Errorf("node: the project is not validated yet")
+	if done == nil { // no load was made: the call is outside a project (D-PROTO-21)
+		dir, err := os.Getwd()
+		if err != nil {
+			return nil, invalidLoad(fmt.Errorf("outside a project: %w", err))
+		}
+		return nil, invalidLoad(fmt.Errorf("outside a project: %w", inNoProject(dir)))
 	}
 	if done.err != nil {
 		return nil, invalidLoad(done.err)
