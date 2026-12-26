@@ -378,6 +378,7 @@ func TestADefinitionThatBreaksARuleIsALoadError(t *testing.T) {
 		row("argument: close({\n// F.\nf?: bool}), place: [\"f\"]"):                                                        "the argument f of `place` is a bool",
 		row("argument: close({" + a + list + "}), place: [\"l\", \"a\"]"):                                                  "the argument l of `place` is a list, and not the last one typed",
 		row("argument: close({" + a + list + "\n// M.\nm?: [...string]}), place: [\"l\"], rest: \"m\""):                    "the argument l of `place` is a list, and not the last one typed",
+		row("argument: close({\n// A.\na: [string, ...string]\n// B.\nb?: string}), place: [\"b\", \"a\"]"):                "the argument a of `place` is required, and stands after b, which is not",
 		row("argument: close({" + a + "\n// B.\nb?: string}), place: [\"b\", \"a\"]"):                                      "the argument a of `place` is required, and stands after b, which is not",
 		row("argument: close({" + a + "}), rest: \"b\""):                                                                   "the argument b of `rest` is not defined",
 		row("argument: close({" + a + "}), rest: \"a\""):                                                                   "the argument a of `rest` is no list",
