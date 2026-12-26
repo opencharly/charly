@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -222,5 +223,62 @@ func TestATakenNodeStandsInTheProjectOfItsInstance(t *testing.T) {
 	}
 	if got := resolvedField(t, l, "mine.app", "concurrency"); got != "2" {
 		t.Errorf("concurrency of mine.app: %s, want 2", got)
+	}
+}
+
+// TestANullAtNoFieldIsRefused: a null clears a field or an entry, so at any other key of a node or of a box's
+// default it is an error (D-DEF-5).
+func TestANullAtNoFieldIsRefused(t *testing.T) {
+	for _, c := range []struct{ name, pod, box, refusal string }{
+		{"in a node", "placement: {namspace: null}", "", `"namspace" is no field here`},
+		{"in the default of a box", "", "default: {placement: {namspace: null}}", `"namspace" is no field here`},
+		{"at a key of the default of a box", "", "default: {plcement: null}", `"plcement" is no field here`},
+		{"a field of a node", "placement: {namespace: null}", "", ""},
+		{"a field of the default of a box", "", "default: {placement: {namespace: null}}", ""},
+	} {
+		l, _, err := linkedWith(t, "app: {pod: {description: d, from: web, "+c.pod+"}}\nweb: {description: d, from: lib.base, "+c.box+"}\n", defaultsLib, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		var errs []error
+		for _, n := range l.all {
+			if n.Identity == "app" || n.Identity == "web" {
+				errs = append(errs, n.judge())
+			}
+		}
+		if err := errors.Join(errs...); (err == nil) != (c.refusal == "") || err != nil && !strings.Contains(err.Error(), c.refusal) {
+			t.Errorf("%s: %v, want an error with %q", c.name, err, c.refusal)
+		}
+	}
+}
+
+// TestADocumentsDefaultClearsWithANull: a null in a document's default clears what a less specific step
+// supplies, for a field, an entry and a whole map; at a key that is no field it is an error (D-DEF-5).
+func TestADocumentsDefaultClearsWithANull(t *testing.T) {
+	const nodes = `
+app: {pod: {description: d, from: web}}
+web: {description: d, from: lib.base, mount: {data: {path: /data}, cache: {path: /cache}}}
+`
+	for _, c := range []struct{ name, written, field, want, refusal string }{
+		{"a field of a map", `{placement: {priority: low, namespace: null}}`, "placement", `{"priority":"low"}`, ""},
+		{"an entry", `{mount: {cache: null}}`, "mount", `{"data":{}}`, ""},
+		{"a whole map", `{mount: null}`, "mount", `{}`, ""},
+		{"a key that is no field", `{plcement: null}`, "placement", "", `"plcement" is no field here`},
+		{"a key inside that is no field", `{placement: {namspace: null}}`, "placement", "", `"namspace" is no field here`},
+		{"a value of another type", `{placement: {namespace: 7}}`, "placement", "", "default.placement.namespace"},
+	} {
+		l, p, err := linkedWith(t, "default: "+c.written+nodes, defaultsLib, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		switch err := p.Docs[0].judge(p.kinds); {
+		case c.refusal == "" && err != nil:
+			t.Errorf("%s is refused: %v", c.name, err)
+		case c.refusal != "" && (err == nil || !strings.Contains(err.Error(), c.refusal)):
+			t.Errorf("%s: %v, want an error with %s", c.name, err, c.refusal)
+		}
+		if got := resolvedField(t, l, "app", c.field); c.refusal == "" && got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
 	}
 }
