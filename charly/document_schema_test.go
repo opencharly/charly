@@ -124,8 +124,22 @@ func TestANamespacedWordIsWrittenWithItsNamespace(t *testing.T) {
 	}
 }
 
-// TestALabelHoldsTheChecksOfItsScope: a step in a label is a check with a verb of a plugin of the scope, or one
-// of a harness, and never an install step (D-CANDY-9).
+// TestTheFieldsOfACandyNameNoInnerCandy: those a box alone has are among them (D-CANDY-1, D-CANDY-2).
+func TestTheFieldsOfACandyNameNoInnerCandy(t *testing.T) {
+	schema, err := composeDocumentSchema(schemaScope())
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := schema.Instance.Value.LookupPath(cue.ParsePath("#InnerCandyName"))
+	for word, ok := range map[string]bool{"helper": true, "description": false, "platform": false, "from": false, "pod": false, "source": false} {
+		if err := name.Unify(schema.Instance.Ctx.Encode(word)).Err(); (err == nil) != ok {
+			t.Errorf("%s: %v", word, err)
+		}
+	}
+}
+
+// TestALabelHoldsTheChecksOfItsScope: a step of a label is a check or a harness check, with the verbs of the
+// project's plugins and no other (D-SCH-12).
 func TestALabelHoldsTheChecksOfItsScope(t *testing.T) {
 	schema, err := composeDocumentSchema(schemaScope())
 	if err != nil {
@@ -143,20 +157,6 @@ func TestALabelHoldsTheChecksOfItsScope(t *testing.T) {
 	} {
 		if err := step.Unify(schema.Instance.Ctx.CompileString(node)).Validate(cue.Concrete(true)); (err == nil) != ok {
 			t.Errorf("%s: %v", node, err)
-		}
-	}
-}
-
-// TestTheFieldsOfACandyNameNoInnerCandy: those a box alone has are among them (D-CANDY-1, D-CANDY-2).
-func TestTheFieldsOfACandyNameNoInnerCandy(t *testing.T) {
-	schema, err := composeDocumentSchema(schemaScope())
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := schema.Instance.Value.LookupPath(cue.ParsePath("#InnerCandyName"))
-	for word, ok := range map[string]bool{"helper": true, "description": false, "platform": false, "from": false, "pod": false, "source": false} {
-		if err := name.Unify(schema.Instance.Ctx.Encode(word)).Err(); (err == nil) != ok {
-			t.Errorf("%s: %v", word, err)
 		}
 	}
 }

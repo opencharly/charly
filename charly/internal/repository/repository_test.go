@@ -29,7 +29,9 @@ func newHost(t *testing.T) host {
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("CHARLY_CACHE_DIR", filepath.Join(t.TempDir(), "cache"))
+	above := t.TempDir()
+	t.Cleanup(func() { _ = storekit.RemoveView(above) }) // nobody can write into a view, so its removal needs this
+	t.Setenv("CHARLY_CACHE_DIR", filepath.Join(above, "cache"))
 	t.Setenv("CHARLY_CACHE_HOME", "")
 	t.Setenv("CHARLY_REPO_CACHE", "")
 	h := host{t, t.TempDir()}
@@ -116,7 +118,7 @@ func TestWhatTheStoreHasIsNotAskedForAgain(t *testing.T) {
 	for _, at := range []string{"main", "v2026.001.0001", first} {
 		h.want(h.run(false), at, first, "first")
 	}
-	if err := os.RemoveAll(h.run(false).views); err != nil {
+	if err := storekit.RemoveView(h.run(false).views); err != nil {
 		t.Fatal(err)
 	}
 	h.want(h.run(false), "main", first, "first")

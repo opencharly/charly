@@ -67,7 +67,7 @@ flowchart LR
 | **Test & verify** | More than 60 check verbs for files, ports, HTTP, browsers, Wayland/VNC desktops, clusters and more; agent-graded steps for what a regex can't judge | `check box` `check live` `check run` · `cdp` `wl` `vnc` `kube` |
 | **Agents** | MCP server, daemon-free agent sessions over local/SSH/gRPC, TUI, tmux terminals, pipelines, PR review, a skill marketplace | `mcp serve` `agent` `tui` `pipeline` `review` |
 | **Desktops & devices** | Desktop themes and sessions, streaming hosts, GPU udev rules, eBPF readiness | `theme` `session` · `udev` `bpf` |
-| **Packaging** | Signed native packages for four distro families; turn any candy's `packaging:` into deb/rpm/pacman | `release-package` |
+| **Packaging** | charly's own signed native packages for four distro families, as deb, rpm and pacman; it packages no other application | `release-package` |
 
 The reference pages on [opencharly.ai](https://opencharly.ai/reference/providers/) are generated from
 the same sources, at the charly commit the site pins.
@@ -113,8 +113,9 @@ sudo pacman -Sy charly
 ```
 
 On arm64, replace `amd64` with `arm64` in the repository URLs. Each package comes in three
-variants — `charly` (the everyday set), `charly-full` (adds GPU udev rules and the preemption
-arbiter) and `charly-minimal` (doctor, clean, settings).
+variants. All hold the same program; they differ in the packages of the system they bring along:
+`charly` those for containers, clusters and VMs, `charly-full` also those for GPU udev rules and the
+preemption arbiter, `charly-minimal` only those for containers.
 [all install options →](https://opencharly.ai/start/install/) The commands on this page
 are those of the packages. A binary built from this repository
 serves `version` and the commands of its built-in plugins; `charly --help` lists them.
@@ -226,7 +227,7 @@ candybox. That is why it is safe to hand an agent everything inside one, and why
 `disposable: true` is a statement about a running thing, not about a file.
 
 - **MCP:** `charly mcp serve` exposes the whole command tree as MCP tools, over Streamable HTTP or
-  stdio. The package also ships `charly-mcp` systemd units (not started by default).
+  stdio.
 - **Agent sessions:** `charly agent` and `charly tui` drive daemon-free agent sessions locally, over
   SSH or gRPC; `charly tmux` gives them isolated, snapshot-able terminals.
 - **Pipelines and review:** `charly pipeline` runs agent workflows; `charly review` gives a PR a

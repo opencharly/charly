@@ -35,11 +35,11 @@ module-wide Go commands from the superproject.
 `/charly-internals:plugin`.
 **Must not:** add the branch, a kind-word switch, or a charly-side alias file.
 
-## The `charly` program needs a tool of the operating system, such as `gocryptfs`
-**Must:** add it to the charly candy's `packaging:` section (`packaging/charly.yml`,
-`packaging.depend.<format>`), the source the `charly release-package` plugin reads
-(`sdk/packagekit`), so a fresh install on any host gets it.
-**Must not:** install it by hand on one host; add a per-host step to compensate.
+## A command needs a tool of the operating system, such as `gocryptfs`
+**Must:** declare it where it is run: the `package:` of the plugin's own candy when a plugin runs it, and
+`packaging.depend.<format>` in `packaging/charly.yml` only when core itself does.
+**Must not:** add a plugin's tool to `packaging/charly.yml`; install it by hand on one host; add a per-host step to
+compensate.
 
 ## A test that builds a plugin compiles everything on every run
 **Must:** see that the test moved `XDG_CACHE_HOME`, and Go's build cache with it; keep the `GOCACHE` that `TestMain` sets.

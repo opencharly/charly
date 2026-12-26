@@ -151,7 +151,7 @@ jobs:
           else
             echo "COMPLETE=true" >> "$GITHUB_ENV"
           fi
-      - name: Stage the charly candy's charly.yml (the packaging source)
+      - name: Stage the packaging metadata of charly
         if: env.SKIP != 'true'
         run: cp packaging/charly.yml charly-candy-charly.yml
       - name: Verify the built binaries report the CalVer

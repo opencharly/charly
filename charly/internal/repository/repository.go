@@ -256,33 +256,10 @@ func removeGitData(checkout string) error {
 	})
 }
 
-// view is the directory with the files of a stored tree. Its name is that of the repository, and it is there
-// as a whole or not at all.
+// view is the directory with the files of a stored tree. Its name is that of the repository.
 func (r *Repositories) view(repo, tree string) (string, error) {
-	above := filepath.Join(r.views, strings.TrimPrefix(tree, "sha256:"))
-	view := filepath.Join(above, path.Base(repo))
-	if _, err := os.Stat(view); !errors.Is(err, fs.ErrNotExist) {
-		return view, err
-	}
-	if err := os.MkdirAll(above, 0o755); err != nil {
-		return "", err
-	}
-	next, err := os.MkdirTemp(above, ".next-")
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = os.RemoveAll(next) }()
-	if err := r.store.MaterializeTree(tree, next); err != nil {
-		return "", err
-	}
-	if err := os.Chmod(next, 0o755); err != nil {
-		return "", err
-	}
-	// Another charly may have made the same view in the meantime.
-	if err := os.Rename(next, view); err != nil && !errors.Is(err, fs.ErrExist) {
-		return "", err
-	}
-	return view, nil
+	view := filepath.Join(r.views, strings.TrimPrefix(tree, "sha256:"), path.Base(repo))
+	return view, r.store.ViewTree(tree, view)
 }
 
 // git runs git with the access the user's own configuration gives, and returns what it prints. It never asks

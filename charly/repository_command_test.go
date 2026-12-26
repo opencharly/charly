@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/opencharly/sdk/storekit"
 )
 
 // TestACommandNeedsAHostOnlyOnce runs charly itself on a project that imports a repository at `main`. A
@@ -25,6 +27,7 @@ func TestACommandNeedsAHostOnlyOnce(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
+			t.Cleanup(func() { _ = storekit.RemoveView(dir) }) // nobody can write into a view, so its removal needs this
 			host := writeTree(t, map[string]string{"opencharly/fixture.git/charly.yml": "repo: opencharly/fixture\n"})
 			for _, args := range [][]string{
 				{"init", "--quiet", "--initial-branch=main"}, {"add", "."},
