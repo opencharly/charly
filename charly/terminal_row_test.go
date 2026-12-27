@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -159,3 +161,38 @@ func TestACommandWithoutAnExitStatusFails(t *testing.T) {
 }
 
 func noWindow() *terminalResize { return nil }
+
+// readerFunc is a reader that is this function.
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(buf []byte) (int, error) { return f(buf) }
+
+// The new size of a window is sent when it changes, while the command waits for input.
+func TestAChangedWindowReachesTheCommand(t *testing.T) {
+	sizes := make(chan terminalResize, 2)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	width := 80
+	in := readerFunc(func([]byte) (int, error) { // the first read is after the size was sent and its changes are awaited
+		if first := <-sizes; first != (terminalResize{Height: 24, Width: 80}) {
+			t.Errorf("the window at the start: %v", first)
+		}
+		width = 120
+		if err := syscall.Kill(os.Getpid(), syscall.SIGWINCH); err != nil {
+			t.Error(err)
+		}
+		select {
+		case second := <-sizes:
+			if second != (terminalResize{Height: 24, Width: 120}) {
+				t.Errorf("the window after its change: %v", second)
+			}
+		case <-ctx.Done():
+			t.Error("the new size was not sent")
+		}
+		return 0, io.EOF
+	})
+	typedInput(in, func() *terminalResize { return &terminalResize{Height: 24, Width: width} })(ctx, func(arm terminalArm) bool {
+		sizes <- *arm.Resize
+		return true
+	})
+}

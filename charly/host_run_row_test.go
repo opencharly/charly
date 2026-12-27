@@ -154,13 +154,20 @@ func TestTheCommandsAreThereInAProjectThatCannotBeRead(t *testing.T) {
 
 // TestACommandThatCannotBeReadIsNamed: a list without it would hide that it is there.
 func TestACommandThatCannotBeReadIsNamed(t *testing.T) {
-	broken := servingPlugin{Key: "plugin-y", Tree: filesOf(withCommands("#YSubcommand: {}\n", ""))}
-	_, err := commandReports(t.Context(), map[string]commandServing{
-		"y":    {Plugin: broken},
+	commands := map[string]commandServing{
+		"y":    {Plugin: servingPlugin{Key: "plugin-y", Tree: filesOf(withCommands("#YSubcommand: {}\n", ""))}},
 		"port": {Err: errors.New("resolves to a@1 and a@2")},
-	})
-	if err == nil || !strings.Contains(err.Error(), `"port" resolves to a@1 and a@2`) || !strings.Contains(err.Error(), `command "y"`) {
-		t.Errorf("%v", err)
+	}
+	named := map[string]string{"y": `command "y"`, "port": `"port" resolves to a@1 and a@2`}
+	_, err := commandReports(t.Context(), commands)
+	for word, want := range named {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("command: %v, want %s", err, want)
+		}
+		err := pluginCommand{commandServing: commands[word], word: word}.start(t.Context(), []byte(`{"config":{},"directory":"/"}`))
+		if status.Code(callerror.Answer(err)) != codes.FailedPrecondition || !strings.Contains(err.Error(), "run: ") || !strings.Contains(err.Error(), want) {
+			t.Errorf("run: %v, want %s", err, want)
+		}
 	}
 }
 
@@ -493,5 +500,39 @@ func TestAStartedCommandEndsWithTheCallThatAskedForIt(t *testing.T) {
 	case <-ended:
 	case <-time.After(10 * time.Second):
 		t.Error("the command went on")
+	}
+}
+
+// TestARunWithoutARequestIsRefused: the caller ends its stream, and says nothing.
+func TestARunWithoutARequestIsRefused(t *testing.T) {
+	client, _, _ := askingForCommands(t)
+	stream, err := client.Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Recv(); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "the stream ended before its request") {
+		t.Errorf("%v", err)
+	}
+}
+
+// TestNoCommandIsThereWithoutTheBuiltInPlugins: neither the project nor they can be read.
+func TestNoCommandIsThereWithoutTheBuiltInPlugins(t *testing.T) {
+	client, ctx, dir := askingForCommands(t)
+	thisProject = func() (*projectRegistry, error) { return nil, errors.New("it is broken") } // askingForCommands puts it back
+	builtinPlugins = []builtinPlugin{builtinCommand("y")}
+	builtinPlugins[0].Tree = filesOf(map[string]string{"charly.yml": "y: [\n"})
+	made, _ := exec.CallHeaderFromContext(ctx)
+	header, err := json.Marshal(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer, err := client.Get(t.Context(), &pb.GetInput{Get: []byte(`{"command":{}}`), HeaderJson: header}); err == nil || !strings.Contains(err.Error(), "plugin-y") {
+		t.Errorf("command: %s, %v", answer.GetGet(), err)
+	}
+	if _, err := started(t, client, made, "subcommand:y", `{"config":{},"directory":"`+dir+`"}`); err == nil || !strings.Contains(err.Error(), "plugin-y") {
+		t.Errorf("run: %v", err)
 	}
 }
