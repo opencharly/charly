@@ -93,7 +93,7 @@ func run() int {
 
 	ctx := kong.Parse(&cli,
 		kong.Name("charly"),
-		kong.Description("OpenCharly — The hive coding tool for you and your agents."),
+		kong.Description("OpenCharly — The hive coding tool."),
 		kong.UsageOnError(),
 		kong.Exit(exit),
 	)
