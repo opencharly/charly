@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -203,12 +204,13 @@ func TestAChangedWindowReachesTheCommand(t *testing.T) {
 	sizes := make(chan terminalResize, 2)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	width := 80
+	var width atomic.Int64
+	width.Store(80)
 	in := readerFunc(func([]byte) (int, error) { // the first read is after the size was sent and its changes are awaited
 		if first := <-sizes; first != (terminalResize{Height: 24, Width: 80}) {
 			t.Errorf("the window at the start: %v", first)
 		}
-		width = 120
+		width.Store(120)
 		if err := syscall.Kill(os.Getpid(), syscall.SIGWINCH); err != nil {
 			t.Error(err)
 		}
@@ -222,7 +224,7 @@ func TestAChangedWindowReachesTheCommand(t *testing.T) {
 		}
 		return 0, io.EOF
 	})
-	typedInput(in, func() *terminalResize { return &terminalResize{Height: 24, Width: width} })(ctx, func(arm terminalArm) bool {
+	typedInput(in, func() *terminalResize { return &terminalResize{Height: 24, Width: int(width.Load())} })(ctx, func(arm terminalArm) bool {
 		sizes <- *arm.Resize
 		return true
 	})
