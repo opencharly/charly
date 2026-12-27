@@ -13,6 +13,14 @@ type inprocTestServer struct {
 	pb.UnimplementedCharlyServer
 }
 
+func (inprocTestServer) Copy(stream pb.Charly_CopyServer) error {
+	return stream.Send(&pb.TerminalFrame{StreamJson: []byte("copy")})
+}
+
+func (inprocTestServer) Console(stream pb.Charly_ConsoleServer) error {
+	return stream.Send(&pb.TerminalFrame{StreamJson: []byte("console")})
+}
+
 func (inprocTestServer) Resolve(_ context.Context, in *pb.ResolveInput) (*pb.ResolveOutput, error) {
 	return &pb.ResolveOutput{Resolve: append([]byte("resolved:"), in.GetResolve()...)}, nil
 }
@@ -35,6 +43,29 @@ func TestInProcClientUnary(t *testing.T) {
 	}
 	if string(out.GetResolve()) != "resolved:x" {
 		t.Errorf("reply = %q", out.GetResolve())
+	}
+}
+
+// TestACopyAndAConsoleReachTheirRow: each one its own, and what the row answers comes back.
+func TestACopyAndAConsoleReachTheirRow(t *testing.T) {
+	c := NewInProcClient(inprocTestServer{})
+	copied, err := c.Copy(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	console, err := c.Console(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for want, stream := range map[string]interface {
+		Recv() (*pb.TerminalFrame, error)
+	}{"copy": copied, "console": console} {
+		if f, err := stream.Recv(); err != nil || string(f.GetStreamJson()) != want {
+			t.Errorf("%s answers %q, %v", want, f.GetStreamJson(), err)
+		}
+		if _, err := stream.Recv(); !errors.Is(err, io.EOF) {
+			t.Errorf("%s ends with %v", want, err)
+		}
 	}
 }
 

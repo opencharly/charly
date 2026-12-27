@@ -155,9 +155,9 @@ func TestReadProjectsRefuses(t *testing.T) {
 	for body, want := range map[string]string{
 		"import: {lib: '@github.com/o/lib:v1'}":       `import "near": {path: .} names a directory`,
 		"import: {lib: '@github.com/o/lib:v2'}":       `import "lib": github.com/o/lib has no v2`,
-		"import: {lib: o/lib}":                        `import "lib": "o/lib" is not a repository reference`,
+		"import: {lib: o/lib}":                        `import "lib": line 1: "o/lib" is not a repository reference`,
 		"import: {lib: {path: gone}}":                 `import "lib": `,
-		"import: {lib: {dir: x}}":                     "an import is a repository reference or {path: <directory>}",
+		"import: {lib: {dir: x}}":                     "an entry is a repository reference or {path: <directory>}",
 		"import:\n- '@github.com/o/lib:v1'":           "line 2: import: ",
 		"discover:\n- {path: candy, recursive: true}": "line 2: discover: ",
 		"discover: [../other]":                        `discover "../other": not a path below the repository`,

@@ -191,7 +191,7 @@ func (c *inprocClient) Restore(ctx context.Context, in *pb.RestoreInput, _ ...gr
 	return startServerStream(ctx, func(s *serverStream) error { return c.srv.Restore(in, s) }), nil
 }
 
-// bidiStream is a bidirectional row's server side (Run, Exec): Recv reads what the client sent,
+// bidiStream is a bidirectional row's server side (Run, Exec, Copy, Console): Recv reads what the client sent,
 // Send queues a frame for the client.
 type bidiStream struct {
 	grpc.ServerStream
@@ -272,4 +272,10 @@ func (c *inprocClient) Run(ctx context.Context, _ ...grpc.CallOption) (pb.Charly
 }
 func (c *inprocClient) Exec(ctx context.Context, _ ...grpc.CallOption) (pb.Charly_ExecClient, error) {
 	return startBidiStream(ctx, func(s *bidiStream) error { return c.srv.Exec(s) }), nil
+}
+func (c *inprocClient) Copy(ctx context.Context, _ ...grpc.CallOption) (pb.Charly_CopyClient, error) {
+	return startBidiStream(ctx, func(s *bidiStream) error { return c.srv.Copy(s) }), nil
+}
+func (c *inprocClient) Console(ctx context.Context, _ ...grpc.CallOption) (pb.Charly_ConsoleClient, error) {
+	return startBidiStream(ctx, func(s *bidiStream) error { return c.srv.Console(s) }), nil
 }
