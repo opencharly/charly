@@ -402,6 +402,7 @@ func TestADefinitionThatBreaksARuleIsALoadError(t *testing.T) {
 		row("argument: close({a!: string}) | close({b!: string})"):                                                                "is not one closed struct",
 		row("argument: {#A, l?: string}}\n#A: {a?: string"):                                                                       "the argument l has no type: field not allowed",
 		row("argument: close({\n// A.\na?: *\"x\" | string\nif a == \"x\" {\n// C.\nc?: string}})"):                               "the argument c stands only under a condition",
+		row("argument: close({\n// N.\nn?: string\n// A.\na?: *\"x\" | string\nif a == \"x\" {\n// C.\nc?: string}})"):            "the argument c stands only under a condition",
 		"// It.\n#XSubcommand: {args: [...k], k?: string}\n":                                                                      "beside `args` it has \"k\"",
 		row("argument: close({\n// A.\na?: bool\nif a != _|_ {\n// B.\nb!: string}})"):                                            "the argument b stands only under a condition",
 		"// It.\n#XSubcommand: {args!: [...string], schema.#CommandDeadline}\n":                                                   "plugin x: its schema: ",
