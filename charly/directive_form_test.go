@@ -94,6 +94,7 @@ func TestADirectiveInAnotherFormSaysWhatToWrite(t *testing.T) {
 		"repo: [acme/shop]\n":                        "line 1: repo: it is not of its form",
 		"import:\n  [a]: x\n":                        "line 2: import: it is not of its form",
 		"import:\n  lib: {path: a, dir: b}\n":        "line 2: import: an entry is a repository reference or {path: <directory>}",
+		"import:\n  lib: {path: a, dir: [b]}\n":      "line 2: import: an entry is a repository reference or {path: <directory>}",
 		"discover: candy\n":                          "line 1: discover: it is not of its form",
 		"plugin: 7\n":                                "line 1: plugin: it is not of its form",
 		"repo: acme/x\nplugin:\n  tool: acme/tool\n": `charly.yml:3: closure: plugin tool: "acme/tool" is not a repository reference`,
