@@ -14,7 +14,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// coreOptions are the options of charly itself. They stand before the command, for every command.
+// coreOptions are the options of charly itself. They stand before the command, for every command; `--format` may stand
+// after it too.
 type coreOptions struct {
 	// Host runs the command on another machine over SSH:
 	//
@@ -28,8 +29,13 @@ type coreOptions struct {
 
 	Dir string `short:"C" name:"dir" placeholder:"DIRECTORY" help:"Run as if started in this directory" type:"path"`
 
+	Format string `name:"format" enum:"text,json" default:"text" help:"The form of what the command prints: text or json"`
+
 	Refresh bool `name:"refresh" help:"Ask again what each tag of a repository is, except a CalVer tag, and fetch again what is damaged in the cache"`
 }
+
+// outputFormats are the forms `--format` takes (D-CLI-4).
+var outputFormats = []string{"text", "json"}
 
 // earlyOptions are the options of charly that reading the project needs: the directory the command line runs
 // in, which `-C` names or else is the working directory (D-PROTO-16), and whether tags are asked for again

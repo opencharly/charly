@@ -65,7 +65,7 @@ func TestThePackagesOfEveryPluginThatRuns(t *testing.T) {
 		return files(pluginTree("tool", needing("acme", "tool", "{verb: {tool: {}}}", packages), "#ToolCheck: {}\n"))
 	}
 	builtin := []builtinPlugin{
-		carried("box", "{subcommand: {box: {}}}", "  package: [skopeo]\n  use: {api: {store: {}, nobody: {}}}\n", "#BoxSubcommand: {}\n"),
+		carried("box", "{subcommand: {box: {}}}", "  package: [skopeo]\n  use: {api: {store: {}, nobody: {}}}\n", "// Box.\n#BoxSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close({})}\n"),
 		carried("store", "{api: {store: {}}}", "  package: [zstd]\n  use: {api: {disk: {}}}\n", "#StoreApi: {read: {input: {}, output: {}}}\n"),
 		carried("disk", "{api: {disk: {}}}", "  package: [e2fsprogs]\n", "#DiskApi: {read: {input: {}, output: {}}}\n"),
 		carried("cache", "{api: {cache: {}}}", "  package: [redis]\n", "#CacheApi: {read: {input: {}, output: {}}}\n"),

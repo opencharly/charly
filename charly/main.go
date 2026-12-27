@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -28,10 +29,16 @@ type CLI struct {
 // VersionCmd prints the version of this binary.
 type VersionCmd struct{}
 
-func (c *VersionCmd) Run() error {
+func (c *VersionCmd) Run(cli *CLI) error {
 	// The BINARY's identity (stamped at build time), NOT the wall clock.
 	v := CharlyVersion()
-	fmt.Println(v)
+	if cli.Format == "json" {
+		if err := json.NewEncoder(os.Stdout).Encode(map[string]string{"version": v}); err != nil {
+			return err
+		}
+	} else {
+		fmt.Println(v)
+	}
 	if v == "unknown" {
 		// A script can tell an unstamped binary by the exit code; the version is printed all the same.
 		return fmt.Errorf("unstamped binary (version %q) — build with `scripts/bootstrap-charly.sh`", v)
@@ -93,8 +100,9 @@ func run() int {
 
 	ctx := kong.Parse(&cli,
 		kong.Name("charly"),
-		kong.Description("OpenCharly — The hive coding tool for you and your agents."),
+		kong.Description("OpenCharly — The hive coding tool."),
 		kong.UsageOnError(),
+		kong.Help(commandHelp(commands)),
 		kong.Exit(exit),
 	)
 
@@ -119,7 +127,7 @@ func run() int {
 
 	var err error
 	if command, ok := typedCommand(ctx.Command(), commands); ok {
-		err = dispatchCommand(command)
+		err = dispatchCommand(command, cli.Format)
 	} else {
 		err = ctx.Run()
 	}

@@ -16,7 +16,7 @@ func schemaPlugin(name, body string, keys ...spec.Key) wordPlugin {
 	return wordPlugin{Label: "plugin-" + name, Keys: keys, Tree: fstest.MapFS{
 		"charly.yml":              {},
 		"cue.mod/module.cue":      {Data: []byte("module: \"github.com/opencharly/plugin-" + name + "\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n")},
-		"schema/" + name + ".cue": {Data: []byte("package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n" + body)},
+		"schema/" + name + ".cue": {Data: []byte("package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n" + body + "\n_text: schema.#Text\n")},
 	}}
 }
 
@@ -33,7 +33,7 @@ func schemaScope() []wordPlugin {
 #BoxFields: {platform?: [...("amd64" | "arm64")], build_with?: {[schema.#Name]: schema.#Ref} @ref(candy)}
 #ContentFields: {require?: schema.#RefSet @ref(candy)}
 `, "kind:candy"),
-		schemaPlugin("command", "#CommandCheck: schema.#Text\n#CommandSubcommand: {}\n", "verb:command", "subcommand:command"),
+		schemaPlugin("command", "#CommandCheck: schema.#Text\n#CommandSubcommand: {args!: [...string]}\n", "verb:command", "subcommand:command"),
 		schemaPlugin("kernel", "#KernelParamCheck: {name!: schema.#Text}\n#StatusCheck: {}\n", "verb:kernel_param"),
 		schemaPlugin("source", "#Source: or([for _, a in #SourceAlt {a}])\n#SourceAlt: {url: {url!: schema.#Url, description?: string}, oci: {oci!: string, description?: string}}\n", "kind:source"),
 		schemaPlugin("harness", "#Harness: {}\n", "kind:harness"),
@@ -189,7 +189,7 @@ func TestAPluginOwesTheDefinitionOfEachWord(t *testing.T) {
 // TestAScopeNeedsNoKindBeyondTheCandy: a scope without a deployment kind, a driver or a source composes,
 // parses the document of a plugin repository and judges its nodes.
 func TestAScopeNeedsNoKindBeyondTheCandy(t *testing.T) {
-	scope := slices.Concat(schemaScope()[:2], []wordPlugin{schemaPlugin("box", "#BoxSubcommand: {}\n", "subcommand:box"),
+	scope := slices.Concat(schemaScope()[:2], []wordPlugin{schemaPlugin("box", "#BoxSubcommand: {args!: [...string]}\n", "subcommand:box"),
 		schemaPlugin("skill", "#Skill: {location!: schema.#Text}\n", "kind:skill")})
 	schema, err := composeDocumentSchema(scope)
 	if err != nil {

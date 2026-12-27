@@ -147,7 +147,7 @@ func closureProject(t *testing.T, body string) string {
 	t.Helper()
 	tmp := t.TempDir()
 	box := filepath.Join(tmp, "plugin-box")
-	if err := os.CopyFS(box, schemaPlugin("box", "#BoxSubcommand: {}\n").Tree); err != nil {
+	if err := os.CopyFS(box, schemaPlugin("box", "#BoxSubcommand: {args!: [...string]}\n").Tree); err != nil {
 		t.Fatal(err)
 	}
 	writeDoc(t, box, "plugin-box:\n  module: github.com/opencharly/plugin-box\n  provide:\n    subcommand: {box: {}}\n")

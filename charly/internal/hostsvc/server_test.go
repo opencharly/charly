@@ -99,7 +99,7 @@ func inputFrame(t *testing.T, identity string, command []string, runAs string) *
 	for i, arg := range command {
 		arguments[i] = spec.Text(arg)
 	}
-	b, err := json.Marshal(spec.ExecInput{Identity: spec.Ref(identity), Command: arguments, Run_as: spec.Name(runAs)})
+	b, err := json.Marshal(spec.ExecInput{Identity: spec.Ref(identity), Command: arguments, Run_as: spec.Account(runAs)})
 	if err != nil {
 		t.Fatal(err)
 	}
