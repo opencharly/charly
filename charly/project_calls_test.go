@@ -154,7 +154,7 @@ func parsedCommand(t *testing.T, r *projectRegistry, line ...string) (pluginComm
 // name of it, and the arguments arrive as they were typed.
 func TestACommandRunsOnThePluginThatServesIt(t *testing.T) {
 	src := wordSource(t, map[string]map[string]string{
-		"github.com/acme/plugin-strata:v1": {"charly.yml": "strata:\n  module: example.com/strata\n  provide: {subcommand: {status: {}}}\n"},
+		"github.com/acme/plugin-strata:v1": withCommands("#StatusSubcommand: {args!: [...string]}\n", "strata:\n  module: example.com/strata\n  provide: {subcommand: {status: {}}}\n"),
 	})
 	dir := writeTree(t, map[string]string{"charly.yml": "plugin: {strata: '@github.com/acme/plugin-strata:v1'}\n"})
 	r, err := openProject(dir, filepath.Join(t.TempDir(), "charly.yml"), nil, src, nil)
@@ -168,7 +168,7 @@ func TestACommandRunsOnThePluginThatServesIt(t *testing.T) {
 	if !ok {
 		t.Fatal("the command is not in the grammar")
 	}
-	if err := dispatchCommand(c); err != nil {
+	if err := dispatchCommand(c, "text"); err != nil {
 		t.Fatal(err)
 	}
 	if got := plugin.runs.Load(); got != 1 {
@@ -193,7 +193,7 @@ func TestACommandRunsOnThePluginThatServesIt(t *testing.T) {
 // word itself is not a second spelling.
 func TestACommandOfTwoWordsIsTypedWithAHyphen(t *testing.T) {
 	src := wordSource(t, map[string]map[string]string{
-		"github.com/acme/plugin-pack:v1": {"charly.yml": "pack:\n  module: example.com/pack\n  provide: {subcommand: {release_package: {}, local_install: {}}}\n"},
+		"github.com/acme/plugin-pack:v1": withCommands("#ReleasePackageSubcommand: {args!: [...string]}\n#LocalInstallSubcommand: {args!: [...string]}\n", "pack:\n  module: example.com/pack\n  provide: {subcommand: {release_package: {}, local_install: {}}}\n"),
 	})
 	dir := writeTree(t, map[string]string{"charly.yml": "plugin: {pack: '@github.com/acme/plugin-pack:v1'}\n"})
 	r, err := openProject(dir, filepath.Join(t.TempDir(), "charly.yml"), nil, src, nil)
@@ -208,7 +208,7 @@ func TestACommandOfTwoWordsIsTypedWithAHyphen(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s is not in the grammar", typed)
 		}
-		if err := dispatchCommand(c); err != nil {
+		if err := dispatchCommand(c, "text"); err != nil {
 			t.Fatal(err)
 		}
 		var header spec.CallHeader
@@ -216,7 +216,7 @@ func TestACommandOfTwoWordsIsTypedWithAHyphen(t *testing.T) {
 			t.Errorf("%s: header %s, %v", typed, plugin.first.Load().GetHeaderJson(), err)
 		}
 		c.Err = errors.New("resolves to a@1 and a@2")
-		if err := dispatchCommand(c); err == nil || !strings.Contains(err.Error(), `command "`+typed+`" resolves`) {
+		if err := dispatchCommand(c, "text"); err == nil || !strings.Contains(err.Error(), `command "`+typed+`" resolves`) {
 			t.Errorf("a failure of %s: %v", typed, err)
 		}
 
@@ -268,10 +268,10 @@ func TestACommandLearnsItsDirectoryAndProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := pluginCommand{word: "where", holder: commandHolder("where")}
+	command := commandCall{Config: spec.Opaque{"args": []string{}}, Format: "text"}
 	for dir, root := range map[string]string{"shop": "shop", "shop/candy/web": "shop", "shop/lib": "shop/lib", "outside": ""} {
 		t.Chdir(filepath.Join(top, dir))
-		raw, err := commandRunParams(command)
+		raw, err := commandRunParams("where", command)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -284,14 +284,14 @@ func TestACommandLearnsItsDirectoryAndProject(t *testing.T) {
 		}
 	}
 	t.Chdir(filepath.Join(top, "broken"))
-	if _, err := commandRunParams(command); err == nil || !strings.Contains(err.Error(), filepath.Join("broken", "charly.yml")) {
+	if _, err := commandRunParams("where", command); err == nil || !strings.Contains(err.Error(), filepath.Join("broken", "charly.yml")) {
 		t.Errorf("a document that cannot be read: %v, want an error naming it", err)
 	}
 }
 
 // TestACommandNoPluginServesSaysWhy: a command two revs serve stays in the grammar, and running it names both.
 func TestACommandNoPluginServesSaysWhy(t *testing.T) {
-	err := dispatchCommand(pluginCommand{word: "port", commandServing: commandServing{Err: errors.New("resolves to a@1 and a@2")}})
+	err := dispatchCommand(pluginCommand{word: "port", commandServing: commandServing{Err: errors.New("resolves to a@1 and a@2")}}, "text")
 	if err == nil || !strings.Contains(err.Error(), `command "port" resolves to a@1 and a@2`) {
 		t.Fatal(err)
 	}

@@ -9,7 +9,9 @@ plugin is documented in its own repository.
 |---|---|
 | `main.go` | The order of a run: the directory of `-C`, `--host`, the project, the grammar, the command |
 | `command_line.go` | The options of `charly` itself, the directory a command runs in, and the root of its project (D-PROTO-16) |
-| `provider_command_external.go` | The grammar of every command a plugin serves, and its `run` call |
+| `provider_command_external.go` | The command words of every plugin in the grammar of `charly`, and the `run` call that starts one of them |
+| `command_definition.go` | Reads the definition of a command from the module of its plugin, and checks that it follows the rules: one that does not is a load error (D-CLI-8) |
+| `command_words.go` | Reads the words typed after a command word into the arguments of its call, and prints the command's help, both by its definition |
 | `host_exec.go` | `--host`: the same command on another machine |
 | `cli_model_cmd.go` | `charly __cli-model`: the assembled command tree as JSON, for the docs and MCP generators |
 | `version.go` | The CalVer the build stamps |
