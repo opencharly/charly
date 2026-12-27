@@ -30,6 +30,7 @@ type fakeHost struct {
 	failRecord   error
 	failReady    error
 	releaseErr   error
+	arms         map[string][][]byte // the arms a streaming method sends, as #Stream JSON
 	calls        []call
 	records      map[spec.Name]json.RawMessage
 	locked       int
@@ -69,6 +70,22 @@ func (f *fakeHost) Call(_ context.Context, key spec.Key, method string, _ spec.R
 		return out, nil
 	}
 	return json.RawMessage(`{}`), nil
+}
+
+func (f *fakeHost) Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error) {
+	raw, err := f.Call(ctx, key, method, identity, input)
+	if err != nil {
+		return nil, err
+	}
+	for _, arm := range f.arms[method] {
+		if send == nil {
+			continue
+		}
+		if err := send(arm); err != nil {
+			return nil, err
+		}
+	}
+	return raw, nil
 }
 
 func (f *fakeHost) Lock(spec.Ref) (func() error, error) {
@@ -143,7 +160,7 @@ func deployment() Deployment {
 func TestARealizationRunsTheStagesInTheirOrder(t *testing.T) {
 	host := newHost()
 	cmd := &Command{Host: host, Deployment: deployment()}
-	rev, err := cmd.Realize(context.Background())
+	_, rev, err := cmd.Realize(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +191,7 @@ func TestAnErrorDiagnosticOfAdmitStopsItBeforeAnyEffect(t *testing.T) {
 	host := newHost()
 	host.outputs["admit"] = json.RawMessage(`{"revision":"sha256:abcd","diagnostic":[{"severity":"error","message":"the port is taken"}]}`)
 	cmd := &Command{Host: host, Deployment: deployment()}
-	if _, err := cmd.Realize(context.Background()); err == nil || !strings.Contains(err.Error(), "the port is taken") {
+	if _, _, err := cmd.Realize(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "the port is taken") {
 		t.Fatalf("the error is %v", err)
 	}
 	if got := strings.Join(host.methods(), " "); got != "grant bind admit unbind" {
@@ -190,7 +207,7 @@ func TestAMethodNotServedIsNeverCalled(t *testing.T) {
 	host.served["kind:pod"] = map[string]bool{"realize": true}
 	host.outputs["realize"] = json.RawMessage(`{"volume":{"directory":"/srv/box"}}`)
 	cmd := &Command{Host: host, Deployment: Deployment{Key: "kind:pod", Identity: "web"}}
-	rev, err := cmd.Realize(context.Background())
+	_, rev, err := cmd.Realize(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +227,7 @@ func TestABindTypeWithoutBindIsSkipped(t *testing.T) {
 	host := newHost()
 	host.served["type:env"] = map[string]bool{"unbind": true} // bind not served
 	cmd := &Command{Host: host, Deployment: deployment()}
-	if _, err := cmd.Realize(context.Background()); err != nil {
+	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(host.methods(), " "); got != "grant admit realize activate" {
@@ -226,7 +243,7 @@ func TestABindingWhoseProvideChangedIsUnboundBeforeRealize(t *testing.T) {
 	host := newHost()
 	host.record(t, map[spec.Name]held{"binding-env-PATH": {Key: "type:env", Binding: spec.Binding{"env": "OLD"}}})
 	cmd := &Command{Host: host, Deployment: deployment()}
-	if _, err := cmd.Realize(context.Background()); err != nil {
+	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(host.methods(), " ")
@@ -248,7 +265,7 @@ func TestABindingUnservedByItsTypeIsNotUnbound(t *testing.T) {
 	host.served["type:env"] = map[string]bool{"bind": true} // unbind not served
 	host.record(t, map[spec.Name]held{"binding-env-PATH": {Key: "type:env", Binding: spec.Binding{"env": "OLD"}}})
 	cmd := &Command{Host: host, Deployment: deployment()}
-	if _, err := cmd.Realize(context.Background()); err != nil {
+	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(host.methods(), " "); got != "grant bind admit realize activate" {
@@ -265,7 +282,7 @@ func TestAFailureOfBindUnbindsWhatItMadeAndRecordsNothing(t *testing.T) {
 		{Key: "type:net", Input: spec.BindInput{Need: spec.BindNeed{Type: "net", Name: "web"}, Deployment: "web"}},
 	}
 	cmd := &Command{Host: host, Deployment: d}
-	if _, err := cmd.Realize(context.Background()); err == nil {
+	if _, _, err := cmd.Realize(context.Background(), nil); err == nil {
 		t.Fatal("the realization passed")
 	}
 	if got := strings.Join(host.methods(), " "); got != "grant bind bind unbind" {
@@ -285,7 +302,7 @@ func TestAChangedBindingMadeBeforeAFailureIsEnded(t *testing.T) {
 	host.record(t, map[spec.Name]held{"binding-env-PATH": {Key: "type:env", Binding: spec.Binding{"env": "OLD"}}})
 	host.outputs["admit"] = json.RawMessage(`{"diagnostic":[{"severity":"error","message":"bad"}]}`)
 	cmd := &Command{Host: host, Deployment: deployment()}
-	if _, err := cmd.Realize(context.Background()); err == nil {
+	if _, _, err := cmd.Realize(context.Background(), nil); err == nil {
 		t.Fatal("the realization passed")
 	}
 	if got := strings.Join(host.methods(), " "); got != "grant bind admit unbind" {
@@ -306,7 +323,7 @@ func TestAnUnchangedBindingIsNotEndedOnFailure(t *testing.T) {
 	host.record(t, map[spec.Name]held{"binding-env-PATH": {Key: "type:env", Binding: spec.Binding{"env": "A=1"}}})
 	host.outputs["admit"] = json.RawMessage(`{"diagnostic":[{"severity":"error","message":"bad"}]}`)
 	cmd := &Command{Host: host, Deployment: deployment()}
-	if _, err := cmd.Realize(context.Background()); err == nil {
+	if _, _, err := cmd.Realize(context.Background(), nil); err == nil {
 		t.Fatal("the realization passed")
 	}
 	if got := strings.Join(host.methods(), " "); got != "grant bind admit" {
@@ -318,7 +335,7 @@ func TestAnAdmitWithoutRevisionUsesTheDigest(t *testing.T) {
 	host := newHost()
 	host.outputs["admit"] = json.RawMessage(`{"diagnostic":[]}`)
 	cmd := &Command{Host: host, Deployment: Deployment{Key: "kind:pod", Identity: "web"}}
-	rev, err := cmd.Realize(context.Background())
+	_, rev, err := cmd.Realize(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +375,7 @@ func TestAnErrorEndsTheRealizationAtItsStage(t *testing.T) {
 			host := newHost()
 			tc.set(host)
 			cmd := &Command{Host: host, Deployment: deployment()}
-			if _, err := cmd.Realize(context.Background()); !errors.Is(err, boom) {
+			if _, _, err := cmd.Realize(context.Background(), nil); !errors.Is(err, boom) {
 				t.Fatalf("the error is %v, want boom", err)
 			}
 			if got := strings.Join(host.methods(), " "); got != tc.calls {
@@ -482,7 +499,7 @@ func (l *lockedHost) Call(ctx context.Context, key spec.Key, method string, iden
 func TestTheDeploymentLockIsHeldForTheWholeCommand(t *testing.T) {
 	host := &lockedHost{fakeHost: newHost(), path: filepath.Join(t.TempDir(), "deployment.lock")}
 	cmd := &Command{Host: host, Deployment: deployment()}
-	if _, err := cmd.Realize(context.Background()); err != nil {
+	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if !host.probed || !host.refused {
@@ -494,5 +511,118 @@ func TestTheDeploymentLockIsHeldForTheWholeCommand(t *testing.T) {
 	}
 	if err := release(); err != nil {
 		t.Errorf("the lock is not released: %v", err)
+	}
+}
+
+func TestRealizeAnswersItsPlaceAndHandsOnTheArms(t *testing.T) {
+	host := newHost()
+	host.arms = map[string][][]byte{"realize": {[]byte(`{"chunk":{"stream":"stdout"}}`)}}
+	var got []string
+	cmd := &Command{Host: host, Deployment: deployment()}
+	out, _, err := cmd.Realize(context.Background(), func(arm []byte) error { got = append(got, string(arm)); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Venue["address"] != "10.0.0.2" {
+		t.Errorf("the answer is %#v, want the venue", out)
+	}
+	if len(got) != 1 || got[0] != `{"chunk":{"stream":"stdout"}}` {
+		t.Errorf("the arms are %v", got)
+	}
+}
+
+func TestAnArmThatCannotBeSentEndsTheRealization(t *testing.T) {
+	host := newHost()
+	host.arms = map[string][][]byte{"realize": {[]byte(`{"chunk":1}`)}}
+	boom := errors.New("boom")
+	cmd := &Command{Host: host, Deployment: deployment()}
+	if _, _, err := cmd.Realize(context.Background(), func([]byte) error { return boom }); !errors.Is(err, boom) {
+		t.Fatalf("the error is %v", err)
+	}
+	if got := strings.Join(host.methods(), " "); got != "grant bind admit realize" {
+		t.Errorf("the calls are %s, want nothing after the failed arm", got)
+	}
+}
+
+func TestCaptureTakesACaptureAndAnswersItsArtifact(t *testing.T) {
+	host := newHost()
+	host.served["kind:pod"]["capture"] = true
+	host.outputs["capture"] = json.RawMessage(`{"process":"sha256:p"}`)
+	host.arms = map[string][][]byte{"capture": {[]byte(`{"chunk":1}`)}}
+	var got []string
+	cmd := &Command{Host: host, Deployment: deployment()}
+	out, err := cmd.Capture(context.Background(), "process", func(arm []byte) error { got = append(got, string(arm)); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Process != "sha256:p" {
+		t.Errorf("the capture answers %#v", out)
+	}
+	in, ok := host.calls[0].input.(spec.CaptureInput)
+	if !ok || in.Capture != "process" || in.Identity != "web" || host.calls[0].key != "kind:pod" || len(got) != 1 {
+		t.Errorf("capture got %s %#v, arms %v", host.calls[0].key, host.calls[0].input, got)
+	}
+	if host.locked != 1 || host.unlocked != 1 {
+		t.Errorf("the lock was taken %d times and released %d times", host.locked, host.unlocked)
+	}
+}
+
+func TestRestoreReturnsToACaptureUnderTheLock(t *testing.T) {
+	host := newHost()
+	host.served["kind:pod"]["restore"] = true
+	cmd := &Command{Host: host, Deployment: deployment()}
+	if err := cmd.Restore(context.Background(), spec.ArtifactRef{}, "sha256:p", nil); err != nil {
+		t.Fatal(err)
+	}
+	in, ok := host.calls[0].input.(spec.RestoreInput)
+	if !ok || in.Process != "sha256:p" || in.Identity != "web" || host.calls[0].method != "restore" {
+		t.Errorf("restore got %s %#v", host.calls[0].method, host.calls[0].input)
+	}
+	if host.locked != 1 || host.unlocked != 1 {
+		t.Errorf("the lock was taken %d times and released %d times", host.locked, host.unlocked)
+	}
+}
+
+func TestCaptureAndRestoreAreRefusedWhereTheDriverHasNoSuchMethod(t *testing.T) {
+	host := newHost()
+	cmd := &Command{Host: host, Deployment: deployment()}
+	if _, err := cmd.Capture(context.Background(), "filesystem", nil); err == nil || !strings.Contains(err.Error(), "no such method") {
+		t.Errorf("capture: the error is %v", err)
+	}
+	if err := cmd.Restore(context.Background(), spec.ArtifactRef{}, "", nil); err == nil || !strings.Contains(err.Error(), "no such method") {
+		t.Errorf("restore: the error is %v", err)
+	}
+	if len(host.calls) != 0 {
+		t.Errorf("the calls are %v, want none", host.methods())
+	}
+}
+
+func TestCaptureAndRestoreStopAtTheirError(t *testing.T) {
+	boom := errors.New("boom")
+	for name, tc := range map[string]struct {
+		set func(*fakeHost)
+		run func(*Command) error
+	}{
+		"capture lock": {func(h *fakeHost) { h.served["kind:pod"]["capture"] = true; h.failLock = boom }, func(c *Command) error { _, err := c.Capture(context.Background(), "filesystem", nil); return err }},
+		"capture call": {func(h *fakeHost) { h.served["kind:pod"]["capture"] = true; h.fail["capture"] = boom }, func(c *Command) error { _, err := c.Capture(context.Background(), "filesystem", nil); return err }},
+		"capture release": {func(h *fakeHost) {
+			h.served["kind:pod"]["capture"] = true
+			h.releaseErr = boom
+			h.outputs["capture"] = json.RawMessage(`{}`)
+		}, func(c *Command) error { _, err := c.Capture(context.Background(), "filesystem", nil); return err }},
+		"restore lock":    {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.failLock = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.ArtifactRef{}, "", nil) }},
+		"restore call":    {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.fail["restore"] = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.ArtifactRef{}, "", nil) }},
+		"restore release": {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.releaseErr = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.ArtifactRef{}, "", nil) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := newHost()
+			tc.set(host)
+			if err := tc.run(&Command{Host: host, Deployment: deployment()}); !errors.Is(err, boom) {
+				t.Fatalf("the error is %v, want boom", err)
+			}
+			if host.locked != host.unlocked {
+				t.Errorf("the lock was taken %d times and released %d times", host.locked, host.unlocked)
+			}
+		})
 	}
 }

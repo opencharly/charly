@@ -26,6 +26,9 @@ type Host interface {
 	// definition; core marshals it, holds the input and the answer to the definitions (D-PROTO-6) and answers the
 	// output as JSON.
 	Call(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any) (json.RawMessage, error)
+	// Arms calls method like Call and hands each arm of the method's stream to send as its #Stream JSON, in order
+	// (D-PROTO-10); send may be nil when the caller has no stream. It answers the output.
+	Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error)
 	// Lock takes the deployment's lock (D-DEP-4) and answers the function that ends it.
 	Lock(identity spec.Ref) (release func() error, err error)
 	// Ready runs the node's ready checks in its venue (§16.5).
@@ -81,13 +84,15 @@ type made struct {
 }
 
 // Realize runs grant, bind, admit, realize, the ready checks and activate, in that order, for a deployment's first
-// realization and every later one alike (§14.3), and answers its revision. A method its owner does not serve is
-// not called (D-ROLE-1); a failure ends the realization at that stage (D-HW-3).
-func (c *Command) Realize(ctx context.Context) (revision spec.Digest, err error) {
+// realization and every later one alike (§14.3), and answers the row's answer (#RealizeOutput: the venue, or a
+// volume's place) and its revision. send receives each arm of the driver's realize stream as JSON (D-PROTO-10) and
+// may be nil. A method its owner does not serve is not called (D-ROLE-1); a failure ends the realization at that
+// stage (D-HW-3).
+func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out spec.RealizeOutput, revision spec.Digest, err error) {
 	d := c.Deployment
 	end, err := c.Host.Lock(d.Identity)
 	if err != nil {
-		return "", err
+		return out, "", err
 	}
 	defer func() { err = errors.Join(err, end()) }()
 
@@ -95,14 +100,14 @@ func (c *Command) Realize(ctx context.Context) (revision spec.Digest, err error)
 	if c.Host.Serves(d.Key, "grant") {
 		in := spec.GrantInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Need: d.Need, Use: d.Use}
 		if _, err := c.Host.Call(ctx, d.Key, "grant", d.Identity, in); err != nil {
-			return "", err
+			return out, "", err
 		}
 	}
 
 	// bind: each binding is made in memory; nothing is recorded until admit has passed (D-CAP-4).
 	before := map[spec.Name]held{}
 	if _, err := c.Host.Recorded(d.Identity, bindings, &before); err != nil {
-		return "", err
+		return out, "", err
 	}
 	now := make([]made, 0, len(d.Bind))
 	for _, b := range d.Bind {
@@ -111,13 +116,13 @@ func (c *Command) Realize(ctx context.Context) (revision spec.Digest, err error)
 		}
 		raw, err := c.Host.Call(ctx, b.Key, "bind", d.Identity, b.Input)
 		if err != nil {
-			return "", errors.Join(err, c.undo(ctx, now, before))
+			return out, "", errors.Join(err, c.undo(ctx, now, before))
 		}
-		var out spec.BindOutput
-		if err := json.Unmarshal(raw, &out); err != nil {
-			return "", errors.Join(fmt.Errorf("bind of %s: %w", d.Identity, err), c.undo(ctx, now, before))
+		var bound spec.BindOutput
+		if err := json.Unmarshal(raw, &bound); err != nil {
+			return out, "", errors.Join(fmt.Errorf("bind of %s: %w", d.Identity, err), c.undo(ctx, now, before))
 		}
-		now = append(now, made{name: recordName(b), held: held{Key: b.Key, Binding: out.Binding}})
+		now = append(now, made{name: recordName(b), held: held{Key: b.Key, Binding: bound.Binding}})
 	}
 
 	// admit: the same input as realize; an error diagnostic stops the realization before any effect.
@@ -127,25 +132,25 @@ func (c *Command) Realize(ctx context.Context) (revision spec.Digest, err error)
 	}
 	encoded, err := json.Marshal(r)
 	if err != nil {
-		return "", errors.Join(err, c.undo(ctx, now, before))
+		return out, "", errors.Join(err, c.undo(ctx, now, before))
 	}
 	revision = digest(encoded)
 	if c.Host.Serves(d.Key, "admit") {
 		raw, err := c.Host.Call(ctx, d.Key, "admit", d.Identity, spec.AdmitInput(r))
 		if err != nil {
-			return "", errors.Join(err, c.undo(ctx, now, before))
+			return out, "", errors.Join(err, c.undo(ctx, now, before))
 		}
-		var out spec.AdmitOutput
-		if err := json.Unmarshal(raw, &out); err != nil {
-			return "", errors.Join(fmt.Errorf("admit of %s: %w", d.Identity, err), c.undo(ctx, now, before))
+		var admitted spec.AdmitOutput
+		if err := json.Unmarshal(raw, &admitted); err != nil {
+			return out, "", errors.Join(fmt.Errorf("admit of %s: %w", d.Identity, err), c.undo(ctx, now, before))
 		}
-		for _, diag := range out.Diagnostic {
+		for _, diag := range admitted.Diagnostic {
 			if diag.Severity == "error" {
-				return "", errors.Join(callerror.Errorf("invalid", "admit of %s: %s", d.Identity, diag.Message), c.undo(ctx, now, before))
+				return out, "", errors.Join(callerror.Errorf("invalid", "admit of %s: %s", d.Identity, diag.Message), c.undo(ctx, now, before))
 			}
 		}
-		if out.Revision != "" {
-			revision = out.Revision
+		if admitted.Revision != "" {
+			revision = admitted.Revision
 		}
 	}
 
@@ -160,38 +165,35 @@ func (c *Command) Realize(ctx context.Context) (revision spec.Digest, err error)
 			continue
 		}
 		if err := c.unbind(ctx, d.Identity, was); err != nil {
-			return "", err
+			return out, "", err
 		}
 	}
 	if err := c.Host.Record(d.Identity, bindings, after); err != nil {
-		return "", err
+		return out, "", err
 	}
 
 	// realize, then the ready checks in its venue, then activate.
-	var venue spec.VenueOutput
 	if c.Host.Serves(d.Key, "realize") {
-		raw, err := c.Host.Call(ctx, d.Key, "realize", d.Identity, r)
+		raw, err := c.Host.Arms(ctx, d.Key, "realize", d.Identity, r, send)
 		if err != nil {
-			return "", err
+			return out, "", err
 		}
-		var out spec.RealizeOutput
 		if err := json.Unmarshal(raw, &out); err != nil {
-			return "", fmt.Errorf("realize of %s: %w", d.Identity, err)
+			return out, "", fmt.Errorf("realize of %s: %w", d.Identity, err)
 		}
-		venue = out.Venue
 	}
-	if venue != nil {
-		if err := c.Host.Ready(ctx, d.Identity, venue); err != nil {
-			return "", err
+	if out.Venue != nil {
+		if err := c.Host.Ready(ctx, d.Identity, out.Venue); err != nil {
+			return out, "", err
 		}
 	}
 	if c.Host.Serves(d.Key, "activate") {
 		in := spec.ActivateInput{Identity: d.Identity, Revision: revision}
 		if _, err := c.Host.Call(ctx, d.Key, "activate", d.Identity, in); err != nil {
-			return "", err
+			return out, "", err
 		}
 	}
-	return revision, nil
+	return out, revision, nil
 }
 
 // Transition moves a realized deployment to the state asked for. Before the transition to absent it ends every
@@ -224,6 +226,48 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 	}
 	in := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: to}
 	_, err = c.Host.Call(ctx, d.Key, "transition", d.Identity, in)
+	return err
+}
+
+// Capture takes a capture of a realized deployment under its lock (D-CAPTURE-4, D-CAPTURE-5). capture is the scope,
+// "filesystem" or "process"; send receives each arm of the driver's stream as JSON and may be nil. It answers the
+// artifact and the process digest.
+func (c *Command) Capture(ctx context.Context, capture string, send func(arm []byte) error) (out spec.CaptureOutput, err error) {
+	d := c.Deployment
+	end, err := c.Host.Lock(d.Identity)
+	if err != nil {
+		return out, err
+	}
+	defer func() { err = errors.Join(err, end()) }()
+	if !c.Host.Serves(d.Key, "capture") {
+		return out, callerror.Errorf("unmet", "capture of %s: the driver has no such method", d.Identity)
+	}
+	in := spec.CaptureInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Capture: capture}
+	raw, err := c.Host.Arms(ctx, d.Key, "capture", d.Identity, in, send)
+	if err != nil {
+		return out, err
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, fmt.Errorf("capture of %s: %w", d.Identity, err)
+	}
+	return out, nil
+}
+
+// Restore returns a realized deployment to a capture it took, under its lock (D-CAPTURE-5). artifact and process are
+// the capture's, derived by the host row from the caller's `from`; send receives each arm of the driver's stream as
+// JSON and may be nil.
+func (c *Command) Restore(ctx context.Context, artifact spec.ArtifactRef, process spec.Digest, send func(arm []byte) error) (err error) {
+	d := c.Deployment
+	end, err := c.Host.Lock(d.Identity)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, end()) }()
+	if !c.Host.Serves(d.Key, "restore") {
+		return callerror.Errorf("unmet", "restore of %s: the driver has no such method", d.Identity)
+	}
+	in := spec.RestoreInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Artifact: artifact, Process: process}
+	_, err = c.Host.Arms(ctx, d.Key, "restore", d.Identity, in, send)
 	return err
 }
 
