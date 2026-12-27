@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 
 	"github.com/opencharly/charly/charly/internal/sweeptest"
@@ -98,6 +99,9 @@ func TestEachLoadHasItsOwnVerdict(t *testing.T) {
 		if verdict, err := recalled(store, load); err != nil || verdict == nil || verdict.Warning[0] != string(load) {
 			t.Errorf("%s: %v, %v", load, verdict, err)
 		}
+	}
+	if key := verdictKey("sha256:one"); !regexp.MustCompile(`^load/[0-9a-f]{64}$`).MatchString(key) {
+		t.Errorf("the key %s is no digest", key)
 	}
 	if verdict, err := recalled(store, "sha256:three"); err != nil || verdict != nil {
 		t.Errorf("a load nobody judged: %v, %v", verdict, err)
