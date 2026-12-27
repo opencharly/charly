@@ -100,7 +100,7 @@ func (w *sharedWork[K, T]) make(ctx context.Context, key K, r *sharedResult[T], 
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	r.ended = r.err != nil && ctx.Err() != nil
-	if (r.ended || r.err != nil && w.forgetful) && w.byKey[key] == r {
+	if r.ended || r.err != nil && w.forgetful {
 		delete(w.byKey, key)
 	}
 	close(r.done)

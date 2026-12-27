@@ -70,8 +70,9 @@ func TestACommandReadsTheDocumentsAsTheyStand(t *testing.T) {
 			t.Errorf("the call %s: %v", call, err)
 		}
 	}
-	at(t, t.TempDir())
-	if _, err := host.Get(ctx, documentKey); status.Code(err) != codes.FailedPrecondition {
+	none := t.TempDir()
+	at(t, none)
+	if _, err := host.Get(ctx, documentKey); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), none) {
 		t.Errorf("outside a project: %v", err)
 	}
 }
