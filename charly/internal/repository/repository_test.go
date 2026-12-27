@@ -222,6 +222,55 @@ func TestARefreshMendsWhatIsDamaged(t *testing.T) {
 	}
 }
 
+// TestOnlyDamageIsMended: a refresh stops at anything else that is wrong with the store, and does not ask the host. A
+// directory in the place of a file is no damage, for nobody can say what it is.
+func TestOnlyDamageIsMended(t *testing.T) {
+	const wrong = "is no file"
+	for what, blob := range map[string]func(r *Repositories, rev string) (at, digest string, err error){
+		"the rev of a tag": func(r *Repositories, _ string) (string, string, error) {
+			entry, _, err := r.store.LookupEntry(storekit.KeyOf("repository", repo+":main"))
+			return "main", entry.Payload, err
+		},
+		"the list of the files": func(r *Repositories, rev string) (string, string, error) {
+			entry, _, err := r.store.LookupEntry(storekit.KeyOf("repository", repo+"@"+rev))
+			return rev, entry.Tree, err
+		},
+	} {
+		h := newHost(t)
+		rev := h.git(repo, "rev-parse", "HEAD")
+		r := h.run(false)
+		h.want(r, "main", rev, "first")
+		at, digest, err := blob(r, rev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path, err := r.store.BlobPath(digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o700)); err != nil {
+			t.Fatal(err)
+		}
+		h.gone()
+		if _, err := h.run(true).At(t.Context(), Reference{repo, at}); err == nil || !strings.Contains(err.Error(), wrong) {
+			t.Errorf("%s: %v, want one that says %q", what, err, wrong)
+		}
+	}
+}
+
+// TestAViewThatCannotBeMadeIsNoDamage: the files are whole, so a refresh would not help.
+func TestAViewThatCannotBeMadeIsNoDamage(t *testing.T) {
+	h := newHost(t)
+	r := h.run(false)
+	h.want(r, "main", h.git(repo, "rev-parse", "HEAD"), "first")
+	if err := errors.Join(storekit.RemoveView(r.views), os.WriteFile(r.views, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.run(false).At(t.Context(), Reference{repo, "main"}); err == nil || errors.Is(err, storekit.ErrDamaged) || strings.Contains(err.Error(), "--refresh") {
+		t.Errorf("a view that cannot be made: %v", err)
+	}
+}
+
 // TestAReplacedRevIsNoDamage: a refresh replaces the rev of a tag, a sweep takes the one before, and a reader that comes
 // in between still finds a rev.
 func TestAReplacedRevIsNoDamage(t *testing.T) {

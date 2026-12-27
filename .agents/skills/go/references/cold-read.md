@@ -2,7 +2,7 @@
 
 Coverage: rules 1–9 and error rows 1–5 are each exercised by at least one task (task → rules/rows:
 1 → 1,2,8 and rows 1,3; 2 → 5,6; 3 → 1,2,3,9; 4 → 8 and row 2; 5 → 5; 6 → 7; 7 → row 4; 8 → 4;
-9 → row 5; 10 → 5).
+9 → row 5; 10 → 5; 11 and 12 → *A repository is asked for once* in `implementation-insights.md`).
 
 ## A Go build fails with "disk quota exceeded" on the dev host, and a test that binds a socket fails with "invalid argument"
 **Must:** point `TMPDIR` and `GOTMPDIR` at one short directory on disk (not the system temp
@@ -61,3 +61,13 @@ number.
 and let the first call start the plugin.
 **Must not:** keep a map of words to plugins; resolve the word in the project's scope; start a plugin to
 find out which words it has.
+
+## `charly box validate` stops at a damaged file of the store, or at its `index.json`
+**Must:** run `charly --refresh box validate` when the error names `--refresh`, also for a CalVer tag; for `index.json`,
+move the directory `store` out of the cache and keep it until it is known what else it has.
+**Must not:** change a file in the store or in the directory of a repository; expect a plain run to see a damaged file of a
+repository.
+
+## New code in core stores content and then an entry for it
+**Must:** hold `Store.Writing` from before the content until after the entry, and end it when storing failed too.
+**Must not:** store the content first and take the hold afterwards.

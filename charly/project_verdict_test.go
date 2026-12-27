@@ -65,6 +65,28 @@ func TestADamagedVerdictIsMadeAgain(t *testing.T) {
 	}
 }
 
+// TestOnlyADamagedVerdictIsMadeAgain: anything else that is wrong with the store ends the load.
+func TestOnlyADamagedVerdictIsMadeAgain(t *testing.T) {
+	store := storekit.OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+	if err := record(store, "sha256:load", loadVerdict{}); err != nil {
+		t.Fatal(err)
+	}
+	entry, _, err := store.LookupEntry(verdictKey("sha256:load"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := store.BlobPath(entry.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Remove(file), os.Mkdir(file, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if verdict, err := recalled(store, "sha256:load"); err == nil {
+		t.Errorf("a directory in the place of the verdict: %v", verdict)
+	}
+}
+
 func TestEachLoadHasItsOwnVerdict(t *testing.T) {
 	store := storekit.OpenStoreDir(filepath.Join(t.TempDir(), "store"))
 	for _, load := range []spec.Digest{"sha256:one", "sha256:two"} {
