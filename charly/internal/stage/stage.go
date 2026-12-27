@@ -1,0 +1,276 @@
+// Package stage is core's stage sequencer: it runs a deployment's realization in the order DESIGN §14.3 gives,
+// under the deployment lock (D-DEP-4), over the receipt a host row hands it as Host. It knows no driver, no kind
+// and no capability type (D-CORE-2): a driver is reached only through Host.Call, on the key the load gives the
+// node.
+package stage
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+
+	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/spec"
+)
+
+// Host is the receipt of a caller's request for a deployment. Core implements it (opencharly/charly#1738, the
+// changing part): it holds every call to the method table, selects the driver the load names (D-DRV-1) and takes
+// the lock (D-DEP-4).
+type Host interface {
+	// Serves reports whether the owner of key serves method (D-ROLE-1): a method it does not serve is never called.
+	Serves(key spec.Key, method string) bool
+	// Call calls method on the owner of key about the node identity. input is a Go value of the method's input
+	// definition; core marshals it, holds the input and the answer to the definitions (D-PROTO-6) and answers the
+	// output as JSON.
+	Call(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any) (json.RawMessage, error)
+	// Lock takes the deployment's lock (D-DEP-4) and answers the function that ends it.
+	Lock(identity spec.Ref) (release func() error, err error)
+	// Ready runs the node's ready checks in its venue (§16.5).
+	Ready(ctx context.Context, identity spec.Ref, venue spec.VenueOutput) error
+	// Record keeps a record of the deployment's state, and Recorded reads one; false when the state has none
+	// (D-DEP-5).
+	Record(identity spec.Ref, name spec.Name, value any) error
+	Recorded(identity spec.Ref, name spec.Name, into any) (bool, error)
+}
+
+// Bind is one binding a deployment's need or use makes: the registry key of the capability type's owner, and the
+// input of its bind (D-CAP-4).
+type Bind struct {
+	Key   spec.Key
+	Input spec.BindInput
+}
+
+// Deployment is what core derived from the load for one deployment. No plugin's request reaches the sequencer.
+type Deployment struct {
+	Key       spec.Key            // the registry key of the node's kind
+	Identity  spec.Ref            // the deployment
+	Body      spec.Opaque         // the node as the load holds it
+	Artifact  spec.ArtifactRef    // the artifact it runs, or
+	Ir        []spec.Action       // the IR it applies
+	Parent    spec.VenueOutput    // the parent's venue, for a nested deployment
+	Driver    spec.SelectedDriver // the driver the load selects for its subsystem
+	Reference map[string]spec.Resolved
+	Volume    map[string]spec.VolumePlace
+	Bind      []Bind    // the bindings its needs and uses make (D-CAP-4)
+	Need      spec.Need // its needs and uses, for grant
+	Use       spec.Use
+}
+
+// Command runs the realization of one deployment under its lock.
+type Command struct {
+	Host       Host
+	Deployment Deployment
+}
+
+// bindings is the name under which the deployment's state keeps its bindings.
+const bindings spec.Name = "bindings"
+
+// held is one recorded binding: the type that made it, and the binding itself.
+type held struct {
+	Key     spec.Key     `json:"key"`
+	Binding spec.Binding `json:"binding"`
+}
+
+// made is one binding made by this realization, under the name the state records it.
+type made struct {
+	name spec.Name
+	held held
+}
+
+// Realize runs grant, bind, admit, realize, the ready checks and activate, in that order, for a deployment's first
+// realization and every later one alike (§14.3), and answers its revision. A method its owner does not serve is
+// not called (D-ROLE-1); a failure ends the realization at that stage (D-HW-3).
+func (c *Command) Realize(ctx context.Context) (spec.Digest, error) {
+	d := c.Deployment
+	end, err := c.Host.Lock(d.Identity)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = end() }()
+
+	// grant: an ungrantable need stops the realization before any effect (D-HW-3).
+	if c.Host.Serves(d.Key, "grant") {
+		in := spec.GrantInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Need: d.Need, Use: d.Use}
+		if _, err := c.Host.Call(ctx, d.Key, "grant", d.Identity, in); err != nil {
+			return "", err
+		}
+	}
+
+	// bind: each binding is made in memory; nothing is recorded until admit has passed (D-CAP-4).
+	before := map[spec.Name]held{}
+	if _, err := c.Host.Recorded(d.Identity, bindings, &before); err != nil {
+		return "", err
+	}
+	if before == nil {
+		before = map[spec.Name]held{}
+	}
+	now := make([]made, 0, len(d.Bind))
+	for _, b := range d.Bind {
+		if !c.Host.Serves(b.Key, "bind") {
+			continue // a use that goes without has no binding (D-CAP-4)
+		}
+		raw, err := c.Host.Call(ctx, b.Key, "bind", d.Identity, b.Input)
+		if err != nil {
+			return "", errors.Join(err, c.undo(ctx, now, before))
+		}
+		var out spec.BindOutput
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return "", errors.Join(fmt.Errorf("bind of %s: %w", d.Identity, err), c.undo(ctx, now, before))
+		}
+		now = append(now, made{name: recordName(b), held: held{Key: b.Key, Binding: out.Binding}})
+	}
+
+	// admit: the same input as realize; an error diagnostic stops the realization before any effect.
+	r := spec.RealizeInput{
+		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: d.Driver,
+		Binding: bindingsOf(now), Reference: d.Reference, Volume: d.Volume,
+	}
+	encoded, err := json.Marshal(r)
+	if err != nil {
+		return "", errors.Join(err, c.undo(ctx, now, before))
+	}
+	revision := digest(encoded)
+	if c.Host.Serves(d.Key, "admit") {
+		raw, err := c.Host.Call(ctx, d.Key, "admit", d.Identity, spec.AdmitInput(r))
+		if err != nil {
+			return "", errors.Join(err, c.undo(ctx, now, before))
+		}
+		var out spec.AdmitOutput
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return "", errors.Join(fmt.Errorf("admit of %s: %w", d.Identity, err), c.undo(ctx, now, before))
+		}
+		for _, diag := range out.Diagnostic {
+			if diag.Severity == "error" {
+				return "", errors.Join(callerror.Errorf("invalid", "admit of %s: %s", d.Identity, diag.Message), c.undo(ctx, now, before))
+			}
+		}
+		if out.Revision != "" {
+			revision = out.Revision
+		}
+	}
+
+	// Record the bindings made, and unbind the recorded ones whose binding changed or that are gone, after admit
+	// and before realize (§8.3, D-CAP-4).
+	after := make(map[spec.Name]held, len(now))
+	for _, m := range now {
+		after[m.name] = m.held
+	}
+	for name, was := range before {
+		if same, ok := after[name]; ok && reflect.DeepEqual(same.Binding, was.Binding) {
+			continue
+		}
+		if err := c.unbind(ctx, d.Identity, was); err != nil {
+			return "", err
+		}
+	}
+	if err := c.Host.Record(d.Identity, bindings, after); err != nil {
+		return "", err
+	}
+
+	// realize, then the ready checks in its venue, then activate.
+	var venue spec.VenueOutput
+	if c.Host.Serves(d.Key, "realize") {
+		raw, err := c.Host.Call(ctx, d.Key, "realize", d.Identity, r)
+		if err != nil {
+			return "", err
+		}
+		var out spec.RealizeOutput
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return "", fmt.Errorf("realize of %s: %w", d.Identity, err)
+		}
+		venue = out.Venue
+	}
+	if venue != nil {
+		if err := c.Host.Ready(ctx, d.Identity, venue); err != nil {
+			return "", err
+		}
+	}
+	if c.Host.Serves(d.Key, "activate") {
+		in := spec.ActivateInput{Identity: d.Identity, Revision: revision}
+		if _, err := c.Host.Call(ctx, d.Key, "activate", d.Identity, in); err != nil {
+			return "", err
+		}
+	}
+	return revision, nil
+}
+
+// Transition moves a realized deployment to the state asked for. Before the transition to absent it ends every
+// binding the state records (§8.3, D-CAP-4).
+func (c *Command) Transition(ctx context.Context, to string) error {
+	d := c.Deployment
+	end, err := c.Host.Lock(d.Identity)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = end() }()
+
+	if to == "absent" {
+		recorded := map[spec.Name]held{}
+		if had, err := c.Host.Recorded(d.Identity, bindings, &recorded); err != nil {
+			return err
+		} else if had {
+			for _, was := range recorded {
+				if err := c.unbind(ctx, d.Identity, was); err != nil {
+					return err
+				}
+			}
+			if err := c.Host.Record(d.Identity, bindings, map[spec.Name]held{}); err != nil {
+				return err
+			}
+		}
+	}
+	if !c.Host.Serves(d.Key, "transition") {
+		return nil
+	}
+	in := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: to}
+	_, err = c.Host.Call(ctx, d.Key, "transition", d.Identity, in)
+	return err
+}
+
+// undo ends the bindings this realization made that the state did not hold before it; the state keeps what it had
+// (D-CAP-4).
+func (c *Command) undo(ctx context.Context, made []made, before map[spec.Name]held) error {
+	var errs []error
+	for _, m := range made {
+		if _, existed := before[m.name]; existed {
+			continue
+		}
+		if err := c.unbind(ctx, c.Deployment.Identity, m.held); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// unbind ends one binding on the owner of the capability type that made it.
+func (c *Command) unbind(ctx context.Context, identity spec.Ref, was held) error {
+	if !c.Host.Serves(was.Key, "unbind") {
+		return nil
+	}
+	in := spec.UnbindInput{Binding: was.Binding, Deployment: identity}
+	_, err := c.Host.Call(ctx, was.Key, "unbind", identity, in)
+	return err
+}
+
+// recordName is the name under which the state records the binding of one need or use: its type and its name.
+func recordName(b Bind) spec.Name {
+	return spec.Name("binding-" + string(b.Input.Need.Type) + "-" + string(b.Input.Need.Name))
+}
+
+func bindingsOf(made []made) []spec.Binding {
+	out := make([]spec.Binding, 0, len(made))
+	for _, m := range made {
+		out = append(out, m.held.Binding)
+	}
+	return out
+}
+
+// digest is the revision of an input when the driver admits nothing to change it: the digest of its bytes
+// (D-LAW-7).
+func digest(encoded []byte) spec.Digest {
+	sum := sha256.Sum256(encoded)
+	return spec.Digest(fmt.Sprintf("sha256:%x", sum))
+}
