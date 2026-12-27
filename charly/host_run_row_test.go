@@ -389,7 +389,7 @@ func TestWordsOfATypeOfTheContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for sent, want := range map[string]string{`{"args":["a"]}`: "", `{"args":["B"]}`: `args: "B" is not what it takes`, `{"args":["a"],"b":"c"}`: "it has no argument b", `{}`: "it needs <args>"} {
+	for sent, want := range map[string]string{`{"args":["a"]}`: "", `{"args":["B"]}`: `args: "B" is not what it takes`, `{"args":["a"],"b":"c"}`: "it has no argument b", `{}`: "it needs <args>..."} {
 		var config spec.Opaque
 		if err := decodeExact([]byte(sent), &config); err != nil {
 			t.Fatal(err)
