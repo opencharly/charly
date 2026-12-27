@@ -10,7 +10,7 @@ require (
 	github.com/opencharly/plugin-candy v0.2026357.517
 	github.com/opencharly/plugin-cdp v0.2026359.1802
 	github.com/opencharly/plugin-command v0.2026357.441
-	github.com/opencharly/plugin-cpu v0.2026360.317
+	github.com/opencharly/plugin-cpu v0.2026361.227
 	github.com/opencharly/plugin-dbus v0.2026359.2049
 	github.com/opencharly/plugin-device v0.2026357.751
 	github.com/opencharly/plugin-doc v0.2026357.418

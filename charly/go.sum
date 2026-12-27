@@ -46,8 +46,8 @@ github.com/opencharly/plugin-cdp v0.2026359.1802 h1:y0tpbw7Q5/Mviy8W2dTEYuAydJVE
 github.com/opencharly/plugin-cdp v0.2026359.1802/go.mod h1:0Nww1PPtyK1JdmPP0HJ2brPX9qYf+Lei2ld4NufmCuM=
 github.com/opencharly/plugin-command v0.2026357.441 h1:kNQ5af1e7PWjeWkNGQCf82bzL6yUIj8pwUp2o7gswn4=
 github.com/opencharly/plugin-command v0.2026357.441/go.mod h1:9MMyGS227+faOFjy1pKmpvpg0uX91FBAoOWStc51RHg=
-github.com/opencharly/plugin-cpu v0.2026360.317 h1:50u1kKX0BMdXDBED2jbMYF5ed7nDCDBUNEUkshgrOlg=
-github.com/opencharly/plugin-cpu v0.2026360.317/go.mod h1:QwJAJzJwbiJgOTzgFzjn5AKhjFsunQu3FS2LZ4N5ROM=
+github.com/opencharly/plugin-cpu v0.2026361.227 h1:L+azC46nIlrxVjtsWZHMPCJJKwSX3nlFiC+4KPt7xwE=
+github.com/opencharly/plugin-cpu v0.2026361.227/go.mod h1:rAe1TJf8uK7qSGzV4K1udakn8z/OM42k7xjXGTTBtcs=
 github.com/opencharly/plugin-dbus v0.2026359.2049 h1:cHRvTtaxLh16dxMPjiEWytawLznrd/GI6Dqe1znToqw=
 github.com/opencharly/plugin-dbus v0.2026359.2049/go.mod h1:LhvtJ4Mxs0cuByZzFDCvnqnJTSiMSZxnXgDtrs+PPsw=
 github.com/opencharly/plugin-device v0.2026357.751 h1:Q0RQoyU5yMhE0DpQHJNWSbr+f6UBkEUVvtb7UxiXuSk=
