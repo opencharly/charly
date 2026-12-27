@@ -117,6 +117,11 @@ type Server struct {
 	// send and the answer is the row's output, which the stream's last frame carries alone (D-PROTO-1). A nil
 	// callback answers the row `unavailable`.
 	OnLog func(ctx context.Context, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error)
+	// OnCopy and OnConsole answer the `copy` and `console` rows a plugin sends for the driver of a deployment (D-ROLE-7,
+	// D-VENUE-1, D-VENUE-6) — never relayed. Each receives the key the call header names, the caller's request, the
+	// call header and the plugin's terminal stream; a nil callback answers the row `unavailable`.
+	OnCopy    func(ctx context.Context, key string, payload, headerJSON []byte, term *Terminal) error
+	OnConsole func(ctx context.Context, key string, payload, headerJSON []byte, term *Terminal) error
 }
 
 func chunkFrame(streamName string, data []byte) (*pb.TerminalFrame, error) {
