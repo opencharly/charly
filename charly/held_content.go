@@ -12,11 +12,11 @@ import (
 // early, because a plugin gives the digest to its caller, which reads the content afterwards.
 type heldContent struct{ *storekit.Store }
 
-// contentHolds are the holds of this process, by the path of the blob. They end with it.
+// contentHolds are the holds of this process, by the directory of the store and the digest. They end with it.
 var contentHolds = struct {
 	sync.Mutex
-	release map[string]func() error
-}{release: map[string]func() error{}}
+	release map[[2]string]func() error
+}{release: map[[2]string]func() error{}}
 
 // PutBlob stores a content and holds it.
 func (s heldContent) PutBlob(data []byte) (dgst string, err error) {
@@ -28,10 +28,6 @@ func (s heldContent) PutBlob(data []byte) (dgst string, err error) {
 	if dgst, err = s.Store.PutBlob(data); err != nil {
 		return "", err
 	}
-	path, err := s.BlobPath(dgst)
-	if err != nil {
-		return "", err
-	}
 	contentHolds.Lock()
 	defer contentHolds.Unlock()
 	release, err := s.HoldBlob(dgst)
@@ -39,9 +35,10 @@ func (s heldContent) PutBlob(data []byte) (dgst string, err error) {
 		return "", err
 	}
 	// Storing a damaged blob again gives it a new file, so the newest hold is the one that counts.
-	if before := contentHolds.release[path]; before != nil {
+	blob := [2]string{s.Dir(), dgst}
+	if before := contentHolds.release[blob]; before != nil {
 		err = before()
 	}
-	contentHolds.release[path] = release
+	contentHolds.release[blob] = release
 	return dgst, err
 }

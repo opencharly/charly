@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/opencharly/sdk/storekit"
@@ -91,5 +93,49 @@ func TestAMendedContentIsHeldToo(t *testing.T) {
 	}
 	if err := store.RemoveBlob(dgst); !errors.Is(err, storekit.ErrInUse) {
 		t.Errorf("%v, want ErrInUse", err)
+	}
+}
+
+// TestAContentHasOneHold, however often it is stored: a hold keeps a file open, and the end of the newest is the end of all.
+func TestAContentHasOneHold(t *testing.T) {
+	store := heldContent{storekit.OpenStoreDir(t.TempDir())}
+	dgst := ""
+	for range 3 {
+		var err error
+		if dgst, err = store.PutBlob([]byte("content")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release := contentHolds.release[[2]string{store.Dir(), dgst}]
+	if release == nil {
+		t.Fatal("nobody can end the hold")
+	}
+	if err := errors.Join(release(), store.RemoveBlob(dgst)); err != nil {
+		t.Errorf("another hold is left: %v", err)
+	}
+}
+
+// TestContentThatCannotBeStoredHasNoDigest, and the error is the one of what went wrong first.
+func TestContentThatCannotBeStoredHasNoDigest(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	taken := storekit.OpenStoreDir(t.TempDir())
+	dgst, err := taken.PutBlob([]byte("content"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := taken.BlobPath(dgst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Remove(path), os.MkdirAll(filepath.Join(path, "full"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	for what, store := range map[string]*storekit.Store{"no place for a store": storekit.OpenStoreDir(file), "a directory in the place of the blob": taken} {
+		if dgst, err := (heldContent{store}).PutBlob([]byte("content")); err == nil || dgst != "" || strings.Contains(err.Error(), "hold blob") {
+			t.Errorf("%s: %q, %v", what, dgst, err)
+		}
 	}
 }
