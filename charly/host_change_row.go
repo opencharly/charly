@@ -61,7 +61,7 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s: %w", method, req.Identity, err)
 	}
-	cmd := &stage.Command{Host: &stageHost{ctx: ctx, call: call, load: load, n: n}, Deployment: d}
+	cmd := &stage.Command{Host: newStageHost(ctx, call, load, n), Deployment: d}
 	switch method {
 	case opRealize:
 		out, _, err := cmd.Realize(ctx, send)

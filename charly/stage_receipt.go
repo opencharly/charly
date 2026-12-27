@@ -23,6 +23,11 @@ type stageHost struct {
 	n    *linkedNode // the deployment node the request is about
 }
 
+// newStageHost is the receipt of the call ctx belongs to (D-PROTO-12), for the deployment node n of load (D-ROLE-7).
+func newStageHost(ctx context.Context, call hostCoreCall, load *loadedProject, n *linkedNode) *stageHost {
+	return &stageHost{ctx: ctx, call: call, load: load, n: n}
+}
+
 // ownerOfKey finds the plugin a call for key goes to. A kind key names the deployment's kind: the driver methods
 // of its node go to the driver the load selects for its subsystem (D-DRV-1, D-ROLE-7). Every other key goes to
 // the owner of that key in the receipt's load — the capability type's plugin for `bind` and `unbind`.
