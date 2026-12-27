@@ -84,8 +84,8 @@ github.com/opencharly/plugin-pipeline v0.2026360.129 h1:vtOCREY32Ld3VL19XwWTm5OI
 github.com/opencharly/plugin-pipeline v0.2026360.129/go.mod h1:Nd4sZYiFbFSvHK5xaLbrP9LcOmnUNXu/Ym8U6+iapLY=
 github.com/opencharly/plugin-privilege v0.2026360.329 h1:5Cq/02myVq7qfT/eIxzACznu5UOFhLYbRdghh6WWyOc=
 github.com/opencharly/plugin-privilege v0.2026360.329/go.mod h1:F+evCywcwHyr0Fqv5N1xrD7NTL0+pt9NrnnSz7ZaN8o=
-github.com/opencharly/plugin-secret v0.2026360.305 h1:UieuqLd1pQsGwN1FWcPfA0O2Ne32SlNAlE2ZhIE4kTM=
-github.com/opencharly/plugin-secret v0.2026360.305/go.mod h1:EpQkvX3KBMxLQkWywMmi1G/K+Z9iE64iRW1BCoYpF+o=
+github.com/opencharly/plugin-secret v0.2026361.141 h1:oNTzFIKLuC3y1rHSX2rWmUJDhzI3z++AMKuVUXFbk4g=
+github.com/opencharly/plugin-secret v0.2026361.141/go.mod h1:/V7uze9Tbg/wqiNtHuJYBqe3yvS0oITox49a5YT5YVs=
 github.com/opencharly/plugin-skill v0.2026358.1520 h1:ubIdKTs3TLpeur/LZrufe0ZGRX2TBRWeanm/dRF5JSk=
 github.com/opencharly/plugin-skill v0.2026358.1520/go.mod h1:60uOmFBUXxq+BT+ch6+7RlTHU+2zqxuB/KGMfGlQ4MA=
 github.com/opencharly/plugin-source v0.2026358.933 h1:Wa5nt5/QE0BRI6I6b5kgzL/IGxhSpDm/eBDmj4RN/88=
