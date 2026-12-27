@@ -392,6 +392,13 @@ func (r commandRow) fieldsBeside(values map[string]any) (map[string]commandArgum
 	return fields, nil
 }
 
+// conditionalArgument is the name of an argument that only some values of others make, as an error.
+type conditionalArgument string
+
+func (a conditionalArgument) Error() string {
+	return fmt.Sprintf("the argument %s stands only under a condition: it needs a field outside of it too", string(a))
+}
+
 // unconditional says which argument is there only beside some values of others. It is none a command line can have, for
 // its words are read before their values are known.
 func (r commandRow) unconditional(fields map[string]commandArgument) error {
@@ -402,7 +409,7 @@ func (r commandRow) unconditional(fields map[string]commandArgument) error {
 	for _, pair := range [][2]map[string]commandArgument{{declared, fields}, {fields, declared}} {
 		for _, name := range slices.Sorted(maps.Keys(pair[0])) {
 			if _, ok := pair[1][name]; !ok {
-				return fmt.Errorf("the argument %s stands only under a condition: it needs a field outside of it too", name)
+				return conditionalArgument(name)
 			}
 		}
 	}

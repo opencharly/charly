@@ -69,10 +69,7 @@ func (s commandServing) reports(word string) ([]spec.CommandReport, error) {
 	}
 	var reports []spec.CommandReport
 	for _, row := range definition.calls() {
-		report, err := row.report()
-		if err != nil {
-			return nil, fmt.Errorf("command %q: %w", strings.Join(append([]string{typedName(word)}, row.Path...), " "), err)
-		}
+		report := row.report()
 		report.Namespace, report.Word, report.Summary = spec.Name(namespace), spec.KeyWord(name), spec.Text(cmp.Or(definition.Summary, undescribed(word)))
 		report.Description = cmp.Or(report.Description, report.Summary)
 		reports = append(reports, report)
@@ -88,34 +85,34 @@ func (d commandDefinition) calls() []commandRow {
 	return d.Rows
 }
 
-func (r commandRow) report() (spec.CommandReport, error) {
-	argument, err := r.jsonSchema()
+func (r commandRow) report() spec.CommandReport {
 	place := make([]spec.ArgumentName, len(r.Place))
 	for i, name := range r.Place {
 		place[i] = spec.ArgumentName(name)
 	}
 	return spec.CommandReport{
-		Path: spec.CommandPath(strings.Join(r.Path, " ")), Description: spec.Text(r.Text), Argument: argument,
+		Path: spec.CommandPath(strings.Join(r.Path, " ")), Description: spec.Text(r.Text), Argument: r.Schema,
 		Place: place, Rest: spec.ArgumentName(r.Rest), Deadline: durationText(r.Deadline), Mutates: r.Mutates,
-	}, err
+	}
 }
 
 // jsonSchema is the JSON Schema of the arguments, with the doc comment and the default of each (D-PROTO-25). CUE's
-// generator has the type of each; the defaults are those core fills in. Required is what no other argument makes needless:
-// JSON Schema gets no condition, and core says what is missing beside the values of a call.
+// generator has the type of each, and a default is what core gives the argument in a call that has none. Where arguments
+// depend on each other the generator would take the defaults for the values, so there the schema leaves to core what each
+// takes and whether it has to be given.
 func (r commandRow) jsonSchema() (spec.Opaque, error) {
+	dependent := r.dependent()
+	values, refused := r.values(nil) // a definition can refuse a call that has no argument: then no argument has a default
+	bare := r.Argument.Unify(asCUE(values))
 	var types []cue.Value
 	from := make([]int, len(r.Fields)+1) // where the parts of each argument begin
 	for i, a := range r.Fields {
-		parts := []cue.Value{a.Type}
-		if a.List {
-			parts = partsOf(a.Type)
-		}
-		for _, part := range parts {
-			if refersToArgument(part) { // of what a type refers to, JSON Schema has the definitions alone
-				part = part.Eval()
-			}
-			types = append(types, part)
+		switch {
+		case dependent:
+		case a.List:
+			types = append(types, partsOf(a.Type)...)
+		default:
+			types = append(types, a.Type)
 		}
 		from[i+1] = len(types)
 	}
@@ -123,40 +120,34 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 	if err != nil {
 		return nil, err
 	}
-	bare, err := r.values(nil)
-	if err != nil {
-		return nil, err
-	}
 	properties, required := map[string]any{}, []string{}
 	for i, a := range r.Fields {
 		parts := make([]map[string]any, from[i+1]-from[i])
 		for n := range parts {
-			at := from[i] + n
-			if parts[n], err = asJSON(exprs[at]); err != nil {
+			says, err := asJSON(exprs[from[i]+n])
+			if err != nil {
 				return nil, err
 			}
-			if len(parts[n]) == 0 {
-				parts[n]["$comment"] = fmt.Sprintf("JSON Schema has no word for %v, which holds too.", types[at])
-			}
+			parts[n], _ = says.(map[string]any) // else it is `true`: JSON Schema has no word for the rule
 		}
 		property := allOf(parts)
-		if a.Type.IncompleteKind() == cue.StringKind { // the generator leaves it out where only a rule says so
-			property["type"] = "string"
+		if dependent {
+			property = map[string]any{"$comment": "What this argument takes can depend on the others, and charly checks it. A default is that of a call with no argument."}
 		}
 		if a.Text != "" { // only a list `args` may be without one
 			property["description"] = a.Text
 		}
-		if a.flag() {
-			property["default"] = false
-		} else if a.Default.Exists() {
-			property["default"] = a.Default
+		_, filled := values[a.Name] // a list `args` that has to be given is complete without that, being empty
+		if value := bare.LookupPath(cue.MakePath(cue.Str(a.Name))); refused == nil && (filled || !a.Required) && complete(value) {
+			property["default"] = value
 		}
-		if _, there := bare[a.Name]; !there && a.Required {
+		if a.Required && !filled && !dependent {
 			required = append(required, a.Name)
 		}
 		properties[a.Name] = property
 	}
 	schema := spec.Opaque{"$schema": jsonschema.VersionDraft2020_12.String(), "type": "object", "properties": properties,
+		"$comment": "Charly checks the arguments by the definition of the command, which can have a rule that JSON Schema has no word for.",
 		"required": required, "additionalProperties": false}
 	if len(shared) > 0 {
 		defs := map[string]any{}
@@ -184,13 +175,31 @@ func partsOf(list cue.Value) []cue.Value {
 	return parts
 }
 
-// refersToArgument says whether a type is made of that of another argument, such as one whose default is the other.
-func refersToArgument(v cue.Value) bool {
-	if _, path := v.ReferencePath(); len(path.Selectors()) > 0 {
-		return !path.Selectors()[len(path.Selectors())-1].IsDefinition()
-	}
-	op, parts := v.Expr()
-	return (op == cue.OrOp || op == cue.AndOp) && slices.ContainsFunc(parts, refersToArgument)
+// dependent says whether an argument of the row may refer to another one: in its type, in a condition or in a field between
+// the two. The exported definition has such a reference by the name of the argument, by an alias or by `self`. Two more
+// count, because they can hide one: a condition or a `for`, and a name in quotes, which is how the export writes a name
+// that it has computed.
+func (r commandRow) dependent() bool {
+	found, names := false, map[ast.Node]bool{} // a name that defines or selects a field refers to none
+	ast.Walk(r.Argument.Syntax(cue.InlineImports(true)), func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.PostfixAlias:
+			found = true
+		case *ast.Comprehension:
+			found = true
+		case *ast.Field:
+			_, computed := n.Label.(*ast.BasicLit)
+			found = found || computed
+			names[n.Label] = true
+		case *ast.SelectorExpr:
+			names[n.Sel] = true
+		case *ast.Ident:
+			_, argument := r.argument(n.Name)
+			found = found || !names[n] && (argument || n.Name == "self")
+		}
+		return !found
+	}, nil)
+	return found
 }
 
 // allOf is the schema of what all of these say: one, unless two of them say something of the same thing.
@@ -221,12 +230,12 @@ func allOf(parts []map[string]any) map[string]any {
 	return one
 }
 
-func asJSON(expr ast.Expr) (map[string]any, error) {
+func asJSON(expr ast.Expr) (any, error) {
 	data, err := cuecontext.New().BuildExpr(expr).MarshalJSON()
 	if err != nil {
 		return nil, err
 	}
-	var value map[string]any
+	var value any
 	return value, decodeExact(data, &value)
 }
 

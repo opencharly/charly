@@ -15,6 +15,7 @@ import (
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/token"
 	"github.com/opencharly/spec/schemacompose"
+	"github.com/opencharly/spec/spec"
 )
 
 // commandDefinition is what a plugin defines for a command word (D-CLI-8). One of a plugin that parses its words
@@ -33,6 +34,7 @@ type commandRow struct {
 	Deadline time.Duration
 	Mutates  bool
 	Argument cue.Value
+	Schema   spec.Opaque       // the JSON Schema of Argument
 	Fields   []commandArgument // in the order of the definition
 	Place    []string
 	Rest     string
@@ -131,10 +133,13 @@ func commandDefinitionOf(word string, v, row, table cue.Value) (commandDefinitio
 	if args, ok := fields["args"]; ok && cueKind(args) == cue.ListKind {
 		all := commandArgument{Name: "args", Text: comment(args), Type: args, List: true, Required: true}
 		def.Open = commandRow{Deadline: openDeadline, Fields: []commandArgument{all}, Rest: all.Name,
-			Argument: cuecontext.New().CompileString("close({args!: _})").FillPath(cue.MakePath(cue.Str(all.Name)), args)}
+			Argument: row.LookupPath(cue.MakePath(cue.Str("argument").Required())).FillPath(cue.MakePath(cue.Str(all.Name)), args)}
 		if written, ok := fields["deadline"]; ok {
-			def.Open.Deadline, err = deadlineOf(written)
+			if def.Open.Deadline, err = deadlineOf(written); err != nil {
+				return def, err
+			}
 		}
+		def.Open.Schema, err = def.Open.jsonSchema() // it has none where the type refers to a field beside `args` without a value
 		return def, err
 	}
 	deadline, single := fields["deadline"]
@@ -217,20 +222,28 @@ func commandRowOf(v, argumentName cue.Value, path []string, text string) (comman
 		}
 		row.Fields = append(row.Fields, a)
 	}
-	for _, bools := range row.boolTrials() {
-		fields, err := row.fieldsBeside(bools)
+	filled, err := row.values(nil) // a default can meet a condition as well; what else is wrong with that call is no matter here
+	if conditional := conditionalArgument(""); errors.As(err, &conditional) {
+		return row, conditional
+	}
+	for _, values := range append(row.boolTrials(), filled) {
+		fields, err := row.fieldsBeside(values)
 		if err != nil {
-			continue // a rule between two of them may forbid it
+			continue // the definition may forbid them
 		}
 		if err := row.unconditional(fields); err != nil {
 			return row, err
 		}
 	}
-	return row, row.check()
+	if err := row.check(); err != nil {
+		return row, err
+	}
+	row.Schema, err = row.jsonSchema()
+	return row, err
 }
 
 // boolTrials are values the bools of a row can have: none of them typed, each alone, and all. They show a condition on
-// a bool without a command line; one on any other argument shows when it holds.
+// a bool without a command line.
 func (r commandRow) boolTrials() []map[string]any {
 	none, all := map[string]any{}, map[string]any{}
 	for _, a := range r.Fields {
