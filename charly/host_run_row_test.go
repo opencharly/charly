@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	osexec "os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -62,7 +63,7 @@ const startedDefinitions = `
 // askingForCommands is askingIn in a project whose built-in plugin x serves the commands x, x.part and x.old.
 func askingForCommands(t *testing.T) (pb.CharlyClient, context.Context, string) {
 	t.Helper()
-	_, ctx := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n", "sub/charly.yml": "repo: acme/sub\n"})
+	_, ctx := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n", "sub/readme": "", "other/charly.yml": "repo: acme/other\n"})
 	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"command", "run"}})
 	x := builtinPlugin{Repo: "github.com/opencharly/plugin-x", Rev: "b0", Tag: "v0", Tree: filesOf(
 		withCommands(startedDefinitions, "x:\n  module: example.com/x\n  provide: {subcommand: {x: {}, part: {}, old: {}}}\n"))}
@@ -435,7 +436,7 @@ func started(t *testing.T, client pb.CharlyClient, made exec.CallHeader, key, re
 }
 
 // TestACommandStartsAnother (D-PROTO-25): it runs as one that is typed, for the plugin that serves it, with its defaults
-// and the root of the project of its directory; what it says and its status come back, and what is sent reaches it.
+// and the root of the call's project; what it says and its status come back, and what is sent reaches it.
 func TestACommandStartsAnother(t *testing.T) {
 	client, ctx, dir := askingForCommands(t)
 	made, _ := exec.CallHeaderFromContext(ctx)
@@ -469,7 +470,7 @@ func TestACommandStartsAnother(t *testing.T) {
 	if err != nil || out != `{"chunk":{"stream":"stdout","data":"b3V0"}}{"chunk":{"stream":"stderr","data":"ZXJy"}}{"exit":{"exit_status":3}}` {
 		t.Errorf("%s, %v", out, err)
 	}
-	want := `{"config":{"loud":false,"near":9007199254740993,"what":"web"},"directory":"` + dir + `/sub","repo_root":"` + dir + `/sub","format":"json"}`
+	want := `{"config":{"loud":false,"near":9007199254740993,"what":"web"},"directory":"` + dir + `/sub","repo_root":"` + dir + `","format":"json"}`
 	if !sameJSON(t, string(first.GetInputJson()), want) {
 		t.Errorf("the command got %s\nwant %s", first.GetInputJson(), want)
 	}
@@ -872,5 +873,85 @@ func TestCharlyWithoutAnyCommandEnds(t *testing.T) {
 				t.Errorf("%s: %q is not in %s", plugins, text, said)
 			}
 		}
+	}
+}
+
+// TestACommandRunsInTheProjectOfItsCall (D-PROTO-16, D-PROTO-25): the commands and the `repo_root` are those of one
+// project, so a directory of another one, or of none, is refused. The same directory by another path is not.
+func TestACommandRunsInTheProjectOfItsCall(t *testing.T) {
+	client, ctx, dir := askingForCommands(t)
+	made, _ := exec.CallHeaderFromContext(ctx)
+	plugin := &recordingCommand{}
+	running(t, "github.com/opencharly/plugin-x@b0", overSocket(t, plugin), "subcommand:old", "run")
+	away := t.TempDir()
+	link := filepath.Join(away, "link")
+	broken := writeTree(t, map[string]string{"charly.yml": "repo: [\n"})
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	for directory, refused := range map[string]string{
+		dir:            "",
+		link:           "",
+		dir + "/other": "is in the project \"" + dir + "/other\", and the call is one of \"" + dir + "\"",
+		away:           "is in the project \"\"",
+		broken:         "charly.yml",
+	} {
+		plugin.runs.Store(0)
+		_, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+directory+`"}`)
+		if refused == "" && (err != nil || plugin.runs.Load() != 1) {
+			t.Errorf("%s: %v, and it ran %d times", directory, err, plugin.runs.Load())
+		}
+		if refused != "" && (status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), refused) || plugin.runs.Load() != 0) {
+			t.Errorf("%s: %v, want %s", directory, err, refused)
+		}
+	}
+}
+
+// TestTheCommandsAreThoseOfTheProjectOfTheCall (D-PROTO-25, D-PLUG-8): what an import declares is among them, and where
+// both declare a plugin it is the project's own rev, in the list and when it starts.
+func TestTheCommandsAreThoseOfTheProjectOfTheCall(t *testing.T) {
+	client, ctx, _ := askingForCommands(t)
+	serves := func(word, text string) map[string]string {
+		return withCommands("// "+text+"\n#"+strings.ToUpper(word)+"Subcommand: {args!: [...string]}\n", word+":\n  module: example.com/"+word+"\n  provide: {subcommand: {"+word+": {}}}\n")
+	}
+	src := wordSource(t, map[string]map[string]string{
+		"github.com/opencharly/plugin-y:v1": serves("y", "From the import."),
+		"github.com/opencharly/plugin-z:v1": serves("z", "The rev of the import."),
+		"github.com/opencharly/plugin-z:v2": serves("z", "The rev of the project."),
+	})
+	lib := writeTree(t, map[string]string{"charly.yml": "repo: acme/lib\nplugin: {y: '@github.com/opencharly/plugin-y:v1', z: '@github.com/opencharly/plugin-z:v1'}\n"})
+	dir := writeTree(t, map[string]string{"charly.yml": "repo: acme/shop\nimport: {lib: {path: " + lib + "}}\nplugin: {z: '@github.com/opencharly/plugin-z:v2'}\n"})
+	t.Chdir(dir)
+	project, err := openProject(dir, "", nil, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thisProject = func() (*projectRegistry, error) { return project, nil } // askingForCommands puts it back
+	made, _ := exec.CallHeaderFromContext(ctx)
+	header, err := json.Marshal(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := client.Get(t.Context(), &pb.GetInput{Get: []byte(`{"command":{}}`), HeaderJson: header})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var value spec.StoreValueWire
+	if err := json.Unmarshal(answer.GetGet(), &value); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(*value.Command))
+	for _, r := range *value.Command {
+		got = append(got, string(r.Word)+": "+string(r.Summary))
+	}
+	if want := []string{"y: From the import.", "z: The rev of the project."}; !slices.Equal(got, want) {
+		t.Errorf("the commands are %q, want %q", got, want)
+	}
+	ran := map[string]*recordingCommand{"v1": {}, "v2": {}}
+	for rev, plugin := range ran {
+		running(t, "github.com/opencharly/plugin-z@"+rev, overSocket(t, plugin), "subcommand:z", "run")
+	}
+	if _, err := started(t, client, made, "subcommand:z", `{"config":{"args":[]},"directory":"`+dir+`"}`); err != nil || ran["v1"].runs.Load() != 0 || ran["v2"].runs.Load() != 1 {
+		t.Errorf("%v, and z ran %d times at the rev of the import and %d at that of the project", err, ran["v1"].runs.Load(), ran["v2"].runs.Load())
 	}
 }

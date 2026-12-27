@@ -85,8 +85,28 @@ func (c pluginCommand) start(ctx context.Context, request []byte) error {
 	if info, err := os.Stat(string(in.Directory)); err != nil || !info.IsDir() {
 		return callerror.Errorf("invalid", "run: %s is no directory", in.Directory)
 	}
+	if err := inProjectOfCall(string(in.Directory)); err != nil {
+		return callerror.Errorf("invalid", "run: %s", err)
+	}
 	call.Format = in.Format
 	return c.run(ctx, call, string(in.Directory))
+}
+
+// inProjectOfCall refuses a directory of another project than the one of this process, which is the project of all its
+// calls: their commands come from it, and its root is the `repo_root` of each (D-PROTO-16, D-PROTO-25).
+func inProjectOfCall(directory string) error {
+	here, unknown := os.Getwd()
+	own, unread := projectRoot(here)
+	of, unreadOther := projectRoot(directory)
+	if err := errors.Join(unknown, unread, unreadOther); err != nil {
+		return err
+	}
+	ownRoot, _ := os.Stat(own) // nothing outside a project, which is the same file as no other
+	ofRoot, _ := os.Stat(of)
+	if own == of || os.SameFile(ownRoot, ofRoot) {
+		return nil
+	}
+	return fmt.Errorf("%s is in the project %q, and the call is one of %q", directory, of, own)
 }
 
 // terminalOfCaller is the terminal of a command that a plugin started: the messages of its request. One that no caller
