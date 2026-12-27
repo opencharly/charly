@@ -83,13 +83,13 @@ type made struct {
 // Realize runs grant, bind, admit, realize, the ready checks and activate, in that order, for a deployment's first
 // realization and every later one alike (§14.3), and answers its revision. A method its owner does not serve is
 // not called (D-ROLE-1); a failure ends the realization at that stage (D-HW-3).
-func (c *Command) Realize(ctx context.Context) (spec.Digest, error) {
+func (c *Command) Realize(ctx context.Context) (revision spec.Digest, err error) {
 	d := c.Deployment
 	end, err := c.Host.Lock(d.Identity)
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = end() }()
+	defer func() { err = errors.Join(err, end()) }()
 
 	// grant: an ungrantable need stops the realization before any effect (D-HW-3).
 	if c.Host.Serves(d.Key, "grant") {
@@ -103,9 +103,6 @@ func (c *Command) Realize(ctx context.Context) (spec.Digest, error) {
 	before := map[spec.Name]held{}
 	if _, err := c.Host.Recorded(d.Identity, bindings, &before); err != nil {
 		return "", err
-	}
-	if before == nil {
-		before = map[spec.Name]held{}
 	}
 	now := make([]made, 0, len(d.Bind))
 	for _, b := range d.Bind {
@@ -132,7 +129,7 @@ func (c *Command) Realize(ctx context.Context) (spec.Digest, error) {
 	if err != nil {
 		return "", errors.Join(err, c.undo(ctx, now, before))
 	}
-	revision := digest(encoded)
+	revision = digest(encoded)
 	if c.Host.Serves(d.Key, "admit") {
 		raw, err := c.Host.Call(ctx, d.Key, "admit", d.Identity, spec.AdmitInput(r))
 		if err != nil {
@@ -199,13 +196,13 @@ func (c *Command) Realize(ctx context.Context) (spec.Digest, error) {
 
 // Transition moves a realized deployment to the state asked for. Before the transition to absent it ends every
 // binding the state records (§8.3, D-CAP-4).
-func (c *Command) Transition(ctx context.Context, to string) error {
+func (c *Command) Transition(ctx context.Context, to string) (err error) {
 	d := c.Deployment
 	end, err := c.Host.Lock(d.Identity)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = end() }()
+	defer func() { err = errors.Join(err, end()) }()
 
 	if to == "absent" {
 		recorded := map[spec.Name]held{}
@@ -231,11 +228,12 @@ func (c *Command) Transition(ctx context.Context, to string) error {
 }
 
 // undo ends the bindings this realization made that the state did not hold before it; the state keeps what it had
-// (D-CAP-4).
+// (D-CAP-4). A binding the state held before is kept when it is the same binding; a changed one is ended like a
+// new one.
 func (c *Command) undo(ctx context.Context, made []made, before map[spec.Name]held) error {
 	var errs []error
 	for _, m := range made {
-		if _, existed := before[m.name]; existed {
+		if was, existed := before[m.name]; existed && reflect.DeepEqual(was.Binding, m.held.Binding) {
 			continue
 		}
 		if err := c.unbind(ctx, c.Deployment.Identity, m.held); err != nil {
