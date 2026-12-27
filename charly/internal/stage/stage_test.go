@@ -347,6 +347,23 @@ func TestANeedWithoutAGrantedItemIsUnmetBeforeAnyEffect(t *testing.T) {
 	}
 }
 
+func TestAUsesOnlyDeploymentWithoutGrantGoesWithout(t *testing.T) {
+	host := newHost()
+	delete(host.served["kind:pod"], "grant")
+	d := deployment()
+	d.Use = spec.Use{"net": map[string]any{"name": "shop"}}
+	cmd := &Command{Host: host, Deployment: d}
+	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
+		t.Fatalf("a use that nothing grants goes without (D-CAP-1), got %v", err)
+	}
+	if got := strings.Join(host.methods(), " "); got != "bind admit realize activate" {
+		t.Errorf("the calls are %s, want no grant call", got)
+	}
+	if _, ok := host.records[grants]; !ok || string(host.records[grants]) != `{"item":[]}` {
+		t.Errorf("the granted record is %s, want the empty object", host.records[grants])
+	}
+}
+
 func TestTheGrantedItemsAreClaimedAfterGrantAndBeforeAdmit(t *testing.T) {
 	host := newHost()
 	grantWithLease(host)

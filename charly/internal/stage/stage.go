@@ -182,15 +182,16 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	return out, revision, nil
 }
 
-// grant calls the driver's grant and answers the items it granted (D-HW-3, D-HW-8). A deployment with needs or uses
-// must be served grant, and a need the answer holds no item for is unmet before any effect (D-HW-3, D-VAL-31).
+// grant calls the driver's grant and answers the items it granted (D-HW-3, D-HW-8). A deployment with a need must
+// be served grant, and a need the answer holds no item for is unmet before any effect (D-HW-3, D-VAL-31); a use
+// that nothing grants goes without (D-CAP-1).
 func (c *Command) grant(ctx context.Context) ([]spec.GrantItem, error) {
 	d := c.Deployment
 	if !c.Host.Serves(d.Key, "grant") {
-		if len(d.Need) > 0 || len(d.Use) > 0 {
-			return nil, callerror.Errorf("unmet", "grant of %s: the driver has no such method, and the deployment has needs or uses", d.Identity)
+		if len(d.Need) > 0 {
+			return nil, callerror.Errorf("unmet", "grant of %s: the driver has no such method, and the deployment has needs", d.Identity)
 		}
-		return nil, nil
+		return nil, nil // a use that nothing grants goes without (D-CAP-1)
 	}
 	in := spec.GrantInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Need: d.Need, Use: d.Use}
 	raw, err := c.Host.Call(ctx, d.Key, "grant", d.Identity, in)
