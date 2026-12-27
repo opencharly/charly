@@ -6,10 +6,10 @@ require (
 	cuelang.org/go v0.18.0
 	github.com/alecthomas/kong v1.17.0
 	github.com/opencharly/plugin-box v0.2026357.408
-	github.com/opencharly/plugin-builder v0.2026357.348
+	github.com/opencharly/plugin-builder v0.2026361.239
 	github.com/opencharly/plugin-candy v0.2026357.517
 	github.com/opencharly/plugin-cdp v0.2026359.1802
-	github.com/opencharly/plugin-command v0.2026357.441
+	github.com/opencharly/plugin-command v0.2026361.240
 	github.com/opencharly/plugin-cpu v0.2026361.227
 	github.com/opencharly/plugin-dbus v0.2026359.2049
 	github.com/opencharly/plugin-device v0.2026357.751
@@ -35,7 +35,7 @@ require (
 	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-volume v0.2026359.921
 	github.com/opencharly/sdk v0.2026361.214
-	github.com/opencharly/spec v0.2026360.1737
+	github.com/opencharly/spec v0.2026361.240
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0

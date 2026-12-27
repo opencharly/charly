@@ -41,10 +41,10 @@ import (
 
 func init() {
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-box", Rev: "28f4c4784fa5c77cacd22d3ab95d411675a7405b", Tag: "v2026.357.0408", Tree: builtinTree("plugin-box")}, cp_plugin_box.NewServer())
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-builder", Rev: "b66811ee9390f518a5de1416927a19a048df9dca", Tag: "v2026.357.0348", Tree: builtinTree("plugin-builder")}, cp_plugin_builder.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-builder", Rev: "4ca52920cb6e634670d61ba719d510bdf5f1ddfa", Tag: "v2026.361.0239", Tree: builtinTree("plugin-builder")}, cp_plugin_builder.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-candy", Rev: "9f0861eeb49d0ced70182e15fcbfcb0d419f45ef", Tag: "v2026.357.0517", Tree: builtinTree("plugin-candy")}, cp_plugin_candy.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-cdp", Rev: "b6b7108b29b68ef12634940508dd768a6486b119", Tag: "v2026.359.1802", Tree: builtinTree("plugin-cdp")}, cp_plugin_cdp.NewServer())
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-command", Rev: "833b9b432227fce23b944dbe1e09b9e93eb8688d", Tag: "v2026.357.0441", Tree: builtinTree("plugin-command")}, cp_plugin_command.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-command", Rev: "925199cbe1b187d885e0c974d911d07ca2f17741", Tag: "v2026.361.0240", Tree: builtinTree("plugin-command")}, cp_plugin_command.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-cpu", Rev: "0eeb90d22175976e058470c3c2d5c3dc4517c02d", Tag: "v2026.361.0227", Tree: builtinTree("plugin-cpu")}, cp_plugin_cpu.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-dbus", Rev: "68334da6a6c82109dbd2b10f55ffc1b601e88a2b", Tag: "v2026.359.2049", Tree: builtinTree("plugin-dbus")}, cp_plugin_dbus.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-device", Rev: "b933ff4c65da3c25a8bcbacf959b785e5bc7c800", Tag: "v2026.357.0751", Tree: builtinTree("plugin-device")}, cp_plugin_device.NewServer())
