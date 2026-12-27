@@ -48,7 +48,7 @@ func withContentStore(state *statestore.Store, content *storekit.Store, err erro
 	if err != nil {
 		return state.WithContent(closedContentStore{fmt.Errorf("%w: %w", statestore.ErrContentUnavailable, err)})
 	}
-	return state.WithContent(content)
+	return state.WithContent(heldContent{content})
 }
 
 // closedContentStore answers every request with why the store did not open.
