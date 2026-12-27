@@ -148,8 +148,8 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 		if a.Text != "" { // only a list `args` may be without one
 			property["description"] = a.Text
 		}
-		_, filled := values[a.Name] // a list that has to be given is complete without it, being empty
-		if value := bare.LookupPath(cue.MakePath(cue.Str(a.Name))); (filled || !a.Required) && value.Exists() && complete(value) {
+		_, filled := values[a.Name] // the list `args` has to be given, and is complete without that, being empty
+		if value := bare.LookupPath(cue.MakePath(cue.Str(a.Name))); (filled || !a.Required) && complete(value) {
 			property["default"] = value
 		}
 		if a.Required && !dependent {

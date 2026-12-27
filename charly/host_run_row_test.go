@@ -734,6 +734,9 @@ func TestWordsAreDescribedByTheirComment(t *testing.T) {
 	if args["description"] != "The words." || !strings.HasPrefix(fmt.Sprint(args["$comment"]), "JSON Schema has no word for list.IsSorted(") {
 		t.Errorf("%v", args)
 	}
+	if byDefault, there := args["default"]; there || !slices.Equal(report.Argument["required"].([]string), []string{"args"}) {
+		t.Errorf("args has to be given, and has the default %v", byDefault)
+	}
 }
 
 // TestADurationHasOneUnit: the largest that leaves no fraction, as #Duration writes it.
