@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
+	osexec "os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -641,28 +641,37 @@ func TestARequestThatIsNoJSONIsRefused(t *testing.T) {
 }
 
 // TestCharlyWithoutAnyCommandEnds: neither the project nor the built-in plugins can be read, which it says; its own
-// command is there otherwise.
+// command is there otherwise. The program is a process of its own, because its end is that of all plugins.
 func TestCharlyWithoutAnyCommandEnds(t *testing.T) {
-	askingForCommands(t) // puts back what is set here
-	args, stderr, stamp := os.Args, os.Stderr, BuildCalVer
-	t.Cleanup(func() { os.Args, os.Stderr, BuildCalVer = args, stderr, stamp })
-	BuildCalVer = "2026.154.0943"
-	os.Args = []string{"charly", "version"}
-	if status := run(); status != 0 {
-		t.Errorf("with its plugins it ended with %d", status)
+	const asProgram = "TEST_CHARLY_WITH"
+	if plugins := os.Getenv(asProgram); plugins != "" {
+		askingForCommands(t)
+		if plugins == "broken" {
+			thisProject = func() (*projectRegistry, error) { return nil, errors.New("it is broken") }
+			builtinPlugins = []builtinPlugin{builtinCommand("y")}
+			builtinPlugins[0].Tree = filesOf(map[string]string{"charly.yml": "y: [\n"})
+		}
+		BuildCalVer = "2026.154.0943"
+		os.Args = []string{"charly", "version"}
+		os.Exit(run())
 	}
-	thisProject = func() (*projectRegistry, error) { return nil, errors.New("it is broken") }
-	builtinPlugins = []builtinPlugin{builtinCommand("y")}
-	builtinPlugins[0].Tree = filesOf(map[string]string{"charly.yml": "y: [\n"})
-	said, err := os.Create(filepath.Join(t.TempDir(), "said"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = said.Close() }()
-	os.Stderr = said
-	status := run()
-	text, err := os.ReadFile(said.Name())
-	if err != nil || status != 1 || !strings.Contains(string(text), "it is broken") || !strings.Contains(string(text), "\ncharly: ") || !strings.Contains(string(text), "plugin-y") {
-		t.Errorf("it ended with %d: %s, %v", status, text, err)
+	for plugins, want := range map[string]struct {
+		status int
+		says   []string
+	}{
+		"whole":  {0, []string{"2026.154.0943\n"}},
+		"broken": {1, []string{"it is broken", "\ncharly: ", "plugin-y"}},
+	} {
+		program := osexec.Command(os.Args[0], "-test.run=^TestCharlyWithoutAnyCommandEnds$")
+		program.Env = append(os.Environ(), asProgram+"="+plugins, "TMPDIR="+t.TempDir()) // it ends without a cleanup
+		said, err := program.CombinedOutput()
+		if program.ProcessState.ExitCode() != want.status {
+			t.Errorf("%s: %v: %s", plugins, err, said)
+		}
+		for _, text := range want.says {
+			if !strings.Contains(string(said), text) {
+				t.Errorf("%s: %q is not in %s", plugins, text, said)
+			}
+		}
 	}
 }
