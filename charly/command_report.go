@@ -13,8 +13,6 @@ import (
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/cuecontext"
-	"cuelang.org/go/cue/format"
-	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/encoding/jsonschema"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
@@ -103,14 +101,16 @@ func (r commandRow) report() (spec.CommandReport, error) {
 }
 
 // jsonSchema is the JSON Schema of the arguments, with the doc comment and the default of each (D-PROTO-25). CUE's
-// generator has the type of each; the defaults are those core fills in. Where arguments depend on each other the
-// generator would take the defaults for the values, so the schema has only what core reads each argument as. Required is
-// what no other argument makes needless; core says what else is missing beside the values of a call.
+// generator has the type of each, and a default is what core gives the argument in a call that has none. Where arguments
+// depend on each other the generator would take the defaults for the values, so there the schema leaves to core what each
+// takes and whether it has to be given.
 func (r commandRow) jsonSchema() (spec.Opaque, error) {
-	dependent, err := r.dependent()
+	dependent := r.dependent()
+	values, err := r.values(nil)
 	if err != nil {
 		return nil, err
 	}
+	bare := r.Argument.Unify(asCUE(values))
 	var types []cue.Value
 	from := make([]int, len(r.Fields)+1) // where the parts of each argument begin
 	for i, a := range r.Fields {
@@ -141,19 +141,18 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 		}
 		property := allOf(parts)
 		if dependent {
-			property = a.readAs()
+			property = map[string]any{"$comment": "What this argument takes can depend on the others, and charly checks it. A default is that of a call with no argument."}
 		} else if a.Type.IncompleteKind() == cue.StringKind { // the generator leaves it out where only a rule says so
 			property["type"] = "string"
 		}
 		if a.Text != "" { // only a list `args` may be without one
 			property["description"] = a.Text
 		}
-		if a.flag() {
-			property["default"] = false
-		} else if a.Default.Exists() {
-			property["default"] = a.Default
+		_, filled := values[a.Name] // a list that has to be given is complete without it, being empty
+		if value := bare.LookupPath(cue.MakePath(cue.Str(a.Name))); (filled || !a.Required) && value.Exists() && complete(value) {
+			property["default"] = value
 		}
-		if a.Required && (!dependent || !a.Always) { // another argument may give one that is not marked `!` its value
+		if a.Required && !dependent {
 			required = append(required, a.Name)
 		}
 		properties[a.Name] = property
@@ -186,22 +185,17 @@ func partsOf(list cue.Value) []cue.Value {
 	return parts
 }
 
-// dependent says whether an argument of the row refers to another one, wherever that stands: in its type, in a condition
-// or in a field between them. The exported definition has each such reference by the name of the argument, or by an alias.
-func (r commandRow) dependent() (bool, error) {
-	source, err := format.Node(r.Argument.Syntax(cue.InlineImports(true)))
-	if err != nil {
-		return false, err
-	}
-	file, err := parser.ParseFile("argument", source)
-	if err != nil {
-		return false, err
-	}
+// dependent says whether an argument of the row may refer to another one: in its type, in a condition or in a field between
+// the two. In the exported definition such a reference has the name of the argument, or it is an alias or `self`. Fields
+// that a condition or a `for` makes count too, because the generator cannot follow their variables.
+func (r commandRow) dependent() bool {
 	found, names := false, map[ast.Node]bool{} // a name that defines or selects a field refers to none
-	ast.Walk(file, func(n ast.Node) bool {
+	ast.Walk(r.Argument.Syntax(cue.InlineImports(true)), func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.PostfixAlias:
 			found = true
+		case *ast.StructLit:
+			found = found || slices.ContainsFunc(n.Elts, func(d ast.Decl) bool { _, made := d.(*ast.Comprehension); return made })
 		case *ast.Field:
 			names[n.Label] = true
 		case *ast.SelectorExpr:
@@ -212,18 +206,7 @@ func (r commandRow) dependent() (bool, error) {
 		}
 		return !found
 	}, nil)
-	return found, nil
-}
-
-// readAs is the schema of what core reads an argument as, whatever the others are.
-func (a commandArgument) readAs() map[string]any {
-	schema := map[string]any{"$comment": "The arguments of this command depend on each other. Charly checks what this one takes, and a default is that of a call with nothing else."}
-	if a.flag() {
-		schema["type"] = "boolean"
-	} else if a.List {
-		schema["type"] = "array"
-	}
-	return schema
+	return found
 }
 
 // allOf is the schema of what all of these say: one, unless two of them say something of the same thing.

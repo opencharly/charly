@@ -207,7 +207,7 @@ func TestOnlyAPluginThatListsTheRowsUsesThem(t *testing.T) {
 }
 
 // dependentSays is what the schema says of each argument where they depend on each other.
-const dependentSays = "The arguments of this command depend on each other. Charly checks what this one takes, and a default is that of a call with nothing else."
+const dependentSays = "What this argument takes can depend on the others, and charly checks it. A default is that of a call with no argument."
 
 // TestTheSchemaOfTheArgumentsIsWhatCoreTakes: a caller that goes by it sends what core accepts, and the other way round.
 func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
@@ -239,19 +239,19 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 			`{"$defs":{"Few":{"items":{"$ref":"#/$defs/Low"},"type":"array"},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"d":{"$ref":"#/$defs/Few","contains":{"const":"a"},"minContains":1,"maxItems":3,"type":"array","description":"D."},"e":{"minItems":1,"prefixItems":[{"type":"string"}],"type":"array","allOf":[{"items":{"pattern":"^e","type":"string"},"type":"array"}],"description":"E."},"s":{"$ref":"#/$defs/Few","description":"S."}},"required":[],"type":"object"}`,
 			map[string]string{`{"d":["a","b"],"e":["e","ee"]}`: `{"d":["a","b"],"e":["e","ee"]}`, `{"d":["b"]}`: "--d: ", `{"e":["x"]}`: "--e: ", `{"d":["a","B"]}`: "--d: ", `{"d":["a","a","a","a"]}`: "--d: "}},
 		"{\n// F.\nfast?: bool\n// C.\ncount: int\nif fast {count: *9 | int}\nif !fast {count: *3 | int}\n// P.\nport?: string | int\nif !fast {port?: int}}": {
-			`{"additionalProperties":false,"properties":{"fast":{"$comment":"DEPENDENT","type":"boolean","default":false,"description":"F."},"count":{"$comment":"DEPENDENT","description":"C."},"port":{"$comment":"DEPENDENT","description":"P."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"fast":{"$comment":"DEPENDENT","default":false,"description":"F."},"count":{"$comment":"DEPENDENT","default":3,"description":"C."},"port":{"$comment":"DEPENDENT","description":"P."}},"required":[],"type":"object"}`,
 			map[string]string{`{}`: `{"fast":false,"count":3}`, `{"fast":true,"port":"a"}`: `{"fast":true,"count":9,"port":"a"}`, `{"port":80}`: `{"fast":false,"count":3,"port":80}`, `{"port":"a"}`: `port: "a" is not what it takes`}},
 		"{\n// F.\nfast?: bool\n// W.\nwhat?: string\nif !fast {what!: string}}": {
-			`{"additionalProperties":false,"properties":{"fast":{"$comment":"DEPENDENT","type":"boolean","default":false,"description":"F."},"what":{"$comment":"DEPENDENT","description":"W."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"fast":{"$comment":"DEPENDENT","default":false,"description":"F."},"what":{"$comment":"DEPENDENT","description":"W."}},"required":[],"type":"object"}`,
 			map[string]string{`{}`: "it needs --what", `{"fast":true}`: `{"fast":true}`}},
 		"{\n// F.\nfast?: bool\n// W.\nwhat?: string\nif !fast {what: string}}": {
-			`{"additionalProperties":false,"properties":{"fast":{"$comment":"DEPENDENT","type":"boolean","default":false,"description":"F."},"what":{"$comment":"DEPENDENT","description":"W."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"fast":{"$comment":"DEPENDENT","default":false,"description":"F."},"what":{"$comment":"DEPENDENT","description":"W."}},"required":[],"type":"object"}`,
 			map[string]string{`{}`: "it needs --what", `{"fast":true}`: `{"fast":true}`}},
 		"{\n// F.\nfast?: bool\n// W.\nwhat!: string\nif fast {what: \"x\"}}": {
-			`{"additionalProperties":false,"properties":{"fast":{"$comment":"DEPENDENT","type":"boolean","default":false,"description":"F."},"what":{"$comment":"DEPENDENT","description":"W."}},"required":["what"],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"fast":{"$comment":"DEPENDENT","default":false,"description":"F."},"what":{"$comment":"DEPENDENT","description":"W."}},"required":[],"type":"object"}`,
 			map[string]string{`{"fast":true}`: "it needs --what", `{"fast":true,"what":"x"}`: `{"fast":true,"what":"x"}`}},
 		"{\n// F.\nfrom?: *to | string\n// T.\nto?: string\n// N.\nnames?: *others | [...string]\n// O.\nothers?: list.MaxItems(2) & [...string]}": {
-			`{"additionalProperties":false,"properties":{"from":{"$comment":"DEPENDENT","description":"F."},"to":{"$comment":"DEPENDENT","description":"T."},"names":{"$comment":"DEPENDENT","type":"array","description":"N."},"others":{"$comment":"DEPENDENT","type":"array","description":"O."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"from":{"$comment":"DEPENDENT","description":"F."},"to":{"$comment":"DEPENDENT","description":"T."},"names":{"$comment":"DEPENDENT","description":"N."},"others":{"$comment":"DEPENDENT","description":"O."}},"required":[],"type":"object"}`,
 			map[string]string{`{"to":"a"}`: `{"from":"a","to":"a"}`, `{"to":"a","from":"b"}`: `{"from":"b","to":"a"}`}},
 		"{\n// T.\nto!: string\n// O.\none?: #Form | #Low}": {
 			`{"$defs":{"Form":{"enum":["x","y"]},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"to":{"type":"string","description":"T."},"one":{"anyOf":[{"$ref":"#/$defs/Form"},{"$ref":"#/$defs/Low"}],"type":"string","default":"x","description":"O."}},"required":["to"],"type":"object"}`,
@@ -259,6 +259,9 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 		"{\n// A.\na?: string\n// B.\nb?: {a: \"x\" | \"y\"}.a}": {
 			`{"additionalProperties":false,"properties":{"a":{"type":"string","description":"A."},"b":{"type":"string","description":"B."}},"required":[],"type":"object"}`,
 			map[string]string{`{"a":"p","b":"y"}`: `{"a":"p","b":"y"}`, `{"b":"p"}`: `b: "p" is not what it takes`}},
+		"{\n// N.\nneed!: [...string]\n// S.\nsome: [...string]}": {
+			`{"additionalProperties":false,"properties":{"need":{"type":"array","items":{"type":"string"},"description":"N."},"some":{"type":"array","items":{"type":"string"},"default":[],"description":"S."}},"required":["need"],"type":"object"}`,
+			map[string]string{`{"need":["a"]}`: `{"need":["a"],"some":[]}`, `{}`: "it needs --need"}},
 		"{\n// F.\nfrom: *to | string\n// T.\nto?: string}": {
 			`{"additionalProperties":false,"properties":{"from":{"$comment":"DEPENDENT","description":"F."},"to":{"$comment":"DEPENDENT","description":"T."}},"required":[],"type":"object"}`,
 			map[string]string{`{}`: "it needs --from", `{"to":"a"}`: `{"from":"a","to":"a"}`}},
@@ -630,20 +633,22 @@ func TestTheListOfCommandsEndsWithItsCall(t *testing.T) {
 // TestTheSchemaRefusesNothingThatCoreTakes where one argument refers to another: in its type, its default, a condition, or
 // something between the two.
 func TestTheSchemaRefusesNothingThatCoreTakes(t *testing.T) {
-	for _, c := range []struct{ arguments, isA, byDefault, required, sent string }{
-		{`a?: string;b?: [...a]`, `array`, ``, ``, `{"a":"x","b":["x"]}`},
-		{`a: *"p" | string;b?: a | int`, ``, `"p"`, ``, `{"a":"x","b":"x"}`},
-		{`a?: string;b: *a | string`, ``, ``, ``, `{"a":"x"}`},
-		{`n: *3 | int;b: *n | int`, ``, `3`, ``, `{"n":7}`},
-		{`mode: *"slow" | "fast";b: string;if mode == "slow" {b: "1" | "2"};if mode == "fast" {b: "8" | "9"}`, ``, ``, ``, `{"mode":"fast","b":"8"}`},
-		{`mode: *"slow" | "fast";b: string;if mode == "fast" {b: *"z" | string}`, ``, ``, ``, `{"mode":"fast"}`},
-		{`mode: *"slow" | "fast";b!: string;if mode == "slow" {b!: =~"^s"}`, ``, ``, `b`, `{"mode":"fast","b":"f"}`},
-		{`c: *2 | int;_most: c;b?: [...string] & list.MaxItems(_most)`, `array`, ``, ``, `{"c":3,"b":["y","y","y"]}`},
-		{`a: *"p" | string;b?: {z: a + "s"}.z`, ``, ``, ``, `{"a":"x","b":"xs"}`},
-		{`a?: string;let X = a;b?: X | int`, ``, ``, ``, `{"a":"x","b":"x"}`},
-		{`a~X: *"p" | string;b?: [...X]`, `array`, ``, ``, `{"a":"x","b":["x"]}`},
-		{`a: *"p" | string;b?: self.a | int`, ``, `"p"`, ``, `{"a":"x","b":"x"}`},
-		{`a?: string;b?: bool;if a != _|_ {b?: bool}`, `boolean`, `false`, ``, `{"a":"x","b":true}`},
+	for _, c := range []struct{ arguments, byDefault, sent string }{
+		{`a?: string;b?: [...a]`, ``, `{"a":"x","b":["x"]}`},
+		{`a?: string;b?: a | [...string]`, ``, `{"a":"x","b":"x"}`},
+		{`a?: string;b?: a | bool`, `false`, `{"a":"x","b":"x"}`},
+		{`a?: string;b: *a | string`, ``, `{"a":"x"}`},
+		{`n: *3 | int;b: *n | int`, `3`, `{"n":7}`},
+		{`mode: *"slow" | "fast";b: string;if mode == "slow" {b: "1" | "2"};if mode == "fast" {b: "8" | "9"}`, ``, `{"mode":"fast","b":"8"}`},
+		{`mode: *"slow" | "fast";b: string;if mode == "fast" {b: *"z" | string}`, ``, `{"mode":"fast"}`},
+		{`k?: bool;b!: string;if k {b: *"z" | string}`, ``, `{"k":true}`},
+		{`k?: bool;b: *"on" | "off";if !k {b: "off"}`, `off`, `{"k":true,"b":"on"}`},
+		{`c: *2 | int;_most: c;b?: [...string] & list.MaxItems(_most)`, ``, `{"c":3,"b":["y","y","y"]}`},
+		{`a: *"p" | string;b?: {z: a + "s"}.z`, ``, `{"a":"x","b":"xs"}`},
+		{`a?: string;let X = a;b?: X | int`, ``, `{"a":"x","b":"x"}`},
+		{`a~X: *"p" | string;b?: [...X]`, ``, `{"a":"x","b":["x"]}`},
+		{`a: *"p" | string;b?: self.a | int`, ``, `{"a":"x","b":"x"}`},
+		{`b?: string;for v in ["1"] {b?: v}`, ``, `{"b":"1"}`},
 	} {
 		lines := strings.ReplaceAll(c.arguments, ";", "\n// Is.\n")
 		definition, err := defined(t, "#Is: {\n// Is.\n"+lines+"\n}\n// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close(#Is)}\n")
@@ -657,14 +662,11 @@ func TestTheSchemaRefusesNothingThatCoreTakes(t *testing.T) {
 			continue
 		}
 		b := report.Argument["properties"].(map[string]any)["b"].(map[string]any)
-		if isA, _ := b["type"].(string); isA != c.isA || b["$comment"] != dependentSays {
+		if b["$comment"] != dependentSays {
 			t.Errorf("%s: b is %v", c.arguments, b)
 		}
-		if byDefault, there := b["default"]; there != (c.byDefault != "") || there && fmt.Sprint(byDefault) != c.byDefault {
+		if byDefault, there := b["default"]; there != (c.byDefault != "") || there && strings.Trim(fmt.Sprint(byDefault), `"`) != c.byDefault {
 			t.Errorf("%s: the default %v, want %q", c.arguments, byDefault, c.byDefault)
-		}
-		if required := strings.Join(report.Argument["required"].([]string), " "); required != c.required {
-			t.Errorf("%s: required is %q, want %q", c.arguments, required, c.required)
 		}
 		var config spec.Opaque
 		if err := decodeExact([]byte(c.sent), &config); err != nil {
