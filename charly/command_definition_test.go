@@ -537,7 +537,7 @@ func TestCharlysHelpIsThatOfTheDefinitions(t *testing.T) {
 		var cli CLI
 		var commands map[string]pluginCommand
 		var out strings.Builder
-		cli.Plugins, commands = pluginCommands(r)
+		cli.Plugins, commands = pluginCommands(r.commands())
 		parser, err := kong.New(&cli, kong.Name("charly"), kong.Writers(&out, &out), kong.Exit(func(int) {}), kong.Help(commandHelp(commands)))
 		if err != nil {
 			t.Fatal(err)
@@ -576,7 +576,7 @@ func TestTheDeadlineOfACommandIsThatOfItsCall(t *testing.T) {
 		<-there
 		time.AfterFunc(1500*time.Millisecond, func() { close(starting) })
 		command, _ := parsedCommand(t, r, "x")
-		if err := dispatchCommand(command, "text"); err != nil || plugin.runs.Load() != 1 {
+		if err := dispatchCommand(typedHere(t), command, "text"); err != nil || plugin.runs.Load() != 1 {
 			t.Errorf("%v, after %d runs", err, plugin.runs.Load())
 		}
 	})
@@ -616,7 +616,7 @@ func TestACommandStartsWithWhatItsDefinitionSays(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s is not in the grammar", c.word)
 		}
-		err := dispatchCommand(command, c.format)
+		err := dispatchCommand(typedHere(t), command, c.format)
 		if c.err != "" && (err == nil || err.Error() != c.err) || c.err == "" && err != nil {
 			t.Errorf("%q: %v, want %q", c.line, err, c.err)
 		}
@@ -657,7 +657,7 @@ func TestACommandNeedsADirectory(t *testing.T) {
 	}
 	command := pluginCommand{word: "x", commandServing: commandServing{Plugin: servingPlugin{Key: "plugin-x", Tree: filesOf(withCommands("#XSubcommand: {args!: [...string]}\n", ""))}}, holder: commandHolder("x")}
 	reflect.ValueOf(command.holder).Elem().Field(0).Set(reflect.New(reflect.TypeOf(command.holder).Elem().Field(0).Type.Elem()))
-	if err := dispatchCommand(command, "text"); err == nil || !strings.HasPrefix(err.Error(), `command "x": getwd: `) {
+	if err := dispatchCommand(withProject(t.Context(), projectHere(t.Context())), command, "text"); err == nil || !strings.HasPrefix(err.Error(), `command "x": getwd: `) {
 		t.Errorf("%v", err)
 	}
 }

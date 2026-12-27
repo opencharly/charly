@@ -65,7 +65,7 @@ func TestEveryCallMayAskForTheHostPath(t *testing.T) {
 	host, _ := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n"})
 	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"driver:shelf"}})
 	driven := strings.Repeat("d", 32)
-	recordCoreCall(driven, hostCoreCall{Key: "driver:shelf", Method: "realize", Context: t.Context()})
+	recordCoreCall(driven, hostCoreCall{Key: "driver:shelf", Method: "realize", Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(driven) })
 	if got, err := placed(calledAs(driven), host, "/etc/shop"); err != nil || got != "/etc/shop" {
 		t.Errorf("%q, %v", got, err)

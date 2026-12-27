@@ -137,7 +137,7 @@ func overSocket(t *testing.T, server pb.CharlyServer) pb.CharlyClient {
 func parsedCommand(t *testing.T, r *projectRegistry, line ...string) (pluginCommand, bool) {
 	t.Helper()
 	var cli struct{ kong.Plugins }
-	grammar, commands := pluginCommands(r)
+	grammar, commands := pluginCommands(r.commands())
 	cli.Plugins = grammar
 	parser, err := kong.New(&cli, kong.Name("charly"))
 	if err != nil {
@@ -168,7 +168,7 @@ func TestACommandRunsOnThePluginThatServesIt(t *testing.T) {
 	if !ok {
 		t.Fatal("the command is not in the grammar")
 	}
-	if err := dispatchCommand(c, "text"); err != nil {
+	if err := dispatchCommand(typedHere(t), c, "text"); err != nil {
 		t.Fatal(err)
 	}
 	if got := plugin.runs.Load(); got != 1 {
@@ -208,7 +208,7 @@ func TestACommandOfTwoWordsIsTypedWithAHyphen(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s is not in the grammar", typed)
 		}
-		if err := dispatchCommand(c, "text"); err != nil {
+		if err := dispatchCommand(typedHere(t), c, "text"); err != nil {
 			t.Fatal(err)
 		}
 		var header spec.CallHeader
@@ -216,12 +216,12 @@ func TestACommandOfTwoWordsIsTypedWithAHyphen(t *testing.T) {
 			t.Errorf("%s: header %s, %v", typed, plugin.first.Load().GetHeaderJson(), err)
 		}
 		c.Err = errors.New("resolves to a@1 and a@2")
-		if err := dispatchCommand(c, "text"); err == nil || !strings.Contains(err.Error(), `command "`+typed+`" resolves`) {
+		if err := dispatchCommand(typedHere(t), c, "text"); err == nil || !strings.Contains(err.Error(), `command "`+typed+`" resolves`) {
 			t.Errorf("a failure of %s: %v", typed, err)
 		}
 
 		var cli struct{ kong.Plugins }
-		cli.Plugins, _ = pluginCommands(r)
+		cli.Plugins, _ = pluginCommands(r.commands())
 		parser, err := kong.New(&cli, kong.Name("charly"))
 		if err != nil {
 			t.Fatal(err)
@@ -289,7 +289,7 @@ func TestACommandLearnsItsDirectoryAndProject(t *testing.T) {
 
 // TestACommandNoPluginServesSaysWhy: a command two revs serve stays in the grammar, and running it names both.
 func TestACommandNoPluginServesSaysWhy(t *testing.T) {
-	err := dispatchCommand(pluginCommand{word: "port", commandServing: commandServing{Err: errors.New("resolves to a@1 and a@2")}}, "text")
+	err := dispatchCommand(t.Context(), pluginCommand{word: "port", commandServing: commandServing{Err: errors.New("resolves to a@1 and a@2")}}, "text")
 	if err == nil || !strings.Contains(err.Error(), `command "port" resolves to a@1 and a@2`) {
 		t.Fatal(err)
 	}

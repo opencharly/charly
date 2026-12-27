@@ -52,8 +52,8 @@ func TestTheNodesOfACall(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		outcome.Store(c.in)
-		load, n, err := hostCoreCall{Context: t.Context()}.node("project", c.ref)
+		theProject.outcome.Store(c.in)
+		load, n, err := hostCoreCall{Context: inTheProject(t)}.node("project", c.ref)
 		if c.want != found && c.want != none {
 			if status.Code(callerror.Answer(err)) != codes.FailedPrecondition || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("%s: %v, want unmet: %s", c.name, err, c.want)
@@ -72,7 +72,7 @@ func TestOutsideAProjectTheLocalDocumentAnswers(t *testing.T) {
 	inUse(t)
 	documentHost(t, "mine: {description: here}\n")
 	pickyCandies(t)
-	outcome.Store(&loadOutcome{err: noProjectError{"/tmp"}})
+	theProject.outcome.Store(&loadOutcome{err: noProjectError{"/tmp"}})
 	ctx, header := asking(t, servingPlugin{Key: "demo@v1", Provide: []spec.Key{"subcommand:demo"}}, "subcommand:demo", "")
 	out, err := hostProjectRow(ctx, []byte(`{"identity":"mine"}`), header)
 	var got spec.Resolved
@@ -118,8 +118,8 @@ func TestAValidateFindsNodesAndNoValue(t *testing.T) {
 	running(t, pod.Key, kind, "kind:pod", "validate")
 	project, _ := loadOf(t, "ours: {pod: {description: d, from: lib.base}}\n", "base: {source: {url: 'https://example.com/x'}}\n")
 	project.ask = askKind
-	t.Cleanup(func() { outcome.Store(nil) })
-	outcome.Store(nil)
+	t.Cleanup(func() { theProject.outcome.Store(nil) })
+	theProject.outcome.Store(nil)
 	if err := project.validate(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestALocalDocumentIsLoadedAgainWhenAnImportChanges(t *testing.T) {
 	lib := writeTree(t, map[string]string{"charly.yml": "repo: acme/lib\ntool: {description: a tool}\n"})
 	documentHost(t, "import: {lib: {path: "+lib+"}}\nmine: {description: d, require: [lib.tool]}\n")
 	pickyCandies(t)
-	call := hostCoreCall{Context: t.Context()}
+	call := hostCoreCall{Context: inTheProject(t)}
 	first, n, err := call.node("project", "lib.tool")
 	if err != nil || n == nil {
 		t.Fatalf("lib.tool = %v, %v", n, err)
@@ -206,7 +206,7 @@ func TestADriverReachesTheDeploymentsItDrives(t *testing.T) {
 		"cluster": "kubernetes@v1", "cluster.app": "pod@v1", "cluster.vm": "vm@v1", "cluster.helper": "agent@v1", "beside": "pod@v1",
 		"host.cluster": "kubernetes@v1", "host.cluster.app": "pod@v1",
 	})
-	named := outcome.Load().project.named
+	named := theProject.outcome.Load().project.named
 	named["web.inner"].Parent = named["web"]
 	for _, ref := range []spec.Ref{"cluster.app", "cluster.vm", "cluster.helper", "beside"} {
 		named[ref].Parent = named["cluster"]
@@ -289,7 +289,7 @@ func TestAnInnerDeploymentWhoseDriverIsUnknown(t *testing.T) {
 		"none is, and each one is known": {map[spec.Ref]string{"web": "candy@v1", "web.a": "candy@v1"}, codes.PermissionDenied},
 	} {
 		deployed(t, c.served)
-		for _, n := range outcome.Load().project.named {
+		for _, n := range theProject.outcome.Load().project.named {
 			if n.Kind == "candy" {
 				n.Project.kinds.Kinds["candy"] = kindRow{}
 			}

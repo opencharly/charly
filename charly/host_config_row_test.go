@@ -52,7 +52,7 @@ func TestAPluginReadsItsOwnSection(t *testing.T) {
 			key := pluginKey("github.com/acme/plugin-keep-all", "v1")
 			knowCaller(t, servingPlugin{Key: key, Repo: "github.com/acme/plugin-keep-all", Tree: module(c.schema), Provide: []spec.Key{"kind:keep"}})
 			const id = "22222222222222222222222222222222"
-			recordCoreCall(id, hostCoreCall{Key: "kind:keep", Context: t.Context()})
+			recordCoreCall(id, hostCoreCall{Key: "kind:keep", Context: inTheProject(t)})
 			t.Cleanup(func() { forgetCoreCall(id) })
 			header, err := json.Marshal(map[string]string{"call_id": id, "key": "kind:keep", "project": aProject, "deadline": "60s", "grace": "10s"})
 			if err != nil {

@@ -15,8 +15,8 @@ import (
 // that none of them has gives no node. A call made for the validation of a load finds the nodes of that load too.
 func (c hostCoreCall) node(row string, ref spec.Ref) (*loadedProject, *linkedNode, error) {
 	loads := loadsInValidation(c.Context)
-	if !outsideProject() && (len(loads) == 0 || outcome.Load() != nil) {
-		project, err := projectOfCall(row)
+	if of := projectOf(c.Context); !of.outside() && (len(loads) == 0 || of.outcome.Load() != nil) {
+		project, err := of.valid(row)
 		if err != nil {
 			return nil, nil, err
 		}

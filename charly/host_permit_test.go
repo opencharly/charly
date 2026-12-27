@@ -16,7 +16,7 @@ func asking(t *testing.T, p servingPlugin, key, identity string) (context.Contex
 	t.Helper()
 	knowCaller(t, p)
 	id := t.Name() + "/" + p.Key + "/" + key
-	recordCoreCall(id, hostCoreCall{Key: key, Method: opRun, Identity: identity, Context: t.Context()})
+	recordCoreCall(id, hostCoreCall{Key: key, Method: opRun, Identity: identity, Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(id) })
 	return withHostCaller(context.Background(), p.Key), fmt.Appendf(nil, `{"call_id":%q}`, id)
 }
@@ -46,8 +46,8 @@ func deployed(t *testing.T, served map[spec.Ref]string) {
 			Project: &project{kinds: kindTable{Kinds: map[string]kindRow{kind: {Deployment: true}}}},
 		}
 	}
-	outcome.Store(&loadOutcome{project: p})
-	t.Cleanup(func() { outcome.Store(nil) })
+	theProject.outcome.Store(&loadOutcome{project: p})
+	t.Cleanup(func() { theProject.outcome.Store(nil) })
 }
 
 // TestARowIsPermittedByItsOwnWords (D-ROLE-7): each permission lets in the requests DESIGN gives it, and a row
@@ -120,7 +120,7 @@ func TestWhoRunsInAVenue(t *testing.T) {
 	} {
 		ctx, header := asking(t, c.caller, c.key, c.about)
 		call, venue, err := hostExecCall(ctx, c.venue, header)
-		if (err == nil) != c.permitted || c.permitted && call != t.Context() {
+		if (err == nil) != c.permitted || c.permitted && projectOf(call) != theProject {
 			t.Errorf("%s: %v", c.name, err)
 		}
 		if want := cmp.Or(c.venue, spec.Ref(c.about)); c.permitted && venue != want {
@@ -165,7 +165,7 @@ func TestTheStateOfADeploymentIsItsKinds(t *testing.T) {
 
 // TestOnlyTheRunOfACommandStartsARow (D-ROLE-7): another method of the same command, such as its help, does not.
 func TestOnlyTheRunOfACommandStartsARow(t *testing.T) {
-	call := hostCoreCall{Key: "subcommand:run", Method: opRun, Context: t.Context(), Caller: "lists@v1"}
+	call := hostCoreCall{Key: "subcommand:run", Method: opRun, Context: inTheProject(t), Caller: "lists@v1"}
 	knowCaller(t, servingPlugin{Key: "lists@v1", Provide: []spec.Key{"subcommand:run"}, Rows: []spec.Word{"build"}})
 	if err := call.permit("build", spec.MethodPermits["build"], "web"); err != nil {
 		t.Errorf("the run of the command: %v", err)
@@ -182,8 +182,8 @@ func TestTheCallOfAnAPIHasThePermissionOfTheCallItServes(t *testing.T) {
 	permitProject(t)
 	knowCaller(t, servingPlugin{Key: "pod@v1", Provide: []spec.Key{"kind:pod"}})
 	knowCaller(t, servingPlugin{Key: "vm@v1", Provide: []spec.Key{"kind:vm", "api:sign"}, Rows: []spec.Word{"build"}})
-	served := hostCoreCall{Key: "kind:pod", Context: t.Context(), Caller: "pod@v1"}
-	api := hostCoreCall{Key: "api:sign", Context: t.Context(), Caller: "vm@v1", Serves: &served}
+	served := hostCoreCall{Key: "kind:pod", Context: inTheProject(t), Caller: "pod@v1"}
+	api := hostCoreCall{Key: "api:sign", Context: inTheProject(t), Caller: "vm@v1", Serves: &served}
 	for identity, permitted := range map[spec.Ref]bool{"web": true, "host": false} {
 		if err := api.permit("commit", spec.MethodPermits["commit"], identity); (err == nil) != permitted {
 			t.Errorf("commit for %s: %v", identity, err)
@@ -202,7 +202,7 @@ func TestTheCallOfAnAPIHasThePermissionOfTheCallItServes(t *testing.T) {
 func TestACommandThatListsNothingGetsOnlyWhatEveryCallMay(t *testing.T) {
 	permitProject(t)
 	knowCaller(t, servingPlugin{Key: "none@v1", Provide: []spec.Key{"subcommand:none"}})
-	call := hostCoreCall{Key: "subcommand:none", Method: opRun, Context: t.Context(), Caller: "none@v1"}
+	call := hostCoreCall{Key: "subcommand:none", Method: opRun, Context: inTheProject(t), Caller: "none@v1"}
 	for _, table := range []map[string][]string{spec.MethodPermits, spec.StorePermits} {
 		for row, permissions := range table {
 			if err := call.permit(row, permissions, ""); (err == nil) != slices.Contains(permissions, "always") {
@@ -241,13 +241,12 @@ func TestWhatACandyListsReachesCore(t *testing.T) {
 		t.Errorf("rows = %s", got)
 	}
 
-	before := thisProject
-	thisProject = func() (*projectRegistry, error) { return r, nil }
-	t.Cleanup(func() { thisProject = before })
+	theProject.registered = r
+	t.Cleanup(func() { theProject.registered = nil })
 	api := &apiOwner{}
 	runs(t, declared.Key, &pluginInstance{
 		client: api, methods: map[spec.Key][]spec.Word{"api:sign": {opCall}},
-		api: apiMessagesOf(apiPlugin(declared.Key, "sign", `#SignApi: load: {request: {}, reply: {}}`, "api:sign"), noProvider),
+		api: always(apiMessagesOf(apiPlugin(declared.Key, "sign", `#SignApi: load: {request: {}, reply: {}}`, "api:sign"), noProvider)),
 	})
 	ctx, header := asking(t, own, "subcommand:own", "")
 	if _, err := relayHostRow(ctx, "call", "api:sign", []byte(`{"request":{"load":{}}}`), header); err != nil {

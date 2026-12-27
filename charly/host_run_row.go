@@ -27,15 +27,11 @@ func hostRunRow(ctx context.Context, key string, payload, headerJSON []byte, ter
 	if err := hostsvc.CheckInput(opRun, payload); err != nil {
 		return callerror.Errorf("invalid", "run: %s", err)
 	}
-	command, err := commandOfKey(spec.Key(key))
-	if err != nil {
-		return err
-	}
 	ctx, end := call.within(ctx)
 	defer end()
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	err = command.start(context.WithValue(ctx, terminalKey{}, terminalOfCaller(term, stop)), payload)
+	err = startCommand(context.WithValue(ctx, terminalKey{}, terminalOfCaller(term, stop)), spec.Key(key), payload)
 	if ctx.Err() != nil {
 		return fmt.Errorf("run: %w", context.Cause(ctx))
 	}
@@ -48,25 +44,36 @@ func hostRunRow(ctx context.Context, key string, payload, headerJSON []byte, ter
 	return term.Send(armJSON(terminalArm{Exit: &terminalExit{ExitStatus: status}}))
 }
 
-// commandOfKey is the command that a key names, of those somebody can type here.
-func commandOfKey(key spec.Key) (pluginCommand, error) {
+// startCommand runs the command that key names in the project of its directory, with the arguments of its request by name.
+func startCommand(ctx context.Context, key spec.Key, request []byte) error {
 	role, word, _ := strings.Cut(string(key), ":")
 	if role != string(ClassCommand) {
-		return pluginCommand{}, callerror.Errorf("invalid", "run: %s is the key of no command", key)
+		return callerror.Errorf("invalid", "run: %s is the key of no command", key)
 	}
-	project, _, err := projectOfCommands()
+	var in spec.RunInput
+	if err := decodeExact(request, &in); err != nil {
+		return callerror.Errorf("invalid", "run: %s", err)
+	}
+	if info, err := os.Stat(string(in.Directory)); err != nil || !info.IsDir() {
+		return callerror.Errorf("invalid", "run: %s is no directory", in.Directory)
+	}
+	project := projectIn(ctx, string(in.Directory))
+	commands, err := project.commands()
 	if err != nil {
-		return pluginCommand{}, fmt.Errorf("run: %w", err)
+		return fmt.Errorf("run: %w", err)
 	}
-	served, ok := project.commands()[word]
+	served, ok := commands[word]
+	if !ok && project.unread != nil {
+		return callerror.Errorf("not_found", "run: no plugin serves the command %q; only the built-in commands are there, because the project cannot be read: %s", typedName(word), project.unread)
+	}
 	if !ok {
-		return pluginCommand{}, callerror.Errorf("not_found", "run: no plugin serves the command %q", typedName(word))
+		return callerror.Errorf("not_found", "run: no plugin serves the command %q", typedName(word))
 	}
-	return pluginCommand{commandServing: served, word: word}, nil
+	return pluginCommand{commandServing: served, word: word}.start(withProject(ctx, project), in)
 }
 
-// start runs the command for a plugin, with the arguments of its request by name.
-func (c pluginCommand) start(ctx context.Context, request []byte) error {
+// start runs the command for a plugin, in the project of ctx.
+func (c pluginCommand) start(ctx context.Context, in spec.RunInput) error {
 	if c.Err != nil {
 		return callerror.Errorf("unmet", "run: command %q %s", typedName(c.word), c.Err)
 	}
@@ -74,39 +81,12 @@ func (c pluginCommand) start(ctx context.Context, request []byte) error {
 	if err != nil {
 		return callerror.Errorf("unmet", "run: %s", err)
 	}
-	var in spec.RunInput
-	if err := decodeExact(request, &in); err != nil {
-		return callerror.Errorf("invalid", "run: %s", err)
-	}
 	call, err := definition.started(in.Config)
 	if err != nil {
 		return callerror.Errorf("invalid", "run: command %q: %s", typedName(c.word), err)
 	}
-	if info, err := os.Stat(string(in.Directory)); err != nil || !info.IsDir() {
-		return callerror.Errorf("invalid", "run: %s is no directory", in.Directory)
-	}
-	if err := inProjectOfCall(string(in.Directory)); err != nil {
-		return callerror.Errorf("invalid", "run: %s", err)
-	}
 	call.Format = in.Format
-	return c.run(ctx, call, string(in.Directory))
-}
-
-// inProjectOfCall refuses a directory of another project than the one of this process, which is the project of all its
-// calls: their commands come from it, and its root is the `repo_root` of each (D-PROTO-16, D-PROTO-25).
-func inProjectOfCall(directory string) error {
-	here, unknown := os.Getwd()
-	own, unread := projectRoot(here)
-	of, unreadOther := projectRoot(directory)
-	if err := errors.Join(unknown, unread, unreadOther); err != nil {
-		return err
-	}
-	ownRoot, _ := os.Stat(own) // nothing outside a project, which is the same file as no other
-	ofRoot, _ := os.Stat(of)
-	if own == of || os.SameFile(ownRoot, ofRoot) {
-		return nil
-	}
-	return fmt.Errorf("%s is in the project %q, and the call is one of %q", directory, of, own)
+	return c.run(ctx, call)
 }
 
 // terminalOfCaller is the terminal of a command that a plugin started: the messages of its request. One that no caller

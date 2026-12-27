@@ -98,7 +98,7 @@ func callLogStream(ctx context.Context, prov provider, identity spec.Ref, in spe
 	if !bounded {
 		deadline = time.Now().Add(openDeadline)
 	}
-	header, err := callHeader(prov.key, deadline)
+	header, err := callHeader(ctx, prov.key, deadline)
 	if err != nil {
 		return nil, fmt.Errorf("call header of %s: %w", prov.key, err)
 	}

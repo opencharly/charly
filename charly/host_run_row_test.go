@@ -75,10 +75,17 @@ func askingForCommands(t *testing.T) (pb.CharlyClient, context.Context, string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	was := thisProject
-	thisProject = func() (*projectRegistry, error) { return project, nil }
-	t.Cleanup(func() { thisProject = was })
+	was := readProject
+	readProject = func(context.Context, string) (*projectRegistry, error) { return project, nil }
+	t.Cleanup(func() { readProject = was; *theProject = callProject{} })
+	theProject.dir, theProject.registered = dir, project
 	return overSocket(t, coreHostServerFor("plugin-asker")), ctx, dir
+}
+
+// brokenProject makes the project of askingForCommands one that cannot be read.
+func brokenProject() {
+	readProject = func(context.Context, string) (*projectRegistry, error) { return nil, errors.New("it is broken") }
+	theProject.registered, theProject.unread = nil, errors.New("it is broken")
 }
 
 // TestACommandReadsEveryCommand (D-PROTO-25): the entries come by namespace, word and path, with what the definitions say.
@@ -135,7 +142,7 @@ func TestACommandReadsEveryCommand(t *testing.T) {
 // TestTheCommandsAreThereInAProjectThatCannotBeRead: those of the built-in plugins, as on the command line.
 func TestTheCommandsAreThereInAProjectThatCannotBeRead(t *testing.T) {
 	client, ctx, dir := askingForCommands(t)
-	thisProject = func() (*projectRegistry, error) { return nil, errors.New("it is broken") } // askingForCommands puts it back
+	brokenProject() // askingForCommands puts it back
 	made, _ := exec.CallHeaderFromContext(ctx)
 	plugin := &recordingCommand{}
 	builtinPlugins = []builtinPlugin{builtinCommand("y")}
@@ -143,6 +150,9 @@ func TestTheCommandsAreThereInAProjectThatCannotBeRead(t *testing.T) {
 	running(t, "github.com/opencharly/plugin-y@b0", overSocket(t, plugin), "subcommand:y", "run")
 	if _, err := started(t, client, made, "subcommand:y", `{"config":{},"directory":"`+dir+`"}`); err != nil || plugin.runs.Load() != 1 {
 		t.Errorf("%v, after %d runs", err, plugin.runs.Load())
+	}
+	if _, err := started(t, client, made, "subcommand:x", `{"config":{},"directory":"`+dir+`"}`); status.Code(err) != codes.NotFound || !strings.Contains(err.Error(), "cannot be read: it is broken") {
+		t.Errorf("a command of the project: %v", err)
 	}
 	header, err := json.Marshal(made)
 	if err != nil {
@@ -169,7 +179,7 @@ func TestACommandThatCannotBeReadIsNamed(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("command: %v, want %s", err, want)
 		}
-		err := pluginCommand{commandServing: commands[word], word: word}.start(t.Context(), []byte(`{"config":{},"directory":"/"}`))
+		err := pluginCommand{commandServing: commands[word], word: word}.start(t.Context(), spec.RunInput{Config: map[string]any{}, Directory: "/"})
 		if status.Code(callerror.Answer(err)) != codes.FailedPrecondition || !strings.Contains(err.Error(), "run: ") || !strings.Contains(err.Error(), want) {
 			t.Errorf("run: %v, want %s", err, want)
 		}
@@ -184,7 +194,7 @@ func TestACommandThatNeedsTheLockOfADeploymentIsNotStarted(t *testing.T) {
 	if _, err := commandReports(t.Context(), map[string]commandServing{"y": served}); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("command: %v", err)
 	}
-	err := pluginCommand{commandServing: served, word: "y"}.start(t.Context(), []byte(`{"config":{"n":"web"},"directory":"/"}`))
+	err := pluginCommand{commandServing: served, word: "y"}.start(t.Context(), spec.RunInput{Config: map[string]any{"n": "web"}, Directory: "/"})
 	if status.Code(callerror.Answer(err)) != codes.FailedPrecondition || !strings.Contains(err.Error(), want) {
 		t.Errorf("run: %v", err)
 	}
@@ -644,7 +654,7 @@ func TestARunWithoutARequestIsRefused(t *testing.T) {
 // TestNoCommandIsThereWithoutTheBuiltInPlugins: neither the project nor they can be read.
 func TestNoCommandIsThereWithoutTheBuiltInPlugins(t *testing.T) {
 	client, ctx, dir := askingForCommands(t)
-	thisProject = func() (*projectRegistry, error) { return nil, errors.New("it is broken") } // askingForCommands puts it back
+	brokenProject() // askingForCommands puts it back
 	builtinPlugins = []builtinPlugin{builtinCommand("y")}
 	builtinPlugins[0].Tree = filesOf(map[string]string{"charly.yml": "y: [\n"})
 	made, _ := exec.CallHeaderFromContext(ctx)
@@ -834,8 +844,7 @@ func TestADurationHasOneUnit(t *testing.T) {
 
 // TestARequestThatIsNoJSONIsRefused: what is wrong with it is said, and not what follows from that.
 func TestARequestThatIsNoJSONIsRefused(t *testing.T) {
-	command := pluginCommand{commandServing: commandServing{Plugin: servingPlugin{Key: "plugin-y", Tree: filesOf(withCommands("#YSubcommand: {args!: [...string]}\n", ""))}}, word: "y"}
-	if err := command.start(t.Context(), []byte(`no JSON`)); err == nil || !strings.Contains(err.Error(), "run: invalid character") {
+	if err := startCommand(t.Context(), "subcommand:y", []byte(`no JSON`)); err == nil || !strings.Contains(err.Error(), "run: invalid character") {
 		t.Errorf("with a request that is no JSON: %v", err)
 	}
 }
@@ -847,7 +856,7 @@ func TestCharlyWithoutAnyCommandEnds(t *testing.T) {
 	if plugins := os.Getenv(asProgram); plugins != "" {
 		askingForCommands(t)
 		if plugins == "broken" {
-			thisProject = func() (*projectRegistry, error) { return nil, errors.New("it is broken") }
+			brokenProject()
 			builtinPlugins = []builtinPlugin{builtinCommand("y")}
 			builtinPlugins[0].Tree = filesOf(map[string]string{"charly.yml": "y: [\n"})
 		}
@@ -876,34 +885,133 @@ func TestCharlyWithoutAnyCommandEnds(t *testing.T) {
 	}
 }
 
-// TestACommandRunsInTheProjectOfItsCall (D-PROTO-16, D-PROTO-25): the commands and the `repo_root` are those of one
-// project, so a directory of another one, or of none, is refused. The same directory by another path is not.
-func TestACommandRunsInTheProjectOfItsCall(t *testing.T) {
+// lookingCommand is a command that asks core, in its own call, for the documents of its project and the commands there.
+type lookingCommand struct {
+	pb.UnimplementedCharlyServer
+	core   pb.CharlyClient
+	input  spec.RunInput
+	header spec.CallHeader
+	saw    []string
+}
+
+func (p *lookingCommand) Run(stream pb.Charly_RunServer) error {
+	first, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	p.input, p.header, p.saw = spec.RunInput{}, spec.CallHeader{}, nil
+	if err := errors.Join(json.Unmarshal(first.GetInputJson(), &p.input), json.Unmarshal(first.GetHeaderJson(), &p.header)); err != nil {
+		return err
+	}
+	for _, key := range []string{`{"document":{}}`, `{"command":{}}`, `{"node":{"kind":["candy"]}}`} {
+		var value spec.StoreValueWire
+		answer, err := p.core.Get(stream.Context(), &pb.GetInput{Get: []byte(key), HeaderJson: first.GetHeaderJson()})
+		if err != nil {
+			p.saw = append(p.saw, status.Code(err).String())
+			continue
+		}
+		if err := json.Unmarshal(answer.GetGet(), &value); err != nil {
+			return err
+		}
+		if value.Document != nil {
+			for _, d := range *value.Document {
+				for _, n := range d.Node {
+					p.saw = append(p.saw, "writes "+string(n.Name))
+				}
+			}
+		}
+		if value.Command != nil {
+			for _, r := range *value.Command {
+				p.saw = append(p.saw, "types "+string(r.Word))
+			}
+		}
+		if value.Node != nil {
+			for name := range *value.Node {
+				p.saw = append(p.saw, "has "+name)
+			}
+		}
+	}
+	return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":0}}`)})
+}
+
+// TestACommandRunsInTheProjectOfItsDirectory (D-PROTO-16, D-PROTO-25): like one typed there. Its commands, its `repo_root`
+// and all that core answers it are of that project as it stands when the command starts, and not of the caller's.
+func TestACommandRunsInTheProjectOfItsDirectory(t *testing.T) {
+	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	client, ctx, dir := askingForCommands(t)
 	made, _ := exec.CallHeaderFromContext(ctx)
-	plugin := &recordingCommand{}
-	running(t, "github.com/opencharly/plugin-x@b0", overSocket(t, plugin), "subcommand:old", "run")
-	away := t.TempDir()
-	link := filepath.Join(away, "link")
-	broken := writeTree(t, map[string]string{"charly.yml": "repo: [\n"})
-	if err := os.Symlink(dir, link); err != nil {
+	y := withCommands("#YSubcommand: {args!: [...string]}\n", "y:\n  module: example.com/y\n  provide: {subcommand: {y: {}}}\n")
+	for name, data := range y {
+		y[name] = strings.ReplaceAll(data, "example.com/commands", "example.com/y")
+	}
+	src := wordSource(t, map[string]map[string]string{"github.com/opencharly/plugin-y:v1": y})
+	looks := builtinPlugin{Repo: "github.com/opencharly/plugin-look", Rev: "b0", Tag: "v0", Tree: filesOf(withCommands("#LookSubcommand: {args!: [...string]}\n", "look:\n  module: example.com/look\n  provide: {subcommand: {look: {}}}\n"))}
+	readProject = func(_ context.Context, directory string) (*projectRegistry, error) { // askingForCommands puts it back
+		local, err := localDocument()
+		if err != nil {
+			return nil, err
+		}
+		root, err := projectRoot(directory)
+		if err != nil {
+			return nil, err
+		}
+		return openProject(root, local, append(schemaBuiltins(), looks), src, nil)
+	}
+	const look = "github.com/opencharly/plugin-look@b0"
+	command := &lookingCommand{core: overSocket(t, coreHostServerFor(look))}
+	running(t, look, overSocket(t, command), "subcommand:look", "run")
+	knowCaller(t, servingPlugin{Key: look, Provide: []spec.Key{"subcommand:look"}, Rows: []spec.Word{"document", "command", "node"}})
+	pickyCandies(t)
+	projects := writeTree(t, map[string]string{
+		"one/charly.yml": "repo: acme/one\nfirst: {description: d}\n", "one/sub/readme": "",
+		"two/charly.yml": "repo: acme/two\nplugin: {y: '@github.com/opencharly/plugin-y:v1'}\nsecond: {description: d}\n",
+		"later/readme":   "",
+	})
+	digests := map[spec.Digest]string{}
+	starts := func(at, root string, saw ...string) {
+		t.Helper()
+		if _, err := started(t, client, made, "subcommand:look", `{"config":{"args":[]},"directory":"`+filepath.Join(projects, at)+`"}`); err != nil {
+			t.Errorf("%s: %v", at, err)
+			return
+		}
+		if root != "" {
+			root = filepath.Join(projects, root)
+		}
+		if string(command.input.Repo_root) != root || string(command.input.Directory) != filepath.Join(projects, at) || !slices.Equal(command.saw, saw) {
+			t.Errorf("%s: root %q, directory %q, and it saw %q; want %q", at, command.input.Repo_root, command.input.Directory, command.saw, saw)
+		}
+		if was, ok := digests[command.header.Project]; ok && was != root {
+			t.Errorf("%s: the call is of the project of %s", at, was)
+		}
+		digests[command.header.Project] = root
+	}
+	starts("one/sub", "one", "writes first", "types command", "types look", "has first")
+	starts("two", "two", "writes second", "types command", "types look", "types y", "has second")
+	starts("later", "", "FailedPrecondition", "types command", "types look", "InvalidArgument")
+	if err := os.WriteFile(filepath.Join(projects, "later", "charly.yml"), []byte("repo: acme/later\nthird: {description: d}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for directory, refused := range map[string]string{
-		dir:            "",
-		link:           "",
-		dir + "/other": "is in the project \"" + dir + "/other\", and the call is one of \"" + dir + "\"",
-		away:           "is in the project \"\"",
-		broken:         "charly.yml",
-	} {
-		plugin.runs.Store(0)
-		_, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+directory+`"}`)
-		if refused == "" && (err != nil || plugin.runs.Load() != 1) {
-			t.Errorf("%s: %v, and it ran %d times", directory, err, plugin.runs.Load())
+	starts("later", "later", "writes third", "types command", "types look", "has third")
+	if err := os.WriteFile(filepath.Join(projects, "later", "charly.yml"), []byte("repo: acme/later\nfourth: {description: d}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	starts("later", "later", "writes fourth", "types command", "types look", "has fourth")
+	if _, err := started(t, client, made, "subcommand:look", `{"config":{"args":[]},"directory":"`+filepath.Join(projects, "none")+`"}`); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("a directory that is not there: %v", err)
+	}
+	own := &recordingCommand{}
+	running(t, "github.com/opencharly/plugin-y@v1", overSocket(t, own), "subcommand:y", "run")
+	for at, code := range map[string]codes.Code{"one": codes.NotFound, "two": codes.OK} {
+		if _, err := started(t, client, made, "subcommand:y", `{"config":{"args":[]},"directory":"`+filepath.Join(projects, at)+`"}`); status.Code(err) != code {
+			t.Errorf("the command that only the project two has, in %s: %v", at, err)
 		}
-		if refused != "" && (status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), refused) || plugin.runs.Load() != 0) {
-			t.Errorf("%s: %v, want %s", directory, err, refused)
-		}
+	}
+	if own.runs.Load() != 1 {
+		t.Errorf("it ran %d times, want once", own.runs.Load())
+	}
+	if theProject.dir != dir || theProject.outcome.Load() != nil {
+		t.Error("a started command changed the project of its caller")
 	}
 }
 
@@ -926,7 +1034,8 @@ func TestTheCommandsAreThoseOfTheProjectOfTheCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	thisProject = func() (*projectRegistry, error) { return project, nil } // askingForCommands puts it back
+	readProject = func(context.Context, string) (*projectRegistry, error) { return project, nil } // askingForCommands puts it back
+	theProject.dir, theProject.registered = dir, project
 	made, _ := exec.CallHeaderFromContext(ctx)
 	header, err := json.Marshal(made)
 	if err != nil {
