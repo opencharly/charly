@@ -364,9 +364,11 @@ func TestTheGrantedItemsAreClaimedAfterGrantAndBeforeAdmit(t *testing.T) {
 	if len(host.ends) != 0 {
 		t.Errorf("the leases were ended on success: %v", host.ends)
 	}
-	var granted []spec.GrantItem
-	if err := json.Unmarshal(host.records[grants], &granted); err != nil || len(granted) != 1 || granted[0].Need != "gpu" {
-		t.Errorf("the granted items recorded are %s (%v), want the one item", host.records[grants], err)
+	var granted struct {
+		Item []spec.GrantItem `json:"item"`
+	}
+	if err := json.Unmarshal(host.records[grants], &granted); err != nil || len(granted.Item) != 1 || granted.Item[0].Need != "gpu" {
+		t.Errorf("the granted items recorded are %s (%v), want one object with the one item", host.records[grants], err)
 	}
 }
 
@@ -695,12 +697,33 @@ func TestATransitionToRunningKeepsTheLeases(t *testing.T) {
 func TestATransitionWithoutTheMethodIsRefused(t *testing.T) {
 	host := newHost()
 	host.served["kind:pod"] = map[string]bool{}
+	recorded := map[spec.Name]held{"binding-env-PATH": {Key: "type:env", Binding: spec.Binding{"env": "A=1"}}}
+	host.record(t, recorded)
 	cmd := &Command{Host: host, Deployment: deployment()}
-	if err := cmd.Transition(context.Background(), "running"); err == nil || !strings.Contains(err.Error(), "no such method") {
-		t.Fatalf("the error is %v, want unmet", err)
+	for _, to := range []string{"running", "absent"} {
+		if err := cmd.Transition(context.Background(), to); err == nil || !strings.Contains(err.Error(), "no such method") {
+			t.Fatalf("to %s: the error is %v, want unmet", to, err)
+		}
+		if len(host.calls) != 0 {
+			t.Errorf("to %s: the calls are %v, want none — the bindings are ended only for a move to absent", to, host.methods())
+		}
+		var still map[spec.Name]held
+		if err := json.Unmarshal(host.records[bindings], &still); err != nil || len(still) != 1 {
+			t.Errorf("to %s: the recorded bindings are %s, want them kept", to, host.records[bindings])
+		}
 	}
-	if len(host.calls) != 0 {
-		t.Errorf("the calls are %v, want none", host.methods())
+}
+
+func TestARealizationWithNothingGrantedClearsTheGrantedRecord(t *testing.T) {
+	host := newHost()
+	old, _ := json.Marshal(grantedItems{Item: []spec.GrantItem{{Need: "old", Grant: spec.Opaque{"x": 1}}}})
+	host.records[grants] = old
+	cmd := &Command{Host: host, Deployment: deployment()}
+	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(host.records[grants]); got != `{"item":[]}` {
+		t.Errorf("the granted record is %s, want the empty object", got)
 	}
 }
 

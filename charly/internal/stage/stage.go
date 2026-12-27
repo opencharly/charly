@@ -84,6 +84,12 @@ type held struct {
 	Binding spec.Binding `json:"binding"`
 }
 
+// grantedItems is what the state records of the items the driver granted: an object, because a state record is
+// #Opaque (D-DEP-5).
+type grantedItems struct {
+	Item []spec.GrantItem `json:"item"`
+}
+
 // made is one binding made by this realization, under the name the state records it.
 type made struct {
 	name spec.Name
@@ -261,8 +267,9 @@ func (c *Command) admit(ctx context.Context, r spec.RealizeInput) (spec.Digest, 
 	return revision, nil
 }
 
-// settle records the bindings made and the items granted (D-DEP-5), and ends the recorded bindings whose binding
-// changed or that are gone, after admit and before realize (§8.3, D-CAP-4).
+// settle records the bindings made and the items granted (D-DEP-5) — the granted record always, so that a
+// realization that granted nothing leaves none recorded — and ends the recorded bindings whose binding changed or
+// that are gone, after admit and before realize (§8.3, D-CAP-4).
 func (c *Command) settle(ctx context.Context, before map[spec.Name]held, now []made, granted []spec.GrantItem) error {
 	after := make(map[spec.Name]held, len(now))
 	for _, m := range now {
@@ -279,10 +286,11 @@ func (c *Command) settle(ctx context.Context, before map[spec.Name]held, now []m
 	if err := c.Host.Record(c.Deployment.Identity, bindings, after); err != nil {
 		return err
 	}
-	if len(granted) > 0 {
-		return c.Host.Record(c.Deployment.Identity, grants, granted)
+	items := granted
+	if items == nil {
+		items = []spec.GrantItem{}
 	}
-	return nil
+	return c.Host.Record(c.Deployment.Identity, grants, grantedItems{Item: items})
 }
 
 // Transition moves a realized deployment to the state asked for. Before the transition to absent it ends every
@@ -295,6 +303,9 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 	}
 	defer func() { err = errors.Join(err, end()) }()
 
+	if !c.Host.Serves(d.Key, "transition") {
+		return callerror.Errorf("unmet", "transition of %s: the driver has no such method", d.Identity)
+	}
 	if to == "absent" {
 		recorded := map[spec.Name]held{}
 		if had, err := c.Host.Recorded(d.Identity, bindings, &recorded); err != nil {
@@ -309,9 +320,6 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 				return err
 			}
 		}
-	}
-	if !c.Host.Serves(d.Key, "transition") {
-		return callerror.Errorf("unmet", "transition of %s: the driver has no such method", d.Identity)
 	}
 	in := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: to}
 	if _, err = c.Host.Call(ctx, d.Key, "transition", d.Identity, in); err != nil {
