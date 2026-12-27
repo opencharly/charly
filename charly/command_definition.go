@@ -268,7 +268,11 @@ func deadlineOf(v cue.Value) (time.Duration, error) {
 	if err != nil {
 		return 0, err
 	}
-	return time.ParseDuration(written)
+	d, err := time.ParseDuration(written)
+	if err == nil && (d <= 0 || d%time.Millisecond != 0) { // a list `args` may write it in a form that #Duration does not have
+		return 0, fmt.Errorf("its `deadline` is %s, and has to be whole milliseconds above zero", written)
+	}
+	return d, err
 }
 
 func commandArgumentOf(name cue.Selector, v cue.Value) commandArgument {
