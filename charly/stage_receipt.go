@@ -67,6 +67,24 @@ func (s *stageHost) Call(ctx context.Context, key spec.Key, method string, ident
 	return json.RawMessage(out), nil
 }
 
+// Arms is Call for a streaming row — `realize`, `capture` and `restore`: each arm of the driver's #Stream goes to
+// send as it comes (D-PROTO-10), and the answer is the row's output.
+func (s *stageHost) Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error) {
+	prov, err := s.ownerOfKey(key)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: %w", key, method, err)
+	}
+	out, err := callProviderStream(ctx, prov, method, identity, raw, send)
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: %w", key, method, err)
+	}
+	return json.RawMessage(out), nil
+}
+
 // Lock takes the deployment's lock for the command the call belongs to, or answers the release that already holds
 // it (D-DEP-4: one lock for the whole command, never a second one).
 func (s *stageHost) Lock(identity spec.Ref) (func() error, error) {
