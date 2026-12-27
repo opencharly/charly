@@ -135,6 +135,11 @@ func commandDefinitionOf(word string, v, row, table cue.Value) (commandDefinitio
 		if written, ok := fields["deadline"]; ok {
 			def.Open.Deadline, err = deadlineOf(written)
 		}
+		for _, name := range slices.Sorted(maps.Keys(fields)) {
+			if name != "args" && name != "deadline" {
+				return def, fmt.Errorf("beside `args` it has %q, which no command line gives a value: only a `deadline` can stand there", name)
+			}
+		}
 		return def, err
 	}
 	deadline, single := fields["deadline"]
@@ -217,8 +222,12 @@ func commandRowOf(v, argumentName cue.Value, path []string, text string) (comman
 		}
 		row.Fields = append(row.Fields, a)
 	}
-	for _, bools := range row.boolTrials() {
-		fields, err := row.fieldsBeside(bools)
+	filled, err := row.values(nil) // a default can meet a condition as well
+	if err != nil {
+		return row, err
+	}
+	for _, values := range append(row.boolTrials(), filled) {
+		fields, err := row.fieldsBeside(values)
 		if err != nil {
 			continue // a rule between two of them may forbid it
 		}

@@ -148,11 +148,11 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 		if a.Text != "" { // only a list `args` may be without one
 			property["description"] = a.Text
 		}
-		_, filled := values[a.Name] // the list `args` has to be given, and is complete without that, being empty
+		_, filled := values[a.Name] // a list `args` that has to be given is complete without that, being empty
 		if value := bare.LookupPath(cue.MakePath(cue.Str(a.Name))); (filled || !a.Required) && complete(value) {
 			property["default"] = value
 		}
-		if a.Required && !dependent {
+		if a.Required && !filled && !dependent {
 			required = append(required, a.Name)
 		}
 		properties[a.Name] = property
@@ -186,17 +186,20 @@ func partsOf(list cue.Value) []cue.Value {
 }
 
 // dependent says whether an argument of the row may refer to another one: in its type, in a condition or in a field between
-// the two. In the exported definition such a reference has the name of the argument, or it is an alias or `self`. Fields
-// that a condition or a `for` makes count too, because the generator cannot follow their variables.
+// the two. The exported definition has such a reference by the name of the argument, by an alias or by `self`. Two more
+// count, because they can hide one: a condition or a `for`, and a name in quotes, which is how the export writes a name
+// that it has computed.
 func (r commandRow) dependent() bool {
 	found, names := false, map[ast.Node]bool{} // a name that defines or selects a field refers to none
 	ast.Walk(r.Argument.Syntax(cue.InlineImports(true)), func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.PostfixAlias:
 			found = true
-		case *ast.StructLit:
-			found = found || slices.ContainsFunc(n.Elts, func(d ast.Decl) bool { _, made := d.(*ast.Comprehension); return made })
+		case *ast.Comprehension:
+			found = true
 		case *ast.Field:
+			_, computed := n.Label.(*ast.BasicLit)
+			found = found || computed
 			names[n.Label] = true
 		case *ast.SelectorExpr:
 			names[n.Sel] = true

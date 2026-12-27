@@ -649,6 +649,7 @@ func TestTheSchemaRefusesNothingThatCoreTakes(t *testing.T) {
 		{`a~X: *"p" | string;b?: [...X]`, ``, `{"a":"x","b":["x"]}`},
 		{`a: *"p" | string;b?: self.a | int`, ``, `{"a":"x","b":"x"}`},
 		{`b?: string;for v in ["1"] {b?: v}`, ``, `{"b":"1"}`},
+		{`b?: or([for v in ["1"] {v | int}])`, ``, `{"b":"1"}`},
 	} {
 		lines := strings.ReplaceAll(c.arguments, ";", "\n// Is.\n")
 		definition, err := defined(t, "#Is: {\n// Is.\n"+lines+"\n}\n// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close(#Is)}\n")
@@ -694,6 +695,36 @@ func TestArgumentsOfTheContractDependOnEachOtherToo(t *testing.T) {
 	}
 	if bridge := report.Argument["properties"].(map[string]any)["bridge"].(map[string]any); bridge["$comment"] != dependentSays {
 		t.Errorf("%v", bridge)
+	}
+}
+
+// TestANameThatIsComputedCountsAsAReference: the export has "b"? for "\(a)"?, with the default of `a` in it.
+func TestANameThatIsComputedCountsAsAReference(t *testing.T) {
+	definition, err := defined(t, "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: #W}\n#W: {\n// A.\na: *\"b\" | \"c\"\n// B.\nb?: string\n// C.\nc?: string\n\"\\(a)\"?: \"1\"\n}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := definition.calls()[0].report()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bySchema(t, report.Argument, `{"a":"c","b":"2"}`); err != nil {
+		t.Errorf("%v: %v", report.Argument, err)
+	}
+}
+
+// TestWordsWithADefaultNeedNotBeGiven: a list `args` that core fills in.
+func TestWordsWithADefaultNeedNotBeGiven(t *testing.T) {
+	definition, err := defined(t, "// It.\n#XSubcommand: {args: *[\"q\"] | [...string]}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := definition.calls()[0].report()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if required := report.Argument["required"].([]string); len(required) > 0 {
+		t.Errorf("%v has to be given", required)
 	}
 }
 
