@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/opencharly/sdk"
+	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/exitcode"
 	pb "github.com/opencharly/spec/proto"
+	"google.golang.org/grpc"
 )
 
 // streamServer is a plugin whose `run` is this function.
@@ -137,6 +139,35 @@ func TestACommandDoesNotWaitForItsInput(t *testing.T) {
 	}, terminal{input: typedInput(in, noWindow)})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// overClient is a client whose calls are over before their first message is sent: gRPC says io.EOF to that send, and the
+// receiving side has how the call ended.
+type overClient struct{ pb.CharlyClient }
+
+type overStream struct{ pb.Charly_RunClient }
+
+func (c overClient) Run(ctx context.Context, opts ...grpc.CallOption) (pb.Charly_RunClient, error) {
+	stream, err := c.CharlyClient.Run(ctx, opts...)
+	return overStream{stream}, err
+}
+
+func (overStream) Send(*pb.TerminalFrame) error { return io.EOF }
+
+// What a plugin says before it reads the request arrives: its exit status, or why it refuses.
+func TestACallThatIsOverSaysHowItEnded(t *testing.T) {
+	for want, run := range map[string]func(pb.Charly_RunServer) error{
+		"it ended with status 4": func(stream pb.Charly_RunServer) error {
+			return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":4}}`)})
+		},
+		"not here": func(pb.Charly_RunServer) error { return callerror.Errorf("denied", "not here") },
+	} {
+		client := overClient{overSocket(t, streamServer{run: run})}
+		err := runTerminalRow(t.Context(), client, []byte(`{}`), []byte(`{}`), terminal{input: typedInput(strings.NewReader(""), noWindow)})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("the call ended with %v, want %s", err, want)
+		}
 	}
 }
 

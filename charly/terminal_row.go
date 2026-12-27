@@ -118,7 +118,7 @@ func runTerminalRow(ctx context.Context, client pb.CharlyClient, hdr []byte, pay
 	if err != nil {
 		return err
 	}
-	if err := stream.Send(&pb.TerminalFrame{InputJson: payload, HeaderJson: hdr, CallId: string(header.CallID)}); err != nil {
+	if err := stream.Send(&pb.TerminalFrame{InputJson: payload, HeaderJson: hdr, CallId: string(header.CallID)}); err != nil && !errors.Is(err, io.EOF) { // EOF: the call is over, and Recv says how it ended
 		return err
 	}
 	sendTerminalInput(ctx, stream, t)
