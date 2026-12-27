@@ -122,6 +122,11 @@ type Server struct {
 	// call header and the plugin's terminal stream; a nil callback answers the row `unavailable`.
 	OnCopy    func(ctx context.Context, key string, payload, headerJSON []byte, term *Terminal) error
 	OnConsole func(ctx context.Context, key string, payload, headerJSON []byte, term *Terminal) error
+	// OnChange answers the rows that change a deployment: `realize`, `transition`, `capture` and `restore` (D-ROLE-7,
+	// D-PROTO-1) — never relayed. It receives the row name, the key the call header names, the caller's #CallerRequest
+	// and the call header; each #Stream arm of a streaming row goes to send, which is nil for `transition`, and the
+	// answer is the row's output. A nil callback answers these rows `unavailable`.
+	OnChange Change
 }
 
 func chunkFrame(streamName string, data []byte) (*pb.TerminalFrame, error) {
