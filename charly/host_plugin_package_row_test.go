@@ -201,7 +201,7 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 			t.Errorf("the packages in the call %s: %v", call, err)
 		}
 	}
-	if want := []string{"command", "grant", "host_path"}; !slices.Equal(unanswered, want) {
+	if want := []string{"command", "grant"}; !slices.Equal(unanswered, want) {
 		t.Errorf("core does not answer %v, want %v", unanswered, want)
 	}
 }
