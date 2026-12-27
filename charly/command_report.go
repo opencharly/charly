@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -157,6 +158,10 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 			}
 		}
 		schema["$defs"] = defs
+	}
+	data, err := json.Marshal(schema)
+	if err = errors.Join(err, json.Unmarshal(data, &map[string]any{})); err != nil { // a plugin reads it so, and then a number can be too large for Go
+		return nil, fmt.Errorf("the JSON Schema of its arguments: %w", err)
 	}
 	return schema, nil
 }
