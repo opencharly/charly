@@ -1,0 +1,420 @@
+// Package stage is core's stage sequencer: it runs a deployment's realization in the order DESIGN §14.3 gives,
+// under the deployment lock (D-DEP-4), over the Host a host row hands it. It knows no driver, no kind and no
+// capability type (D-CORE-2): a driver is reached only through Host.Call, on the key the load gives the node.
+package stage
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+
+	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/spec"
+)
+
+// Host is the receipt of a caller's request for a deployment: it holds every call to the method table, selects the
+// driver the load names (D-DRV-1) and takes the lock (D-DEP-4).
+type Host interface {
+	// Serves reports whether the owner of key serves method (D-ROLE-1): a method it does not serve is never called.
+	Serves(key spec.Key, method string) bool
+	// Call calls method on the owner of key about the node identity. input is a Go value of the method's input
+	// definition; core marshals it, holds the input and the answer to the definitions (D-PROTO-6) and answers the
+	// output as JSON.
+	Call(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any) (json.RawMessage, error)
+	// Arms calls method like Call and hands each arm of the method's stream to send as its #Stream JSON, in order
+	// (D-PROTO-10); send may be nil when the caller has no stream. It answers the output.
+	Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error)
+	// Lock takes the deployment's lock (D-DEP-4) and answers the function that ends it.
+	Lock(identity spec.Ref) (release func() error, err error)
+	// Claim claims the lease of each granted item, right after grant and before admit (D-HW-12): the item's Lease
+	// names the resource and the mode (D-HW-8). A refused claim ends the realization.
+	Claim(ctx context.Context, identity spec.Ref, items []spec.GrantItem) error
+	// End ends the claimed leases with outcome: "success" for a normal stop or removal, else "failure" (D-HW-13).
+	End(ctx context.Context, identity spec.Ref, outcome string) error
+	// Ready runs the node's ready checks in its venue (§16.5).
+	Ready(ctx context.Context, identity spec.Ref, venue spec.VenueOutput) error
+	// Record keeps a record of the deployment's state, and Recorded reads one; false when the state has none
+	// (D-DEP-5).
+	Record(identity spec.Ref, name spec.Name, value any) error
+	Recorded(identity spec.Ref, name spec.Name, into any) (bool, error)
+}
+
+// Bind is one binding a deployment's need or use makes: the registry key of the capability type's owner, and the
+// input of its bind (D-CAP-4).
+type Bind struct {
+	Key   spec.Key
+	Input spec.BindInput
+}
+
+// Deployment is what core derived from the load for one deployment. No plugin's request reaches the sequencer.
+type Deployment struct {
+	Key       spec.Key            // the registry key of the node's kind
+	Identity  spec.Ref            // the deployment
+	Body      spec.Opaque         // the node as the load holds it
+	Artifact  spec.ArtifactRef    // the artifact it runs, or
+	Ir        []spec.Action       // the IR it applies
+	Parent    spec.VenueOutput    // the parent's venue, for a nested deployment
+	Driver    spec.SelectedDriver // the driver the load selects for its subsystem
+	Reference map[string]spec.Resolved
+	Volume    map[string]spec.VolumePlace
+	Bind      []Bind    // the bindings its needs and uses make (D-CAP-4)
+	Need      spec.Need // its needs and uses, for grant
+	Use       spec.Use
+}
+
+// Command runs the realization of one deployment under its lock.
+type Command struct {
+	Host       Host
+	Deployment Deployment
+}
+
+// bindings is the name under which the deployment's state keeps its bindings, and grants the name under which it
+// keeps the items its driver granted (D-DEP-5).
+const (
+	bindings spec.Name = "bindings"
+	grants   spec.Name = "grants"
+)
+
+// held is one recorded binding: the type that made it, and the binding itself.
+type held struct {
+	Key     spec.Key     `json:"key"`
+	Binding spec.Binding `json:"binding"`
+}
+
+// grantedItems is what the state records of the items the driver granted: an object, because a state record is
+// #Opaque (D-DEP-5).
+type grantedItems struct {
+	Item []spec.GrantItem `json:"item"`
+}
+
+// made is one binding made by this realization, under the name the state records it.
+type made struct {
+	name spec.Name
+	held held
+}
+
+// Realize runs grant, bind, admit, realize, the ready checks and activate, in that order, for a deployment's first
+// realization and every later one alike (§14.3), and answers the row's answer (#RealizeOutput: the venue, or a
+// volume's place) and its revision. send receives each arm of the driver's realize stream as JSON (D-PROTO-10) and
+// may be nil. A method its owner does not serve is not called (D-ROLE-1); a failure ends the realization at that
+// stage (D-HW-3).
+func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out spec.RealizeOutput, revision spec.Digest, err error) {
+	d := c.Deployment
+	end, err := c.Host.Lock(d.Identity)
+	if err != nil {
+		return out, "", err
+	}
+	defer func() { err = errors.Join(err, end()) }()
+
+	// grant: an ungrantable need stops the realization before any effect (D-HW-3).
+	items, err := c.grant(ctx)
+	if err != nil {
+		return out, "", err
+	}
+	leased := make([]spec.GrantItem, 0, len(items))
+	for _, item := range items {
+		if item.Lease != nil {
+			leased = append(leased, item)
+		}
+	}
+
+	// claim: the lease of each granted item is claimed right after grant and before admit (D-HW-12); a failure
+	// after the claim ends its leases with failure (D-HW-13).
+	claimed := false
+	if len(leased) > 0 {
+		if err := c.Host.Claim(ctx, d.Identity, leased); err != nil {
+			return out, "", errors.Join(err, c.Host.End(ctx, d.Identity, "failure"))
+		}
+		claimed = true
+	}
+	fail := func(e error) (spec.RealizeOutput, spec.Digest, error) {
+		if claimed {
+			e = errors.Join(e, c.Host.End(ctx, d.Identity, "failure"))
+		}
+		return out, "", e
+	}
+
+	// bind, admit, and the bindings settled after admit and before realize (§8.3, D-CAP-4).
+	before := map[spec.Name]held{}
+	if _, err := c.Host.Recorded(d.Identity, bindings, &before); err != nil {
+		return fail(err)
+	}
+	now, err := c.bind(ctx, before)
+	if err != nil {
+		return fail(err)
+	}
+	r := spec.RealizeInput{
+		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: d.Driver,
+		Binding: bindingsOf(now), Reference: d.Reference, Volume: d.Volume,
+	}
+	if revision, err = c.admit(ctx, r); err != nil {
+		return fail(errors.Join(err, c.undo(ctx, now, before)))
+	}
+	if err := c.settle(ctx, before, now, items); err != nil {
+		return fail(err)
+	}
+
+	// realize, then the ready checks in its venue, then activate.
+	if !c.Host.Serves(d.Key, "realize") {
+		return fail(callerror.Errorf("unmet", "realize of %s: the driver has no such method", d.Identity))
+	}
+	raw, err := c.Host.Arms(ctx, d.Key, "realize", d.Identity, r, send)
+	if err != nil {
+		return fail(err)
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return fail(fmt.Errorf("realize of %s: %w", d.Identity, err))
+	}
+	if out.Venue != nil {
+		if err := c.Host.Ready(ctx, d.Identity, out.Venue); err != nil {
+			return fail(err)
+		}
+	}
+	if c.Host.Serves(d.Key, "activate") {
+		in := spec.ActivateInput{Identity: d.Identity, Revision: revision}
+		if _, err := c.Host.Call(ctx, d.Key, "activate", d.Identity, in); err != nil {
+			return fail(err)
+		}
+	}
+	return out, revision, nil
+}
+
+// grant calls the driver's grant and answers the items it granted (D-HW-3, D-HW-8). A deployment with needs or uses
+// must be served grant, and a need the answer holds no item for is unmet before any effect (D-HW-3, D-VAL-31).
+func (c *Command) grant(ctx context.Context) ([]spec.GrantItem, error) {
+	d := c.Deployment
+	if !c.Host.Serves(d.Key, "grant") {
+		if len(d.Need) > 0 || len(d.Use) > 0 {
+			return nil, callerror.Errorf("unmet", "grant of %s: the driver has no such method, and the deployment has needs or uses", d.Identity)
+		}
+		return nil, nil
+	}
+	in := spec.GrantInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Need: d.Need, Use: d.Use}
+	raw, err := c.Host.Call(ctx, d.Key, "grant", d.Identity, in)
+	if err != nil {
+		return nil, err
+	}
+	var granted spec.GrantOutput
+	if err := json.Unmarshal(raw, &granted); err != nil {
+		return nil, fmt.Errorf("grant of %s: %w", d.Identity, err)
+	}
+	answered := make(map[string]bool, len(granted.Item))
+	for _, item := range granted.Item {
+		answered[string(item.Need)] = true
+	}
+	for need := range d.Need {
+		if !answered[need] {
+			return nil, callerror.Errorf("unmet", "grant of %s: the need %s has no granted item", d.Identity, need)
+		}
+	}
+	return granted.Item, nil
+}
+
+// bind makes each binding in memory; nothing is recorded until admit has passed (D-CAP-4). A failure ends the
+// bindings made that the state did not hold as they are.
+func (c *Command) bind(ctx context.Context, before map[spec.Name]held) ([]made, error) {
+	d := c.Deployment
+	now := make([]made, 0, len(d.Bind))
+	for _, b := range d.Bind {
+		if !c.Host.Serves(b.Key, "bind") {
+			continue // a use that goes without has no binding (D-CAP-4)
+		}
+		raw, err := c.Host.Call(ctx, b.Key, "bind", d.Identity, b.Input)
+		if err != nil {
+			return nil, errors.Join(err, c.undo(ctx, now, before))
+		}
+		var bound spec.BindOutput
+		if err := json.Unmarshal(raw, &bound); err != nil {
+			return nil, errors.Join(fmt.Errorf("bind of %s: %w", d.Identity, err), c.undo(ctx, now, before))
+		}
+		now = append(now, made{name: recordName(b), held: held{Key: b.Key, Binding: bound.Binding}})
+	}
+	return now, nil
+}
+
+// admit asks the driver to admit the one input of admit and realize (D-ROLE-1), and answers the revision: the
+// driver's when it serves admit, else the digest of the input. An error diagnostic of admit stops the realization
+// before realize; what was bound or claimed is ended again.
+func (c *Command) admit(ctx context.Context, r spec.RealizeInput) (spec.Digest, error) {
+	d := c.Deployment
+	encoded, err := json.Marshal(r)
+	if err != nil {
+		return "", err
+	}
+	revision := digest(encoded)
+	if !c.Host.Serves(d.Key, "admit") {
+		return revision, nil
+	}
+	raw, err := c.Host.Call(ctx, d.Key, "admit", d.Identity, spec.AdmitInput(r))
+	if err != nil {
+		return "", err
+	}
+	var admitted spec.AdmitOutput
+	if err := json.Unmarshal(raw, &admitted); err != nil {
+		return "", fmt.Errorf("admit of %s: %w", d.Identity, err)
+	}
+	for _, diag := range admitted.Diagnostic {
+		if diag.Severity == "error" {
+			return "", callerror.Errorf("invalid", "admit of %s: %s", d.Identity, diag.Message)
+		}
+	}
+	if admitted.Revision != "" {
+		revision = admitted.Revision
+	}
+	return revision, nil
+}
+
+// settle records the bindings made and the items granted (D-DEP-5) — the granted record always, so that a
+// realization that granted nothing leaves none recorded — and ends the recorded bindings whose binding changed or
+// that are gone, after admit and before realize (§8.3, D-CAP-4).
+func (c *Command) settle(ctx context.Context, before map[spec.Name]held, now []made, granted []spec.GrantItem) error {
+	after := make(map[spec.Name]held, len(now))
+	for _, m := range now {
+		after[m.name] = m.held
+	}
+	for name, was := range before {
+		if same, ok := after[name]; ok && reflect.DeepEqual(same.Binding, was.Binding) {
+			continue
+		}
+		if err := c.unbind(ctx, c.Deployment.Identity, was); err != nil {
+			return err
+		}
+	}
+	if err := c.Host.Record(c.Deployment.Identity, bindings, after); err != nil {
+		return err
+	}
+	items := granted
+	if items == nil {
+		items = []spec.GrantItem{}
+	}
+	return c.Host.Record(c.Deployment.Identity, grants, grantedItems{Item: items})
+}
+
+// Transition moves a realized deployment to the state asked for. Before the transition to absent it ends every
+// binding the state records (§8.3, D-CAP-4).
+func (c *Command) Transition(ctx context.Context, to string) (err error) {
+	d := c.Deployment
+	end, err := c.Host.Lock(d.Identity)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, end()) }()
+
+	if !c.Host.Serves(d.Key, "transition") {
+		return callerror.Errorf("unmet", "transition of %s: the driver has no such method", d.Identity)
+	}
+	if to == "absent" {
+		recorded := map[spec.Name]held{}
+		if had, err := c.Host.Recorded(d.Identity, bindings, &recorded); err != nil {
+			return err
+		} else if had {
+			for _, was := range recorded {
+				if err := c.unbind(ctx, d.Identity, was); err != nil {
+					return err
+				}
+			}
+			if err := c.Host.Record(d.Identity, bindings, map[spec.Name]held{}); err != nil {
+				return err
+			}
+		}
+	}
+	in := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: to}
+	if _, err = c.Host.Call(ctx, d.Key, "transition", d.Identity, in); err != nil {
+		return err
+	}
+	if to == "stopped" || to == "absent" {
+		return c.Host.End(ctx, d.Identity, "success")
+	}
+	return nil
+}
+
+// Capture takes a capture of a realized deployment under its lock (D-CAPTURE-4, D-CAPTURE-5). capture is the scope,
+// "filesystem" or "process"; send receives each arm of the driver's stream as JSON and may be nil. It answers the
+// artifact and the process digest.
+func (c *Command) Capture(ctx context.Context, capture string, send func(arm []byte) error) (out spec.CaptureOutput, err error) {
+	d := c.Deployment
+	end, err := c.Host.Lock(d.Identity)
+	if err != nil {
+		return out, err
+	}
+	defer func() { err = errors.Join(err, end()) }()
+	if !c.Host.Serves(d.Key, "capture") {
+		return out, callerror.Errorf("unmet", "capture of %s: the driver has no such method", d.Identity)
+	}
+	in := spec.CaptureInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Capture: capture}
+	raw, err := c.Host.Arms(ctx, d.Key, "capture", d.Identity, in, send)
+	if err != nil {
+		return out, err
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, fmt.Errorf("capture of %s: %w", d.Identity, err)
+	}
+	return out, nil
+}
+
+// Restore returns a realized deployment to a capture it took, under its lock (D-CAPTURE-5). artifact and process are
+// the capture's, derived by the host row from the caller's `from`; send receives each arm of the driver's stream as
+// JSON and may be nil.
+func (c *Command) Restore(ctx context.Context, artifact spec.ArtifactRef, process spec.Digest, send func(arm []byte) error) (err error) {
+	d := c.Deployment
+	end, err := c.Host.Lock(d.Identity)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, end()) }()
+	if !c.Host.Serves(d.Key, "restore") {
+		return callerror.Errorf("unmet", "restore of %s: the driver has no such method", d.Identity)
+	}
+	in := spec.RestoreInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Artifact: artifact, Process: process}
+	_, err = c.Host.Arms(ctx, d.Key, "restore", d.Identity, in, send)
+	return err
+}
+
+// undo ends the bindings this realization made that the state did not hold before it; the state keeps what it had
+// (D-CAP-4). A binding the state held before is kept when it is the same binding; a changed one is ended like a
+// new one.
+func (c *Command) undo(ctx context.Context, made []made, before map[spec.Name]held) error {
+	var errs []error
+	for _, m := range made {
+		if was, existed := before[m.name]; existed && reflect.DeepEqual(was.Binding, m.held.Binding) {
+			continue
+		}
+		if err := c.unbind(ctx, c.Deployment.Identity, m.held); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// unbind ends one binding on the owner of the capability type that made it.
+func (c *Command) unbind(ctx context.Context, identity spec.Ref, was held) error {
+	if !c.Host.Serves(was.Key, "unbind") {
+		return nil
+	}
+	in := spec.UnbindInput{Binding: was.Binding, Deployment: identity}
+	_, err := c.Host.Call(ctx, was.Key, "unbind", identity, in)
+	return err
+}
+
+// recordName is the name under which the state records the binding of one need or use: its type and its name.
+func recordName(b Bind) spec.Name {
+	return spec.Name("binding-" + string(b.Input.Need.Type) + "-" + string(b.Input.Need.Name))
+}
+
+func bindingsOf(made []made) []spec.Binding {
+	out := make([]spec.Binding, 0, len(made))
+	for _, m := range made {
+		out = append(out, m.held.Binding)
+	}
+	return out
+}
+
+// digest is the revision of an input when the driver admits nothing to change it: the digest of its bytes
+// (D-LAW-7).
+func digest(encoded []byte) spec.Digest {
+	sum := sha256.Sum256(encoded)
+	return spec.Digest(fmt.Sprintf("sha256:%x", sum))
+}
