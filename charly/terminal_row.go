@@ -154,6 +154,12 @@ func runTerminalRow(ctx context.Context, client pb.CharlyClient, hdr []byte, pay
 	}
 }
 
+// armJSON is one #Stream message as it is sent.
+func armJSON(arm terminalArm) []byte {
+	raw, _ := json.Marshal(arm) // numbers and bytes, which JSON always has a form for
+	return raw
+}
+
 // receivedArm is one received #Stream message, held to its definition (D-PROTO-6). What it says of a wrong one quotes no
 // input, which may be a password.
 func receivedArm(raw []byte) (arm terminalArm, err error) {
@@ -172,7 +178,7 @@ func sendTerminalInput(ctx context.Context, stream pb.Charly_RunClient, t termin
 	send := func(arm terminalArm) bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return !ended && sendArm(stream, arm) == nil
+		return !ended && stream.Send(&pb.TerminalFrame{StreamJson: armJSON(arm)}) == nil
 	}
 	go func() {
 		t.input(ctx, send)

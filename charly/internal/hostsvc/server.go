@@ -89,8 +89,8 @@ type Server struct {
 	OnDeleteSecret func(ctx context.Context, name spec.Name, headerJSON []byte) error
 	// OnConfig gives the section of the local document that is the caller's own (D-STORE-2); a nil callback gives none.
 	OnConfig func(ctx context.Context, headerJSON []byte) (spec.Opaque, error)
-	// OnRun answers `run`: a plugin starts a command (D-PROTO-25). Without it the row is unknown here.
-	OnRun func(stream pb.Charly_RunServer) error
+	// OnRun answers `run`: a plugin starts a command (D-PROTO-25). A nil callback answers it `unavailable`.
+	OnRun func(ctx context.Context, key string, payload, headerJSON []byte, term *Terminal) error
 	// OnCommand, OnDocument, OnNode and OnRelease answer the `command`, `document`, `node` and `release` stores of `get`
 	// (D-PROTO-25, D-PROTO-17, D-PROTO-21, D-PROTO-18); without them Store refuses the row by its name.
 	OnCommand  func(ctx context.Context, headerJSON []byte) ([]spec.CommandReport, error)
@@ -120,6 +120,11 @@ type Server struct {
 	// send and the answer is the row's output, which the stream's last frame carries alone (D-PROTO-1). A nil
 	// callback answers the row `unavailable`.
 	OnLog func(ctx context.Context, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error)
+	// OnCopy and OnConsole answer the `copy` and `console` rows a plugin sends for the driver of a deployment (D-ROLE-7,
+	// D-VENUE-1, D-VENUE-6) — never relayed. Each receives the key the call header names, the caller's request, the
+	// call header and the plugin's terminal stream; a nil callback answers the row `unavailable`.
+	OnCopy    func(ctx context.Context, key string, payload, headerJSON []byte, term *Terminal) error
+	OnConsole func(ctx context.Context, key string, payload, headerJSON []byte, term *Terminal) error
 }
 
 func chunkFrame(streamName string, data []byte) (*pb.TerminalFrame, error) {
@@ -156,14 +161,6 @@ func execScript(command []spec.Text) string {
 // the venue by identity, runs the command and streams chunk frames and one exit frame. The executor of a venue runs
 // a script without input, so a second frame ends the command.
 func (s *Server) Exec(stream pb.Charly_ExecServer) error { return callerror.Answer(s.exec(stream)) }
-
-// Run starts a command of charly for a plugin.
-func (s *Server) Run(stream pb.Charly_RunServer) error {
-	if s.OnRun == nil {
-		return s.UnimplementedCharlyServer.Run(stream)
-	}
-	return callerror.Answer(s.OnRun(stream))
-}
 
 func (s *Server) exec(stream pb.Charly_ExecServer) error {
 	first, err := stream.Recv()

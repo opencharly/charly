@@ -332,7 +332,7 @@ func started(t *testing.T, client pb.CharlyClient, made exec.CallHeader, key, re
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.Send(&pb.TerminalFrame{InputJson: []byte(request), HeaderJson: header}); err != nil {
+	if err := stream.Send(&pb.TerminalFrame{InputJson: []byte(request), HeaderJson: header, CallId: made.CallID}); err != nil {
 		t.Fatal(err)
 	}
 	for _, frame := range frames {
@@ -536,7 +536,7 @@ func TestARunWithoutARequestIsRefused(t *testing.T) {
 	if err := stream.CloseSend(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stream.Recv(); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "the stream ended before its request") {
+	if _, err := stream.Recv(); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "run: the stream ended before its first frame") {
 		t.Errorf("%v", err)
 	}
 }
@@ -625,29 +625,10 @@ func TestADurationHasOneUnit(t *testing.T) {
 	}
 }
 
-// brokenStream is the server side of a `run` whose first message is this frame, or this error.
-type brokenStream struct {
-	pb.Charly_RunServer
-	frame *pb.TerminalFrame
-	err   error
-}
-
-func (s brokenStream) Recv() (*pb.TerminalFrame, error) { return s.frame, s.err }
-
-// TestARunThatIsNoRequestIsRefused: what is wrong with it is said, and not what follows from that.
-func TestARunThatIsNoRequestIsRefused(t *testing.T) {
-	_, ctx, dir := askingForCommands(t)
-	ctx = withHostCaller(ctx, "plugin-asker")
-	lost := errors.New("the connection is lost")
-	if err := hostRunRow(ctx, brokenStream{err: lost}); !errors.Is(err, lost) {
-		t.Errorf("without a first message: %v", err)
-	}
-	frame := &pb.TerminalFrame{HeaderJson: []byte(`{"call_id":"` + askerCall + `","key":7}`), InputJson: []byte(`{"config":{},"directory":"` + dir + `"}`)}
-	if err := hostRunRow(ctx, brokenStream{frame: frame}); err == nil || !strings.Contains(err.Error(), "run: the call header: ") {
-		t.Errorf("with a key that is a number: %v", err)
-	}
+// TestARequestThatIsNoJSONIsRefused: what is wrong with it is said, and not what follows from that.
+func TestARequestThatIsNoJSONIsRefused(t *testing.T) {
 	command := pluginCommand{commandServing: commandServing{Plugin: servingPlugin{Key: "plugin-y", Tree: filesOf(withCommands("#YSubcommand: {args!: [...string]}\n", ""))}}, word: "y"}
-	if err := command.start(ctx, []byte(`no JSON`)); err == nil || !strings.Contains(err.Error(), "run: invalid character") {
+	if err := command.start(t.Context(), []byte(`no JSON`)); err == nil || !strings.Contains(err.Error(), "run: invalid character") {
 		t.Errorf("with a request that is no JSON: %v", err)
 	}
 }

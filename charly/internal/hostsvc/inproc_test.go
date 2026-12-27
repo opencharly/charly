@@ -2,12 +2,13 @@ package hostsvc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
-	"strings"
 	"testing"
 
 	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/spec"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -73,16 +74,13 @@ func TestInProcClientBidiStream(t *testing.T) {
 // TestAnInProcStreamEndsWithItsMethod: as over a socket, whoever still reads or sends then is let go.
 func TestAnInProcStreamEndsWithItsMethod(t *testing.T) {
 	left := make(chan error, 1)
-	client, err := NewInProcClient(&Server{OnRun: func(stream pb.Charly_RunServer) error {
+	client := startBidiStream(t.Context(), func(stream *bidiStream) error {
 		go func() {
 			_, err := stream.Recv()
 			left <- err
 		}()
 		return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":0}}`)})
-	}}).Run(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	if _, err := client.Recv(); err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +90,7 @@ func TestAnInProcStreamEndsWithItsMethod(t *testing.T) {
 	if err := <-left; err == nil {
 		t.Error("something was received after the end")
 	}
+	var err error
 	for range 100 { // more than the stream holds
 		err = client.Send(&pb.TerminalFrame{})
 	}
@@ -100,28 +99,14 @@ func TestAnInProcStreamEndsWithItsMethod(t *testing.T) {
 	}
 }
 
-// TestAnErrorOfRunHasACode: one of core's own is `internal` to the caller, as with every row.
-func TestAnErrorOfRunHasACode(t *testing.T) {
-	client, err := NewInProcClient(&Server{OnRun: func(pb.Charly_RunServer) error { return errors.New("broken") }}).Run(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.Recv(); status.Code(err) != codes.Internal || !strings.Contains(err.Error(), "broken") {
-		t.Errorf("%v, want the code internal", err)
-	}
-}
-
 // TestTheEndOfWhatAClientSends: the server side of an in-process stream reads it, as over a socket.
 func TestTheEndOfWhatAClientSends(t *testing.T) {
 	got := make(chan error, 1)
-	client, err := NewInProcClient(&Server{OnRun: func(stream pb.Charly_RunServer) error {
+	client := startBidiStream(t.Context(), func(stream *bidiStream) error {
 		_, err := stream.Recv()
 		got <- err
 		return nil
-	}}).Run(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	if err := client.CloseSend(); err != nil {
 		t.Fatal(err)
 	}
@@ -130,14 +115,23 @@ func TestTheEndOfWhatAClientSends(t *testing.T) {
 	}
 }
 
-// TestAServerWithoutRunHasNoSuchRow: it says so, as of every method it lacks.
-func TestAServerWithoutRunHasNoSuchRow(t *testing.T) {
-	client, err := NewInProcClient(&Server{}).Run(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.Recv(); status.Code(err) != codes.Unimplemented {
-		t.Errorf("%v", err)
+// TestAnErrorOfRunHasACode: one of core's own is `internal` to the caller, as with every row, and a host service without
+// the row is `unavailable`.
+func TestAnErrorOfRunHasACode(t *testing.T) {
+	broken := &Server{OnRun: func(context.Context, string, []byte, []byte, *Terminal) error { return errors.New("broken") }}
+	for server, want := range map[*Server]codes.Code{broken: codes.Internal, {}: codes.Unavailable} {
+		client, err := NewInProcClient(server).Run(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var header spec.CallHeader
+		if err := json.Unmarshal([]byte(aHeader), &header); err != nil {
+			t.Fatal(err)
+		}
+		_ = client.Send(&pb.TerminalFrame{HeaderJson: []byte(aHeader), CallId: string(header.CallID), InputJson: []byte(`{}`)}) // the answer says why it could not
+		if _, err := client.Recv(); status.Code(err) != want {
+			t.Errorf("%v, want the code %s", err, want)
+		}
 	}
 }
 
