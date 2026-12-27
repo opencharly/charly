@@ -8,8 +8,8 @@ charly builds **chambers**: places to work, each described once in plain text an
 description whenever it is needed — as a container, a VM, a Kubernetes workload or a host install.
 Every chamber is proven in a throwaway copy before anything real moves in, and only a chamber marked
 `disposable: true` is ever destroyed and rebuilt unattended. Curious minds work in those chambers as
-a **hive**: each one an individual with its own judgment, all taking work from one shared backlog,
-one owner per work item, and writing down what each of them did — all with the same CLI.
+a **hive**: each one is an individual with its own judgment, and all of them take work from one
+shared backlog, one owner per work item, with the same CLI, and write down what they did.
 
 Four words to start with. A **candy** is the unit you write: one piece of know-how written so it can
 be run — a tool, a service, a runtime. (Beekeepers really do feed their bees candy to get them
@@ -348,6 +348,7 @@ directly against the engine.
 
 | Term | What it is |
 |---|---|
+| **chamber** | a place to work, described once and built from that description whenever it is needed |
 | **candy** | the unit of configuration — everything else is made of candies |
 | **layer** | a candy that installs one concern (no `base:`/`from:`) |
 | **box** | a candy that composes other candies into a chamber's description, which builds into an image (it has `base:` or `from:`) |
