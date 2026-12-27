@@ -168,3 +168,43 @@ func TestATerminalRowCoreDoesNotAnswerIsUnavailable(t *testing.T) {
 		t.Errorf("got %v, want unavailable", err)
 	}
 }
+
+// TestATerminalRowRefusesAFirstFrameOutsideItsShape (D-PROTO-6, D-PROTO-10): the first frame carries the row's input,
+// the call header and its id, and no stream arm; a stream that ends before it, or a first frame that breaks any of
+// these, is refused `invalid` and the handler is not called.
+func TestATerminalRowRefusesAFirstFrameOutsideItsShape(t *testing.T) {
+	id := "0123456789abcdef0123456789abcdef"
+	for name, c := range map[string]struct {
+		frames []*pb.TerminalFrame
+		want   string
+	}{
+		"no first frame":      {frames: nil, want: "ended before its first frame"},
+		"a header not shaped": {frames: []*pb.TerminalFrame{{InputJson: []byte(`{}`), HeaderJson: []byte(`{"call_id":"x"}`), CallId: id}}, want: "#CallHeader"},
+		"no call id":          {frames: []*pb.TerminalFrame{{InputJson: []byte(`{}`), HeaderJson: []byte(aHeader)}}, want: "carries the row's input"},
+		"no input":            {frames: []*pb.TerminalFrame{{HeaderJson: []byte(aHeader), CallId: id}}, want: "carries the row's input"},
+		"a stream arm":        {frames: []*pb.TerminalFrame{{InputJson: []byte(`{}`), HeaderJson: []byte(aHeader), CallId: id, StreamJson: []byte(`{"chunk":{"stream":"stdin","data":"YQ=="}}`)}}, want: "carries the row's input"},
+		"another call's id":   {frames: []*pb.TerminalFrame{{InputJson: []byte(`{}`), HeaderJson: []byte(aHeader), CallId: strings.Repeat("f", 32)}}, want: "names the call"},
+	} {
+		called := false
+		client := NewInProcClient(&Server{OnCopy: func(context.Context, string, []byte, []byte, *Terminal) error {
+			called = true
+			return nil
+		}})
+		stream, err := client.Copy(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, frame := range c.frames {
+			if err := stream.Send(frame); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := stream.CloseSend(); err != nil {
+			t.Fatal(err)
+		}
+		_, err = armsUntilEnd(t, stream.Recv)
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), c.want) || called {
+			t.Errorf("%s: got %v (handler called: %t), want invalid naming %q", name, err, called, c.want)
+		}
+	}
+}

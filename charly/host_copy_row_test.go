@@ -352,18 +352,21 @@ func TestTheCopyRowRefusesWhatItMayNotCall(t *testing.T) {
 		code    codes.Code
 		want    string
 	}{
-		"no direction":         {`{"identity":"app"}`, codes.InvalidArgument, "callerRequest.copy"},
-		"both directions":      {`{"identity":"app","into":"/a","from":"/b"}`, codes.InvalidArgument, "callerRequest.copy"},
-		"a relative path":      {`{"identity":"app","into":"data"}`, codes.InvalidArgument, "callerRequest.copy"},
-		"a field it has not":   {`{"identity":"app","into":"/a","force":true}`, codes.InvalidArgument, "callerRequest.copy"},
-		"no identity":          {`{"into":"/a"}`, codes.InvalidArgument, "callerRequest.copy"},
-		"no node of the kind":  {`{"identity":"web","from":"/etc/hosts"}`, codes.PermissionDenied, "is no node of the kind pod"},
-		"another driver's key": {`{"identity":"app","from":"/etc/hosts"}`, codes.PermissionDenied, "a plugin may not call"},
+		"no direction":                 {`{"identity":"app"}`, codes.InvalidArgument, "callerRequest.copy"},
+		"both directions":              {`{"identity":"app","into":"/a","from":"/b"}`, codes.InvalidArgument, "callerRequest.copy"},
+		"a relative path":              {`{"identity":"app","into":"data"}`, codes.InvalidArgument, "callerRequest.copy"},
+		"a field it has not":           {`{"identity":"app","into":"/a","force":true}`, codes.InvalidArgument, "callerRequest.copy"},
+		"no identity":                  {`{"into":"/a"}`, codes.InvalidArgument, "callerRequest.copy"},
+		"no node of the kind":          {`{"identity":"web","from":"/etc/hosts"}`, codes.PermissionDenied, "is no node of the kind pod"},
+		"another driver's key":         {`{"identity":"app","from":"/etc/hosts"}`, codes.PermissionDenied, "a plugin may not call"},
+		"a kind that is no deployment": {`{"identity":"web","from":"/etc/hosts"}`, codes.PermissionDenied, "which is no deployment kind"},
 	} {
 		var err error
 		switch name {
 		case "another driver's key":
 			err = endOf(openCopyAt(t, host, header, id, "driver:podman", c.request))
+		case "a kind that is no deployment":
+			err = endOf(openCopyAt(t, host, header, id, "kind:candy", c.request))
 		default:
 			err = endOf(openCopy(t, host, header, id, c.request))
 		}
@@ -461,5 +464,105 @@ func endOf(recv interface {
 		if err != nil {
 			return err
 		}
+	}
+}
+
+// TestTheCopyRowRefusesWhileResolvingOrValidating (D-ROLE-8): the derived input reads a node's resolved references, so a
+// request made while a node is resolved, or while nodes are validated, is refused before the driver is called.
+func TestTheCopyRowRefusesWhileResolvingOrValidating(t *testing.T) {
+	driver := &terminalDriver{venue: aVenue("copy"), echo: true}
+	_, host, header, id := terminalProject(t, driver, []spec.Word{"copy"}, "venue", "copy")
+	for name, c := range map[string]struct {
+		context context.Context
+		want    string
+	}{
+		"resolving":  {context.WithValue(t.Context(), resolvingKey{}, true), "being resolved"},
+		"validating": {context.WithValue(t.Context(), validatingKey{}, []*loadedProject{{}}), "nothing runs in a venue while nodes are validated"},
+	} {
+		recordCoreCall(id, hostCoreCall{Key: "subcommand:cp", Method: opRun, Context: c.context})
+		err := endOf(openCopy(t, host, header, id, `{"identity":"app","from":"/etc/hosts"}`))
+		if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want unmet naming %q", name, err, c.want)
+		}
+	}
+	if len(driver.copies) != 0 || driver.venueAsks != 0 {
+		t.Errorf("the driver was called: copy %d, venue %d", len(driver.copies), driver.venueAsks)
+	}
+}
+
+// TestTheConsoleRowRefusesAMalformedArmAndEndsTheDriver (C3, D-PROTO-6, D-PROTO-8): a frame the caller may not send, or
+// one that is no #Stream, is answered `invalid` and ends the driver's call too; the row does not wait for an input
+// that never comes.
+func TestTheConsoleRowRefusesAMalformedArmAndEndsTheDriver(t *testing.T) {
+	for name, c := range map[string]struct {
+		frame *pb.TerminalFrame
+		want  string
+	}{
+		"a frame with input again": {&pb.TerminalFrame{InputJson: []byte(`{}`), StreamJson: chunk("stdin", "x")}, "one stream arm and nothing else"},
+		"a stream arm it is none":  {&pb.TerminalFrame{StreamJson: []byte(`{"bogus":{}}`)}, "its stream: invalid"},
+	} {
+		driver := &terminalDriver{venue: aVenue("console"), started: make(chan struct{}), ended: make(chan error, 1)}
+		_, host, header, id := terminalProject(t, driver, []spec.Word{"console"}, "venue", "console")
+		stream := openConsole(t, t.Context(), host, header, id, `{"identity":"app"}`)
+		select {
+		case <-driver.started:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the driver never got the console's first frame")
+		}
+		if err := stream.Send(c.frame); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- endOf(stream) }()
+		select {
+		case err := <-done:
+			if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%s: got %v, want invalid naming %q", name, err, c.want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: the row waits for a driver input that never comes", name)
+		}
+		select {
+		case err := <-driver.ended:
+			if status.Code(err) != codes.Canceled && !errors.Is(err, context.Canceled) {
+				t.Errorf("%s: the driver ended %v, want the call ended", name, err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Errorf("%s: the driver's call did not end", name)
+		}
+	}
+}
+
+// TestOpenTerminalRowHoldsTheDerivedInputToItsDefinition (D-PROTO-6, D-PROTO-8): what core derives is held to the row's
+// input definition before the driver is called, and a call that is over starts nothing.
+func TestOpenTerminalRowHoldsTheDerivedInputToItsDefinition(t *testing.T) {
+	opened := false
+	prov := provider{&pluginInstance{}, "p@v1", spec.Key("driver:podman")}
+	open := func(context.Context) (driverTerminal, error) {
+		opened = true
+		return nil, callerror.Errorf("unavailable", "opened")
+	}
+	if _, _, err := openTerminalRow(t.Context(), prov, opCopy, "web", []byte(`{"nonsense":1}`), open); err == nil || !strings.Contains(err.Error(), "its request") || opened {
+		t.Errorf("a request outside #CopyInput: got %v (opened: %t), want invalid: its request", err, opened)
+	}
+	valid, err := json.Marshal(spec.CopyInput{Identity: "web", Body: spec.Opaque{}, Reference: map[string]spec.Resolved{}, Into: "/srv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	over, end := context.WithCancel(t.Context())
+	end()
+	if _, _, err := openTerminalRow(over, prov, opCopy, "web", valid, open); !errors.Is(err, context.Canceled) || opened {
+		t.Errorf("a call that is over: got %v (opened: %t), want canceled", err, opened)
+	}
+}
+
+// TestVenueAccessReadsOneVenueWithItsAccesses (D-VENUE-2): a resolved venue output carries one arm and an access list of
+// words — the call already held the driver's answer to #VenueOutput (D-PROTO-6) — and the row reads the list from it.
+func TestVenueAccessReadsOneVenueWithItsAccesses(t *testing.T) {
+	arm, accesses := venueAccess(spec.VenueOutput{
+		"via": map[string]any{}, "display": map[string]any{}, "container": map[string]any{}, "access": []any{"copy", "console"},
+	})
+	if arm != "container" || !slices.Equal(accesses, []string{"copy", "console"}) {
+		t.Errorf("got %q %q, want container [copy console]", arm, accesses)
 	}
 }

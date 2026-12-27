@@ -133,46 +133,28 @@ func venueAllows(ctx context.Context, driver provider, row string, identity spec
 	if err := json.Unmarshal(reply, &venue); err != nil {
 		return callerror.Errorf("invalid", "venue of %q: %s", identity, err)
 	}
-	arm, accesses, err := venueAccess(venue)
-	if err != nil {
-		return callerror.Errorf("invalid", "venue of %q: %s", identity, err)
-	}
+	arm, accesses := venueAccess(venue)
 	if !slices.Contains(accesses, row) {
 		return callerror.Errorf("denied", "%s: the venue %s does not serve %s; it serves %s (D-VENUE-2)", what, arm, row, strings.Join(accesses, ", "))
 	}
 	return nil
 }
 
-// venueAccess is the venue and the accesses a resolved venue output declares (#VenueOutput, D-VENUE-2): one arm, and
-// its `access` list.
-func venueAccess(venue spec.VenueOutput) (string, []string, error) {
-	var arms []string
+// venueAccess is the venue and the accesses a resolved venue output declares (#VenueOutput, D-VENUE-2). The call
+// already held the driver's answer to #VenueOutput (D-PROTO-6), so it carries one arm and the list of words.
+func venueAccess(venue spec.VenueOutput) (string, []string) {
+	var arm string
 	for key := range venue {
 		if key != "access" && key != "via" && key != "display" {
-			arms = append(arms, key)
+			arm = key
 		}
 	}
-	slices.Sort(arms)
-	if len(arms) != 1 {
-		return "", nil, fmt.Errorf("a venue output carries one venue, and it carries %v", arms)
-	}
-	raw, ok := venue["access"]
-	if !ok {
-		return "", nil, fmt.Errorf("the venue %s declares no access list", arms[0])
-	}
-	list, ok := raw.([]any)
-	if !ok {
-		return "", nil, fmt.Errorf("the venue %s: access is %T, not a list", arms[0], raw)
-	}
+	list := venue["access"].([]any)
 	accesses := make([]string, 0, len(list))
 	for _, item := range list {
-		word, ok := item.(string)
-		if !ok {
-			return "", nil, fmt.Errorf("the venue %s: access entry %v is %T, not a word", arms[0], item, item)
-		}
-		accesses = append(accesses, word)
+		accesses = append(accesses, item.(string))
 	}
-	return arms[0], accesses, nil
+	return arm, accesses
 }
 
 // driverTerminal is the client side of a terminal row core calls on a driver (`copy`, `console`).
@@ -183,8 +165,9 @@ type driverTerminal interface {
 }
 
 // openTerminalRow starts the terminal row on the driver with the input core derives: the first frame carries it, the
-// call header and its id (D-PROTO-10). The returned end releases the call's record and cancels what is left of it.
-func openTerminalRow(ctx context.Context, prov provider, row string, identity spec.Ref, input []byte) (driverTerminal, func(), error) {
+// call header and its id (D-PROTO-10). open is the driver's client call of the row. The returned end releases the
+// call's record and cancels what is left of it.
+func openTerminalRow(ctx context.Context, prov provider, row string, identity spec.Ref, input []byte, open func(context.Context) (driverTerminal, error)) (driverTerminal, func(), error) {
 	what := row + " " + string(prov.key) + " of plugin " + prov.plugin
 	if err := hostsvc.CheckInput(row, input); err != nil {
 		return nil, nil, fmt.Errorf("%s: its request: %w", what, err)
@@ -212,15 +195,7 @@ func openTerminalRow(ctx context.Context, prov provider, row string, identity sp
 		forgetCoreCall(string(header.CallID))
 		cancel()
 	}
-	var stream driverTerminal
-	switch row {
-	case opCopy:
-		stream, err = prov.client.Copy(prov.callContext(ctx, identity))
-	case opConsole:
-		stream, err = prov.client.Console(prov.callContext(ctx, identity))
-	default:
-		err = callerror.Errorf("unmet", "%s: it is no terminal row", row)
-	}
+	stream, err := open(prov.callContext(ctx, identity))
 	if err != nil {
 		end()
 		return nil, nil, rowError(what, err)
@@ -238,7 +213,9 @@ func openTerminalRow(ctx context.Context, prov provider, row string, identity sp
 // the driver's call is the end of the row (D-PROTO-1).
 func callDriverCopy(ctx context.Context, driver provider, identity spec.Ref, input []byte, into bool, term *hostsvc.Terminal) error {
 	what := opCopy + " " + string(driver.key) + " of plugin " + driver.plugin
-	stream, end, err := openTerminalRow(ctx, driver, opCopy, identity, input)
+	stream, end, err := openTerminalRow(ctx, driver, opCopy, identity, input, func(c context.Context) (driverTerminal, error) {
+		return driver.client.Copy(c)
+	})
 	if err != nil {
 		return err
 	}
@@ -271,12 +248,22 @@ func callDriverCopy(ctx context.Context, driver provider, identity spec.Ref, inp
 // deployment runs on: what ends the call reaches the driver as the same.
 func callDriverConsole(ctx context.Context, driver provider, identity spec.Ref, input []byte, term *hostsvc.Terminal) error {
 	what := opConsole + " " + string(driver.key) + " of plugin " + driver.plugin
-	stream, end, err := openTerminalRow(ctx, driver, opConsole, identity, input)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream, end, err := openTerminalRow(ctx, driver, opConsole, identity, input, func(c context.Context) (driverTerminal, error) {
+		return driver.client.Console(c)
+	})
 	if err != nil {
 		return err
 	}
 	defer end()
 	up := make(chan error, 1)
+	// A frame the caller may not send ends the driver's call too: the cancel ends its stream, so the relay below
+	// does not wait for an input that never comes.
+	fail := func(err error) {
+		cancel()
+		up <- err
+	}
 	go func() {
 		for {
 			arm, err := term.Next()
@@ -285,15 +272,15 @@ func callDriverConsole(ctx context.Context, driver provider, identity spec.Ref, 
 				return
 			}
 			if err != nil {
-				up <- err
+				fail(rowError(what, err))
 				return
 			}
 			if err := hostsvc.CheckStream(arm); err != nil {
-				up <- fmt.Errorf("%s: its stream: %w", what, err)
+				fail(fmt.Errorf("%s: its stream: %w", what, err))
 				return
 			}
 			if err := stream.Send(&pb.TerminalFrame{StreamJson: arm}); err != nil {
-				up <- rowError(what, err)
+				fail(rowError(what, err))
 				return
 			}
 		}
@@ -301,10 +288,10 @@ func callDriverConsole(ctx context.Context, driver provider, identity spec.Ref, 
 	downErr := relayDriverTerminal(stream, what, term.Send)
 	term.Stop()
 	upErr := <-up
-	if downErr != nil {
-		return downErr
+	if upErr != nil {
+		return upErr
 	}
-	return upErr
+	return downErr
 }
 
 // relayDriverTerminal passes the driver's #Stream arms on through send until its call ends (D-PROTO-10).
