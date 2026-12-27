@@ -31,6 +31,11 @@ type Host interface {
 	Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error)
 	// Lock takes the deployment's lock (D-DEP-4) and answers the function that ends it.
 	Lock(identity spec.Ref) (release func() error, err error)
+	// Claim claims the lease of each granted item, right after grant and before admit (D-HW-12): the item's Lease
+	// names the resource and the mode (D-HW-8). A refused claim ends the realization.
+	Claim(ctx context.Context, identity spec.Ref, items []spec.GrantItem) error
+	// End ends the claimed leases with outcome: "success" for a normal stop or removal, else "failure" (D-HW-13).
+	End(ctx context.Context, identity spec.Ref, outcome string) error
 	// Ready runs the node's ready checks in its venue (§16.5).
 	Ready(ctx context.Context, identity spec.Ref, venue spec.VenueOutput) error
 	// Record keeps a record of the deployment's state, and Recorded reads one; false when the state has none
@@ -97,18 +102,104 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	defer func() { err = errors.Join(err, end()) }()
 
 	// grant: an ungrantable need stops the realization before any effect (D-HW-3).
-	if c.Host.Serves(d.Key, "grant") {
-		in := spec.GrantInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Need: d.Need, Use: d.Use}
-		if _, err := c.Host.Call(ctx, d.Key, "grant", d.Identity, in); err != nil {
-			return out, "", err
-		}
-	}
-
-	// bind: each binding is made in memory; nothing is recorded until admit has passed (D-CAP-4).
-	before := map[spec.Name]held{}
-	if _, err := c.Host.Recorded(d.Identity, bindings, &before); err != nil {
+	leased, err := c.grant(ctx)
+	if err != nil {
 		return out, "", err
 	}
+
+	// claim: the lease of each granted item is claimed right after grant and before admit (D-HW-12); a failure
+	// after the claim ends its leases with failure (D-HW-13).
+	claimed := false
+	if len(leased) > 0 {
+		if err := c.Host.Claim(ctx, d.Identity, leased); err != nil {
+			return out, "", errors.Join(err, c.Host.End(ctx, d.Identity, "failure"))
+		}
+		claimed = true
+	}
+	fail := func(e error) (spec.RealizeOutput, spec.Digest, error) {
+		if claimed {
+			e = errors.Join(e, c.Host.End(ctx, d.Identity, "failure"))
+		}
+		return out, "", e
+	}
+
+	// bind, admit, and the bindings settled after admit and before realize (§8.3, D-CAP-4).
+	before := map[spec.Name]held{}
+	if _, err := c.Host.Recorded(d.Identity, bindings, &before); err != nil {
+		return fail(err)
+	}
+	now, err := c.bind(ctx, before)
+	if err != nil {
+		return fail(err)
+	}
+	r := spec.RealizeInput{
+		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: d.Driver,
+		Binding: bindingsOf(now), Reference: d.Reference, Volume: d.Volume,
+	}
+	if revision, err = c.admit(ctx, r); err != nil {
+		return fail(errors.Join(err, c.undo(ctx, now, before)))
+	}
+	if err := c.settle(ctx, before, now); err != nil {
+		return fail(err)
+	}
+
+	// realize, then the ready checks in its venue, then activate.
+	if !c.Host.Serves(d.Key, "realize") {
+		return fail(callerror.Errorf("unmet", "realize of %s: the driver has no such method", d.Identity))
+	}
+	raw, err := c.Host.Arms(ctx, d.Key, "realize", d.Identity, r, send)
+	if err != nil {
+		return fail(err)
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return fail(fmt.Errorf("realize of %s: %w", d.Identity, err))
+	}
+	if out.Venue != nil {
+		if err := c.Host.Ready(ctx, d.Identity, out.Venue); err != nil {
+			return fail(err)
+		}
+	}
+	if c.Host.Serves(d.Key, "activate") {
+		in := spec.ActivateInput{Identity: d.Identity, Revision: revision}
+		if _, err := c.Host.Call(ctx, d.Key, "activate", d.Identity, in); err != nil {
+			return fail(err)
+		}
+	}
+	return out, revision, nil
+}
+
+// grant calls the driver's grant and answers the items that hold a lease (D-HW-3, D-HW-8). A deployment with needs
+// or uses must be served grant.
+func (c *Command) grant(ctx context.Context) ([]spec.GrantItem, error) {
+	d := c.Deployment
+	if !c.Host.Serves(d.Key, "grant") {
+		if len(d.Need) > 0 || len(d.Use) > 0 {
+			return nil, callerror.Errorf("unmet", "grant of %s: the driver has no such method, and the deployment has needs or uses", d.Identity)
+		}
+		return nil, nil
+	}
+	in := spec.GrantInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Need: d.Need, Use: d.Use}
+	raw, err := c.Host.Call(ctx, d.Key, "grant", d.Identity, in)
+	if err != nil {
+		return nil, err
+	}
+	var granted spec.GrantOutput
+	if err := json.Unmarshal(raw, &granted); err != nil {
+		return nil, fmt.Errorf("grant of %s: %w", d.Identity, err)
+	}
+	leased := make([]spec.GrantItem, 0, len(granted.Item))
+	for _, item := range granted.Item {
+		if item.Lease != nil {
+			leased = append(leased, item)
+		}
+	}
+	return leased, nil
+}
+
+// bind makes each binding in memory; nothing is recorded until admit has passed (D-CAP-4). A failure ends the
+// bindings made that the state did not hold as they are.
+func (c *Command) bind(ctx context.Context, before map[spec.Name]held) ([]made, error) {
+	d := c.Deployment
 	now := make([]made, 0, len(d.Bind))
 	for _, b := range d.Bind {
 		if !c.Host.Serves(b.Key, "bind") {
@@ -116,46 +207,52 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 		}
 		raw, err := c.Host.Call(ctx, b.Key, "bind", d.Identity, b.Input)
 		if err != nil {
-			return out, "", errors.Join(err, c.undo(ctx, now, before))
+			return nil, errors.Join(err, c.undo(ctx, now, before))
 		}
 		var bound spec.BindOutput
 		if err := json.Unmarshal(raw, &bound); err != nil {
-			return out, "", errors.Join(fmt.Errorf("bind of %s: %w", d.Identity, err), c.undo(ctx, now, before))
+			return nil, errors.Join(fmt.Errorf("bind of %s: %w", d.Identity, err), c.undo(ctx, now, before))
 		}
 		now = append(now, made{name: recordName(b), held: held{Key: b.Key, Binding: bound.Binding}})
 	}
+	return now, nil
+}
 
-	// admit: the same input as realize; an error diagnostic stops the realization before any effect.
-	r := spec.RealizeInput{
-		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: d.Driver,
-		Binding: bindingsOf(now), Reference: d.Reference, Volume: d.Volume,
-	}
+// admit asks the driver to admit the one input of admit and realize (D-ROLE-1), and answers the revision: the
+// driver's when it serves admit, else the digest of the input. An error diagnostic stops the realization before
+// any effect.
+func (c *Command) admit(ctx context.Context, r spec.RealizeInput) (spec.Digest, error) {
+	d := c.Deployment
 	encoded, err := json.Marshal(r)
 	if err != nil {
-		return out, "", errors.Join(err, c.undo(ctx, now, before))
+		return "", err
 	}
-	revision = digest(encoded)
-	if c.Host.Serves(d.Key, "admit") {
-		raw, err := c.Host.Call(ctx, d.Key, "admit", d.Identity, spec.AdmitInput(r))
-		if err != nil {
-			return out, "", errors.Join(err, c.undo(ctx, now, before))
-		}
-		var admitted spec.AdmitOutput
-		if err := json.Unmarshal(raw, &admitted); err != nil {
-			return out, "", errors.Join(fmt.Errorf("admit of %s: %w", d.Identity, err), c.undo(ctx, now, before))
-		}
-		for _, diag := range admitted.Diagnostic {
-			if diag.Severity == "error" {
-				return out, "", errors.Join(callerror.Errorf("invalid", "admit of %s: %s", d.Identity, diag.Message), c.undo(ctx, now, before))
-			}
-		}
-		if admitted.Revision != "" {
-			revision = admitted.Revision
+	revision := digest(encoded)
+	if !c.Host.Serves(d.Key, "admit") {
+		return revision, nil
+	}
+	raw, err := c.Host.Call(ctx, d.Key, "admit", d.Identity, spec.AdmitInput(r))
+	if err != nil {
+		return "", err
+	}
+	var admitted spec.AdmitOutput
+	if err := json.Unmarshal(raw, &admitted); err != nil {
+		return "", fmt.Errorf("admit of %s: %w", d.Identity, err)
+	}
+	for _, diag := range admitted.Diagnostic {
+		if diag.Severity == "error" {
+			return "", callerror.Errorf("invalid", "admit of %s: %s", d.Identity, diag.Message)
 		}
 	}
+	if admitted.Revision != "" {
+		revision = admitted.Revision
+	}
+	return revision, nil
+}
 
-	// Record the bindings made, and unbind the recorded ones whose binding changed or that are gone, after admit
-	// and before realize (§8.3, D-CAP-4).
+// settle records the bindings made and ends the recorded ones whose binding changed or that are gone, after admit
+// and before realize (§8.3, D-CAP-4).
+func (c *Command) settle(ctx context.Context, before map[spec.Name]held, now []made) error {
 	after := make(map[spec.Name]held, len(now))
 	for _, m := range now {
 		after[m.name] = m.held
@@ -164,36 +261,11 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 		if same, ok := after[name]; ok && reflect.DeepEqual(same.Binding, was.Binding) {
 			continue
 		}
-		if err := c.unbind(ctx, d.Identity, was); err != nil {
-			return out, "", err
+		if err := c.unbind(ctx, c.Deployment.Identity, was); err != nil {
+			return err
 		}
 	}
-	if err := c.Host.Record(d.Identity, bindings, after); err != nil {
-		return out, "", err
-	}
-
-	// realize, then the ready checks in its venue, then activate.
-	if c.Host.Serves(d.Key, "realize") {
-		raw, err := c.Host.Arms(ctx, d.Key, "realize", d.Identity, r, send)
-		if err != nil {
-			return out, "", err
-		}
-		if err := json.Unmarshal(raw, &out); err != nil {
-			return out, "", fmt.Errorf("realize of %s: %w", d.Identity, err)
-		}
-	}
-	if out.Venue != nil {
-		if err := c.Host.Ready(ctx, d.Identity, out.Venue); err != nil {
-			return out, "", err
-		}
-	}
-	if c.Host.Serves(d.Key, "activate") {
-		in := spec.ActivateInput{Identity: d.Identity, Revision: revision}
-		if _, err := c.Host.Call(ctx, d.Key, "activate", d.Identity, in); err != nil {
-			return out, "", err
-		}
-	}
-	return out, revision, nil
+	return c.Host.Record(c.Deployment.Identity, bindings, after)
 }
 
 // Transition moves a realized deployment to the state asked for. Before the transition to absent it ends every
@@ -222,11 +294,16 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 		}
 	}
 	if !c.Host.Serves(d.Key, "transition") {
-		return nil
+		return callerror.Errorf("unmet", "transition of %s: the driver has no such method", d.Identity)
 	}
 	in := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: to}
-	_, err = c.Host.Call(ctx, d.Key, "transition", d.Identity, in)
-	return err
+	if _, err = c.Host.Call(ctx, d.Key, "transition", d.Identity, in); err != nil {
+		return err
+	}
+	if to == "stopped" || to == "absent" {
+		return c.Host.End(ctx, d.Identity, "success")
+	}
+	return nil
 }
 
 // Capture takes a capture of a realized deployment under its lock (D-CAPTURE-4, D-CAPTURE-5). capture is the scope,
