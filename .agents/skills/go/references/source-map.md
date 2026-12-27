@@ -23,7 +23,7 @@ plugin is documented in its own repository.
 | `plugin_builtin_registration.go`, `plugin_describe.go` | Admission: what a plugin's `describe` says must equal what its candy says |
 | `plugin_running.go` | One running instance per plugin and rev, started by the first call to it |
 | `plugin_start.go` | Starting it: a process with two sockets and nothing else of core's (D-PROTO-2), or the copy the binary carries (D-PROTO-3) |
-| `terminal_row.go` | The `run` call of a command: its terminal, its signals and its exit status |
+| `terminal_row.go` | The terminal of a running command: its input, its window, its signals and its exit status. It is that of the shell for a command somebody typed, and the calling plugin for one that `host_run_row.go` starts |
 | `shared_result.go` | Work that several calls wait for: done once, and ended with the last of them |
 | `provider.go` | One key of a running plugin, and the methods the plugin lists for it (D-PROTO-5) |
 | `provider_rows.go` | One call of core to such a key: its header, its deadline (D-PROTO-8), and one case for each method core calls. `spec` defines the methods, in its `schema/method_table.cue` |
