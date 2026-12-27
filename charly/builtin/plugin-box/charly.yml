@@ -2,15 +2,15 @@ repo: opencharly/plugin-box
 
 plugin-box:
     description: |-
-        The `box` command: writes the files of a new project, candy or box, and checks a project and
-        the plugins it uses.
+        The `box` command: writes the files of a new project, candy or box, checks a project and the
+        plugins it uses, and moves its repository references to the newest releases.
     module: github.com/opencharly/plugin-box
     provide:
         subcommand: {box: {}}
     step:
         - check: the box command names the subcommands it serves
           command: charly box --help
-          stdout: {matches: '(?s)\bnew\b.*\bvalidate\b'}
+          stdout: {matches: '(?s)\bnew\b.*\breconcile\b.*\bvalidate\b'}
 
 new-skill:
     skill:
@@ -18,6 +18,13 @@ new-skill:
         location: .agents/skills/new/SKILL.md
         family: build
         owner: plugin-box
+reconcile-skill:
+    skill:
+        description: Moving a project's repository references to the newest releases with `charly box reconcile`.
+        location: .agents/skills/reconcile/SKILL.md
+        family: build
+        owner: plugin-box
+        trigger: ["`charly box reconcile` / updating the pins of a project"]
 validate-skill:
     skill:
         description: Checking a project and the plugins it uses with `charly box validate`.
