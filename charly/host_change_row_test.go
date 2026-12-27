@@ -50,7 +50,7 @@ func (d *changeDriver) Realize(_ context.Context, in *pb.RealizeInput, _ ...grpc
 	d.realized = append(d.realized, got)
 	reply := d.venue
 	if reply == "" {
-		reply = `{"venue":{"pod":"c1","access":["exec"]}}`
+		reply = `{"venue":{"container":{"driver":"podman","name":"c1"},"access":["exec"]}}`
 	}
 	return &logStream{frames: d.frames(reply), err: d.err}, nil
 }
@@ -129,7 +129,7 @@ func TestTheRealizeRowRunsTheStagesAndAnswersTheVenue(t *testing.T) {
 		t.Fatalf("output %q, arms %q, %v", reply, arms, err)
 	}
 	var out spec.RealizeOutput
-	if err := json.Unmarshal(reply, &out); err != nil || out.Venue["pod"] != "c1" {
+	if err := json.Unmarshal(reply, &out); err != nil || out.Venue["container"].(map[string]any)["name"] != "c1" {
 		t.Errorf("the answer %s: %v", reply, err)
 	}
 	if len(driver.realized) != 1 {
