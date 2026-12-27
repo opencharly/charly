@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/exitcode"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
@@ -128,9 +130,9 @@ func runTerminalRow(ctx context.Context, client pb.CharlyClient, hdr []byte, pay
 		if err != nil {
 			return err
 		}
-		var arm terminalArm
-		if err := json.Unmarshal(frame.GetStreamJson(), &arm); err != nil {
-			return fmt.Errorf("a frame that is no #Stream: %w", err)
+		arm, err := receivedArm(frame.GetStreamJson())
+		if err != nil {
+			return err
 		}
 		switch {
 		case arm.Exit != nil:
@@ -147,9 +149,19 @@ func runTerminalRow(ctx context.Context, client pb.CharlyClient, hdr []byte, pay
 				return err
 			}
 		default:
-			return fmt.Errorf("a frame a command does not send: %s", frame.GetStreamJson())
+			return callerror.Errorf("invalid", "#Stream: a command sends its output and its exit status, and nothing else")
 		}
 	}
+}
+
+// receivedArm is one received #Stream message, held to its definition (D-PROTO-6). What it says of a wrong one quotes no
+// input, which may be a password.
+func receivedArm(raw []byte) (arm terminalArm, err error) {
+	var held any
+	if err := climodel.DecodeReceivedJSON("#Stream", raw, &held); err != nil {
+		return arm, callerror.Errorf("invalid", "%s", err)
+	}
+	return arm, json.Unmarshal(raw, &arm)
 }
 
 // sendTerminalInput sends the input of the terminal; its end ends this side of the stream, and nothing is sent after it.

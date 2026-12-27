@@ -99,12 +99,13 @@ func (r commandRow) report() (spec.CommandReport, error) {
 // jsonSchema is the JSON Schema of the arguments, with the doc comment and the default of each (D-PROTO-25). CUE's
 // generator has the type of each; what is required, and what is there by default, is what core itself asks for.
 func (r commandRow) jsonSchema() (spec.Opaque, error) {
-	types := make([]cue.Value, len(r.Fields))
+	var types []cue.Value
+	from := make([]int, len(r.Fields)+1) // where the parts of each argument begin
 	for i, a := range r.Fields {
-		types[i] = a.Type
-		if _, err := jsonschema.Generate(a.Type, nil); a.List && err != nil {
-			types[i] = cuecontext.New().CompileString("[...]") // the generator has no word for a rule that the empty list breaks
+		if types = append(types, a.Type); a.List {
+			types = append(types[:from[i]], partsOf(a.Type)...)
 		}
+		from[i+1] = len(types)
 	}
 	exprs, shared, err := jsonschema.GenerateMany(types, "#/$defs", &jsonschema.GenerateConfig{DescriptionFunc: func(cue.Value) string { return "" }})
 	if err != nil {
@@ -120,10 +121,17 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 	}
 	properties, required := map[string]any{}, []string{}
 	for i, a := range r.Fields {
-		property, err := asJSON(exprs[i])
-		if err != nil {
-			return nil, err
+		parts := make([]map[string]any, from[i+1]-from[i])
+		for n := range parts {
+			at := from[i] + n
+			if parts[n], err = asJSON(exprs[at]); err != nil {
+				return nil, err
+			}
+			if a.List && len(parts[n]) == 0 {
+				parts[n]["$comment"] = fmt.Sprintf("JSON Schema has no word for %v, which holds too.", types[at])
+			}
 		}
+		property := allOf(parts)
 		if a.Type.IncompleteKind() == cue.StringKind { // the generator leaves it out where only a rule says so
 			property["type"] = "string"
 		}
@@ -152,6 +160,48 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 		schema["$defs"] = defs
 	}
 	return schema, nil
+}
+
+// partsOf are the types that a list has to be at once. The generator takes each alone, because it cannot take a list
+// with a rule that the empty list breaks.
+func partsOf(list cue.Value) []cue.Value {
+	op, all := cue.Dereference(list).Expr()
+	if op != cue.AndOp {
+		return []cue.Value{list}
+	}
+	var parts []cue.Value
+	for _, part := range all {
+		parts = append(parts, partsOf(part)...)
+	}
+	return parts
+}
+
+// allOf is the schema of what all of these say: one, unless two of them say something of the same thing.
+func allOf(parts []map[string]any) map[string]any {
+	one, others, said := map[string]any{}, []any{}, map[string]bool{}
+	for _, part := range parts {
+		var about []string
+		for key := range part {
+			if key == "prefixItems" {
+				key = "items" // `items` is about those after them
+			}
+			if key != "type" {
+				about = append(about, key)
+			}
+		}
+		if slices.ContainsFunc(about, func(key string) bool { return said[key] }) {
+			others = append(others, part)
+			continue
+		}
+		maps.Copy(one, part)
+		for _, key := range about {
+			said[key] = true
+		}
+	}
+	if len(others) > 0 {
+		one["allOf"] = others
+	}
+	return one
 }
 
 func asJSON(expr ast.Expr) (map[string]any, error) {

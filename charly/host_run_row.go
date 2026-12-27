@@ -119,10 +119,12 @@ func terminalOfCaller(stream pb.Charly_RunServer, stop context.CancelCauseFunc) 
 			if err != nil { // the end of the input, or of the call
 				return
 			}
-			var arm terminalArm
-			err = json.Unmarshal(frame.GetStreamJson(), &arm)
-			if err != nil || arm.Resize == nil && (arm.Chunk == nil || arm.Chunk.Stream != "stdin") {
-				stop(callerror.Errorf("invalid", "run: a frame that a caller does not send: %s", frame.GetStreamJson()))
+			arm, err := receivedArm(frame.GetStreamJson())
+			if err == nil && arm.Resize == nil && (arm.Chunk == nil || arm.Chunk.Stream != "stdin") {
+				err = callerror.Errorf("invalid", "#Stream: a caller sends `stdin` and the size of its window, and nothing else")
+			}
+			if err != nil {
+				stop(fmt.Errorf("run: %w", err))
 				return
 			}
 			if !send(arm) {

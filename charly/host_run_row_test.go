@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
@@ -163,6 +164,20 @@ func TestACommandThatCannotBeReadIsNamed(t *testing.T) {
 	}
 }
 
+// TestACommandThatNeedsTheLockOfADeploymentIsNotStarted (D-DEP-4): core holds no such lock, so neither row takes one.
+func TestACommandThatNeedsTheLockOfADeploymentIsNotStarted(t *testing.T) {
+	served := commandServing{Plugin: servingPlugin{Key: "plugin-y", Tree: filesOf(withCommands(
+		"// Y.\n#YSubcommand: schema.#CommandRow & {deadline: \"1m\", mutates: true, place: [\"n\"], argument: close({\n// N.\nn!: schema.#Ref @ref(pod)})}\n", ""))}}
+	const want = "core holds no lock of a deployment for a command"
+	if _, err := commandReports(t.Context(), map[string]commandServing{"y": served}); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("command: %v", err)
+	}
+	err := pluginCommand{commandServing: served, word: "y"}.start(t.Context(), []byte(`{"config":{"n":"web"},"directory":"/"}`))
+	if status.Code(callerror.Answer(err)) != codes.FailedPrecondition || !strings.Contains(err.Error(), want) {
+		t.Errorf("run: %v", err)
+	}
+}
+
 // TestOnlyAPluginThatListsTheRowsUsesThem (D-ROLE-7): the asker lists neither `get` nor `run`.
 func TestOnlyAPluginThatListsTheRowsUsesThem(t *testing.T) {
 	client, ctx, dir := askingForCommands(t)
@@ -182,7 +197,7 @@ func TestOnlyAPluginThatListsTheRowsUsesThem(t *testing.T) {
 
 // TestTheSchemaOfTheArgumentsIsWhatCoreTakes: a caller that goes by it sends what core accepts, and the other way round.
 func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
-	const form = "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1500ms\", argument: close(%s)}\n#Form: *\"x\" | \"y\"\n#Args: {\n// W.\nwhat!: string\n// F.\nform: #Form}\n"
+	const form = "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1500ms\", argument: close(%s)}\n#Form: *\"x\" | \"y\"\n#Few: [...#Low]\n#Low: =~\"^[a-z]+$\"\n#Args: {\n// W.\nwhat!: string\n// F.\nform: #Form}\n"
 	for argument, c := range map[string]struct {
 		schema string
 		sent   map[string]string // what comes of it, or the error
@@ -204,8 +219,11 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 				`{"near":1e999999999}`: "near: 1e999999999 is not what it takes", `{"near":1e-999999999}`: "near: 1e-999999999 is not what it takes",
 				`{"text":3}`: "text: 3 is not what it takes", `{"text":["a"]}`: "--text: a list of these 1 is not what it takes, string", `{"text":null}`: "text: null is not what it takes"}},
 		"{\n// D.\nd?: list.Contains(\"a\") & [...string]\n// M.\nm?: list.MinItems(2) & [...string]\n// N.\nn?: !=\"\"\n}": {
-			`{"additionalProperties":false,"properties":{"d":{"type":"array","description":"D."},"m":{"type":"array","items":{"type":"string"},"minItems":2,"description":"M."},"n":{"type":"string","not":{"const":""},"description":"N."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"d":{"$comment":"JSON Schema has no word for list.Contains(\"a\"), which holds too.","type":"array","items":{"type":"string"},"description":"D."},"m":{"type":"array","items":{"type":"string"},"minItems":2,"description":"M."},"n":{"type":"string","not":{"const":""},"description":"N."}},"required":[],"type":"object"}`,
 			map[string]string{`{"d":["a"],"m":["b","c"],"n":"x"}`: `{"d":["a"],"m":["b","c"],"n":"x"}`, `{"d":["b"]}`: "--d: a list of these 1 is not what it takes, list.Contains(\"a\") & [...string]", `{"m":["b"]}`: "--m: a list of these 1 is not what it takes, list.MinItems(2) & [...string]", `{"n":5}`: "n: 5 is not what it takes"}},
+		"{\n// D.\nd?: #Few & list.MatchN(>=1, \"a\") & list.MaxItems(3)\n// E.\ne?: [string, ...] & [...=~\"^e\"]\n// S.\ns?: #Few\n}": {
+			`{"$defs":{"Few":{"items":{"$ref":"#/$defs/Low"},"type":"array"},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"d":{"$ref":"#/$defs/Few","contains":{"const":"a"},"minContains":1,"maxItems":3,"type":"array","description":"D."},"e":{"minItems":1,"prefixItems":[{"type":"string"}],"type":"array","allOf":[{"items":{"pattern":"^e","type":"string"},"type":"array"}],"description":"E."},"s":{"$ref":"#/$defs/Few","description":"S."}},"required":[],"type":"object"}`,
+			map[string]string{`{"d":["a","b"],"e":["e","ee"]}`: `{"d":["a","b"],"e":["e","ee"]}`, `{"d":["b"]}`: "--d: ", `{"e":["x"]}`: "--e: ", `{"d":["a","B"]}`: "--d: ", `{"d":["a","a","a","a"]}`: "--d: "}},
 		"{\n// F.\nfast?: bool\n// C.\ncount: int\nif fast {count: *9 | int}\nif !fast {count: *3 | int}\n// P.\nport?: string | int\nif !fast {port?: int}}": {
 			`{"additionalProperties":false,"properties":{"fast":{"type":"boolean","default":false,"description":"F."},"count":{"type":"integer","description":"C."},"port":{"anyOf":[{"type":"string"},{"type":"integer"}],"description":"P."}},"required":[],"type":"object"}`,
 			map[string]string{`{}`: `{"fast":false,"count":3}`, `{"fast":true,"port":"a"}`: `{"fast":true,"count":9,"port":"a"}`, `{"port":80}`: `{"fast":false,"count":3,"port":80}`, `{"port":"a"}`: `port: "a" is not what it takes`}},
@@ -365,9 +383,13 @@ func TestACallerSendsOnlyInput(t *testing.T) {
 		<-stream.Context().Done()
 		return stream.Context().Err()
 	}}), "subcommand:old", "run")
-	for _, frame := range []string{`{"exit":{"exit_status":0}}`, `{"chunk":{"stream":"stdout","data":"b3V0"}}`, `{}`, `no JSON`} {
+	for _, frame := range []string{
+		`{"exit":{"exit_status":0}}`, `{"chunk":{"stream":"stdout","data":"c2VjcmV0"}}`, `{}`, `no JSON`, `{"chunk":{"stream":"stdin","data":"c2VjcmV0!"}}`,
+		`{"resize":{"height":24,"width":80},"chunk":{"stream":"stdin","data":"c2VjcmV0"}}`, `{"resize":null,"chunk":{"stream":"stdin","data":"c2VjcmV0"}}`,
+		`{"chunk":{"stream":"stdin","data":"c2VjcmV0"},"later":1}`, `{"chunk":{"stream":"stdin","data":"c2VjcmV0","later":1}}`, `{"resize":{"height":24}}`,
+	} {
 		_, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`"}`, frame)
-		if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), frame) {
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "#Stream: ") || strings.Contains(err.Error(), "c2VjcmV0") {
 			t.Errorf("%s: %v", frame, err)
 		}
 	}
