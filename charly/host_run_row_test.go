@@ -650,6 +650,8 @@ func TestTheSchemaRefusesNothingThatCoreTakes(t *testing.T) {
 		{`a: *"p" | string;b?: self.a | int`, ``, `{"a":"x","b":"x"}`},
 		{`b?: string;for v in ["1"] {b?: v}`, ``, `{"b":"1"}`},
 		{`b?: or([for v in ["1"] {v | int}])`, ``, `{"b":"1"}`},
+		{`k?: bool;b?: string;if !k {error("give k")}`, ``, `{"k":true,"b":"1"}`},
+		{`a?: *"p" | string;b: *"q" | string;c?: string;if a == "p" {error("say a")}`, ``, `{"a":"x","b":"1"}`},
 	} {
 		lines := strings.ReplaceAll(c.arguments, ";", "\n// Is.\n")
 		definition, err := defined(t, "#Is: {\n// Is.\n"+lines+"\n}\n// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close(#Is)}\n")

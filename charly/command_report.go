@@ -106,10 +106,7 @@ func (r commandRow) report() (spec.CommandReport, error) {
 // takes and whether it has to be given.
 func (r commandRow) jsonSchema() (spec.Opaque, error) {
 	dependent := r.dependent()
-	values, err := r.values(nil)
-	if err != nil {
-		return nil, err
-	}
+	values, refused := r.values(nil) // a definition can refuse a call that has no argument: then no argument has a default
 	bare := r.Argument.Unify(asCUE(values))
 	var types []cue.Value
 	from := make([]int, len(r.Fields)+1) // where the parts of each argument begin
@@ -149,7 +146,7 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 			property["description"] = a.Text
 		}
 		_, filled := values[a.Name] // a list `args` that has to be given is complete without that, being empty
-		if value := bare.LookupPath(cue.MakePath(cue.Str(a.Name))); (filled || !a.Required) && complete(value) {
+		if value := bare.LookupPath(cue.MakePath(cue.Str(a.Name))); refused == nil && (filled || !a.Required) && complete(value) {
 			property["default"] = value
 		}
 		if a.Required && !filled && !dependent {

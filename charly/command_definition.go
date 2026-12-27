@@ -133,13 +133,11 @@ func commandDefinitionOf(word string, v, row, table cue.Value) (commandDefinitio
 		def.Open = commandRow{Deadline: openDeadline, Fields: []commandArgument{all}, Rest: all.Name,
 			Argument: cuecontext.New().CompileString("close({args!: _})").FillPath(cue.MakePath(cue.Str(all.Name)), args)}
 		if written, ok := fields["deadline"]; ok {
-			def.Open.Deadline, err = deadlineOf(written)
-		}
-		for _, name := range slices.Sorted(maps.Keys(fields)) {
-			if name != "args" && name != "deadline" {
-				return def, fmt.Errorf("beside `args` it has %q, which no command line gives a value: only a `deadline` can stand there", name)
+			if def.Open.Deadline, err = deadlineOf(written); err != nil {
+				return def, err
 			}
 		}
+		_, err = def.Open.jsonSchema() // it fails where the type refers to a field beside `args` that has no value
 		return def, err
 	}
 	deadline, single := fields["deadline"]
@@ -222,14 +220,14 @@ func commandRowOf(v, argumentName cue.Value, path []string, text string) (comman
 		}
 		row.Fields = append(row.Fields, a)
 	}
-	filled, err := row.values(nil) // a default can meet a condition as well
-	if err != nil {
-		return row, err
+	filled, err := row.values(nil) // a default can meet a condition as well; what else is wrong with that call is no matter here
+	if conditional := conditionalArgument(""); errors.As(err, &conditional) {
+		return row, conditional
 	}
 	for _, values := range append(row.boolTrials(), filled) {
 		fields, err := row.fieldsBeside(values)
 		if err != nil {
-			continue // a rule between two of them may forbid it
+			continue // the definition may forbid them
 		}
 		if err := row.unconditional(fields); err != nil {
 			return row, err
@@ -239,7 +237,7 @@ func commandRowOf(v, argumentName cue.Value, path []string, text string) (comman
 }
 
 // boolTrials are values the bools of a row can have: none of them typed, each alone, and all. They show a condition on
-// a bool without a command line; one on any other argument shows when it holds.
+// a bool without a command line.
 func (r commandRow) boolTrials() []map[string]any {
 	none, all := map[string]any{}, map[string]any{}
 	for _, a := range r.Fields {
