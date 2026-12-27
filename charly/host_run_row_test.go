@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -246,6 +247,9 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 		"{\n// F.\nfrom?: *to | string\n// T.\nto?: string\n// N.\nnames?: *others | [...string]\n// O.\nothers?: list.MaxItems(2) & [...string]}": {
 			`{"additionalProperties":false,"properties":{"from":{"type":"string","description":"F."},"to":{"type":"string","description":"T."},"names":{"type":"array","items":{"type":"string"},"description":"N."},"others":{"type":"array","items":{"type":"string"},"maxItems":2,"description":"O."}},"required":[],"type":"object"}`,
 			map[string]string{`{"to":"a"}`: `{"from":"a","to":"a"}`, `{"to":"a","from":"b"}`: `{"from":"b","to":"a"}`}},
+		"{\n// T.\nto!: string\n// A.\nalso?: to & =~\"^a\"\n// O.\none?: #Form | #Low}": {
+			`{"$defs":{"Form":{"enum":["x","y"]},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"to":{"type":"string","description":"T."},"also":{"$comment":"JSON Schema has no word for to & =~\"^a\", which holds too.","description":"A."},"one":{"anyOf":[{"$ref":"#/$defs/Form"},{"$ref":"#/$defs/Low"}],"type":"string","default":"x","description":"O."}},"required":["to"],"type":"object"}`,
+			map[string]string{`{"to":"ab","also":"ab"}`: `{"to":"ab","also":"ab","one":"x"}`}},
 		"{\n// F.\nfrom: *to | string\n// T.\nto?: string}": {
 			`{"additionalProperties":false,"properties":{"from":{"type":"string","description":"F."},"to":{"type":"string","description":"T."}},"required":[],"type":"object"}`,
 			map[string]string{`{}`: "it needs --from", `{"to":"a"}`: `{"from":"a","to":"a"}`}},
@@ -605,7 +609,7 @@ func TestACommandWithoutASchemaIsNamed(t *testing.T) {
 
 // TestWordsAreDescribedByTheirComment: the list "args" of a definition without a form, held to each of its rules.
 func TestWordsAreDescribedByTheirComment(t *testing.T) {
-	definition, err := defined(t, "#XSubcommand: {\n// The words.\nargs!: list.MinItems(1) & [...string]\n}\n")
+	definition, err := defined(t, "#XSubcommand: {\n// The words.\nargs!: list.IsSorted(list.Ascending) & [...string]\n}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -613,9 +617,9 @@ func TestWordsAreDescribedByTheirComment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := json.Marshal(report.Argument["properties"])
-	if err != nil || !sameJSON(t, string(got), `{"args":{"type":"array","items":{"type":"string"},"minItems":1,"description":"The words."}}`) {
-		t.Errorf("%s, %v", got, err)
+	args := report.Argument["properties"].(map[string]any)["args"].(map[string]any)
+	if args["description"] != "The words." || !strings.HasPrefix(fmt.Sprint(args["$comment"]), "JSON Schema has no word for list.IsSorted(") {
+		t.Errorf("%v", args)
 	}
 }
 
@@ -633,5 +637,32 @@ func TestARequestThatIsNoJSONIsRefused(t *testing.T) {
 	command := pluginCommand{commandServing: commandServing{Plugin: servingPlugin{Key: "plugin-y", Tree: filesOf(withCommands("#YSubcommand: {args!: [...string]}\n", ""))}}, word: "y"}
 	if err := command.start(t.Context(), []byte(`no JSON`)); err == nil || !strings.Contains(err.Error(), "run: invalid character") {
 		t.Errorf("with a request that is no JSON: %v", err)
+	}
+}
+
+// TestCharlyWithoutAnyCommandEnds: neither the project nor the built-in plugins can be read, which it says; its own
+// command is there otherwise.
+func TestCharlyWithoutAnyCommandEnds(t *testing.T) {
+	askingForCommands(t) // puts back what is set here
+	args, stderr, stamp := os.Args, os.Stderr, BuildCalVer
+	t.Cleanup(func() { os.Args, os.Stderr, BuildCalVer = args, stderr, stamp })
+	BuildCalVer = "2026.154.0943"
+	os.Args = []string{"charly", "version"}
+	if status := run(); status != 0 {
+		t.Errorf("with its plugins it ended with %d", status)
+	}
+	thisProject = func() (*projectRegistry, error) { return nil, errors.New("it is broken") }
+	builtinPlugins = []builtinPlugin{builtinCommand("y")}
+	builtinPlugins[0].Tree = filesOf(map[string]string{"charly.yml": "y: [\n"})
+	said, err := os.Create(filepath.Join(t.TempDir(), "said"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = said.Close() }()
+	os.Stderr = said
+	status := run()
+	text, err := os.ReadFile(said.Name())
+	if err != nil || status != 1 || !strings.Contains(string(text), "it is broken") || !strings.Contains(string(text), "\ncharly: ") || !strings.Contains(string(text), "plugin-y") {
+		t.Errorf("it ended with %d: %s, %v", status, text, err)
 	}
 }
