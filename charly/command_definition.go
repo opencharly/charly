@@ -132,12 +132,12 @@ func commandDefinitionOf(word string, v, row, table cue.Value) (commandDefinitio
 		all := commandArgument{Name: "args", Text: comment(args), Type: args, List: true, Required: true}
 		def.Open = commandRow{Deadline: openDeadline, Fields: []commandArgument{all}, Rest: all.Name,
 			Argument: cuecontext.New().CompileString("close({args!: _})").FillPath(cue.MakePath(cue.Str(all.Name)), args)}
-		if written, ok := fields["deadline"]; ok {
-			if def.Open.Deadline, err = deadlineOf(written); err != nil {
-				return def, err
-			}
+		if _, err := def.Open.jsonSchema(); err != nil { // the type refers to a field beside `args` that has no value
+			return def, err
 		}
-		_, err = def.Open.jsonSchema() // it fails where the type refers to a field beside `args` that has no value
+		if written, ok := fields["deadline"]; ok {
+			def.Open.Deadline, err = deadlineOf(written)
+		}
 		return def, err
 	}
 	deadline, single := fields["deadline"]
