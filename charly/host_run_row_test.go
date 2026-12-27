@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
+	"cuelang.org/go/encoding/jsonschema"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -227,7 +230,7 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 				`{"near":1e999999999}`: "near: 1e999999999 is not what it takes", `{"near":1e-999999999}`: "near: 1e-999999999 is not what it takes",
 				`{"text":3}`: "text: 3 is not what it takes", `{"text":["a"]}`: "--text: a list of these 1 is not what it takes, string", `{"text":null}`: "text: null is not what it takes"}},
 		"{\n// D.\nd?: list.Contains(\"a\") & [...string]\n// M.\nm?: list.MinItems(2) & [...string]\n// N.\nn?: !=\"\"\n}": {
-			`{"additionalProperties":false,"properties":{"d":{"$comment":"JSON Schema has no word for list.Contains(\"a\"), which holds too.","type":"array","items":{"type":"string"},"description":"D."},"m":{"type":"array","items":{"type":"string"},"minItems":2,"description":"M."},"n":{"type":"string","not":{"const":""},"description":"N."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"d":{"$comment":"JSON Schema has no word for list.Contains(\"a\"); charly checks it.","type":"array","items":{"type":"string"},"description":"D."},"m":{"type":"array","items":{"type":"string"},"minItems":2,"description":"M."},"n":{"type":"string","not":{"const":""},"description":"N."}},"required":[],"type":"object"}`,
 			map[string]string{`{"d":["a"],"m":["b","c"],"n":"x"}`: `{"d":["a"],"m":["b","c"],"n":"x"}`, `{"d":["b"]}`: "--d: a list of these 1 is not what it takes, list.Contains(\"a\") & [...string]", `{"m":["b"]}`: "--m: a list of these 1 is not what it takes, list.MinItems(2) & [...string]", `{"n":5}`: "n: 5 is not what it takes"}},
 		"{\n// D.\nd?: #Few & list.MatchN(>=1, \"a\") & list.MaxItems(3)\n// E.\ne?: [string, ...] & [...=~\"^e\"]\n// S.\ns?: #Few\n}": {
 			`{"$defs":{"Few":{"items":{"$ref":"#/$defs/Low"},"type":"array"},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"d":{"$ref":"#/$defs/Few","contains":{"const":"a"},"minContains":1,"maxItems":3,"type":"array","description":"D."},"e":{"minItems":1,"prefixItems":[{"type":"string"}],"type":"array","allOf":[{"items":{"pattern":"^e","type":"string"},"type":"array"}],"description":"E."},"s":{"$ref":"#/$defs/Few","description":"S."}},"required":[],"type":"object"}`,
@@ -245,10 +248,10 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 			`{"additionalProperties":false,"properties":{"fast":{"type":"boolean","default":false,"description":"F."},"what":{"type":"string","description":"W."}},"required":["what"],"type":"object"}`,
 			map[string]string{`{"fast":true}`: "it needs --what", `{"fast":true,"what":"x"}`: `{"fast":true,"what":"x"}`}},
 		"{\n// F.\nfrom?: *to | string\n// T.\nto?: string\n// N.\nnames?: *others | [...string]\n// O.\nothers?: list.MaxItems(2) & [...string]}": {
-			`{"additionalProperties":false,"properties":{"from":{"type":"string","description":"F."},"to":{"type":"string","description":"T."},"names":{"type":"array","items":{"type":"string"},"description":"N."},"others":{"type":"array","items":{"type":"string"},"maxItems":2,"description":"O."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"from":{"type":"string","description":"F."},"to":{"type":"string","description":"T."},"names":{"anyOf":[{"type":"array","items":{"type":"string"},"maxItems":2},{"type":"array","items":{"type":"string"}}],"description":"N."},"others":{"type":"array","items":{"type":"string"},"maxItems":2,"description":"O."}},"required":[],"type":"object"}`,
 			map[string]string{`{"to":"a"}`: `{"from":"a","to":"a"}`, `{"to":"a","from":"b"}`: `{"from":"b","to":"a"}`}},
 		"{\n// T.\nto!: string\n// A.\nalso?: to & =~\"^a\"\n// O.\none?: #Form | #Low}": {
-			`{"$defs":{"Form":{"enum":["x","y"]},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"to":{"type":"string","description":"T."},"also":{"$comment":"JSON Schema has no word for to & =~\"^a\", which holds too.","description":"A."},"one":{"anyOf":[{"$ref":"#/$defs/Form"},{"$ref":"#/$defs/Low"}],"type":"string","default":"x","description":"O."}},"required":["to"],"type":"object"}`,
+			`{"$defs":{"Form":{"enum":["x","y"]},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"to":{"type":"string","description":"T."},"also":{"type":"string","pattern":"^a","description":"A."},"one":{"anyOf":[{"$ref":"#/$defs/Form"},{"$ref":"#/$defs/Low"}],"type":"string","default":"x","description":"O."}},"required":["to"],"type":"object"}`,
 			map[string]string{`{"to":"ab","also":"ab"}`: `{"to":"ab","also":"ab","one":"x"}`}},
 		"{\n// F.\nfrom: *to | string\n// T.\nto?: string}": {
 			`{"additionalProperties":false,"properties":{"from":{"type":"string","description":"F."},"to":{"type":"string","description":"T."}},"required":[],"type":"object"}`,
@@ -288,6 +291,9 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 					t.Errorf("%s of %s: %v, want %s", sent, argument, err, want)
 				}
 				continue
+			}
+			if err := bySchema(t, report.Argument, sent); err != nil {
+				t.Errorf("%s: its schema refuses %s: %v", argument, sent, err)
 			}
 			if got, err := json.Marshal(call.Config); err != nil || want[0] != '{' || !sameJSON(t, string(got), want) {
 				t.Errorf("%s of %s: %s, %v, want %s", sent, argument, got, err, want)
@@ -615,13 +621,75 @@ func TestTheListOfCommandsEndsWithItsCall(t *testing.T) {
 	}
 }
 
-// TestACommandWithoutASchemaIsNamed: JSON Schema has nothing to refer to for a list of what another argument is.
-func TestACommandWithoutASchemaIsNamed(t *testing.T) {
-	served := commandServing{Plugin: servingPlugin{Key: "plugin-y", Tree: filesOf(withCommands(
-		"// Y.\n#YSubcommand: schema.#CommandTable & {\n// A.\nadd: {deadline: \"1m\", argument: close({\n// A.\na?: string\n// B.\nb?: [...a]})}\n}\n", ""))}}
-	if reports, err := commandReports(t.Context(), map[string]commandServing{"y": served}); err == nil || !strings.Contains(err.Error(), `command "y add": reference`) {
-		t.Errorf("%v, %v", reports, err)
+// TestTheSchemaRefusesNothingThatCoreTakes where the type of an argument refers to another one, in every place it can stand.
+func TestTheSchemaRefusesNothingThatCoreTakes(t *testing.T) {
+	for _, c := range []struct{ argument, schema, sent string }{
+		{`[...a]`, `{"type":"array","items":{"type":"string"}}`, `{"a":"x","b":["x","x"]}`},
+		{`[a, ...int]`, `{"type":"array","prefixItems":[{"type":"string"}],"minItems":1,"items":{"type":"integer"}}`, `{"a":"x","b":["x",3]}`},
+		{`[a, "y"]`, `{"type":"array","prefixItems":[{"type":"string"},{"type":"string","const":"y"}],"minItems":2,"maxItems":2}`, `{"a":"x","b":["x","y"]}`},
+		{`[...(a | int)]`, `{"type":"array","items":{"anyOf":[{"type":"string"},{"type":"integer"}]}}`, `{"a":"x","b":["x",3]}`},
+		{`[...a] & list.MaxItems(2)`, `{"type":"array","items":{"type":"string"},"maxItems":2}`, `{"a":"x","b":["x"]}`},
+		{`list.MaxItems(n) & [...string]`, `{"$comment":"JSON Schema has no word for list.MaxItems(n); charly checks it.","type":"array","items":{"type":"string"}}`, `{"n":1,"b":["x"]}`},
+		{`list.IsSortedStrings() & [...a]`, `{"$comment":"JSON Schema has no word for list.IsSortedStrings(); charly checks it.","type":"array","items":{"type":"string"}}`, `{"a":"x","b":["x","x"]}`},
+		{`[if a != _|_ {a}]`, `{"$comment":"JSON Schema has no word for a list with an if or a for; charly checks it."}`, `{"a":"x","b":["x"]}`},
+		{`[...l[0]]`, `{"type":"array","items":{"$comment":"JSON Schema has no word for l[0]; charly checks it."}}`, `{"l":["x"],"b":["x"]}`},
+		{`string & =~a`, `{"$comment":"JSON Schema has no word for =~a; charly checks it.","type":"string"}`, `{"a":"x","b":"xy"}`},
+		{`int & >0 & <n`, `{"$comment":"JSON Schema has no word for <n; charly checks it.","type":"integer","exclusiveMinimum":0}`, `{"n":3,"b":2}`},
+		{`number & >0 & <n`, `{"$comment":"JSON Schema has no word for <n; charly checks it.","type":"number","exclusiveMinimum":0}`, `{"n":3,"b":2.5}`},
+		{`a | int`, `{"anyOf":[{"type":"string"},{"type":"integer"}]}`, `{"a":"x","b":"x"}`},
+		{`a | string`, `{"type":"string"}`, `{"a":"x","b":"y"}`},
+		{`l & list.MaxItems(2)`, `{"type":"array","items":{"type":"string"},"maxItems":2}`, `{"l":["x"],"b":["x"]}`},
+		{`c | int`, `{"anyOf":[{"anyOf":[{"$comment":"JSON Schema has no word for b; charly checks it."},{"type":"string"}]},{"type":"integer"}]}`, `{"c":"x","b":"x"}`},
+	} {
+		definition, err := defined(t, "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close({\n// A.\na?: string\n// N.\nn?: int\n// L.\nl?: [...string]\n// C.\nc?: b | string\n// B.\nb?: "+c.argument+"\n})}\n")
+		if err != nil {
+			t.Errorf("%s: %v", c.argument, err)
+			continue
+		}
+		report, err := definition.calls()[0].report()
+		if err != nil {
+			t.Errorf("%s: %v", c.argument, err)
+			continue
+		}
+		property := report.Argument["properties"].(map[string]any)["b"].(map[string]any)
+		delete(property, "description")
+		if got, err := json.Marshal(property); err != nil || !sameJSON(t, string(got), c.schema) {
+			t.Errorf("%s: the schema %s, %v, want %s", c.argument, got, err, c.schema)
+		}
+		var config spec.Opaque
+		if err := decodeExact([]byte(c.sent), &config); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := definition.started(config); err != nil {
+			t.Errorf("%s: core refuses %s: %v", c.argument, c.sent, err)
+		}
+		if err := bySchema(t, report.Argument, c.sent); err != nil {
+			t.Errorf("%s: its schema refuses %s: %v", c.argument, c.sent, err)
+		}
 	}
+}
+
+// bySchema checks a JSON value by a JSON Schema. To JSON Schema 4.0 is an integer, and to CUE it is none, so CUE gets it as 4.
+func bySchema(t *testing.T, schema spec.Opaque, value string) error {
+	t.Helper()
+	data, err := json.Marshal(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent any
+	if err := json.Unmarshal([]byte(value), &sent); err != nil {
+		t.Fatal(err)
+	}
+	whole, err := json.Marshal(sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := cuecontext.New()
+	file, err := jsonschema.Extract(ctx.CompileBytes(data), &jsonschema.Config{DefaultVersion: jsonschema.VersionDraft2020_12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ctx.BuildFile(file).Unify(ctx.CompileBytes(whole)).Validate(cue.Concrete(true))
 }
 
 // TestWordsAreDescribedByTheirComment: the list "args" of a definition without a form, held to each of its rules.
