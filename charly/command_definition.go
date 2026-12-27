@@ -405,9 +405,6 @@ func (r commandRow) check() error {
 		case !a.Required:
 			optional = name
 		}
-		if i == 0 && r.Mutates && len(referenceKinds([]cue.Value{a.Type})) > 0 {
-			fail(name, "of `place` names the deployment the command mutates, and core holds no lock of a deployment for a command (D-DEP-4)")
-		}
 	}
 	if r.Rest != "" {
 		switch a, ok := r.argument(r.Rest); {

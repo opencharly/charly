@@ -95,6 +95,14 @@ func dispatchCommand(c pluginCommand, format string) error {
 	// The deadline is that of the call: building and starting the plugin is no part of it (D-PROTO-8).
 	ctx, cancel := context.WithTimeout(context.Background(), call.Row.Deadline)
 	defer cancel()
+	if identity, mutates := call.mutatedDeployment(); mutates {
+		held, release, err := holdDeployment(ctx, identity)
+		if err != nil {
+			return fmt.Errorf("command %q: %w", typedName(c.word), err)
+		}
+		defer release()
+		ctx = held
+	}
 	if _, err := callProvider(ctx, prov, opRun, "", params); err != nil {
 		return fmt.Errorf("command %q: %w", typedName(c.word), err)
 	}
