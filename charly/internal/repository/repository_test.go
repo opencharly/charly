@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/opencharly/charly/charly/internal/sweeptest"
 	"github.com/opencharly/sdk/storekit"
 )
 
@@ -34,7 +37,9 @@ func newHost(t *testing.T) host {
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("CHARLY_CACHE_DIR", filepath.Join(t.TempDir(), "cache"))
+	above := t.TempDir()
+	t.Cleanup(func() { _ = storekit.RemoveView(above) }) // nobody can write into a view, so its removal needs this
+	t.Setenv("CHARLY_CACHE_DIR", filepath.Join(above, "cache"))
 	t.Setenv("CHARLY_CACHE_HOME", "")
 	t.Setenv("CHARLY_REPO_CACHE", "")
 	h := host{t, t.TempDir()}
@@ -121,7 +126,7 @@ func TestWhatTheStoreHasIsNotAskedForAgain(t *testing.T) {
 	for _, at := range []string{"main", "v2026.001.0001", first} {
 		h.want(h.run(false), at, first, "first")
 	}
-	if err := os.RemoveAll(h.run(false).views); err != nil {
+	if err := storekit.RemoveView(h.run(false).views); err != nil {
 		t.Fatal(err)
 	}
 	h.want(h.run(false), "main", first, "first")
@@ -150,6 +155,169 @@ func TestARefreshAsksAgain(t *testing.T) {
 	h.want(refreshed, "main", second, "second") // one run sees one rev
 	h.want(h.run(false), "main", second, "second")
 	h.want(h.run(true), "main", third, "third")
+}
+
+// TestARefreshMendsWhatIsDamaged: each file the store has of a repository and of a tag, damaged and lost. A plain run
+// that stops names the refresh.
+func TestARefreshMendsWhatIsDamaged(t *testing.T) {
+	const release = "v2026.001.0001"
+	for how, damage := range map[string]func(path string) error{
+		"damaged": func(path string) error {
+			return errors.Join(os.Chmod(path, 0o600), os.WriteFile(path, []byte("damaged"), 0o600))
+		},
+		"lost": os.Remove,
+	} {
+		files, stopped := 1, 0
+		for i := 0; i < files; i++ {
+			h := newHost(t)
+			first := h.git(repo, "rev-parse", "HEAD")
+			h.git(repo, "tag", release)
+			before := h.run(false)
+			h.want(before, release, first, "first")
+			live, err := before.store.ReachableBlobs()
+			if err != nil {
+				t.Fatal(err)
+			}
+			// By size, which each of them has to itself: the digests change with the time, and so would their order.
+			bySize := map[int64]string{}
+			for dgst := range live {
+				path, err := before.store.BlobPath(dgst)
+				if err != nil {
+					t.Fatal(err)
+				}
+				info, err := os.Stat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				bySize[info.Size()] = path
+			}
+			if files = len(live); len(bySize) != files {
+				t.Fatalf("two of %d files have one size", files)
+			}
+			path := bySize[slices.Sorted(maps.Keys(bySize))[i]]
+			if err := errors.Join(damage(path), storekit.RemoveView(before.views)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.run(false).At(t.Context(), Reference{repo, release}); err != nil {
+				stopped++
+				if !strings.Contains(err.Error(), "--refresh") {
+					t.Errorf("%s, without a refresh: %v", how, err)
+				}
+			}
+			h.want(h.run(true), release, first, "first")
+			if live, err = before.store.ReachableBlobs(); err != nil {
+				t.Fatal(err)
+			}
+			for dgst := range live {
+				if ok, err := before.store.Intact(dgst); err != nil || !ok {
+					t.Errorf("%s is %s after a refresh: %v", dgst, how, err)
+				}
+			}
+			h.want(h.run(false), release, first, "first")
+		}
+		// Two entries, each with a manifest, a record and what it is: the rev of the tag, the list of the files.
+		if stopped < 6 {
+			t.Errorf("%d of %d %s files stopped a run, want at least 6", stopped, files, how)
+		}
+	}
+}
+
+// TestOnlyDamageIsMended: a refresh stops at anything else that is wrong with the store, and does not ask the host. A
+// directory in the place of a file is no damage, for nobody can say what it is.
+func TestOnlyDamageIsMended(t *testing.T) {
+	const wrong = "is no file"
+	for what, blob := range map[string]func(r *Repositories, rev string) (at, digest string, err error){
+		"the rev of a tag": func(r *Repositories, _ string) (string, string, error) {
+			entry, _, err := r.store.LookupEntry(storekit.KeyOf("repository", repo+":main"))
+			return "main", entry.Payload, err
+		},
+		"the list of the files": func(r *Repositories, rev string) (string, string, error) {
+			entry, _, err := r.store.LookupEntry(storekit.KeyOf("repository", repo+"@"+rev))
+			return rev, entry.Tree, err
+		},
+	} {
+		h := newHost(t)
+		rev := h.git(repo, "rev-parse", "HEAD")
+		r := h.run(false)
+		h.want(r, "main", rev, "first")
+		at, digest, err := blob(r, rev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path, err := r.store.BlobPath(digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o700)); err != nil {
+			t.Fatal(err)
+		}
+		h.gone()
+		if _, err := h.run(true).At(t.Context(), Reference{repo, at}); err == nil || !strings.Contains(err.Error(), wrong) {
+			t.Errorf("%s: %v, want one that says %q", what, err, wrong)
+		}
+	}
+}
+
+// TestAViewThatCannotBeMadeIsNoDamage: the files are whole, so a refresh would not help.
+func TestAViewThatCannotBeMadeIsNoDamage(t *testing.T) {
+	h := newHost(t)
+	r := h.run(false)
+	h.want(r, "main", h.git(repo, "rev-parse", "HEAD"), "first")
+	if err := errors.Join(storekit.RemoveView(r.views), os.WriteFile(r.views, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.run(false).At(t.Context(), Reference{repo, "main"}); err == nil || errors.Is(err, storekit.ErrDamaged) || strings.Contains(err.Error(), "--refresh") {
+		t.Errorf("a view that cannot be made: %v", err)
+	}
+}
+
+// TestAReplacedRevIsNoDamage: a refresh replaces the rev of a tag, a sweep takes the one before, and a reader that comes
+// in between still finds a rev.
+func TestAReplacedRevIsNoDamage(t *testing.T) {
+	r := newHost(t).run(false)
+	put := func(n int) string {
+		written, err := r.store.Writing()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev, err := r.store.PutBlob(fmt.Appendf(nil, "%040d", n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = r.store.PutEntry(storekit.Entry{Key: "tag", MediaType: mediaTypeRev, Payload: rev})
+		if err := errors.Join(err, written()); err != nil {
+			t.Fatal(err)
+		}
+		return rev
+	}
+	before := put(0)
+	var read sync.WaitGroup
+	end := make(chan struct{})
+	for range 8 {
+		read.Go(func() {
+			for {
+				select {
+				case <-end:
+					return
+				default:
+				}
+				if rev, ok, err := r.stored("tag"); err != nil || !ok || len(rev) != 40 {
+					t.Errorf("%q, %t, %v", rev, ok, err)
+					return
+				}
+			}
+		})
+	}
+	for n := range 300 {
+		now := put(n + 1)
+		if err := r.store.RemoveBlob(before); err != nil {
+			t.Error(err)
+			break
+		}
+		before = now
+	}
+	close(end)
+	read.Wait()
 }
 
 func TestATagIsWhatTheDesignSays(t *testing.T) {
@@ -294,13 +462,31 @@ func TestTheEntryOfATagSaysWhenItWasAsked(t *testing.T) {
 	h := newHost(t)
 	r := h.run(false)
 	h.want(r, "main", h.git(repo, "rev-parse", "HEAD"), "first")
-	entry, ok, err := r.store.LookupEntry("tag " + repo + ":main")
+	entry, ok, err := r.store.LookupEntry(storekit.KeyOf("repository", repo+":main"))
 	if err != nil || !ok {
 		t.Fatalf("the entry of the tag: %t, %v", ok, err)
+	}
+	if name := entry.Annotations[storekit.AnnotationRefName]; name != repo+":main" {
+		t.Errorf("the entry is of %q", name)
 	}
 	at, err := time.Parse(time.RFC3339, entry.Annotations[storekit.AnnotationCreated])
 	if err != nil || time.Since(at) > time.Hour {
 		t.Errorf("asked at %v, %v; want a moment ago", at, err)
+	}
+}
+
+// The key of an entry is a digest, so only its record can tell a reader of the store what it holds.
+func TestTheEntryOfTheFilesNamesThem(t *testing.T) {
+	h := newHost(t)
+	rev := h.git(repo, "rev-parse", "HEAD")
+	r := h.run(false)
+	h.want(r, "main", rev, "first")
+	entry, ok, err := r.store.LookupEntry(storekit.KeyOf("repository", repo+"@"+rev))
+	if err != nil || !ok {
+		t.Fatalf("the entry of the files: %t, %v", ok, err)
+	}
+	if name := entry.Annotations[storekit.AnnotationRefName]; name != repo+"@"+rev {
+		t.Errorf("the entry is of %q", name)
 	}
 }
 
@@ -364,6 +550,46 @@ func TestTheViewsStandWhereTheUserSays(t *testing.T) {
 	files := h.want(h.run(false), "main", h.git(repo, "rev-parse", "HEAD"), "first")
 	if !strings.HasPrefix(files.Dir, there+string(filepath.Separator)) {
 		t.Errorf("the view is %s, want it below %s", files.Dir, there)
+	}
+}
+
+func TestASweepTakesNoRepository(t *testing.T) {
+	h := newHost(t)
+	stop := sweeptest.Start(t, h.run(false).store)
+	for n := range 12 {
+		content := fmt.Sprint("content ", n)
+		h.want(h.run(true), "main", h.commit(repo, content), content)
+	}
+	// Many revs at once wait for each other with their content stored and the entry still to come, so the sweep meets one.
+	revs := map[string]string{}
+	for n := range 40 {
+		tag := fmt.Sprint("t", n)
+		revs[tag] = h.commit(repo, tag)
+		h.git(repo, "tag", tag)
+	}
+	r := h.run(false)
+	var all sync.WaitGroup
+	for tag, rev := range revs {
+		all.Go(func() {
+			if got, err := r.resolve(t.Context(), Reference{repo, tag}); err != nil || got != rev {
+				t.Errorf("%s: %s, %v, want %s", tag, got, err, rev)
+			}
+		})
+	}
+	all.Wait()
+	stop()
+}
+
+// TestTwoRevsStandBesideEachOther: a project and its plugin may use two revs of one repository in the same run.
+func TestTwoRevsStandBesideEachOther(t *testing.T) {
+	h := newHost(t)
+	first := h.git(repo, "rev-parse", "HEAD")
+	second := h.commit(repo, "second")
+	r := h.run(false)
+	one := h.want(r, first, first, "first")
+	h.want(r, second, second, "second")
+	if got, err := os.ReadFile(filepath.Join(one.Dir, "f")); err != nil || string(got) != "first" {
+		t.Errorf("the files of the first rev after the second was asked for: %q, %v", got, err)
 	}
 }
 
