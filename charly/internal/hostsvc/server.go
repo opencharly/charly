@@ -227,7 +227,6 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 	return stream.Send(ef)
 }
 
-// state gives the store and the scope of the caller in it, nil when it has none, which the store denies.
 // execInput is the input of the command, up to the end of the plugin's messages, or nil when its first message has no
 // chunk of `stdin`: then a further message is refused. A message that is no such chunk stops the call.
 func execInput(stream pb.Charly_ExecServer, first *pb.TerminalFrame, stop context.CancelCauseFunc) (io.ReadCloser, error) {
@@ -280,6 +279,7 @@ func stdinChunk(frame *pb.TerminalFrame) ([]byte, error) {
 	return data, nil
 }
 
+// state gives the store and the scope of the caller in it, nil when it has none, which the store denies.
 func (s *Server) state(ctx context.Context, row string, headerJSON []byte) (*statestore.Store, *statestore.Scope, error) {
 	if s.Store == nil {
 		return nil, nil, callerror.Errorf("unavailable", "host has no state store")
