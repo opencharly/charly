@@ -560,12 +560,23 @@ func TestASweepTakesNoRepository(t *testing.T) {
 		content := fmt.Sprint("content ", n)
 		h.want(h.run(true), "main", h.commit(repo, content), content)
 	}
-	for n := range 60 { // the rev alone is stored in an instant, so it takes more of them
-		rev := h.commit(repo, fmt.Sprint("rev ", n))
-		if got, err := h.run(true).resolve(t.Context(), Reference{repo, "main"}); err != nil || got != rev {
-			t.Fatalf("%s, %v, want %s", got, err, rev)
-		}
+	// Many revs at once wait for each other with their content stored and the entry still to come, so the sweep meets one.
+	revs := map[string]string{}
+	for n := range 40 {
+		tag := fmt.Sprint("t", n)
+		revs[tag] = h.commit(repo, tag)
+		h.git(repo, "tag", tag)
 	}
+	r := h.run(false)
+	var all sync.WaitGroup
+	for tag, rev := range revs {
+		all.Go(func() {
+			if got, err := r.resolve(t.Context(), Reference{repo, tag}); err != nil || got != rev {
+				t.Errorf("%s: %s, %v, want %s", tag, got, err, rev)
+			}
+		})
+	}
+	all.Wait()
 	stop()
 }
 
