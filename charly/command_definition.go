@@ -130,7 +130,7 @@ func commandDefinitionOf(word string, v, row, table cue.Value) (commandDefinitio
 	}
 	if args, ok := fields["args"]; ok && cueKind(args) == cue.ListKind {
 		all := commandArgument{Name: "args", Text: comment(args), Type: args, List: true, Required: true}
-		def.Open = commandRow{Text: def.Summary, Deadline: openDeadline, Fields: []commandArgument{all}, Rest: all.Name,
+		def.Open = commandRow{Deadline: openDeadline, Fields: []commandArgument{all}, Rest: all.Name,
 			Argument: cuecontext.New().CompileString("close({args!: _})").FillPath(cue.MakePath(cue.Str(all.Name)), args)}
 		if written, ok := fields["deadline"]; ok {
 			def.Open.Deadline, err = deadlineOf(written)

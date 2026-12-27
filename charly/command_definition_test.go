@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -630,5 +632,22 @@ func TestACommandStartsWithWhatItsDefinitionSays(t *testing.T) {
 		if string(in.Config) != c.config || in.Format != c.sent || !strings.HasPrefix(string(header.Deadline), c.deadline) {
 			t.Errorf("%q: the plugin gets %s, deadline %s", c.line, first.GetInputJson(), header.Deadline)
 		}
+	}
+}
+
+// TestACommandNeedsADirectory: one is typed in a directory that somebody has removed, and its plugin is not started.
+func TestACommandNeedsADirectory(t *testing.T) {
+	gone, err := os.MkdirTemp(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(gone)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	command := pluginCommand{word: "x", commandServing: commandServing{Plugin: servingPlugin{Key: "plugin-x", Tree: filesOf(withCommands("#XSubcommand: {args!: [...string]}\n", ""))}}, holder: commandHolder("x")}
+	reflect.ValueOf(command.holder).Elem().Field(0).Set(reflect.New(reflect.TypeOf(command.holder).Elem().Field(0).Type.Elem()))
+	if err := dispatchCommand(command, "text"); err == nil || !strings.HasPrefix(err.Error(), `command "x": getwd: `) {
+		t.Errorf("%v", err)
 	}
 }

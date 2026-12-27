@@ -5,13 +5,13 @@ go 1.27.5
 require (
 	cuelang.org/go v0.18.0
 	github.com/alecthomas/kong v1.17.0
-	github.com/opencharly/plugin-box v0.2026357.408
+	github.com/opencharly/plugin-box v0.2026361.731
 	github.com/opencharly/plugin-builder v0.2026361.239
 	github.com/opencharly/plugin-candy v0.2026357.517
-	github.com/opencharly/plugin-cdp v0.2026359.1802
-	github.com/opencharly/plugin-command v0.2026361.240
+	github.com/opencharly/plugin-cdp v0.2026361.830
+	github.com/opencharly/plugin-command v0.2026361.821
 	github.com/opencharly/plugin-cpu v0.2026361.227
-	github.com/opencharly/plugin-dbus v0.2026359.2049
+	github.com/opencharly/plugin-dbus v0.2026361.725
 	github.com/opencharly/plugin-device v0.2026357.751
 	github.com/opencharly/plugin-doc v0.2026361.427
 	github.com/opencharly/plugin-driver-api v0.2026360.342
@@ -34,8 +34,8 @@ require (
 	github.com/opencharly/plugin-source v0.2026358.933
 	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-volume v0.2026359.921
-	github.com/opencharly/sdk v0.2026361.605
-	github.com/opencharly/spec v0.2026361.404
+	github.com/opencharly/sdk v0.2026361.943
+	github.com/opencharly/spec v0.2026361.612
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0

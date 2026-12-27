@@ -13,7 +13,6 @@ import (
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
-	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
 
@@ -88,8 +87,8 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnDocument: func(ctx context.Context, headerJSON []byte) ([]spec.DocumentReport, error) {
 			return hostDocumentRow(by(ctx), headerJSON)
 		},
-		OnRun: func(stream pb.Charly_RunServer) error {
-			return hostRunRow(by(stream.Context()), stream)
+		OnRun: func(ctx context.Context, key string, payload, headerJSON []byte, term *hostsvc.Terminal) error {
+			return hostRunRow(by(ctx), key, payload, headerJSON, term)
 		},
 		OnCommand: func(ctx context.Context, headerJSON []byte) ([]spec.CommandReport, error) {
 			return hostCommandRow(by(ctx), headerJSON)
@@ -129,6 +128,12 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		},
 		OnLog: func(ctx context.Context, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
 			return hostLogRow(by(ctx), key, payload, headerJSON, send)
+		},
+		OnCopy: func(ctx context.Context, key string, payload, headerJSON []byte, term *hostsvc.Terminal) error {
+			return hostCopyRow(by(ctx), key, payload, headerJSON, term)
+		},
+		OnConsole: func(ctx context.Context, key string, payload, headerJSON []byte, term *hostsvc.Terminal) error {
+			return hostConsoleRow(by(ctx), key, payload, headerJSON, term)
 		},
 	}
 }

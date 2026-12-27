@@ -10,3 +10,7 @@ import "github.com/opencharly/spec/schema"
 
 // #CommandCheck — what a check writes under `command`: the shell command.
 #CommandCheck: schema.#Text
+
+// #CommandAccess — the accesses of its venue the verb needs (D-VENUE-2, D-SCH-10): the venue's shell, in
+// which the command runs.
+#CommandAccess: ["exec"]

@@ -21,31 +21,34 @@ import (
 // wrong, which makes its directory the root of a project (D-LOAD-7). Open is why the `plugin:` or the `import:` of
 // the document is not wholly known, and Hidden why its `discover:` is not.
 type projectHead struct {
-	Root     bool
-	Repo     string
-	Plugin   map[string]spec.RepositoryRef
-	Import   map[string]importEntry
-	Discover []string
-	Open     []error
-	Hidden   []error
+	Root       bool
+	Repo       string
+	Plugin     map[string]spec.RepositoryRef
+	PluginLine map[string]int
+	Import     map[string]importEntry
+	Discover   []string
+	Open       []error
+	Hidden     []error
 }
 
 // importEntry is what a namespace binds: a repository reference or a directory (D-LOAD-6, D-REF-3).
 type importEntry struct {
 	Ref  spec.RepositoryRef
 	Path string
+	Line int
 }
 
-func (e *importEntry) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind == yaml.ScalarNode {
-		return n.Decode(&e.Ref)
+func importEntryOf(n *yaml.Node) (importEntry, error) {
+	e := importEntry{Line: n.Line}
+	if n.Decode(&e.Ref) == nil {
+		return e, nil
 	}
 	var at map[string]string
-	if err := n.Decode(&at); err != nil || len(at) != 1 || at["path"] == "" {
-		return fmt.Errorf("line %d: an import is a repository reference or {path: <directory>}", n.Line)
+	if n.Decode(&at) != nil || len(at) != 1 || at["path"] == "" {
+		return e, otherForm("import", fmt.Errorf("line %d: import: an entry is a repository reference or {path: <directory>}", n.Line))
 	}
 	e.Path = at["path"]
-	return nil
+	return e, nil
 }
 
 // projectFile is one document of a project: its path below the project's directory, and its bytes.
@@ -163,24 +166,19 @@ func (r *projectReader) imports(p *project, fetched bool) error {
 	return errors.Join(errs...)
 }
 
-// repository reads the project a repository reference names (D-REF-3).
-func (r *projectReader) repository(ref spec.RepositoryRef) (*project, error) {
-	repo, at, err := parseReference(ref)
-	if err != nil {
-		return nil, err
-	}
-	dir, key, err := r.fetch(repo, at)
-	if err != nil {
-		return nil, err
-	}
-	return r.read(dir, key, true)
-}
-
 // importOf reads the project an entry binds. A project reached at a tag or a rev has no directory import:
 // the directory is no part of what the repository published (D-REF-6).
 func (r *projectReader) importOf(p *project, e importEntry, fetched bool) (*project, error) {
 	if e.Path == "" {
-		return r.repository(e.Ref)
+		repo, at, err := parseReference(e.Ref)
+		if err != nil {
+			return nil, otherForm("import", fmt.Errorf("line %d: %w", e.Line, err))
+		}
+		dir, key, err := r.fetch(repo, at)
+		if err != nil {
+			return nil, err
+		}
+		return r.read(dir, key, true)
 	}
 	if fetched {
 		return nil, fmt.Errorf("{path: %s} names a directory, and a project reached at a tag or a rev imports repositories only", e.Path)
@@ -259,25 +257,46 @@ func readHead(root []byte) (projectHead, error) {
 		if !ok {
 			return nil
 		}
-		err := value.Decode(into)
-		if err != nil {
-			err = fmt.Errorf("line %d: %s: %w", value.Line, key, err)
+		var err error
+		if value.Decode(into) != nil {
+			err = otherForm(key, fmt.Errorf("line %d: %s: it is not of its form", value.Line, key))
 			errs = append(errs, err)
 		}
 		return cmp.Or(err, twice[key])
 	}
 	_ = take("repo", &head.Repo) // errs has each error
-	var plugins map[string]yaml.Node
-	for _, err := range []error{take("plugin", &plugins), take("import", &head.Import)} {
+	var plugins, imports map[string]yaml.Node
+	for _, err := range []error{take("plugin", &plugins), take("import", &imports)} {
 		if err != nil {
 			head.Open = append(head.Open, err)
 		}
 	}
-	if err := take("discover", &head.Discover); err != nil {
+	head.Import = map[string]importEntry{}
+	for _, namespace := range slices.Sorted(maps.Keys(imports)) {
+		written := imports[namespace]
+		entry, err := importEntryOf(&written)
+		if err != nil {
+			errs, head.Open = append(errs, err), append(head.Open, err)
+			continue
+		}
+		head.Import[namespace] = entry
+	}
+	var directories []yaml.Node
+	if err := take("discover", &directories); err != nil {
 		head.Hidden = append(head.Hidden, err)
 	}
-	head.Plugin = map[string]spec.RepositoryRef{}
+	for _, written := range directories {
+		var directory string
+		if written.Decode(&directory) != nil {
+			err := otherForm("discover", fmt.Errorf("line %d: discover: an entry is a directory of the project", written.Line))
+			errs, head.Hidden = append(errs, err), append(head.Hidden, err)
+			continue
+		}
+		head.Discover = append(head.Discover, directory)
+	}
+	head.Plugin, head.PluginLine = map[string]spec.RepositoryRef{}, map[string]int{}
 	for name, value := range plugins {
+		head.PluginLine[name] = value.Line
 		var ref spec.RepositoryRef
 		if value.Decode(&ref) != nil {
 			// The walk of the declarations refuses it with what is written, as it does any other value that is no reference.

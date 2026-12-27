@@ -46,8 +46,8 @@ func hostTerminal() terminal {
 
 // windowSize is the size of the window of this process, nil when there is no window.
 func windowSize() *terminalResize {
-	width, height, err := term.GetSize(int(os.Stdout.Fd()))
-	if err != nil || width == 0 || height == 0 {
+	width, height, _ := term.GetSize(int(os.Stdout.Fd())) // none where it fails
+	if width == 0 || height == 0 {
 		return nil
 	}
 	return &terminalResize{Height: height, Width: width}
@@ -118,7 +118,7 @@ func runTerminalRow(ctx context.Context, client pb.CharlyClient, hdr []byte, pay
 	if err != nil {
 		return err
 	}
-	if err := stream.Send(&pb.TerminalFrame{InputJson: payload, HeaderJson: hdr, CallId: string(header.CallID)}); err != nil {
+	if err := stream.Send(&pb.TerminalFrame{InputJson: payload, HeaderJson: hdr, CallId: string(header.CallID)}); err != nil && !errors.Is(err, io.EOF) { // EOF: the call is over, and Recv says how it ended
 		return err
 	}
 	sendTerminalInput(ctx, stream, t)
@@ -154,6 +154,12 @@ func runTerminalRow(ctx context.Context, client pb.CharlyClient, hdr []byte, pay
 	}
 }
 
+// armJSON is one #Stream message as it is sent.
+func armJSON(arm terminalArm) []byte {
+	raw, _ := json.Marshal(arm) // numbers and bytes, which JSON always has a form for
+	return raw
+}
+
 // receivedArm is one received #Stream message, held to its definition (D-PROTO-6). What it says of a wrong one quotes no
 // input, which may be a password.
 func receivedArm(raw []byte) (arm terminalArm, err error) {
@@ -170,13 +176,9 @@ func sendTerminalInput(ctx context.Context, stream pb.Charly_RunClient, t termin
 	var mu sync.Mutex // a stream takes one message at a time
 	ended := false
 	send := func(arm terminalArm) bool {
-		raw, err := json.Marshal(arm)
-		if err != nil {
-			return false
-		}
 		mu.Lock()
 		defer mu.Unlock()
-		return !ended && stream.Send(&pb.TerminalFrame{StreamJson: raw}) == nil
+		return !ended && stream.Send(&pb.TerminalFrame{StreamJson: armJSON(arm)}) == nil
 	}
 	go func() {
 		t.input(ctx, send)

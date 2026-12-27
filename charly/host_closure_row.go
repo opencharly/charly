@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -120,6 +121,7 @@ type pendingDeclaration struct {
 	ref    spec.RepositoryRef
 	via    []spec.Name
 	origin origin
+	at     string // the document and the line a project writes it at
 }
 
 // parseReference splits a repository reference (D-REF-3) into the repository, as a fetch names it,
@@ -156,7 +158,8 @@ func rootDeclarations(scopes []*projectScope) []pendingDeclaration {
 			o = origin{Scope: scopeImport, Namespace: s.Namespace, Project: s.Project}
 		}
 		for _, name := range sortedKeys(s.Project.Head.Plugin) {
-			roots = append(roots, pendingDeclaration{name: name, ref: s.Project.Head.Plugin[name], via: append(slices.Clone(s.Namespace), spec.Name(name)), origin: o})
+			at := fmt.Sprintf("%s:%d: ", filepath.Join(s.Project.Dir, s.Project.Files[0].Name), s.Project.Head.PluginLine[name])
+			roots = append(roots, pendingDeclaration{name: name, ref: s.Project.Head.Plugin[name], via: append(slices.Clone(s.Namespace), spec.Name(name)), origin: o, at: at})
 		}
 	}
 	return roots
@@ -202,7 +205,7 @@ func declarationWalk(scopes []*projectScope, src repoSource) (out []declaration,
 			}
 			repo, at, err := parseReference(d.ref)
 			if err != nil {
-				lose("", fmt.Errorf("closure: plugin %s: %w", strings.Join(namesOf(d.via), "."), err))
+				lose("", otherForm("plugin", fmt.Errorf("%sclosure: plugin %s: %w", d.at, strings.Join(namesOf(d.via), "."), err)))
 				continue
 			}
 			if want := pluginWord(repo); spec.Name(d.name) != want {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	osexec "os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -116,7 +117,7 @@ func TestACommandReadsEveryCommand(t *testing.T) {
 	look := value.Command[0]
 	properties := look.Argument["properties"].(map[string]any)
 	near := properties["near"].(map[string]any)
-	if !look.Mutates || value.Command[1].Mutates || !slices.Equal(look.Place, []spec.ArgumentName{"what"}) || value.Command[2].Rest != "name" {
+	if !look.Mutates || value.Command[1].Mutates || !slices.Equal(look.Place, []spec.ArgumentName{"what"}) || value.Command[1].Rest != "args" || value.Command[2].Rest != "name" {
 		t.Errorf("%+v", value.Command)
 	}
 	if near["default"] != 3.0 || near["description"] != "How close." || properties["loud"].(map[string]any)["default"] != false {
@@ -154,13 +155,20 @@ func TestTheCommandsAreThereInAProjectThatCannotBeRead(t *testing.T) {
 
 // TestACommandThatCannotBeReadIsNamed: a list without it would hide that it is there.
 func TestACommandThatCannotBeReadIsNamed(t *testing.T) {
-	broken := servingPlugin{Key: "plugin-y", Tree: filesOf(withCommands("#YSubcommand: {}\n", ""))}
-	_, err := commandReports(t.Context(), map[string]commandServing{
-		"y":    {Plugin: broken},
+	commands := map[string]commandServing{
+		"y":    {Plugin: servingPlugin{Key: "plugin-y", Tree: filesOf(withCommands("#YSubcommand: {}\n", ""))}},
 		"port": {Err: errors.New("resolves to a@1 and a@2")},
-	})
-	if err == nil || !strings.Contains(err.Error(), `"port" resolves to a@1 and a@2`) || !strings.Contains(err.Error(), `command "y"`) {
-		t.Errorf("%v", err)
+	}
+	named := map[string]string{"y": `command "y"`, "port": `"port" resolves to a@1 and a@2`}
+	_, err := commandReports(t.Context(), commands)
+	for word, want := range named {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("command: %v, want %s", err, want)
+		}
+		err := pluginCommand{commandServing: commands[word], word: word}.start(t.Context(), []byte(`{"config":{},"directory":"/"}`))
+		if status.Code(callerror.Answer(err)) != codes.FailedPrecondition || !strings.Contains(err.Error(), "run: ") || !strings.Contains(err.Error(), want) {
+			t.Errorf("run: %v, want %s", err, want)
+		}
 	}
 }
 
@@ -197,7 +205,7 @@ func TestOnlyAPluginThatListsTheRowsUsesThem(t *testing.T) {
 
 // TestTheSchemaOfTheArgumentsIsWhatCoreTakes: a caller that goes by it sends what core accepts, and the other way round.
 func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
-	const form = "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1500ms\", argument: close(%s)}\n#Form: *\"x\" | \"y\"\n#Few: [...#Low]\n#Low: =~\"^[a-z]+$\"\n#Args: {\n// W.\nwhat!: string\n// F.\nform: #Form}\n"
+	const form = "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1500ms\", argument: close(%s)}\n#Form: *\"x\" | \"y\"\n#Few: [...#Low]\n#Low: =~\"^[a-z]+$\"\n#Count: int & >=1\n#Args: {\n// W.\nwhat!: string\n// F.\nform: #Form}\n"
 	for argument, c := range map[string]struct {
 		schema string
 		sent   map[string]string // what comes of it, or the error
@@ -214,7 +222,7 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 		"{\n// R.\nratio?: float\n// N.\nnear: *3 | int\n// L.\nlist?: [...int]\n// T.\ntext?: string}": {
 			`{"additionalProperties":false,"properties":{"ratio":{"type":"number","description":"R."},"near":{"type":"integer","default":3,"description":"N."},"list":{"type":"array","items":{"type":"integer"},"description":"L."},"text":{"type":"string","description":"T."}},"required":[],"type":"object"}`,
 			map[string]string{
-				`{"ratio":3}`: `{"ratio":3.0,"near":3}`, `{"near":4.0}`: `{"near":4}`, `{"near":1e2}`: `{"near":100}`, `{"near":0.0}`: `{"near":0}`,
+				`{"ratio":3}`: `{"ratio":3.0,"near":3}`, `{"ratio":"x"}`: "ratio: \"x\" is not what it takes", `{"near":4.0}`: `{"near":4}`, `{"near":1e2}`: `{"near":100}`, `{"near":0.0}`: `{"near":0}`,
 				`{"list":[1,2.0]}`: `{"list":[1,2],"near":3}`, `{"list":[1,2.5]}`: "--list: 2.5 is not what it takes, [...int]", `{"list":7}`: "list: 7 is not what it takes",
 				`{"near":1e999999999}`: "near: 1e999999999 is not what it takes", `{"near":1e-999999999}`: "near: 1e-999999999 is not what it takes",
 				`{"text":3}`: "text: 3 is not what it takes", `{"text":["a"]}`: "--text: a list of these 1 is not what it takes, string", `{"text":null}`: "text: null is not what it takes"}},
@@ -227,6 +235,27 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 		"{\n// F.\nfast?: bool\n// C.\ncount: int\nif fast {count: *9 | int}\nif !fast {count: *3 | int}\n// P.\nport?: string | int\nif !fast {port?: int}}": {
 			`{"additionalProperties":false,"properties":{"fast":{"type":"boolean","default":false,"description":"F."},"count":{"type":"integer","description":"C."},"port":{"anyOf":[{"type":"string"},{"type":"integer"}],"description":"P."}},"required":[],"type":"object"}`,
 			map[string]string{`{}`: `{"fast":false,"count":3}`, `{"fast":true,"port":"a"}`: `{"fast":true,"count":9,"port":"a"}`, `{"port":80}`: `{"fast":false,"count":3,"port":80}`, `{"port":"a"}`: `port: "a" is not what it takes`}},
+		"{\n// F.\nfast?: bool\n// W.\nwhat?: string\nif !fast {what!: string}}": {
+			`{"additionalProperties":false,"properties":{"fast":{"type":"boolean","default":false,"description":"F."},"what":{"type":"string","description":"W."}},"required":[],"type":"object"}`,
+			map[string]string{`{}`: "it needs --what", `{"fast":true}`: `{"fast":true}`}},
+		"{\n// F.\nfast?: bool\n// W.\nwhat?: string\nif !fast {what: string}}": {
+			`{"additionalProperties":false,"properties":{"fast":{"type":"boolean","default":false,"description":"F."},"what":{"type":"string","description":"W."}},"required":[],"type":"object"}`,
+			map[string]string{`{}`: "it needs --what", `{"fast":true}`: `{"fast":true}`}},
+		"{\n// F.\nfast?: bool\n// W.\nwhat!: string\nif fast {what: \"x\"}}": {
+			`{"additionalProperties":false,"properties":{"fast":{"type":"boolean","default":false,"description":"F."},"what":{"type":"string","description":"W."}},"required":["what"],"type":"object"}`,
+			map[string]string{`{"fast":true}`: "it needs --what", `{"fast":true,"what":"x"}`: `{"fast":true,"what":"x"}`}},
+		"{\n// F.\nfrom?: *to | string\n// T.\nto?: string\n// N.\nnames?: *others | [...string]\n// O.\nothers?: list.MaxItems(2) & [...string]}": {
+			`{"additionalProperties":false,"properties":{"from":{"type":"string","description":"F."},"to":{"type":"string","description":"T."},"names":{"type":"array","items":{"type":"string"},"description":"N."},"others":{"type":"array","items":{"type":"string"},"maxItems":2,"description":"O."}},"required":[],"type":"object"}`,
+			map[string]string{`{"to":"a"}`: `{"from":"a","to":"a"}`, `{"to":"a","from":"b"}`: `{"from":"b","to":"a"}`}},
+		"{\n// T.\nto!: string\n// A.\nalso?: to & =~\"^a\"\n// O.\none?: #Form | #Low}": {
+			`{"$defs":{"Form":{"enum":["x","y"]},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"to":{"type":"string","description":"T."},"also":{"$comment":"JSON Schema has no word for to & =~\"^a\", which holds too.","description":"A."},"one":{"anyOf":[{"$ref":"#/$defs/Form"},{"$ref":"#/$defs/Low"}],"type":"string","default":"x","description":"O."}},"required":["to"],"type":"object"}`,
+			map[string]string{`{"to":"ab","also":"ab"}`: `{"to":"ab","also":"ab","one":"x"}`}},
+		"{\n// F.\nfrom: *to | string\n// T.\nto?: string}": {
+			`{"additionalProperties":false,"properties":{"from":{"type":"string","description":"F."},"to":{"type":"string","description":"T."}},"required":[],"type":"object"}`,
+			map[string]string{`{}`: "it needs --from", `{"to":"a"}`: `{"from":"a","to":"a"}`}},
+		"{\n// C.\ncount!: #Count\n// S.\nsome?: [string, ...string]}": {
+			`{"$defs":{"Count":{"type":"integer","minimum":1}},"additionalProperties":false,"properties":{"count":{"$ref":"#/$defs/Count","description":"C."},"some":{"type":"array","items":{"type":"string"},"prefixItems":[{"type":"string"}],"minItems":1,"description":"S."}},"required":["count"],"type":"object"}`,
+			map[string]string{`{"count":0}`: "count: 0 is not what it takes", `{"count":1,"some":[]}`: "--some: a list of these 0 is not what it takes, [string, ...string]"}},
 	} {
 		definition, err := defined(t, fmt.Sprintf(form, argument))
 		if err != nil {
@@ -237,6 +266,9 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 		if err != nil {
 			t.Errorf("%s: %v", argument, err)
 			continue
+		}
+		if says := report.Argument["$schema"]; says != "https://json-schema.org/draft/2020-12/schema" {
+			t.Errorf("%s: a schema of %v", argument, says)
 		}
 		delete(report.Argument, "$schema")
 		if got, err := json.Marshal(report.Argument); err != nil || !sameJSON(t, string(got), c.schema) {
@@ -252,7 +284,7 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 			}
 			call, err := definition.started(config)
 			if err != nil {
-				if !strings.Contains(err.Error(), want) {
+				if !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), " or ") { // each takes one thing
 					t.Errorf("%s of %s: %v, want %s", sent, argument, err, want)
 				}
 				continue
@@ -307,7 +339,7 @@ func started(t *testing.T, client pb.CharlyClient, made exec.CallHeader, key, re
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.Send(&pb.TerminalFrame{InputJson: []byte(request), HeaderJson: header}); err != nil {
+	if err := stream.Send(&pb.TerminalFrame{InputJson: []byte(request), HeaderJson: header, CallId: made.CallID}); err != nil {
 		t.Fatal(err)
 	}
 	for _, frame := range frames {
@@ -389,9 +421,26 @@ func TestACallerSendsOnlyInput(t *testing.T) {
 		`{"chunk":{"stream":"stdin","data":"c2VjcmV0"},"later":1}`, `{"chunk":{"stream":"stdin","data":"c2VjcmV0","later":1}}`, `{"resize":{"height":24}}`,
 	} {
 		_, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`"}`, frame)
-		if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "#Stream: ") || strings.Contains(err.Error(), "c2VjcmV0") {
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "#Stream: ") || frame == `no JSON` && strings.Contains(err.Error(), "a caller sends") || strings.Contains(err.Error(), "c2VjcmV0") {
 			t.Errorf("%s: %v", frame, err)
 		}
+	}
+	made.Key = "subcommand:x.old"
+	stream, err := client.Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []string{`{"config":{"args":[]},"directory":"` + dir + `"}`, ""} { // the second is a header alone
+		header, err := json.Marshal(made)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := stream.Send(&pb.TerminalFrame{InputJson: []byte(input), HeaderJson: header, CallId: made.CallID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := stream.Recv(); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "a frame after the first carries one stream arm") {
+		t.Errorf("a second header: %v", err)
 	}
 }
 
@@ -443,7 +492,7 @@ func TestACommandIsStartedByNameAndPath(t *testing.T) {
 		{made: other, key: "subcommand:x.part", request: `{"list":{}}`, code: codes.PermissionDenied, err: "does not serve"},
 	} {
 		before := plugin.runs.Load()
-		_, err := started(t, client, c.made, c.key, `{"config":`+c.request+`,"directory":"`+dir+`"}`)
+		out, err := started(t, client, c.made, c.key, `{"config":`+c.request+`,"directory":"`+dir+`"}`)
 		if status.Code(err) != c.code || c.err != "" && !strings.Contains(err.Error(), c.err) {
 			t.Errorf("%s %s: %v, want %s %q", c.key, c.request, err, c.code, c.err)
 		}
@@ -453,13 +502,18 @@ func TestACommandIsStartedByNameAndPath(t *testing.T) {
 		if c.code != codes.OK {
 			continue
 		}
+		if out != `{"exit":{"exit_status":0}}` {
+			t.Errorf("%s %s: it said %s", c.key, c.request, out)
+		}
 		var in struct{ Config json.RawMessage }
 		if err := json.Unmarshal(plugin.first.Load().GetInputJson(), &in); err != nil || !sameJSON(t, string(in.Config), c.config) {
 			t.Errorf("%s %s: it got %s, %v", c.key, c.request, in.Config, err)
 		}
 	}
-	if _, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`/gone"}`); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "/gone is no directory") {
-		t.Errorf("a directory that is not there: %v", err)
+	for _, name := range []string{"/gone", "/charly.yml"} { // the second is a file
+		if _, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+name+`"}`); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), name+" is no directory") {
+			t.Errorf("a directory that is none: %v", err)
+		}
 	}
 	for what, request := range map[string]string{
 		"a request without a directory":               `{"config":{"args":[]}}`,
@@ -493,5 +547,148 @@ func TestAStartedCommandEndsWithTheCallThatAskedForIt(t *testing.T) {
 	case <-ended:
 	case <-time.After(10 * time.Second):
 		t.Error("the command went on")
+	}
+}
+
+// TestARunWithoutARequestIsRefused: the caller ends its stream, and says nothing.
+func TestARunWithoutARequestIsRefused(t *testing.T) {
+	client, _, _ := askingForCommands(t)
+	stream, err := client.Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Recv(); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "run: the stream ended before its first frame") {
+		t.Errorf("%v", err)
+	}
+}
+
+// TestNoCommandIsThereWithoutTheBuiltInPlugins: neither the project nor they can be read.
+func TestNoCommandIsThereWithoutTheBuiltInPlugins(t *testing.T) {
+	client, ctx, dir := askingForCommands(t)
+	thisProject = func() (*projectRegistry, error) { return nil, errors.New("it is broken") } // askingForCommands puts it back
+	builtinPlugins = []builtinPlugin{builtinCommand("y")}
+	builtinPlugins[0].Tree = filesOf(map[string]string{"charly.yml": "y: [\n"})
+	made, _ := exec.CallHeaderFromContext(ctx)
+	header, err := json.Marshal(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer, err := client.Get(t.Context(), &pb.GetInput{Get: []byte(`{"command":{}}`), HeaderJson: header}); err == nil || !strings.Contains(err.Error(), "plugin-y") {
+		t.Errorf("command: %s, %v", answer.GetGet(), err)
+	}
+	if _, err := started(t, client, made, "subcommand:y", `{"config":{},"directory":"`+dir+`"}`); err == nil || !strings.Contains(err.Error(), "plugin-y") {
+		t.Errorf("run: %v", err)
+	}
+}
+
+// TestTheReportsAreInOrder: by namespace, word and path, which is not the order of the words as they are typed.
+func TestTheReportsAreInOrder(t *testing.T) {
+	served := map[string]commandServing{}
+	for _, word := range []string{"b", "a.z", "a.y", "a"} {
+		name := strings.ToUpper(word[strings.LastIndexByte(word, '.')+1:])
+		served[word] = commandServing{Plugin: servingPlugin{Key: "plugin-x", Tree: filesOf(withCommands(
+			"// It.\n#"+name+"Subcommand: schema.#CommandTable & {\n// Z.\nz: {deadline: \"1m\", argument: close({})}\n// C.\nc: {deadline: \"1m\", argument: close({})}\n}\n", ""))}}
+	}
+	reports, err := commandReports(t.Context(), served)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(reports))
+	for _, r := range reports {
+		got = append(got, fmt.Sprintf("%s|%s|%s", r.Namespace, r.Word, r.Path))
+	}
+	if want := []string{"|a|c", "|a|z", "|b|c", "|b|z", "a|y|c", "a|y|z", "a|z|c", "a|z|z"}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+// TestTheListOfCommandsEndsWithItsCall: what is left of the commands is not read then, and the answer says why.
+func TestTheListOfCommandsEndsWithItsCall(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	served := map[string]commandServing{"y": {Err: errors.New("it was read")}}
+	if reports, err := commandReports(ctx, served); !errors.Is(err, context.Canceled) {
+		t.Errorf("%v, %v", reports, err)
+	}
+}
+
+// TestACommandWithoutASchemaIsNamed: JSON Schema has nothing to refer to for a list of what another argument is.
+func TestACommandWithoutASchemaIsNamed(t *testing.T) {
+	served := commandServing{Plugin: servingPlugin{Key: "plugin-y", Tree: filesOf(withCommands(
+		"// Y.\n#YSubcommand: schema.#CommandTable & {\n// A.\nadd: {deadline: \"1m\", argument: close({\n// A.\na?: string\n// B.\nb?: [...a]})}\n}\n", ""))}}
+	if reports, err := commandReports(t.Context(), map[string]commandServing{"y": served}); err == nil || !strings.Contains(err.Error(), `command "y add": reference`) {
+		t.Errorf("%v, %v", reports, err)
+	}
+}
+
+// TestWordsAreDescribedByTheirComment: the list "args" of a definition without a form, held to each of its rules.
+func TestWordsAreDescribedByTheirComment(t *testing.T) {
+	definition, err := defined(t, "#XSubcommand: {\n// The words.\nargs!: list.IsSorted(list.Ascending) & [...string]\n}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := definition.calls()[0].report()
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := report.Argument["properties"].(map[string]any)["args"].(map[string]any)
+	if args["description"] != "The words." || !strings.HasPrefix(fmt.Sprint(args["$comment"]), "JSON Schema has no word for list.IsSorted(") {
+		t.Errorf("%v", args)
+	}
+}
+
+// TestADurationHasOneUnit: the largest that leaves no fraction, as #Duration writes it.
+func TestADurationHasOneUnit(t *testing.T) {
+	for want, d := range map[string]time.Duration{"2h": 2 * time.Hour, "90m": 90 * time.Minute, "30s": 30 * time.Second, "90s": 90 * time.Second, "1500ms": 1500 * time.Millisecond} {
+		if got := durationText(d); got != want {
+			t.Errorf("%s, want %s", got, want)
+		}
+	}
+}
+
+// TestARequestThatIsNoJSONIsRefused: what is wrong with it is said, and not what follows from that.
+func TestARequestThatIsNoJSONIsRefused(t *testing.T) {
+	command := pluginCommand{commandServing: commandServing{Plugin: servingPlugin{Key: "plugin-y", Tree: filesOf(withCommands("#YSubcommand: {args!: [...string]}\n", ""))}}, word: "y"}
+	if err := command.start(t.Context(), []byte(`no JSON`)); err == nil || !strings.Contains(err.Error(), "run: invalid character") {
+		t.Errorf("with a request that is no JSON: %v", err)
+	}
+}
+
+// TestCharlyWithoutAnyCommandEnds: neither the project nor the built-in plugins can be read, which it says; its own
+// command is there otherwise. The program is a process of its own, because its end is that of all plugins.
+func TestCharlyWithoutAnyCommandEnds(t *testing.T) {
+	const asProgram = "TEST_CHARLY_WITH"
+	if plugins := os.Getenv(asProgram); plugins != "" {
+		askingForCommands(t)
+		if plugins == "broken" {
+			thisProject = func() (*projectRegistry, error) { return nil, errors.New("it is broken") }
+			builtinPlugins = []builtinPlugin{builtinCommand("y")}
+			builtinPlugins[0].Tree = filesOf(map[string]string{"charly.yml": "y: [\n"})
+		}
+		BuildCalVer = "2026.154.0943"
+		os.Args = []string{"charly", "version"}
+		os.Exit(run())
+	}
+	for plugins, want := range map[string]struct {
+		status int
+		says   []string
+	}{
+		"whole":  {0, []string{"2026.154.0943\n"}},
+		"broken": {1, []string{"it is broken", "\ncharly: ", "plugin-y"}},
+	} {
+		program := osexec.Command(os.Args[0], "-test.run=^TestCharlyWithoutAnyCommandEnds$")
+		program.Env = append(os.Environ(), asProgram+"="+plugins, "TMPDIR="+t.TempDir()) // it ends without a cleanup
+		said, err := program.CombinedOutput()
+		if program.ProcessState.ExitCode() != want.status {
+			t.Errorf("%s: %v: %s", plugins, err, said)
+		}
+		for _, text := range want.says {
+			if !strings.Contains(string(said), text) {
+				t.Errorf("%s: %q is not in %s", plugins, text, said)
+			}
+		}
 	}
 }
