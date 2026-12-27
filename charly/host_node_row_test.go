@@ -75,7 +75,7 @@ func TestACommandReadsTheNodesOfTheLoad(t *testing.T) {
 	if err != nil || value.Node == nil {
 		t.Fatalf("%+v, %v", value, err)
 	}
-	store, err := storekit.OpenStore(storekit.ImageStoreName)
+	store, err := storekit.Open()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,7 +26,6 @@ import (
 )
 
 const (
-	storeName      = "repository"
 	mediaTypeRev   = "application/vnd.opencharly.rev.v1"
 	mediaTypeFiles = "application/vnd.opencharly.repository.v1"
 	newest         = "latest"
@@ -73,9 +72,10 @@ type answer struct {
 	ended bool // the call that asked was over before there was an answer
 }
 
-// Open answers from the content store. With refresh, a tag that is no CalVer tag is asked for again.
+// Open answers from the content store. With refresh, a tag that is no CalVer tag is asked for
+// again, and what is damaged in the store is fetched again.
 func Open(refresh bool) (*Repositories, error) {
-	store, err := storekit.OpenStore(storeName)
+	store, err := storekit.Open()
 	if err != nil {
 		return nil, err
 	}
@@ -136,6 +136,9 @@ func (r *Repositories) ask(ctx context.Context, ref Reference, a *answer) {
 		r.mu.Unlock()
 		return
 	}
+	if errors.Is(err, storekit.ErrDamaged) {
+		err = fmt.Errorf("%w; --refresh fetches it again", err)
+	}
 	a.err = fmt.Errorf("%s:%s: %w", ref.Repo, ref.At, err)
 }
 
@@ -166,33 +169,54 @@ func (r *Repositories) find(ctx context.Context, ref Reference) (Files, error) {
 	return Files{Dir: dir, Rev: rev}, err
 }
 
-// resolve is the rev of a tag. Only a tag the store does not have, or one a refresh asks for, reaches the host.
+// resolve is the rev of a tag. Only a tag the store does not have, or one a refresh asks for, reaches the host. A
+// refresh asks for a release only when its stored rev is damaged: then the store no longer says what it is.
 func (r *Repositories) resolve(ctx context.Context, ref Reference) (string, error) {
 	if revForm.MatchString(ref.At) {
 		return ref.At, nil
 	}
-	key := "tag " + ref.Repo + ":" + ref.At
-	entry, ok, err := r.store.LookupEntry(key)
-	if err != nil {
+	name := ref.Repo + ":" + ref.At
+	key := storekit.KeyOf("repository", name)
+	rev, ok, err := r.stored(key)
+	if err != nil && (!r.refresh || !errors.Is(err, storekit.ErrDamaged)) {
 		return "", err
 	}
 	if ok && (!r.refresh || isRelease(ref.At)) {
-		rev, err := r.store.ReadBlob(entry.Payload)
-		return string(rev), err
+		return rev, nil
 	}
-	rev, err := askHost(ctx, r.url(ref.Repo), ref.At)
+	rev, err = askHost(ctx, r.url(ref.Repo), ref.At)
 	if err != nil {
 		return "", err
 	}
+	written, err := r.store.Writing()
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = written() }()
 	payload, err := r.store.PutBlob([]byte(rev))
 	if err != nil {
 		return "", err
 	}
 	_, err = r.store.PutEntry(storekit.Entry{
 		Key: key, MediaType: mediaTypeRev, Payload: payload,
-		Annotations: map[string]string{storekit.AnnotationCreated: time.Now().UTC().Format(time.RFC3339)},
+		Annotations: map[string]string{storekit.AnnotationRefName: name, storekit.AnnotationCreated: time.Now().UTC().Format(time.RFC3339)},
 	})
 	return rev, err
+}
+
+// stored is the rev an entry has. A refresh in another process may replace the entry between the two reads.
+func (r *Repositories) stored(key string) (rev string, ok bool, err error) {
+	err = r.store.Settled(func() error {
+		rev, ok = "", false
+		entry, found, err := r.store.LookupEntry(key)
+		if err != nil || !found {
+			return err
+		}
+		content, err := r.store.ReadBlob(entry.Payload)
+		rev, ok = string(content), err == nil
+		return err
+	})
+	return rev, ok, err
 }
 
 // hostURL is where the host of a repository answers for it.
@@ -268,9 +292,13 @@ func listed(ctx context.Context, url string, names ...string) (map[string]string
 
 // files is the stored tree of a rev.
 func (r *Repositories) files(ctx context.Context, repo, rev string) (string, error) {
-	key := "repository " + repo + "@" + rev
+	name := repo + "@" + rev
+	key := storekit.KeyOf("repository", name)
 	entry, ok, err := r.store.LookupEntry(key)
-	if err != nil {
+	if ok && r.refresh { // a commit never changes, but its files may be damaged here
+		ok, err = r.store.IntactTree(entry.Tree)
+	}
+	if err != nil && (!r.refresh || !errors.Is(err, storekit.ErrDamaged)) {
 		return "", err
 	}
 	if ok {
@@ -299,11 +327,18 @@ func (r *Repositories) files(ctx context.Context, repo, rev string) (string, err
 	if err := removeGitData(checkout); err != nil {
 		return "", err
 	}
+	written, err := r.store.Writing()
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = written() }()
 	tree, err := r.store.PutTree(checkout, mediaTypeFiles)
 	if err != nil {
 		return "", err
 	}
-	_, err = r.store.PutEntry(storekit.Entry{Key: key, MediaType: mediaTypeFiles, Tree: tree})
+	_, err = r.store.PutEntry(storekit.Entry{
+		Key: key, MediaType: mediaTypeFiles, Tree: tree, Annotations: map[string]string{storekit.AnnotationRefName: name},
+	})
 	return tree, err
 }
 
@@ -323,33 +358,16 @@ func removeGitData(checkout string) error {
 	})
 }
 
-// view is the directory with the files of a stored tree. Its name is that of the repository, and it is there
-// as a whole or not at all.
+// view is the directory with the files of a stored tree. Its name is that of the repository.
 func (r *Repositories) view(repo, tree string) (string, error) {
-	above := filepath.Join(r.views, strings.TrimPrefix(tree, "sha256:"))
-	view := filepath.Join(above, path.Base(repo))
-	if _, err := os.Stat(view); !errors.Is(err, fs.ErrNotExist) {
-		return view, err
+	view := filepath.Join(r.views, strings.TrimPrefix(tree, "sha256:"), path.Base(repo))
+	err := r.store.ViewTree(tree, view)
+	if err != nil && !errors.Is(err, storekit.ErrDamaged) {
+		if whole, checked := r.store.IntactTree(tree); checked == nil && !whole {
+			err = fmt.Errorf("%w: %w", storekit.ErrDamaged, err)
+		}
 	}
-	if err := os.MkdirAll(above, 0o755); err != nil {
-		return "", err
-	}
-	next, err := os.MkdirTemp(above, ".next-")
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = os.RemoveAll(next) }()
-	if err := r.store.MaterializeTree(tree, next); err != nil {
-		return "", err
-	}
-	if err := os.Chmod(next, 0o755); err != nil {
-		return "", err
-	}
-	// Another charly may have made the same view in the meantime.
-	if err := os.Rename(next, view); err != nil && !errors.Is(err, fs.ErrExist) {
-		return "", err
-	}
-	return view, nil
+	return view, err
 }
 
 // gitGrace is the time git and the programs it started have to stop when the request is over (D-PROTO-8). The output of
