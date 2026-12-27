@@ -634,7 +634,7 @@ func TestTheSchemaRefusesNothingThatCoreTakes(t *testing.T) {
 		{`[if a != _|_ {a}]`, `{"$comment":"JSON Schema has no word for a list with an if or a for; charly checks it."}`, `{"a":"x","b":["x"]}`},
 		{`[...l[0]]`, `{"type":"array","items":{"$comment":"JSON Schema has no word for l[0]; charly checks it."}}`, `{"l":["x"],"b":["x"]}`},
 		{`string & =~a`, `{"$comment":"JSON Schema has no word for =~a; charly checks it.","type":"string"}`, `{"a":"x","b":"xy"}`},
-		{`int & >0 & <n`, `{"$comment":"JSON Schema has no word for <n; charly checks it.","type":"integer","exclusiveMinimum":0}`, `{"n":3,"b":2}`},
+		{`int & <n & >0`, `{"$comment":"JSON Schema has no word for <n; charly checks it.","type":"integer","exclusiveMinimum":0}`, `{"n":3,"b":2}`},
 		{`number & >0 & <n`, `{"$comment":"JSON Schema has no word for <n; charly checks it.","type":"number","exclusiveMinimum":0}`, `{"n":3,"b":2.5}`},
 		{`a | int`, `{"anyOf":[{"type":"string"},{"type":"integer"}]}`, `{"a":"x","b":"x"}`},
 		{`a | string`, `{"type":"string"}`, `{"a":"x","b":"y"}`},
