@@ -156,11 +156,7 @@ func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []by
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	project, err := thisProject()
-	if err != nil {
-		return nil, err
-	}
-	owner, err := project.serves(call.Caller, spec.Key(key))
+	owner, err := projectOf(ctx).serves(call.Caller, spec.Key(key))
 	if err != nil {
 		return nil, callerror.Errorf("unmet", "%s %s", key, err)
 	}
@@ -184,7 +180,7 @@ func callProviderRow(ctx context.Context, prov provider, row string, payload, he
 	method := "" // of the api a call is for
 	if row == opCall {
 		var err error
-		if method, err = prov.api.check(prov.key, apiRequest, payload); err != nil {
+		if method, err = prov.api(projectOf(ctx)).check(prov.key, apiRequest, payload); err != nil {
 			return nil, fmt.Errorf("%s: its request: %w", what, err)
 		}
 	}
@@ -203,7 +199,7 @@ func callProviderRow(ctx context.Context, prov provider, row string, payload, he
 		return nil, fmt.Errorf("%s: its answer: %w", what, err)
 	}
 	if row == opCall {
-		if err := prov.api.checkReply(prov.key, method, raw); err != nil {
+		if err := prov.api(projectOf(ctx)).checkReply(prov.key, method, raw); err != nil {
 			return nil, fmt.Errorf("%s: its answer: %w", what, err)
 		}
 	}

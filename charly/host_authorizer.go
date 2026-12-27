@@ -36,15 +36,14 @@ func hostCallerFrom(ctx context.Context) string {
 
 // hostAuthMu guards the records below, which these checks read.
 var (
-	hostAuthMu          sync.RWMutex
-	hostCallerAPIs      = map[string]map[string]bool{}             // caller identity -> api words
-	hostCallerRows      = map[string]map[string]bool{}             // caller identity -> rows of core its candy lists
-	hostCallerSecrets   = map[string]map[spec.Name]spec.HostPath{} // caller identity -> secrets, with the host file of each
-	hostCallerRepo      = map[string]string{}                      // caller identity -> the repository its words are named after
-	hostCallerTree      = map[string]fs.FS{}                       // caller identity -> the files of its rev
-	hostCallerCaps      = map[string]map[string]bool{}             // caller identity -> provided capabilities
-	hostCoreCalls       = map[string]hostCoreCall{}                // core-issued call id -> call record
-	activeProjectDigest string
+	hostAuthMu        sync.RWMutex
+	hostCallerAPIs    = map[string]map[string]bool{}             // caller identity -> api words
+	hostCallerRows    = map[string]map[string]bool{}             // caller identity -> rows of core its candy lists
+	hostCallerSecrets = map[string]map[spec.Name]spec.HostPath{} // caller identity -> secrets, with the host file of each
+	hostCallerRepo    = map[string]string{}                      // caller identity -> the repository its words are named after
+	hostCallerTree    = map[string]fs.FS{}                       // caller identity -> the files of its rev
+	hostCallerCaps    = map[string]map[string]bool{}             // caller identity -> provided capabilities
+	hostCoreCalls     = map[string]hostCoreCall{}                // core-issued call id -> call record
 )
 
 // hostCoreCall is the core-derived record of one core-issued call (D-PROTO-12): the capability key

@@ -27,11 +27,11 @@ func hostCommandRow(ctx context.Context, headerJSON []byte) ([]spec.CommandRepor
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	project, _, err := projectOfCommands()
+	commands, err := projectOf(ctx).commands()
 	if err != nil {
 		return nil, fmt.Errorf("command: %w", err)
 	}
-	return commandReports(ctx, project.commands())
+	return commandReports(ctx, commands)
 }
 
 // commandReports is an entry for each command, ordered by namespace, word and path. One that cannot be read is an error

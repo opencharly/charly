@@ -26,14 +26,14 @@ import (
 // a project of these files, and a context with the call core made to it.
 func askingIn(t *testing.T, files map[string]string) (*sdk.Executor, context.Context) {
 	t.Helper()
-	t.Chdir(writeTree(t, files))
+	at(t, writeTree(t, files))
 	before := builtinPlugins
 	builtinPlugins = schemaBuiltins()
 	t.Cleanup(func() { builtinPlugins = before })
 	asker := servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"node", "plugin_package"}}
 	knowCaller(t, asker)
-	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: t.Context()})
-	recordCoreCall(otherCall, hostCoreCall{Key: "subcommand:other", Method: opRun, Context: t.Context()})
+	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: inTheProject(t)})
+	recordCoreCall(otherCall, hostCoreCall{Key: "subcommand:other", Method: opRun, Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(askerCall); forgetCoreCall(otherCall) })
 	return sdk.NewInProcExecutor(overSocket(t, coreHostServerFor(asker.Key)), ""), calledAs(askerCall)
 }
@@ -52,7 +52,7 @@ var documentKey = spec.StoreKeyWire{Document: &struct{}{}}
 // one; only in a call core made to it, and only inside a project.
 func TestACommandReadsTheDocumentsAsTheyStand(t *testing.T) {
 	host, ctx := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\nimport: 7\nweb: {description: d, from: nothing}\n", "sub/charly.yml": "b: {description: d}\n"})
-	t.Chdir("sub")
+	at(t, "sub")
 	for _, want := range []string{"charly.yml\n  3:1 web \n", "charly.yml\n  4:1 web \n"} {
 		value, err := host.Get(ctx, documentKey)
 		if err != nil || value.Document == nil {
@@ -70,7 +70,7 @@ func TestACommandReadsTheDocumentsAsTheyStand(t *testing.T) {
 			t.Errorf("the call %s: %v", call, err)
 		}
 	}
-	t.Chdir(t.TempDir())
+	at(t, t.TempDir())
 	if _, err := host.Get(ctx, documentKey); status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("outside a project: %v", err)
 	}
@@ -202,7 +202,7 @@ func TestARequestEndsWithTheCallItIsMadeFor(t *testing.T) {
 	}
 	for _, key := range []string{`{"document":{}}`, `{"release":"acme/shop"}`, `{"config":{}}`, `{"plugin_package":{}}`} {
 		t.Run(key, func(t *testing.T) {
-			call, over := context.WithCancel(t.Context())
+			call, over := context.WithCancel(inTheProject(t))
 			defer over()
 			repositorytest.EndlessHost(t, over)
 			recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: call})
@@ -226,7 +226,7 @@ func TestAFetchEndsWithTheRequestItIsFor(t *testing.T) {
 		}
 		for _, store := range []string{"document", "plugin_package"} {
 			t.Run(store+" "+names, func(t *testing.T) {
-				ctx, over := context.WithCancel(t.Context())
+				ctx, over := context.WithCancel(inTheProject(t))
 				defer over()
 				repositorytest.EndlessHost(t, over)
 				if _, err := coreHostServerFor("plugin-asker").Get(ctx, &pb.GetInput{Get: []byte(`{"` + store + `":{}}`), HeaderJson: header}); status.Code(err) != codes.Canceled {

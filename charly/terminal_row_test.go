@@ -36,7 +36,7 @@ func runOn(t *testing.T, run func(pb.Charly_RunServer) error, term terminal) err
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
-	header, err := callHeader("subcommand:greet", time.Now().Add(time.Minute))
+	header, err := callHeader(ctx, "subcommand:greet", time.Now().Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}

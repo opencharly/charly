@@ -33,7 +33,7 @@ func hostClosureRow(ctx context.Context, _ []byte, headerJSON []byte) ([]byte, e
 	if err := call.permit("closure", spec.MethodPermits["closure"], ""); err != nil {
 		return nil, err
 	}
-	project, err := projectOfCall("closure")
+	project, err := projectOf(call.Context).valid("closure")
 	if err != nil {
 		return nil, err
 	}

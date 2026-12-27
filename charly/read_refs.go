@@ -6,7 +6,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"sync"
 
 	"github.com/opencharly/charly/charly/internal/repository"
 	"github.com/opencharly/spec/proc"
@@ -16,16 +15,13 @@ import (
 // refreshTags is the option `--refresh` of this command line. It is set before the project is read.
 var refreshTags bool
 
-// repositories answers every reference of this process, so all of it sees the same rev of a tag.
-var repositories = sync.OnceValues(func() (*repository.Repositories, error) { return repository.Open(refreshTags) })
-
 // repositoryFiles is where the files of a repository stand, and the rev they are. An override's working tree
 // has no rev, and nothing of it is stored (D-REF-9).
 func repositoryFiles(ctx context.Context, repo, at string) (string, spec.Rev, error) {
 	if dir, overridden, err := repoOverrideRootFor(repo); err != nil || overridden {
 		return dir, "", err
 	}
-	known, err := repositories()
+	known, err := projectOf(ctx).work.repositories()
 	if err != nil {
 		return "", "", err
 	}
@@ -36,7 +32,7 @@ func repositoryFiles(ctx context.Context, repo, at string) (string, spec.Rev, er
 // prepareRepositories gets several repositories at the same time. An error waits for the caller that needs the
 // repository, and an overridden one is not asked for.
 func prepareRepositories(ctx context.Context, refs []repository.Reference) {
-	known, err := repositories()
+	known, err := projectOf(ctx).work.repositories()
 	if err != nil {
 		return
 	}

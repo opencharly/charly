@@ -51,7 +51,6 @@ func sendResolve(t *testing.T, ctx context.Context) *headerClient {
 // TestCallHeaderIsTheContracts pins the header of a row core sends to #CallHeader (D-PROTO-6,
 // D-PROTO-8, D-PROTO-12), with and without a deadline of the caller, and without a project (D-PLUG-5).
 func TestCallHeaderIsTheContracts(t *testing.T) {
-	setActiveProjectDigest("")
 	bounded, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	for name, tc := range map[string]struct {
@@ -87,7 +86,6 @@ func TestCallIDsAreUnique(t *testing.T) {
 
 // TestAnAPINeedsNoProject (D-PLUG-5, D-ROLE-7): the candy of the caller lists it, and that is all it needs.
 func TestAnAPINeedsNoProject(t *testing.T) {
-	setActiveProjectDigest("")
 	for listed, code := range map[spec.Word]codes.Code{"build": codes.OK, "sign": codes.PermissionDenied} {
 		knowCaller(t, servingPlugin{Key: "plugin-web", Provide: []spec.Key{"kind:web"}, APIs: []spec.Word{listed}})
 		if err := sendResolve(t, t.Context()).answer; status.Code(callerror.Answer(err)) != code {

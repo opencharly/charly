@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -85,8 +86,9 @@ func run() int {
 	var cli CLI
 	// The plugins of the project bring its commands, so it is read before the command line is parsed. When it
 	// cannot be read, only the commands of the built-in plugins are there.
-	registered, unread, err := projectOfCommands()
-	if unread != nil {
+	calls := withProject(context.Background(), projectHere(context.Background()))
+	served, err := projectOf(calls).commands()
+	if unread := projectOf(calls).unread; unread != nil {
 		fmt.Fprintf(os.Stderr, "charly: only the built-in commands are here, because the project cannot be read: %v\n", unread)
 	}
 	if err != nil {
@@ -94,7 +96,7 @@ func run() int {
 		return 1
 	}
 	var commands map[string]pluginCommand
-	cli.Plugins, commands = pluginCommands(registered)
+	cli.Plugins, commands = pluginCommands(served)
 
 	ctx := kong.Parse(&cli,
 		kong.Name("charly"),
@@ -124,7 +126,7 @@ func run() int {
 	proc.SweepStaleTemps()
 
 	if command, ok := typedCommand(ctx.Command(), commands); ok {
-		err = dispatchCommand(command, cli.Format)
+		err = dispatchCommand(calls, command, cli.Format)
 	} else {
 		err = ctx.Run()
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -81,6 +82,27 @@ func TestSharedWorkEndsWithItsLastCall(t *testing.T) {
 				t.Errorf("%v: the next call gets %d, %v", want, got, err)
 			}
 		})
+	}
+}
+
+// TestACallThatIsOverBeginsNoWork: its work would run on after it. A result that is there is given to it.
+func TestACallThatIsOverBeginsNoWork(t *testing.T) {
+	over, end := context.WithCancel(t.Context())
+	end()
+	var w sharedWork[string, int]
+	var begun atomic.Int32
+	one := func(context.Context) (int, error) { return int(begun.Add(1)), nil }
+	if _, err := w.get(over, "a", one); !errors.Is(err, context.Canceled) {
+		t.Errorf("%v, want canceled", err)
+	}
+	if n, err := w.get(t.Context(), "b", one); n != 1 || err != nil {
+		t.Errorf("another call: %d, %v", n, err)
+	}
+	if n, err := w.get(over, "b", one); n != 1 || err != nil {
+		t.Errorf("a result that is there: %d, %v", n, err)
+	}
+	if w.close(); begun.Load() != 1 {
+		t.Errorf("%d works were begun, want one", begun.Load())
 	}
 }
 

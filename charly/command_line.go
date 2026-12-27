@@ -62,11 +62,6 @@ func earlyOptions(args []string) (dir string, refresh bool, err error) {
 	return dir, line.Refresh, err
 }
 
-// inNoProject is the error of what needs a project in a directory that has none.
-func inNoProject(dir string) error {
-	return fmt.Errorf("%s is in no project: no %s with `repo:` stands in it or above it", dir, spec.UnifiedFileName)
-}
-
 // projectRoot is the root of the project dir stands in, the nearest directory from it upwards whose
 // document has `repo:`, or none outside a project (DESIGN's heading "Parse rules", step 1). A document on the way that
 // cannot be read may be a root too, unless it is one of the documents of the project above it (D-LOAD-7).

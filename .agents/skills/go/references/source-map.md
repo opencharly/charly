@@ -47,7 +47,7 @@ plugin is documented in its own repository.
 | `host_lock.go` | The lock of a store that every charly of the host writes, a file in the state root (D-LAW-6, D-PROTO-8) |
 | `host_local_document_row.go` | The `local_document` store: who may ask, and the comparison and the write as one step (D-PROTO-19) |
 | `host_driver_row.go` | `status` and `venue` of a deployment: the driver the host selects, and what core derives of the node for it (D-DRV-1, D-ROLE-7) |
-| `host_project.go` | The digest of the loaded project, which each call header names (D-LOAD-4) |
+| `call_project.go` | The project of a command and of every call made for it: that of the directory it runs in, with its plugins, its load and its digest (D-PROTO-16, D-LOAD-4) |
 
 ## Everything else
 

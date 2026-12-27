@@ -29,8 +29,7 @@ func typedName(word string) string { return strings.ReplaceAll(word, "_", "-") }
 // pluginCommands is the grammar of every command a user can type in the project, and each command by its
 // typed name. What follows the word is read by the definition of the command (call), and by the plugin itself where that
 // is a list `args`. No plugin is started for the grammar.
-func pluginCommands(project *projectRegistry) (kong.Plugins, map[string]pluginCommand) {
-	served := project.commands()
+func pluginCommands(served map[string]commandServing) (kong.Plugins, map[string]pluginCommand) {
 	grammar, commands := make(kong.Plugins, 0, len(served)), map[string]pluginCommand{}
 	for _, word := range slices.Sorted(maps.Keys(served)) {
 		c := pluginCommand{commandServing: served[word], word: word, holder: commandHolder(word)}
@@ -70,11 +69,8 @@ func typedCommand(parsed string, commands map[string]pluginCommand) (pluginComma
 	return c, ok
 }
 
-// dispatchCommand runs a command on the plugin that serves it, which reaches core through its host service
-// wherever it runs. The project is loaded before the plugin starts, because the call names it. A project that does not load
-// does not stop the command: the rows that need the project say why it did not load, and a command that
-// repairs a project has to run in it.
-func dispatchCommand(c pluginCommand, format string) error {
+// dispatchCommand runs a command on the plugin that serves it, in the project of ctx.
+func dispatchCommand(ctx context.Context, c pluginCommand, format string) error {
 	if c.Err != nil {
 		return fmt.Errorf("command %q %w", typedName(c.word), c.Err)
 	}
@@ -86,21 +82,24 @@ func dispatchCommand(c pluginCommand, format string) error {
 		_, err := fmt.Fprint(os.Stdout, call.Help)
 		return err
 	}
-	directory, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("command %q: %w", typedName(c.word), err)
-	}
-	_, _ = thisLoad()
-	return c.run(context.Background(), call, directory)
+	return c.run(ctx, call)
 }
 
-// run calls the plugin of the command, in a call that ends with ctx, and at the command's own deadline.
-func (c pluginCommand) run(ctx context.Context, call commandCall, directory string) error {
+// run calls the plugin of the command, in the project of ctx and in a call that ends with ctx, and at the command's own
+// deadline. The plugin reaches core through its host service wherever it runs. The project is loaded before the plugin
+// starts, because the call names it. A project that does not load does not stop the command: the rows that need the
+// project say why it did not load, and a command that repairs a project has to run in it.
+func (c pluginCommand) run(ctx context.Context, call commandCall) error {
+	project := projectOf(ctx)
+	if project.dir == "" {
+		return fmt.Errorf("command %q: %w", typedName(c.word), project.unread)
+	}
+	project.load(ctx)
 	prov, err := providerIn(ctx, c.Plugin, ClassCommand, c.word)
 	if err != nil {
 		return fmt.Errorf("command %q: %w", typedName(c.word), err)
 	}
-	params, err := commandRunParams(c.word, call, directory)
+	params, err := commandRunParams(c.word, call, project.dir)
 	if err != nil {
 		return err
 	}

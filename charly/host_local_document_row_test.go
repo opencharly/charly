@@ -38,7 +38,7 @@ func calling(t *testing.T, key, method string, rows ...spec.Word) documentCaller
 	t.Helper()
 	id := fmt.Sprintf("%032x", sha256.Sum256(fmt.Append(nil, t.Name(), key, method, rows, time.Now().UnixNano())))[:32]
 	knowCaller(t, servingPlugin{Key: id, Provide: []spec.Key{spec.Key(key)}, Rows: rows})
-	recordCoreCall(id, hostCoreCall{Key: key, Method: method, Context: t.Context()})
+	recordCoreCall(id, hostCoreCall{Key: key, Method: method, Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(id) })
 	header, err := json.Marshal(spec.CallHeader{
 		CallID: spec.CallId(id), Key: spec.Key(key), Project: spec.Digest(noProjectDigest), Deadline: "60s", Grace: "10s",
@@ -353,7 +353,7 @@ func TestAPutWritesOnlyUnderTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	const next = "port_range: {from: 41000, to: 42000}\n"
-	brief, end := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	brief, end := context.WithTimeout(inTheProject(t), 100*time.Millisecond)
 	defer end()
 	c.lasting(brief)
 	if _, err := c.put(next, read); status.Code(err) != codes.DeadlineExceeded {
@@ -493,7 +493,7 @@ func TestAFreeLockIsNotForACallThatIsOver(t *testing.T) {
 	if release, err := lockHost(endedUnnoticed{t.Context()}, "local_document"); release != nil || status.Code(callerror.Answer(err)) != codes.Canceled {
 		t.Fatalf("a call that is over gets the lock: %v", err)
 	}
-	brief, end := context.WithTimeout(t.Context(), 5*time.Second)
+	brief, end := context.WithTimeout(inTheProject(t), 5*time.Second)
 	defer end()
 	release, err := lockHost(brief, "local_document")
 	if err != nil {
@@ -525,7 +525,7 @@ func TestAPutEndsWithItsCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	during, end := context.WithCancel(t.Context())
+	during, end := context.WithCancel(inTheProject(t))
 	running(t, builtinCandy(t).Key, endingKind{end: end}, "kind:candy", "validate", "resolve")
 	for _, when := range []string{"while its kind judges", "before"} {
 		c.lasting(during)

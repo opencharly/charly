@@ -179,7 +179,7 @@ func openTerminalRow(ctx context.Context, prov provider, row string, identity sp
 	if !bounded {
 		deadline = time.Now().Add(openDeadline)
 	}
-	header, err := callHeader(prov.key, deadline)
+	header, err := callHeader(ctx, prov.key, deadline)
 	if err != nil {
 		return nil, nil, fmt.Errorf("call header of %s: %w", prov.key, err)
 	}

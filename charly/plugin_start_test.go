@@ -218,7 +218,7 @@ func TestAStoppedPluginIsGone(t *testing.T) {
 // TestAnEndedCallLeavesNoCancelledStart: the start of a plugin ends with the last call that waits for it, and is no
 // result, so the next call starts the plugin again.
 func TestAnEndedCallLeavesNoCancelledStart(t *testing.T) {
-	r := &runningPlugins{}
+	r := newRunningPlugins()
 	p := servingPlugin{Key: "github.com/o/none@v1", Dir: t.TempDir()}
 	t.Cleanup(func() { forgetCaller(p) })
 	over, end := context.WithCancel(t.Context())
@@ -256,7 +256,7 @@ func TestAKindWithoutRulesIsNotAskedToValidate(t *testing.T) {
 // TestNoPluginStartsAfterClose: a call that waits for a start when the program ends gets an error, and nothing is
 // started for it again.
 func TestNoPluginStartsAfterClose(t *testing.T) {
-	r := &runningPlugins{}
+	r := newRunningPlugins()
 	p := servingPlugin{Key: testModule + "@slow"}
 	began, starts, ended := make(chan struct{}), 0, false
 	got := make(chan error)
