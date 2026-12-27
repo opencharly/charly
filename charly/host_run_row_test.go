@@ -222,7 +222,7 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 		"{\n// R.\nratio?: float\n// N.\nnear: *3 | int\n// L.\nlist?: [...int]\n// T.\ntext?: string}": {
 			`{"additionalProperties":false,"properties":{"ratio":{"type":"number","description":"R."},"near":{"type":"integer","default":3,"description":"N."},"list":{"type":"array","items":{"type":"integer"},"description":"L."},"text":{"type":"string","description":"T."}},"required":[],"type":"object"}`,
 			map[string]string{
-				`{"ratio":3}`: `{"ratio":3.0,"near":3}`, `{"near":4.0}`: `{"near":4}`, `{"near":1e2}`: `{"near":100}`, `{"near":0.0}`: `{"near":0}`,
+				`{"ratio":3}`: `{"ratio":3.0,"near":3}`, `{"ratio":"x"}`: "ratio: \"x\" is not what it takes", `{"near":4.0}`: `{"near":4}`, `{"near":1e2}`: `{"near":100}`, `{"near":0.0}`: `{"near":0}`,
 				`{"list":[1,2.0]}`: `{"list":[1,2],"near":3}`, `{"list":[1,2.5]}`: "--list: 2.5 is not what it takes, [...int]", `{"list":7}`: "list: 7 is not what it takes",
 				`{"near":1e999999999}`: "near: 1e999999999 is not what it takes", `{"near":1e-999999999}`: "near: 1e-999999999 is not what it takes",
 				`{"text":3}`: "text: 3 is not what it takes", `{"text":["a"]}`: "--text: a list of these 1 is not what it takes, string", `{"text":null}`: "text: null is not what it takes"}},
@@ -424,6 +424,23 @@ func TestACallerSendsOnlyInput(t *testing.T) {
 		if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "#Stream: ") || frame == `no JSON` && strings.Contains(err.Error(), "a caller sends") || strings.Contains(err.Error(), "c2VjcmV0") {
 			t.Errorf("%s: %v", frame, err)
 		}
+	}
+	made.Key = "subcommand:x.old"
+	stream, err := client.Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []string{`{"config":{"args":[]},"directory":"` + dir + `"}`, ""} { // the second is a header alone
+		header, err := json.Marshal(made)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := stream.Send(&pb.TerminalFrame{InputJson: []byte(input), HeaderJson: header, CallId: made.CallID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := stream.Recv(); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "a frame after the first carries one stream arm") {
+		t.Errorf("a second header: %v", err)
 	}
 }
 
