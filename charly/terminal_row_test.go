@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/spec/callerror"
@@ -145,16 +147,22 @@ func TestACommandDoesNotWaitForItsInput(t *testing.T) {
 
 // overClient is a client whose calls are over before their first message is sent: gRPC says io.EOF to that send, and the
 // receiving side has how the call ended.
-type overClient struct{ pb.CharlyClient }
+type overClient struct {
+	pb.CharlyClient
+	says error
+}
 
-type overStream struct{ pb.Charly_RunClient }
+type overStream struct {
+	pb.Charly_RunClient
+	says error
+}
 
 func (c overClient) Run(ctx context.Context, opts ...grpc.CallOption) (pb.Charly_RunClient, error) {
 	stream, err := c.CharlyClient.Run(ctx, opts...)
-	return overStream{stream}, err
+	return overStream{stream, c.says}, err
 }
 
-func (overStream) Send(*pb.TerminalFrame) error { return io.EOF }
+func (s overStream) Send(*pb.TerminalFrame) error { return s.says }
 
 // What a plugin says before it reads the request arrives: its exit status, or why it refuses.
 func TestACallThatIsOverSaysHowItEnded(t *testing.T) {
@@ -164,11 +172,22 @@ func TestACallThatIsOverSaysHowItEnded(t *testing.T) {
 		},
 		"not here": func(pb.Charly_RunServer) error { return callerror.Errorf("denied", "not here") },
 	} {
-		client := overClient{overSocket(t, streamServer{run: run})}
+		client := overClient{overSocket(t, streamServer{run: run}), io.EOF}
 		err := runTerminalRow(t.Context(), client, []byte(`{}`), []byte(`{}`), terminal{input: typedInput(strings.NewReader(""), noWindow)})
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("the call ended with %v, want %s", err, want)
 		}
+	}
+}
+
+// A request that cannot be sent is what the call failed of, whatever the plugin says.
+func TestARequestThatCannotBeSentFailsTheCall(t *testing.T) {
+	client := overClient{overSocket(t, streamServer{run: func(stream pb.Charly_RunServer) error {
+		return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":0}}`)})
+	}}), errors.New("it is too large")}
+	err := runTerminalRow(t.Context(), client, []byte(`{}`), []byte(`{}`), terminal{input: typedInput(strings.NewReader(""), noWindow)})
+	if err == nil || err.Error() != "it is too large" {
+		t.Errorf("the call ended with %v", err)
 	}
 }
 
@@ -186,8 +205,8 @@ func TestACommandWithoutAnExitStatusFails(t *testing.T) {
 			}
 			return stream.Send(&pb.TerminalFrame{StreamJson: []byte(frame)})
 		}, terminal{input: typedInput(strings.NewReader(""), noWindow), out: io.Discard, err: io.Discard})
-		if err == nil {
-			t.Errorf("%s: the call succeeded", name)
+		if err == nil || name == "no JSON" && strings.Contains(err.Error(), "a command sends") {
+			t.Errorf("%s: the call ended with %v", name, err)
 		}
 	}
 }
@@ -199,9 +218,43 @@ type readerFunc func([]byte) (int, error)
 
 func (f readerFunc) Read(buf []byte) (int, error) { return f(buf) }
 
-// The new size of a window is sent when it changes, while the command waits for input.
+// The size is that of the window of the output, and there is none where the output is no terminal or has no size.
+func TestTheWindowIsThatOfTheOutput(t *testing.T) {
+	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = master.Close() }()
+	file, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	was := os.Stdout
+	defer func() { os.Stdout = was }()
+	os.Stdout = file
+	if got := windowSize(); got != nil {
+		t.Errorf("the window of a file: %v", got)
+	}
+	os.Stdout = master
+	for _, size := range []struct{ Row, Col, X, Y uint16 }{{}, {Row: 24}, {Col: 80}, {Row: 24, Col: 80}} {
+		if _, _, failed := syscall.Syscall(syscall.SYS_IOCTL, master.Fd(), syscall.TIOCSWINSZ, uintptr(unsafe.Pointer(&size))); failed != 0 {
+			t.Fatal(failed)
+		}
+		got := windowSize()
+		if whole := size.Row > 0 && size.Col > 0; whole != (got != nil) || whole && *got != (terminalResize{Height: 24, Width: 80}) {
+			t.Errorf("the window of %v: %v", size, got)
+		}
+	}
+	if here := hostTerminal(); here.out != io.Writer(os.Stdout) || here.err != io.Writer(os.Stderr) {
+		t.Errorf("the terminal of this process: %v", here)
+	}
+}
+
+// The new size of a window is sent when it changes, while the command waits for input. One that has none for a moment
+// has nothing to send.
 func TestAChangedWindowReachesTheCommand(t *testing.T) {
-	sizes := make(chan terminalResize, 2)
+	sizes, gone := make(chan terminalResize, 2), make(chan struct{}, 1)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	var width atomic.Int64
@@ -210,9 +263,14 @@ func TestAChangedWindowReachesTheCommand(t *testing.T) {
 		if first := <-sizes; first != (terminalResize{Height: 24, Width: 80}) {
 			t.Errorf("the window at the start: %v", first)
 		}
-		width.Store(120)
-		if err := syscall.Kill(os.Getpid(), syscall.SIGWINCH); err != nil {
-			t.Error(err)
+		for _, now := range []int64{0, 120} {
+			width.Store(now)
+			if err := syscall.Kill(os.Getpid(), syscall.SIGWINCH); err != nil {
+				t.Error(err)
+			}
+			if now == 0 {
+				<-gone
+			}
 		}
 		select {
 		case second := <-sizes:
@@ -224,7 +282,21 @@ func TestAChangedWindowReachesTheCommand(t *testing.T) {
 		}
 		return 0, io.EOF
 	})
-	typedInput(in, func() *terminalResize { return &terminalResize{Height: 24, Width: int(width.Load())} })(ctx, func(arm terminalArm) bool {
+	size := func() *terminalResize {
+		if now := width.Load(); now > 0 {
+			return &terminalResize{Height: 24, Width: int(now)}
+		}
+		select {
+		case gone <- struct{}{}:
+		default:
+		}
+		return nil
+	}
+	typedInput(in, size)(ctx, func(arm terminalArm) bool {
+		if arm.Resize == nil {
+			t.Error("a message without a size was sent")
+			return true
+		}
 		sizes <- *arm.Resize
 		return true
 	})

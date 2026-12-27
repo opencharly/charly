@@ -46,8 +46,8 @@ func hostTerminal() terminal {
 
 // windowSize is the size of the window of this process, nil when there is no window.
 func windowSize() *terminalResize {
-	width, height, err := term.GetSize(int(os.Stdout.Fd()))
-	if err != nil || width == 0 || height == 0 {
+	width, height, _ := term.GetSize(int(os.Stdout.Fd())) // none where it fails
+	if width == 0 || height == 0 {
 		return nil
 	}
 	return &terminalResize{Height: height, Width: width}
@@ -170,13 +170,9 @@ func sendTerminalInput(ctx context.Context, stream pb.Charly_RunClient, t termin
 	var mu sync.Mutex // a stream takes one message at a time
 	ended := false
 	send := func(arm terminalArm) bool {
-		raw, err := json.Marshal(arm)
-		if err != nil {
-			return false
-		}
 		mu.Lock()
 		defer mu.Unlock()
-		return !ended && stream.Send(&pb.TerminalFrame{StreamJson: raw}) == nil
+		return !ended && sendArm(stream, arm) == nil
 	}
 	go func() {
 		t.input(ctx, send)

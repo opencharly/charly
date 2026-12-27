@@ -102,11 +102,9 @@ func (c pluginCommand) start(ctx context.Context, request []byte) error {
 	return c.run(ctx, call, string(in.Directory))
 }
 
-func sendArm(stream pb.Charly_RunServer, arm terminalArm) error {
-	raw, err := json.Marshal(arm)
-	if err != nil {
-		return err
-	}
+// sendArm sends one #Stream message, from either side of a call.
+func sendArm(stream interface{ Send(*pb.TerminalFrame) error }, arm terminalArm) error {
+	raw, _ := json.Marshal(arm) // numbers and bytes, which JSON always has a form for
 	return stream.Send(&pb.TerminalFrame{StreamJson: raw})
 }
 

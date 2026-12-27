@@ -30,50 +30,54 @@ func hostCommandRow(ctx context.Context, headerJSON []byte) ([]spec.CommandRepor
 	if err != nil {
 		return nil, fmt.Errorf("command: %w", err)
 	}
-	reports, err := commandReports(ctx, project.commands())
-	if err != nil && ctx.Err() == nil {
-		return nil, callerror.Errorf("unmet", "command: %s", err)
-	}
-	return reports, err
+	return commandReports(ctx, project.commands())
 }
 
 // commandReports is an entry for each command, ordered by namespace, word and path. One that cannot be read is an error
-// and not a gap that nobody sees.
+// and not a gap that nobody sees. It ends with ctx.
 func commandReports(ctx context.Context, served map[string]commandServing) ([]spec.CommandReport, error) {
 	reports := []spec.CommandReport{}
-	var errs []error
+	var errs error
 	for _, word := range slices.Sorted(maps.Keys(served)) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if err := served[word].Err; err != nil {
-			errs = append(errs, fmt.Errorf("%q %w", typedName(word), err))
-			continue
-		}
-		definition, err := definedCommand(served[word].Plugin, word)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		for _, row := range definition.calls() {
-			report, err := row.report()
-			if err != nil {
-				errs = append(errs, fmt.Errorf("%q: %w", typedName(strings.Join(append([]string{word}, row.Path...), " ")), err))
-				continue
-			}
-			namespace, name := "", word
-			if before, after, ok := strings.Cut(word, "."); ok {
-				namespace, name = before, after
-			}
-			report.Namespace, report.Word, report.Summary = spec.Name(namespace), spec.KeyWord(name), spec.Text(cmp.Or(definition.Summary, undescribed(word)))
-			report.Description = cmp.Or(report.Description, report.Summary)
-			reports = append(reports, report)
-		}
+		of, err := served[word].reports(word)
+		reports, errs = append(reports, of...), errors.Join(errs, err)
 	}
-	slices.SortStableFunc(reports, func(a, b spec.CommandReport) int {
+	if errs != nil {
+		return nil, callerror.Errorf("unmet", "command: %s", errs)
+	}
+	slices.SortFunc(reports, func(a, b spec.CommandReport) int {
 		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Word, b.Word), cmp.Compare(a.Path, b.Path))
 	})
-	return reports, errors.Join(errs...)
+	return reports, nil
+}
+
+// reports are the entries of the commands of one word.
+func (s commandServing) reports(word string) ([]spec.CommandReport, error) {
+	if s.Err != nil {
+		return nil, fmt.Errorf("%q %w", typedName(word), s.Err)
+	}
+	definition, err := definedCommand(s.Plugin, word)
+	if err != nil {
+		return nil, err
+	}
+	namespace, name, ok := strings.Cut(word, ".")
+	if !ok {
+		namespace, name = "", word
+	}
+	var reports []spec.CommandReport
+	for _, row := range definition.calls() {
+		report, err := row.report()
+		if err != nil {
+			return nil, fmt.Errorf("command %q: %w", strings.Join(append([]string{typedName(word)}, row.Path...), " "), err)
+		}
+		report.Namespace, report.Word, report.Summary = spec.Name(namespace), spec.KeyWord(name), spec.Text(cmp.Or(definition.Summary, undescribed(word)))
+		report.Description = cmp.Or(report.Description, report.Summary)
+		reports = append(reports, report)
+	}
+	return reports, nil
 }
 
 // calls are the commands of the word, one for a definition that is a list `args`.
@@ -97,13 +101,21 @@ func (r commandRow) report() (spec.CommandReport, error) {
 }
 
 // jsonSchema is the JSON Schema of the arguments, with the doc comment and the default of each (D-PROTO-25). CUE's
-// generator has the type of each; what is required, and what is there by default, is what core itself asks for.
+// generator has the type of each; the defaults are those core fills in. Required is what no other argument makes needless:
+// JSON Schema gets no condition, and core says what is missing beside the values of a call.
 func (r commandRow) jsonSchema() (spec.Opaque, error) {
 	var types []cue.Value
 	from := make([]int, len(r.Fields)+1) // where the parts of each argument begin
 	for i, a := range r.Fields {
-		if types = append(types, a.Type); a.List {
-			types = append(types[:from[i]], partsOf(a.Type)...)
+		parts := []cue.Value{a.Type}
+		if a.List {
+			parts = partsOf(a.Type)
+		}
+		for _, part := range parts {
+			if refersToArgument(part) { // of what a type refers to, JSON Schema has the definitions alone
+				part = part.Eval()
+			}
+			types = append(types, part)
 		}
 		from[i+1] = len(types)
 	}
@@ -115,10 +127,6 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 	if err != nil {
 		return nil, err
 	}
-	alone, err := r.arguments(bare)
-	if err != nil {
-		return nil, err
-	}
 	properties, required := map[string]any{}, []string{}
 	for i, a := range r.Fields {
 		parts := make([]map[string]any, from[i+1]-from[i])
@@ -127,7 +135,7 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 			if parts[n], err = asJSON(exprs[at]); err != nil {
 				return nil, err
 			}
-			if a.List && len(parts[n]) == 0 {
+			if len(parts[n]) == 0 {
 				parts[n]["$comment"] = fmt.Sprintf("JSON Schema has no word for %v, which holds too.", types[at])
 			}
 		}
@@ -143,7 +151,7 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 		} else if a.Default.Exists() {
 			property["default"] = a.Default
 		}
-		if _, there := bare[a.Name]; !there && (a.Required || alone[a.Name].Required) {
+		if _, there := bare[a.Name]; !there && a.Required {
 			required = append(required, a.Name)
 		}
 		properties[a.Name] = property
@@ -174,6 +182,15 @@ func partsOf(list cue.Value) []cue.Value {
 		parts = append(parts, partsOf(part)...)
 	}
 	return parts
+}
+
+// refersToArgument says whether a type is made of that of another argument, such as one whose default is the other.
+func refersToArgument(v cue.Value) bool {
+	if _, path := v.ReferencePath(); len(path.Selectors()) > 0 {
+		return !path.Selectors()[len(path.Selectors())-1].IsDefinition()
+	}
+	op, parts := v.Expr()
+	return (op == cue.OrOp || op == cue.AndOp) && slices.ContainsFunc(parts, refersToArgument)
 }
 
 // allOf is the schema of what all of these say: one, unless two of them say something of the same thing.

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"math/big"
 	"slices"
 	"strconv"
@@ -245,9 +244,8 @@ func otherNumber(n json.Number) json.Number {
 	if !strings.ContainsAny(n.String(), ".eE") {
 		return n + ".0"
 	}
-	double, err := n.Float64()
-	exact, ok := new(big.Rat).SetString(n.String())
-	if err != nil || math.Abs(double) < 1 && double != 0 || !ok || !exact.IsInt() {
+	exact, ok := new(big.Rat).SetString(n.String()) // not ok beyond an exponent of a million
+	if !ok || !exact.IsInt() {
 		return n
 	}
 	return json.Number(exact.Num().String())

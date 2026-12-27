@@ -110,3 +110,40 @@ func TestAnErrorOfRunHasACode(t *testing.T) {
 		t.Errorf("%v, want the code internal", err)
 	}
 }
+
+// TestTheEndOfWhatAClientSends: the server side of an in-process stream reads it, as over a socket.
+func TestTheEndOfWhatAClientSends(t *testing.T) {
+	got := make(chan error, 1)
+	client, err := NewInProcClient(&Server{OnRun: func(stream pb.Charly_RunServer) error {
+		_, err := stream.Recv()
+		got <- err
+		return nil
+	}}).Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-got; !errors.Is(err, io.EOF) {
+		t.Errorf("%v, want the end", err)
+	}
+}
+
+// TestAServerWithoutRunHasNoSuchRow: it says so, as of every method it lacks.
+func TestAServerWithoutRunHasNoSuchRow(t *testing.T) {
+	client, err := NewInProcClient(&Server{}).Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Recv(); status.Code(err) != codes.Unimplemented {
+		t.Errorf("%v", err)
+	}
+}
+
+// TestAServerWithoutCommandsHasNoneToGet: the request goes on to the state store, as one for every store it lacks.
+func TestAServerWithoutCommandsHasNoneToGet(t *testing.T) {
+	if _, err := (&Server{}).Get(t.Context(), &pb.GetInput{Get: []byte(`{"command":{}}`), HeaderJson: []byte(aHeader)}); status.Code(err) != codes.Unavailable {
+		t.Errorf("%v", err)
+	}
+}
