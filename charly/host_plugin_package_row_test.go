@@ -159,7 +159,7 @@ func TestAnAnswerOfPackagesIsCompleteOrAnError(t *testing.T) {
 func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 	_, ctx := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n"})
 	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
-	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Tree: schemaPlugin("asker", "").Tree})
+	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Tree: schemaPlugin("asker", "").Tree, Rows: []spec.Word{"plugin_package"}})
 	store, err := statestore.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
