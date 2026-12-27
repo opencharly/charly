@@ -8,7 +8,7 @@ import (
 )
 
 // rules judges what core states over a node and its stack, and no schema and no kind can (DESIGN's
-// heading "Validation"): D-VAL-13, D-VAL-14, D-VAL-15 and D-VAL-33.
+// heading "Validation"): D-VAL-13, D-VAL-14, D-VAL-15 and D-VAL-33, and D-CAP-3.
 func (l *projectLink) rules() []error {
 	var errs []error
 	reported := map[[2]*yaml.Node]bool{}
@@ -21,6 +21,11 @@ func (l *projectLink) rules() []error {
 		}
 		errs = append(errs, distinctAddresses(n, stack, reported)...)
 		errs = append(errs, l.published(n)...)
+		if n.deployment() {
+			if _, err := l.wanted(n); err != nil {
+				errs = append(errs, err)
+			}
+		}
 	}
 	return errs
 }

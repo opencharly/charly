@@ -24,11 +24,12 @@ const defaultKind = "candy"
 type kindRow struct {
 	Fields        map[string]bool
 	Admit, Beside []string
-	Drive         []string    // the inner kinds its own driver drives (D-DRV-1)
-	Deployment    bool        // it has a row in the table of the deployment kinds
-	OnlyInner     bool        // it never stands at the top or beside another node (D-NEST-6)
-	forms         []cue.Value // the body's alternatives
-	inner         []cue.Value // those of a node written inside another, which may differ (D-NEST-6)
+	Drive         []string                  // the inner kinds its own driver drives (D-DRV-1)
+	host          map[string]map[string]any // what a node of it needs of the machine it is written in (D-NEST-7)
+	Deployment    bool                      // it has a row in the table of the deployment kinds
+	OnlyInner     bool                      // it never stands at the top or beside another node (D-NEST-6)
+	forms         []cue.Value               // the body's alternatives
+	inner         []cue.Value               // those of a node written inside another, which may differ (D-NEST-6)
 }
 
 // formsWith returns the forms of a body with what it writes in them: a schema may declare a field only beside
@@ -79,6 +80,8 @@ type kindTable struct {
 	verbs       map[string]cue.Value // what each verb checks
 	driverTypes map[string]bool      // the capability types whose keys are drivers
 	typeRefs    map[string][]string  // the kinds the keys of a capability type name (DESIGN pattern S9, a reference field)
+	provided    map[string]bool      // the capability types a node, a plugin or a pipeline provides
+	bound       map[string]bool      // those that bind when a deployment is realized
 	steps       map[string]cue.Value // each step but a check, by its intent
 	document    cue.Value            // #Document
 	innerName   cue.Value            // of a candy inside a candy
@@ -394,8 +397,15 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 	if err != nil {
 		return t, err
 	}
+	bound, err := read(cue.MakePath(cue.Hid("_boundType", pkg)))
+	if err != nil {
+		return t, err
+	}
 	t.driverTypes, t.typeRefs = map[string]bool{}, map[string][]string{}
+	t.provided, t.bound = map[string]bool{}, map[string]bool{}
 	for word, row := range types {
+		_, t.bound[word] = bound[word]
+		t.provided[word] = row.LookupPath(cue.ParsePath("provide")).Exists()
 		if refersTo(row.LookupPath(cue.ParsePath("key")), "#DriverWord") {
 			t.driverTypes[word] = true
 		}
@@ -447,11 +457,14 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 			}
 		}
 		if declared, ok := rows[word]; ok {
-			var nesting struct{ Admit, Beside, Drive []string }
+			var nesting struct {
+				Admit, Beside, Drive []string
+				Host                 map[string]map[string]any
+			}
 			if err := declared.Decode(&nesting); err != nil {
 				return t, fmt.Errorf("document schema: kind %s: %w", word, err)
 			}
-			row.Admit, row.Beside, row.Drive, row.Deployment = nesting.Admit, nesting.Beside, nesting.Drive, true
+			row.Admit, row.Beside, row.Drive, row.host, row.Deployment = nesting.Admit, nesting.Beside, nesting.Drive, nesting.Host, true
 			maps.Copy(t.deployField, row.Fields)
 		}
 		t.Kinds[word] = row

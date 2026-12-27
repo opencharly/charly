@@ -38,14 +38,14 @@ func schemaScope() []wordPlugin {
 		schemaPlugin("source", "#Source: or([for _, a in #SourceAlt {a}])\n#SourceAlt: {url: {url!: schema.#Url, description?: string}, oci: {oci!: string, description?: string}}\n", "kind:source"),
 		schemaPlugin("harness", "#Harness: {}\n", "kind:harness"),
 		schemaPlugin("doc", "#Doc: {landing?: schema.#Text}\n", "kind:doc"),
-		schemaPlugin("pod", `#PodKind: {create: {schema.#MachineFields...}, top: ["create"], admit: ["pod", "local", "inlet"], beside: ["pod"]}
+		schemaPlugin("pod", `#PodKind: {create: {schema.#MachineFields...}, top: ["create"], admit: ["pod", "local", "inlet"], beside: ["pod"], host: schema.#EngineHost}
 `, "kind:pod"),
 		schemaPlugin("inlet", "#InletKind: {create: {}, admit: []}\n", "kind:inlet"),
 		schemaPlugin("cluster", `#ClusterKind: {create: {from?: schema.#Ref @ref(cluster), default?: schema.#NodeDefault}, top: ["create"], admit: ["pod", "inlet"], drive: ["pod"]}
 `, "kind:cluster"),
-		schemaPlugin("kubernetes", `#KubernetesKind: {create: {}, top: ["create"], admit: ["pod"], drive: ["pod"]}
+		schemaPlugin("kubernetes", `#KubernetesKind: {create: {}, top: ["create"], admit: ["pod"], drive: ["pod"], host: schema.#EngineHost}
 `, "kind:kubernetes"),
-		schemaPlugin("local", `#LocalKind: {create: {install_opt?: schema.#Text}, connect: ["shell"], top: ["connect"], admit: ["candy"], content: true, connect_create: true}
+		schemaPlugin("local", `#LocalKind: {create: {install_opt?: schema.#Text}, connect: ["shell"], top: ["connect"], admit: ["candy", "kubernetes"], content: true, connect_create: true}
 #LampDriverDriver: {}
 `, "kind:local", "driver:lamp_driver"),
 		schemaPlugin("lamp", "#LampType: {key: schema.#Name, need: {watt!: int}, use: {watt?: int}, provide: {watt!: int}, lease: true}\n#GlowCheck: {lit!: bool}\n", "type:lamp", "verb:glow"),
