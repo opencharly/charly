@@ -350,7 +350,6 @@ directly against the engine.
 |---|---|
 | **chamber** | a place to work, described once and built from that description whenever it is needed |
 | **candy** | the unit of configuration — everything else is made of candies |
-| **layer** | a candy that installs one concern |
 | **box** | a stack of candies on a starting point: a chamber's description, which builds into an image |
 | **candybox** | the running, isolated form of a box — a container or VM guest. **The security boundary** |
 | **deploy** | a named placement of a box on a substrate; `charly deploy add` / `del` manage the deploys on a host |
