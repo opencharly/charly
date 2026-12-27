@@ -123,6 +123,9 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnLog: func(ctx context.Context, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
 			return hostLogRow(by(ctx), key, payload, headerJSON, send)
 		},
+		OnChange: func(ctx context.Context, method, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
+			return hostChangeRow(by(ctx), method, key, payload, headerJSON, send)
+		},
 		OnCopy: func(ctx context.Context, key string, payload, headerJSON []byte, term *hostsvc.Terminal) error {
 			return hostCopyRow(by(ctx), key, payload, headerJSON, term)
 		},

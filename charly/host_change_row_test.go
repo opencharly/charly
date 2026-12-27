@@ -1,0 +1,243 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/opencharly/spec/callerror"
+	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/statestore"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// changeDriver is the driver plugin of the change-row tests: it answers realize, capture and restore with the arms
+// and the output it was given, transition with #Done, and records the input each call carried.
+type changeDriver struct {
+	pb.CharlyClient
+	realized []spec.RealizeInput
+	moved    []spec.TransitionInput
+	captured []spec.CaptureInput
+	restored []spec.RestoreInput
+	arms     []string
+	venue    string // the #RealizeOutput of realize
+	artifact string // the #CaptureOutput of capture
+	err      error
+}
+
+func (d *changeDriver) frames(reply string) []*pb.StreamFrame {
+	frames := make([]*pb.StreamFrame, 0, len(d.arms)+1)
+	for _, arm := range d.arms {
+		frames = append(frames, &pb.StreamFrame{StreamJson: []byte(arm)})
+	}
+	if reply != "" {
+		frames = append(frames, &pb.StreamFrame{ReplyJson: []byte(reply)})
+	}
+	return frames
+}
+
+func (d *changeDriver) Realize(_ context.Context, in *pb.RealizeInput, _ ...grpc.CallOption) (pb.Charly_RealizeClient, error) {
+	var got spec.RealizeInput
+	if err := json.Unmarshal(in.GetRealize(), &got); err != nil {
+		return nil, err
+	}
+	d.realized = append(d.realized, got)
+	reply := d.venue
+	if reply == "" {
+		reply = `{"venue":{"pod":"c1","access":["exec"]}}`
+	}
+	return &logStream{frames: d.frames(reply), err: d.err}, nil
+}
+
+func (d *changeDriver) Transition(_ context.Context, in *pb.TransitionInput, _ ...grpc.CallOption) (*pb.TransitionOutput, error) {
+	var got spec.TransitionInput
+	if err := json.Unmarshal(in.GetTransition(), &got); err != nil {
+		return nil, err
+	}
+	d.moved = append(d.moved, got)
+	if d.err != nil {
+		return nil, d.err
+	}
+	return &pb.TransitionOutput{Transition: []byte(`{}`)}, nil
+}
+
+func (d *changeDriver) Capture(_ context.Context, in *pb.CaptureInput, _ ...grpc.CallOption) (pb.Charly_CaptureClient, error) {
+	var got spec.CaptureInput
+	if err := json.Unmarshal(in.GetCapture(), &got); err != nil {
+		return nil, err
+	}
+	d.captured = append(d.captured, got)
+	reply := d.artifact
+	if reply == "" {
+		reply = `{"artifact":{"form":"image","digest":"sha256:` + strings.Repeat("a", 64) + `"}}`
+	}
+	return &logStream{frames: d.frames(reply), err: d.err}, nil
+}
+
+func (d *changeDriver) Restore(_ context.Context, in *pb.RestoreInput, _ ...grpc.CallOption) (pb.Charly_RestoreClient, error) {
+	var got spec.RestoreInput
+	if err := json.Unmarshal(in.GetRestore(), &got); err != nil {
+		return nil, err
+	}
+	d.restored = append(d.restored, got)
+	return &logStream{frames: d.frames(`{}`), err: d.err}, nil
+}
+
+// changeProject is a project with a deployment node `app` (kind pod) and a candy `web` it is made from, a running
+// driver plugin serving the change rows for the `podman` driver, a state root of its own and a command whose call
+// asks core for them.
+func changeProject(t *testing.T, driver *changeDriver, methods ...spec.Word) (*loadedProject, context.Context, []byte) {
+	t.Helper()
+	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: ""}))
+	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
+	store := hostStateStore
+	t.Cleanup(func() { hostStateStore = store })
+	hostStateStore = statestore.OpenDefault
+	before := builtinPlugins
+	t.Cleanup(func() { builtinPlugins = before })
+	podman := builtinPlugin{Repo: "github.com/opencharly/plugin-podman", Rev: "b0", Tag: "v0", Tree: fstest.MapFS{
+		spec.UnifiedFileName: {Data: []byte("podman:\n  module: m\n  provide: {driver: {podman: {}}}\n")},
+	}}
+	builtinPlugins = append(schemaBuiltins(), podman)
+	running(t, pluginKey(podman.Repo, "b0"), driver, "driver:podman", methods...)
+
+	p, _ := loadOf(t, "app: {pod: {description: d, from: web}}\nweb: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	outcome.Store(&loadOutcome{project: p})
+	t.Cleanup(func() { outcome.Store(nil) })
+	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:x"}, Rows: []spec.Word{opRealize, opTransition, opCapture, opRestore}}, "subcommand:x", "")
+	return p, ctx, header
+}
+
+// TestTheRealizeRowRunsTheStagesAndAnswersTheVenue (D-ROLE-7, D-DRV-1, D-PROTO-10): core checks the #NodeRequest,
+// derives the deployment from the load, runs the stages through the sequencer, calls the driver the load selects
+// and answers its #RealizeOutput, with each arm of the driver's stream handed on.
+func TestTheRealizeRowRunsTheStagesAndAnswersTheVenue(t *testing.T) {
+	driver := &changeDriver{arms: []string{`{"chunk":{"stream":"stdout","data":"aGVsbG8K"}}`}}
+	p, ctx, header := changeProject(t, driver, opRealize, opTransition, opCapture, opRestore)
+	var arms []string
+	reply, err := hostChangeRow(ctx, opRealize, "kind:pod", []byte(`{"identity":"app"}`), header, func(arm []byte) error {
+		arms = append(arms, string(arm))
+		return nil
+	})
+	if err != nil || !slices.Equal(arms, driver.arms) {
+		t.Fatalf("output %q, arms %q, %v", reply, arms, err)
+	}
+	var out spec.RealizeOutput
+	if err := json.Unmarshal(reply, &out); err != nil || out.Venue["pod"] != "c1" {
+		t.Errorf("the answer %s: %v", reply, err)
+	}
+	if len(driver.realized) != 1 {
+		t.Fatalf("the driver was asked %d times", len(driver.realized))
+	}
+	in := driver.realized[0]
+	ref, ok := in.Reference["web"]
+	if in.Identity != p.refs[p.named["app"]] || in.Body["description"] != "d" || in.Body["from"] != "web" || in.Driver["pod"] != "podman" ||
+		!ok || ref.Value["resolved"] != "web" || ref.Kind != "candy" {
+		t.Errorf("the driver was asked %+v", in)
+	}
+}
+
+// TestTheTransitionRowMovesTheDeployment (D-ROLE-7, D-DEP-4): core checks the #TransitionRequest, derives the
+// deployment from the load, calls the driver the load selects with #TransitionInput and answers #Done.
+func TestTheTransitionRowMovesTheDeployment(t *testing.T) {
+	driver := &changeDriver{}
+	p, ctx, header := changeProject(t, driver, opRealize, opTransition, opCapture, opRestore)
+	reply, err := hostChangeRow(ctx, opTransition, "kind:pod", []byte(`{"identity":"app","to":"running"}`), header, nil)
+	if err != nil || string(reply) != `{}` {
+		t.Fatalf("output %q, %v", reply, err)
+	}
+	if len(driver.moved) != 1 || driver.moved[0].Identity != p.refs[p.named["app"]] || driver.moved[0].To != "running" || driver.moved[0].Body["description"] != "d" {
+		t.Errorf("the driver was asked %+v", driver.moved)
+	}
+}
+
+// TestTheCaptureRowAnswersTheArtifact (D-CAPTURE-4, D-ROLE-7): core calls the driver's capture with the scope of the
+// #CaptureRequest and answers its #CaptureOutput.
+func TestTheCaptureRowAnswersTheArtifact(t *testing.T) {
+	driver := &changeDriver{arms: []string{`{"chunk":{"stream":"stdout","data":"aGk="}}`}}
+	_, ctx, header := changeProject(t, driver, opRealize, opTransition, opCapture, opRestore)
+	reply, err := hostChangeRow(ctx, opCapture, "kind:pod", []byte(`{"identity":"app","capture":"process"}`), header, func([]byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The answer's artifact carries form and digest once opencharly/spec#1002 is fixed: the generated Go type of
+	// spec.CaptureOutput.Artifact is the install-step ArtifactRef today, so unmarshalling drops them.
+	var out map[string]any
+	if err := json.Unmarshal(reply, &out); err != nil || out["artifact"] == nil {
+		t.Errorf("the answer %s: %v", reply, err)
+	}
+	if len(driver.captured) != 1 || driver.captured[0].Capture != "process" || driver.captured[0].Identity != "app" {
+		t.Errorf("the driver was asked %+v", driver.captured)
+	}
+}
+
+// TestTheRestoreRowNamesItsMissingDerivation (D-CAPTURE-5): core keeps no capture record or artifact yet, so the
+// caller's `from` cannot become the driver's #RestoreInput and the row says so, without calling any driver.
+func TestTheRestoreRowNamesItsMissingDerivation(t *testing.T) {
+	driver := &changeDriver{}
+	_, ctx, header := changeProject(t, driver, opRealize, opTransition, opCapture, opRestore)
+	_, err := hostChangeRow(ctx, opRestore, "kind:pod", []byte(`{"identity":"app","from":"shot"}`), header, nil)
+	if status.Code(callerror.Answer(err)) != codes.FailedPrecondition || err == nil || !strings.Contains(err.Error(), `the capture "shot" has no recorded artifact in core yet`) {
+		t.Errorf("%v", err)
+	}
+	if len(driver.restored) != 0 {
+		t.Errorf("the driver was asked %+v", driver.restored)
+	}
+}
+
+// TestTheChangeRowRefusesWhatItMayNotCall (D-ROLE-7, D-PROTO-6): a request outside its definition, about a node of
+// another kind, about a node that is no deployment, about a node of no call's project, a driver key, and a call
+// that is resolving or validating are all refused, and the driver is never called.
+func TestTheChangeRowRefusesWhatItMayNotCall(t *testing.T) {
+	driver := &changeDriver{}
+	_, ctx, header := changeProject(t, driver, opRealize, opTransition, opCapture, opRestore)
+	for name, c := range map[string]struct {
+		method, key, request string
+		code                 codes.Code
+		want                 string
+	}{
+		"a field the request does not name": {opRealize, "kind:pod", `{"identity":"app","body":{}}`, codes.InvalidArgument, "callerRequest.realize"},
+		"a node of another kind":            {opRealize, "kind:vm", `{"identity":"app"}`, codes.PermissionDenied, "no node of the kind vm"},
+		"a node that is no deployment":      {opRealize, "kind:candy", `{"identity":"web"}`, codes.PermissionDenied, "is no deployment of the call"},
+		"a node of no call's project":       {opRealize, "kind:pod", `{"identity":"absent"}`, codes.PermissionDenied, "absent"},
+		"a driver key":                      {opRealize, "driver:podman", `{"identity":"app"}`, codes.PermissionDenied, "may not call driver:podman"},
+		"an api key":                        {opRealize, "api:x", `{"identity":"app"}`, codes.PermissionDenied, "does not list api:x"},
+		"a row core runs no stage for":      {opStatus, "kind:pod", `{"identity":"app"}`, codes.Unavailable, "core runs no stage for it"},
+	} {
+		if _, err := hostChangeRow(ctx, c.method, c.key, []byte(c.request), header, nil); status.Code(callerror.Answer(err)) != c.code || err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v; want %s: %s", name, err, c.code, c.want)
+		}
+	}
+	// a call made while a node is resolved: the recorded call's context carries it (whileResolving(call.Context))
+	resolving, end := context.WithCancel(context.WithValue(t.Context(), resolvingKey{}, true))
+	defer end()
+	recordCoreCall("resolving-call", hostCoreCall{Key: "subcommand:x", Method: opRun, Context: resolving})
+	t.Cleanup(func() { forgetCoreCall("resolving-call") })
+	if _, err := hostChangeRow(withHostCaller(resolving, "user@v1"), opRealize, "kind:pod", []byte(`{"identity":"app"}`), []byte(`{"call_id":"resolving-call"}`), nil); status.Code(callerror.Answer(err)) != codes.FailedPrecondition || err == nil || !strings.Contains(err.Error(), "is being resolved") {
+		t.Errorf("while resolving: %v", err)
+	}
+	if len(driver.realized) != 0 || len(driver.moved) != 0 {
+		t.Errorf("the driver was asked realize %d, transition %d times", len(driver.realized), len(driver.moved))
+	}
+}
+
+// TestTheChangeRowNeedsTheRowTheCandyLists (D-ROLE-7): a command whose candy does not list the row is denied before
+// any driver is asked.
+func TestTheChangeRowNeedsTheRowTheCandyLists(t *testing.T) {
+	driver := &changeDriver{}
+	changeProject(t, driver, opRealize)
+	ctx, asked := asking(t, servingPlugin{Key: "user@v2", Provide: []spec.Key{"subcommand:y"}, Rows: []spec.Word{opTransition}}, "subcommand:y", "")
+	_, err := hostChangeRow(ctx, opRealize, "kind:pod", []byte(`{"identity":"app"}`), asked, nil)
+	if status.Code(callerror.Answer(err)) != codes.PermissionDenied || err == nil || !strings.Contains(err.Error(), "served_command") {
+		t.Errorf("%v", err)
+	}
+	if len(driver.realized) != 0 {
+		t.Errorf("the driver was asked")
+	}
+}

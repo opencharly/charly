@@ -100,7 +100,7 @@ func dispatchCommand(c pluginCommand, format string) error {
 		if err != nil {
 			return fmt.Errorf("command %q: %w", typedName(c.word), err)
 		}
-		defer release()
+		defer func() { _ = release() }()
 		ctx = held
 	}
 	if _, err := callProvider(ctx, prov, opRun, "", params); err != nil {
