@@ -406,6 +406,7 @@ func TestADefinitionThatBreaksARuleIsALoadError(t *testing.T) {
 		row("argument: close({\n// N.\nn?: string\n// A.\na?: *\"x\" | string\nif a == \"x\" {\n// C.\nc?: string}})"):            "the argument c stands only under a condition",
 		"// It.\n#XSubcommand: {args: [...k], k?: string}\n":                                                                      "reference #XSubcommand.k not found",
 		row("argument: close({\n// A.\na?: bool\nif a != _|_ {\n// B.\nb!: string}})"):                                            "the argument b stands only under a condition",
+		"// It.\n#XSubcommand: {args!: [...string], deadline: *\"1m\" | \"2m\"}\n":                                                "its `deadline` has a default",
 		"// It.\n#XSubcommand: {args!: [...string], schema.#CommandDeadline}\n":                                                   "plugin x: its schema: ",
 		"#YSubcommand: {}\n": "plugin x: its schema: it does not define #XSubcommand",
 		"// It.\n#XSubcommand: schema.#CommandRow & {deadline: *\"1m\" | \"2m\", argument: close({})}\n": "its `deadline` has a default",

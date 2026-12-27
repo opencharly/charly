@@ -808,13 +808,13 @@ func schemaOf(t *testing.T, schema spec.Opaque) cue.Value {
 
 // TestWordsAreDescribedByTheirComment: the list "args" of a definition without a form, held to each of its rules.
 func TestWordsAreDescribedByTheirComment(t *testing.T) {
-	definition, err := defined(t, "#XSubcommand: {\n// The words.\nargs!: list.IsSorted(list.Ascending) & [...string]\n}\n")
+	definition, err := defined(t, "#XSubcommand: {\n// The words.\nargs!: list.IsSorted(list.Ascending) & [...string]\ndeadline: \"3m\"\n}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	report := definition.calls()[0].report()
 	args := report.Argument["properties"].(map[string]any)["args"].(map[string]any)
-	if args["description"] != "The words." || args["type"] != "array" {
+	if args["description"] != "The words." || args["type"] != "array" || report.Deadline != "3m" {
 		t.Errorf("%v", args)
 	}
 	if byDefault, there := args["default"]; there || !slices.Equal(report.Argument["required"].([]string), []string{"args"}) {
