@@ -30,7 +30,7 @@ func askingIn(t *testing.T, files map[string]string) (*sdk.Executor, context.Con
 	before := builtinPlugins
 	builtinPlugins = schemaBuiltins()
 	t.Cleanup(func() { builtinPlugins = before })
-	asker := servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"get"}}
+	asker := servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"node", "plugin_package"}}
 	knowCaller(t, asker)
 	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: t.Context()})
 	recordCoreCall(otherCall, hostCoreCall{Key: "subcommand:other", Method: opRun, Context: t.Context()})
@@ -186,7 +186,7 @@ func TestARequestThatEndedSaysSo(t *testing.T) {
 // TestARequestEndsWithTheCallItIsMadeFor (D-PROTO-8): a request has no more time than what is left of its call.
 func TestARequestEndsWithTheCallItIsMadeFor(t *testing.T) {
 	_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}\n"})
-	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"get"}})
+	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"node", "plugin_package"}})
 	made, _ := exec.CallHeaderFromContext(asking)
 	header, err := json.Marshal(made)
 	if err != nil {
@@ -218,7 +218,7 @@ func TestAFetchEndsWithTheRequestItIsFor(t *testing.T) {
 	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
 	for _, names := range []string{"plugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}", "import: {lib: '@silent.example.org/acme/lib:v1'}"} {
 		_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n" + names + "\n"})
-		knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"get"}})
+		knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"node", "plugin_package"}})
 		made, _ := exec.CallHeaderFromContext(asking)
 		header, err := json.Marshal(made)
 		if err != nil {

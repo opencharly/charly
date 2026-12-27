@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/opencharly/sdk/storekit"
 )
 
 // TestACommandNeedsAHostOnlyOnce runs charly itself on a project that imports a repository at `main`. A
@@ -17,14 +19,15 @@ func TestACommandNeedsAHostOnlyOnce(t *testing.T) {
 		env          func(dir string) []string
 		store, files string
 	}{
-		"the default":      {func(dir string) []string { return []string{"XDG_CACHE_HOME=" + dir} }, "charly/repository", "charly/repos"},
-		"CHARLY_CACHE_DIR": {func(dir string) []string { return []string{"CHARLY_CACHE_DIR=" + dir + "/c"} }, "c/repository", "c/repos"},
+		"the default":      {func(dir string) []string { return []string{"XDG_CACHE_HOME=" + dir} }, "charly/store", "charly/repos"},
+		"CHARLY_CACHE_DIR": {func(dir string) []string { return []string{"CHARLY_CACHE_DIR=" + dir + "/c"} }, "c/store", "c/repos"},
 		"CHARLY_REPO_CACHE": {func(dir string) []string {
 			return []string{"CHARLY_CACHE_DIR=" + dir + "/c", "CHARLY_REPO_CACHE=" + dir + "/files"}
-		}, "c/repository", "files"},
+		}, "c/store", "files"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
+			t.Cleanup(func() { _ = storekit.RemoveView(dir) }) // nobody can write into a view, so its removal needs this
 			host := writeTree(t, map[string]string{"opencharly/fixture.git/charly.yml": "repo: opencharly/fixture\n"})
 			for _, args := range [][]string{
 				{"init", "--quiet", "--initial-branch=main"}, {"add", "."},
