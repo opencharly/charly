@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +13,8 @@ import (
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/cuecontext"
+	"cuelang.org/go/cue/format"
+	"cuelang.org/go/cue/parser"
 	"cuelang.org/go/encoding/jsonschema"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
@@ -103,22 +104,28 @@ func (r commandRow) report() (spec.CommandReport, error) {
 
 // jsonSchema is the JSON Schema of the arguments, with the doc comment and the default of each (D-PROTO-25). CUE's
 // generator has the type of each; the defaults are those core fills in. Required is what no other argument makes needless:
-// JSON Schema gets no condition, and core says what is missing beside the values of a call.
+// JSON Schema gets no condition, and core says what is missing beside the values of a call. Where arguments depend on each
+// other the generator would take the defaults for the values, so the schema has only what core reads each argument as.
 func (r commandRow) jsonSchema() (spec.Opaque, error) {
-	types := schemaTypes{row: r}
-	made := make([]func([]map[string]any) map[string]any, len(r.Fields))
-	for i, a := range r.Fields {
-		made[i] = types.of(a.Type, a.Name)
-	}
-	exprs, shared, err := jsonschema.GenerateMany(types.taken, "#/$defs", schemaConfig)
+	dependent, err := r.dependent()
 	if err != nil {
 		return nil, err
 	}
-	schemas := make([]map[string]any, len(exprs))
-	for i, expr := range exprs {
-		if schemas[i], err = asJSON(expr); err != nil {
-			return nil, err
+	var types []cue.Value
+	from := make([]int, len(r.Fields)+1) // where the parts of each argument begin
+	for i, a := range r.Fields {
+		switch {
+		case dependent:
+		case a.List:
+			types = append(types, partsOf(a.Type)...)
+		default:
+			types = append(types, a.Type)
 		}
+		from[i+1] = len(types)
+	}
+	exprs, shared, err := jsonschema.GenerateMany(types, "#/$defs", &jsonschema.GenerateConfig{DescriptionFunc: func(cue.Value) string { return "" }})
+	if err != nil {
+		return nil, err
 	}
 	bare, err := r.values(nil)
 	if err != nil {
@@ -126,7 +133,22 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 	}
 	properties, required := map[string]any{}, []string{}
 	for i, a := range r.Fields {
-		property := made[i](schemas)
+		parts := make([]map[string]any, from[i+1]-from[i])
+		for n := range parts {
+			at := from[i] + n
+			if parts[n], err = asJSON(exprs[at]); err != nil {
+				return nil, err
+			}
+			if len(parts[n]) == 0 {
+				parts[n]["$comment"] = fmt.Sprintf("JSON Schema has no word for %v, which holds too.", types[at])
+			}
+		}
+		property := allOf(parts)
+		if dependent {
+			property = a.readAs()
+		} else if a.Type.IncompleteKind() == cue.StringKind { // the generator leaves it out where only a rule says so
+			property["type"] = "string"
+		}
 		if a.Text != "" { // only a list `args` may be without one
 			property["description"] = a.Text
 		}
@@ -135,7 +157,7 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 		} else if a.Default.Exists() {
 			property["default"] = a.Default
 		}
-		if _, there := bare[a.Name]; !there && a.Required {
+		if _, there := bare[a.Name]; !there && a.Required && (!dependent || !a.Always) { // another may give such a one its value
 			required = append(required, a.Name)
 		}
 		properties[a.Name] = property
@@ -154,141 +176,58 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 	return schema, nil
 }
 
-var schemaConfig = &jsonschema.GenerateConfig{DescriptionFunc: func(cue.Value) string { return "" }}
-
-// schemaTypes collects the types whose schema CUE's generator makes, all at once, so that they share their definitions.
-type schemaTypes struct {
-	row   commandRow
-	taken []cue.Value
+// partsOf are the types that a list has to be at once. The generator takes each alone, because it cannot take a list
+// with a rule that the empty list breaks.
+func partsOf(list cue.Value) []cue.Value {
+	op, all := cue.Dereference(list).Expr()
+	if op != cue.AndOp {
+		return []cue.Value{list}
+	}
+	var parts []cue.Value
+	for _, part := range all {
+		parts = append(parts, partsOf(part)...)
+	}
+	return parts
 }
 
-// of gives the schema of a type once the generator has made those it takes. It takes no type that refers to another
-// argument, and of a list with several rules only each alone. Such a type is taken apart: another argument stands for its
-// own type, and what JSON Schema has no word for is named in a comment. So the schema refuses nothing that core takes.
-func (t *schemaTypes) of(v cue.Value, within ...string) func([]map[string]any) map[string]any {
-	op, parts := cue.Dereference(v).Expr()
-	refers := t.refers(v)
-	if !refers && (op != cue.AndOp || v.IncompleteKind() != cue.ListKind) {
-		if _, err := jsonschema.Generate(v, schemaConfig); err == nil {
-			return t.take(v)
-		}
+// dependent says whether an argument of the row refers to another one, wherever that stands: in its type, in a condition
+// or in a field between them. The exported definition has each such reference by the name of the argument, or by an alias.
+func (r commandRow) dependent() (bool, error) {
+	source, err := format.Node(r.Argument.Syntax(cue.InlineImports(true)))
+	if err != nil {
+		return false, err
 	}
-	if _, path := v.ReferencePath(); refers && len(path.Selectors()) > 0 {
-		last := path.Selectors()[len(path.Selectors())-1]
-		if last.LabelType() != cue.StringLabel || slices.Contains(within, last.Unquoted()) {
-			return unsaid(v)
-		}
-		a, _ := t.row.argument(last.Unquoted())
-		return t.of(a.Type, append(within, a.Name)...)
+	file, err := parser.ParseFile("argument", source)
+	if err != nil {
+		return false, err
 	}
-	switch op {
-	case cue.AndOp:
-		return t.joined(allOf, parts, within)
-	case cue.OrOp:
-		return t.joined(anyOf, parts, within)
-	}
-	literal, ok := v.Syntax(cue.Raw()).(*ast.ListLit)
-	if !ok {
-		return unsaid(v)
-	}
-	if slices.ContainsFunc(literal.Elts, isComprehension) { // its elements are known only when the others are typed
-		return unsaid("a list with an if or a for")
-	}
-	return t.list(v, within)
-}
-
-// take leaves a type to the generator.
-func (t *schemaTypes) take(v cue.Value) func([]map[string]any) map[string]any {
-	at := len(t.taken)
-	t.taken = append(t.taken, v)
-	return func(made []map[string]any) map[string]any {
-		schema := maps.Clone(made[at])
-		if len(schema) == 0 {
-			return unsaid(v)(nil)
-		}
-		if v.IncompleteKind() == cue.StringKind { // the generator leaves it out where only a rule says so
-			schema["type"] = "string"
-		}
-		return schema
-	}
-}
-
-func isComprehension(e ast.Expr) bool { _, is := e.(*ast.Comprehension); return is }
-
-func (t *schemaTypes) joined(join func([]map[string]any) map[string]any, types []cue.Value, within []string) func([]map[string]any) map[string]any {
-	parts := make([]func([]map[string]any) map[string]any, len(types))
-	for i, v := range types {
-		parts[i] = t.of(v, within...)
-	}
-	return func(made []map[string]any) map[string]any {
-		schemas := make([]map[string]any, len(parts))
-		for i, part := range parts {
-			schemas[i] = part(made)
-		}
-		return join(schemas)
-	}
-}
-
-// list is the schema of a list by its elements: the first ones, and what all others are.
-func (t *schemaTypes) list(v cue.Value, within []string) func([]map[string]any) map[string]any {
-	var first []cue.Value
-	for each, _ := v.List(); each.Next(); {
-		first = append(first, each.Value())
-	}
-	others := v.LookupPath(cue.MakePath(cue.AnyIndex))
-	open := others.Exists()
-	if open {
-		first = append(first, others)
-	}
-	return t.joined(func(elements []map[string]any) map[string]any {
-		list := map[string]any{"type": "array"}
-		if open {
-			list["items"] = elements[len(elements)-1]
-			elements = elements[:len(elements)-1]
-		} else {
-			list["maxItems"] = len(elements)
-		}
-		if len(elements) > 0 {
-			list["prefixItems"], list["minItems"] = elements, len(elements)
-		}
-		return list
-	}, first, within)
-}
-
-// refers says whether another argument stands in a type. No argument is a struct, so `x.y` is none of them.
-func (t *schemaTypes) refers(v cue.Value) (found bool) {
-	ast.Walk(v.Syntax(cue.Raw()), func(n ast.Node) bool {
-		if _, is := n.(*ast.SelectorExpr); is {
-			return false
-		}
-		if ident, is := n.(*ast.Ident); is {
-			_, argument := t.row.argument(ident.Name)
-			found = found || argument
+	found, names := false, map[ast.Node]bool{} // a name that defines or selects a field refers to none
+	ast.Walk(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.PostfixAlias:
+			found = true
+		case *ast.Field:
+			names[n.Label] = true
+		case *ast.SelectorExpr:
+			names[n.Sel] = true
+		case *ast.Ident:
+			_, argument := r.argument(n.Name)
+			found = found || !names[n] && (argument || n.Name == "self")
 		}
 		return !found
 	}, nil)
-	return found
+	return found, nil
 }
 
-// unsaid is the schema of what JSON Schema has no word for.
-func unsaid(what any) func([]map[string]any) map[string]any {
-	return func([]map[string]any) map[string]any {
-		return map[string]any{"$comment": fmt.Sprintf("JSON Schema has no word for %v; charly checks it.", what)}
+// readAs is the schema of what core reads an argument as, whatever the others are.
+func (a commandArgument) readAs() map[string]any {
+	schema := map[string]any{"$comment": "The arguments of this command depend on each other. Charly checks what this one takes, and a default is that of a call with nothing else."}
+	if a.flag() {
+		schema["type"] = "boolean"
+	} else if a.List {
+		schema["type"] = "array"
 	}
-}
-
-// anyOf is the schema of what one of these says.
-func anyOf(parts []map[string]any) map[string]any {
-	var others []map[string]any
-	for _, part := range parts {
-		if !slices.ContainsFunc(others, func(o map[string]any) bool { return reflect.DeepEqual(o, part) }) {
-			others = append(others, part)
-		}
-	}
-	if len(others) == 1 {
-		return others[0]
-	}
-	return map[string]any{"anyOf": others}
+	return schema
 }
 
 // allOf is the schema of what all of these say: one, unless two of them say something of the same thing.
@@ -307,9 +246,6 @@ func allOf(parts []map[string]any) map[string]any {
 		if slices.ContainsFunc(about, func(key string) bool { return said[key] }) {
 			others = append(others, part)
 			continue
-		}
-		if part["type"] == "number" && one["type"] == "integer" {
-			part["type"] = "integer"
 		}
 		maps.Copy(one, part)
 		for _, key := range about {

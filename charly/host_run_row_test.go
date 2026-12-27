@@ -206,6 +206,9 @@ func TestOnlyAPluginThatListsTheRowsUsesThem(t *testing.T) {
 	}
 }
 
+// dependentSays is what the schema says of each argument where they depend on each other.
+const dependentSays = "The arguments of this command depend on each other. Charly checks what this one takes, and a default is that of a call with nothing else."
+
 // TestTheSchemaOfTheArgumentsIsWhatCoreTakes: a caller that goes by it sends what core accepts, and the other way round.
 func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 	const form = "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1500ms\", argument: close(%s)}\n#Form: *\"x\" | \"y\"\n#Few: [...#Low]\n#Low: =~\"^[a-z]+$\"\n#Count: int & >=1\n#Args: {\n// W.\nwhat!: string\n// F.\nform: #Form}\n"
@@ -230,31 +233,34 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 				`{"near":1e999999999}`: "near: 1e999999999 is not what it takes", `{"near":1e-999999999}`: "near: 1e-999999999 is not what it takes",
 				`{"text":3}`: "text: 3 is not what it takes", `{"text":["a"]}`: "--text: a list of these 1 is not what it takes, string", `{"text":null}`: "text: null is not what it takes"}},
 		"{\n// D.\nd?: list.Contains(\"a\") & [...string]\n// M.\nm?: list.MinItems(2) & [...string]\n// N.\nn?: !=\"\"\n}": {
-			`{"additionalProperties":false,"properties":{"d":{"$comment":"JSON Schema has no word for list.Contains(\"a\"); charly checks it.","type":"array","items":{"type":"string"},"description":"D."},"m":{"type":"array","items":{"type":"string"},"minItems":2,"description":"M."},"n":{"type":"string","not":{"const":""},"description":"N."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"d":{"$comment":"JSON Schema has no word for list.Contains(\"a\"), which holds too.","type":"array","items":{"type":"string"},"description":"D."},"m":{"type":"array","items":{"type":"string"},"minItems":2,"description":"M."},"n":{"type":"string","not":{"const":""},"description":"N."}},"required":[],"type":"object"}`,
 			map[string]string{`{"d":["a"],"m":["b","c"],"n":"x"}`: `{"d":["a"],"m":["b","c"],"n":"x"}`, `{"d":["b"]}`: "--d: a list of these 1 is not what it takes, list.Contains(\"a\") & [...string]", `{"m":["b"]}`: "--m: a list of these 1 is not what it takes, list.MinItems(2) & [...string]", `{"n":5}`: "n: 5 is not what it takes"}},
 		"{\n// D.\nd?: #Few & list.MatchN(>=1, \"a\") & list.MaxItems(3)\n// E.\ne?: [string, ...] & [...=~\"^e\"]\n// S.\ns?: #Few\n}": {
 			`{"$defs":{"Few":{"items":{"$ref":"#/$defs/Low"},"type":"array"},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"d":{"$ref":"#/$defs/Few","contains":{"const":"a"},"minContains":1,"maxItems":3,"type":"array","description":"D."},"e":{"minItems":1,"prefixItems":[{"type":"string"}],"type":"array","allOf":[{"items":{"pattern":"^e","type":"string"},"type":"array"}],"description":"E."},"s":{"$ref":"#/$defs/Few","description":"S."}},"required":[],"type":"object"}`,
 			map[string]string{`{"d":["a","b"],"e":["e","ee"]}`: `{"d":["a","b"],"e":["e","ee"]}`, `{"d":["b"]}`: "--d: ", `{"e":["x"]}`: "--e: ", `{"d":["a","B"]}`: "--d: ", `{"d":["a","a","a","a"]}`: "--d: "}},
 		"{\n// F.\nfast?: bool\n// C.\ncount: int\nif fast {count: *9 | int}\nif !fast {count: *3 | int}\n// P.\nport?: string | int\nif !fast {port?: int}}": {
-			`{"additionalProperties":false,"properties":{"fast":{"type":"boolean","default":false,"description":"F."},"count":{"type":"integer","description":"C."},"port":{"anyOf":[{"type":"string"},{"type":"integer"}],"description":"P."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"fast":{"$comment":"DEPENDENT","type":"boolean","default":false,"description":"F."},"count":{"$comment":"DEPENDENT","description":"C."},"port":{"$comment":"DEPENDENT","description":"P."}},"required":[],"type":"object"}`,
 			map[string]string{`{}`: `{"fast":false,"count":3}`, `{"fast":true,"port":"a"}`: `{"fast":true,"count":9,"port":"a"}`, `{"port":80}`: `{"fast":false,"count":3,"port":80}`, `{"port":"a"}`: `port: "a" is not what it takes`}},
 		"{\n// F.\nfast?: bool\n// W.\nwhat?: string\nif !fast {what!: string}}": {
-			`{"additionalProperties":false,"properties":{"fast":{"type":"boolean","default":false,"description":"F."},"what":{"type":"string","description":"W."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"fast":{"$comment":"DEPENDENT","type":"boolean","default":false,"description":"F."},"what":{"$comment":"DEPENDENT","description":"W."}},"required":[],"type":"object"}`,
 			map[string]string{`{}`: "it needs --what", `{"fast":true}`: `{"fast":true}`}},
 		"{\n// F.\nfast?: bool\n// W.\nwhat?: string\nif !fast {what: string}}": {
-			`{"additionalProperties":false,"properties":{"fast":{"type":"boolean","default":false,"description":"F."},"what":{"type":"string","description":"W."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"fast":{"$comment":"DEPENDENT","type":"boolean","default":false,"description":"F."},"what":{"$comment":"DEPENDENT","description":"W."}},"required":[],"type":"object"}`,
 			map[string]string{`{}`: "it needs --what", `{"fast":true}`: `{"fast":true}`}},
 		"{\n// F.\nfast?: bool\n// W.\nwhat!: string\nif fast {what: \"x\"}}": {
-			`{"additionalProperties":false,"properties":{"fast":{"type":"boolean","default":false,"description":"F."},"what":{"type":"string","description":"W."}},"required":["what"],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"fast":{"$comment":"DEPENDENT","type":"boolean","default":false,"description":"F."},"what":{"$comment":"DEPENDENT","description":"W."}},"required":["what"],"type":"object"}`,
 			map[string]string{`{"fast":true}`: "it needs --what", `{"fast":true,"what":"x"}`: `{"fast":true,"what":"x"}`}},
 		"{\n// F.\nfrom?: *to | string\n// T.\nto?: string\n// N.\nnames?: *others | [...string]\n// O.\nothers?: list.MaxItems(2) & [...string]}": {
-			`{"additionalProperties":false,"properties":{"from":{"type":"string","description":"F."},"to":{"type":"string","description":"T."},"names":{"anyOf":[{"type":"array","items":{"type":"string"},"maxItems":2},{"type":"array","items":{"type":"string"}}],"description":"N."},"others":{"type":"array","items":{"type":"string"},"maxItems":2,"description":"O."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"from":{"$comment":"DEPENDENT","description":"F."},"to":{"$comment":"DEPENDENT","description":"T."},"names":{"$comment":"DEPENDENT","type":"array","description":"N."},"others":{"$comment":"DEPENDENT","type":"array","description":"O."}},"required":[],"type":"object"}`,
 			map[string]string{`{"to":"a"}`: `{"from":"a","to":"a"}`, `{"to":"a","from":"b"}`: `{"from":"b","to":"a"}`}},
-		"{\n// T.\nto!: string\n// A.\nalso?: to & =~\"^a\"\n// O.\none?: #Form | #Low}": {
-			`{"$defs":{"Form":{"enum":["x","y"]},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"to":{"type":"string","description":"T."},"also":{"type":"string","pattern":"^a","description":"A."},"one":{"anyOf":[{"$ref":"#/$defs/Form"},{"$ref":"#/$defs/Low"}],"type":"string","default":"x","description":"O."}},"required":["to"],"type":"object"}`,
-			map[string]string{`{"to":"ab","also":"ab"}`: `{"to":"ab","also":"ab","one":"x"}`}},
+		"{\n// T.\nto!: string\n// O.\none?: #Form | #Low}": {
+			`{"$defs":{"Form":{"enum":["x","y"]},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"to":{"type":"string","description":"T."},"one":{"anyOf":[{"$ref":"#/$defs/Form"},{"$ref":"#/$defs/Low"}],"type":"string","default":"x","description":"O."}},"required":["to"],"type":"object"}`,
+			map[string]string{`{"to":"ab"}`: `{"to":"ab","one":"x"}`, `{"to":"ab","one":"b"}`: `{"to":"ab","one":"b"}`}},
+		"{\n// A.\na?: string\n// B.\nb?: {a: \"x\" | \"y\"}.a}": {
+			`{"additionalProperties":false,"properties":{"a":{"type":"string","description":"A."},"b":{"type":"string","description":"B."}},"required":[],"type":"object"}`,
+			map[string]string{`{"a":"p","b":"y"}`: `{"a":"p","b":"y"}`, `{"b":"p"}`: `b: "p" is not what it takes`}},
 		"{\n// F.\nfrom: *to | string\n// T.\nto?: string}": {
-			`{"additionalProperties":false,"properties":{"from":{"type":"string","description":"F."},"to":{"type":"string","description":"T."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"from":{"$comment":"DEPENDENT","description":"F."},"to":{"$comment":"DEPENDENT","description":"T."}},"required":[],"type":"object"}`,
 			map[string]string{`{}`: "it needs --from", `{"to":"a"}`: `{"from":"a","to":"a"}`}},
 		"{\n// C.\ncount!: #Count\n// S.\nsome?: [string, ...string]}": {
 			`{"$defs":{"Count":{"type":"integer","minimum":1}},"additionalProperties":false,"properties":{"count":{"$ref":"#/$defs/Count","description":"C."},"some":{"type":"array","items":{"type":"string"},"prefixItems":[{"type":"string"}],"minItems":1,"description":"S."}},"required":["count"],"type":"object"}`,
@@ -274,7 +280,7 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 			t.Errorf("%s: a schema of %v", argument, says)
 		}
 		delete(report.Argument, "$schema")
-		if got, err := json.Marshal(report.Argument); err != nil || !sameJSON(t, string(got), c.schema) {
+		if got, err := json.Marshal(report.Argument); err != nil || !sameJSON(t, string(got), strings.ReplaceAll(c.schema, "DEPENDENT", dependentSays)) {
 			t.Errorf("%s: %v, the schema\n%s\nwant\n%s", argument, err, got, c.schema)
 		}
 		if report.Deadline != "1500ms" {
@@ -621,51 +627,71 @@ func TestTheListOfCommandsEndsWithItsCall(t *testing.T) {
 	}
 }
 
-// TestTheSchemaRefusesNothingThatCoreTakes where the type of an argument refers to another one, in every place it can stand.
+// TestTheSchemaRefusesNothingThatCoreTakes where one argument refers to another: in its type, its default, a condition, or
+// something between the two.
 func TestTheSchemaRefusesNothingThatCoreTakes(t *testing.T) {
-	for _, c := range []struct{ argument, schema, sent string }{
-		{`[...a]`, `{"type":"array","items":{"type":"string"}}`, `{"a":"x","b":["x","x"]}`},
-		{`[a, ...int]`, `{"type":"array","prefixItems":[{"type":"string"}],"minItems":1,"items":{"type":"integer"}}`, `{"a":"x","b":["x",3]}`},
-		{`[a, "y"]`, `{"type":"array","prefixItems":[{"type":"string"},{"type":"string","const":"y"}],"minItems":2,"maxItems":2}`, `{"a":"x","b":["x","y"]}`},
-		{`[...(a | int)]`, `{"type":"array","items":{"anyOf":[{"type":"string"},{"type":"integer"}]}}`, `{"a":"x","b":["x",3]}`},
-		{`[...a] & list.MaxItems(2)`, `{"type":"array","items":{"type":"string"},"maxItems":2}`, `{"a":"x","b":["x"]}`},
-		{`list.MaxItems(n) & [...string]`, `{"$comment":"JSON Schema has no word for list.MaxItems(n); charly checks it.","type":"array","items":{"type":"string"}}`, `{"n":1,"b":["x"]}`},
-		{`list.IsSortedStrings() & [...a]`, `{"$comment":"JSON Schema has no word for list.IsSortedStrings(); charly checks it.","type":"array","items":{"type":"string"}}`, `{"a":"x","b":["x","x"]}`},
-		{`[if a != _|_ {a}]`, `{"$comment":"JSON Schema has no word for a list with an if or a for; charly checks it."}`, `{"a":"x","b":["x"]}`},
-		{`[...l[0]]`, `{"type":"array","items":{"$comment":"JSON Schema has no word for l[0]; charly checks it."}}`, `{"l":["x"],"b":["x"]}`},
-		{`string & =~a`, `{"$comment":"JSON Schema has no word for =~a; charly checks it.","type":"string"}`, `{"a":"x","b":"xy"}`},
-		{`int & <n & >0`, `{"$comment":"JSON Schema has no word for <n; charly checks it.","type":"integer","exclusiveMinimum":0}`, `{"n":3,"b":2}`},
-		{`number & >0 & <n`, `{"$comment":"JSON Schema has no word for <n; charly checks it.","type":"number","exclusiveMinimum":0}`, `{"n":3,"b":2.5}`},
-		{`a | int`, `{"anyOf":[{"type":"string"},{"type":"integer"}]}`, `{"a":"x","b":"x"}`},
-		{`a | string`, `{"type":"string"}`, `{"a":"x","b":"y"}`},
-		{`l & list.MaxItems(2)`, `{"type":"array","items":{"type":"string"},"maxItems":2}`, `{"l":["x"],"b":["x"]}`},
-		{`c | int`, `{"anyOf":[{"anyOf":[{"$comment":"JSON Schema has no word for b; charly checks it."},{"type":"string"}]},{"type":"integer"}]}`, `{"c":"x","b":"x"}`},
+	for _, c := range []struct{ arguments, isA, byDefault, required, sent string }{
+		{`a?: string;b?: [...a]`, `array`, ``, ``, `{"a":"x","b":["x"]}`},
+		{`a: *"p" | string;b?: a | int`, ``, `"p"`, ``, `{"a":"x","b":"x"}`},
+		{`a?: string;b: *a | string`, ``, ``, ``, `{"a":"x"}`},
+		{`n: *3 | int;b: *n | int`, ``, `3`, ``, `{"n":7}`},
+		{`mode: *"slow" | "fast";b: string;if mode == "slow" {b: "1" | "2"};if mode == "fast" {b: "8" | "9"}`, ``, ``, ``, `{"mode":"fast","b":"8"}`},
+		{`mode: *"slow" | "fast";b: string;if mode == "fast" {b: *"z" | string}`, ``, ``, ``, `{"mode":"fast"}`},
+		{`mode: *"slow" | "fast";b!: string;if mode == "slow" {b!: =~"^s"}`, ``, ``, `b`, `{"mode":"fast","b":"f"}`},
+		{`c: *2 | int;_most: c;b?: [...string] & list.MaxItems(_most)`, `array`, ``, ``, `{"c":3,"b":["y","y","y"]}`},
+		{`a: *"p" | string;b?: {z: a + "s"}.z`, ``, ``, ``, `{"a":"x","b":"xs"}`},
+		{`a?: string;let X = a;b?: X | int`, ``, ``, ``, `{"a":"x","b":"x"}`},
+		{`a~X: *"p" | string;b?: [...X]`, `array`, ``, ``, `{"a":"x","b":["x"]}`},
+		{`a: *"p" | string;b?: self.a | int`, ``, `"p"`, ``, `{"a":"x","b":"x"}`},
+		{`a?: string;b?: bool;if a != _|_ {b?: bool}`, `boolean`, `false`, ``, `{"a":"x","b":true}`},
 	} {
-		definition, err := defined(t, "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close({\n// A.\na?: string\n// N.\nn?: int\n// L.\nl?: [...string]\n// C.\nc?: b | string\n// B.\nb?: "+c.argument+"\n})}\n")
+		lines := strings.ReplaceAll(c.arguments, ";", "\n// Is.\n")
+		definition, err := defined(t, "#Is: {\n// Is.\n"+lines+"\n}\n// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close(#Is)}\n")
 		if err != nil {
-			t.Errorf("%s: %v", c.argument, err)
+			t.Errorf("%s: %v", c.arguments, err)
 			continue
 		}
 		report, err := definition.calls()[0].report()
 		if err != nil {
-			t.Errorf("%s: %v", c.argument, err)
+			t.Errorf("%s: %v", c.arguments, err)
 			continue
 		}
-		property := report.Argument["properties"].(map[string]any)["b"].(map[string]any)
-		delete(property, "description")
-		if got, err := json.Marshal(property); err != nil || !sameJSON(t, string(got), c.schema) {
-			t.Errorf("%s: the schema %s, %v, want %s", c.argument, got, err, c.schema)
+		b := report.Argument["properties"].(map[string]any)["b"].(map[string]any)
+		if isA, _ := b["type"].(string); isA != c.isA || b["$comment"] != dependentSays {
+			t.Errorf("%s: b is %v", c.arguments, b)
+		}
+		if byDefault, there := b["default"]; there != (c.byDefault != "") || there && fmt.Sprint(byDefault) != c.byDefault {
+			t.Errorf("%s: the default %v, want %q", c.arguments, byDefault, c.byDefault)
+		}
+		if required := strings.Join(report.Argument["required"].([]string), " "); required != c.required {
+			t.Errorf("%s: required is %q, want %q", c.arguments, required, c.required)
 		}
 		var config spec.Opaque
 		if err := decodeExact([]byte(c.sent), &config); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := definition.started(config); err != nil {
-			t.Errorf("%s: core refuses %s: %v", c.argument, c.sent, err)
+			t.Errorf("%s: core refuses %s: %v", c.arguments, c.sent, err)
 		}
 		if err := bySchema(t, report.Argument, c.sent); err != nil {
-			t.Errorf("%s: its schema refuses %s: %v", c.argument, c.sent, err)
+			t.Errorf("%s: its schema refuses %s: %v", c.arguments, c.sent, err)
 		}
+	}
+}
+
+// TestArgumentsOfTheContractDependOnEachOtherToo: the condition stands in the contract, where `mode` says whether there is a
+// `bridge`.
+func TestArgumentsOfTheContractDependOnEachOtherToo(t *testing.T) {
+	definition, err := defined(t, "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close(schema.#VmNetwork & {\n// Mo.\nmodel?: _\n// M.\nmode: _\n// B.\nbridge?: _\n// A.\nmac?: _\n})}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := definition.calls()[0].report()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bridge := report.Argument["properties"].(map[string]any)["bridge"].(map[string]any); bridge["$comment"] != dependentSays {
+		t.Errorf("%v", bridge)
 	}
 }
 
