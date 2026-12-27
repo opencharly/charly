@@ -28,6 +28,7 @@ type terminalDriver struct {
 	venue   string   // #VenueOutput JSON: the venue and the accesses it declares (D-VENUE-2)
 	from    []string // the chunks of stdout a `from` copy sends
 	echo    bool     // console: send each chunk of stdin back as a chunk of stdout
+	sendBad string   // console: a #Stream arm that is none, sent first
 	started chan struct{}
 	ended   chan error // what ended the console call: io.EOF at the end of the caller's messages, else the error
 
@@ -105,6 +106,11 @@ func (d *terminalDriver) Console(stream pb.Charly_ConsoleServer) error {
 	d.mu.Lock()
 	d.consoles = append(d.consoles, in)
 	d.mu.Unlock()
+	if d.sendBad != "" {
+		if err := stream.Send(&pb.TerminalFrame{StreamJson: []byte(d.sendBad)}); err != nil {
+			return err
+		}
+	}
 	if d.started != nil {
 		close(d.started)
 	}
@@ -564,5 +570,50 @@ func TestVenueAccessReadsOneVenueWithItsAccesses(t *testing.T) {
 	})
 	if arm != "container" || !slices.Equal(accesses, []string{"copy", "console"}) {
 		t.Errorf("got %q %q, want container [copy console]", arm, accesses)
+	}
+}
+
+// TestACopyRowRefusesAMalformedCallerArm (C8, D-PROTO-6): a frame the caller may not send, or one that is no #Stream,
+// inside a copy `into` is refused `invalid` before anything reaches the driver.
+func TestACopyRowRefusesAMalformedCallerArm(t *testing.T) {
+	for name, c := range map[string]struct {
+		frame *pb.TerminalFrame
+		want  string
+	}{
+		"a frame with input again": {&pb.TerminalFrame{InputJson: []byte(`{}`), StreamJson: chunk("stdin", "x")}, "one stream arm and nothing else"},
+		"a stream arm it is none":  {&pb.TerminalFrame{StreamJson: []byte(`{"bogus":{}}`)}, "copy driver"},
+	} {
+		driver := &terminalDriver{venue: aVenue("copy")}
+		_, host, header, id := terminalProject(t, driver, []spec.Word{"copy"}, "venue", "copy")
+		stream := openCopy(t, host, header, id, `{"identity":"app","into":"/srv"}`)
+		if err := stream.Send(c.frame); err != nil {
+			t.Fatal(err)
+		}
+		err := endOf(stream)
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want invalid naming %q", name, err, c.want)
+		}
+	}
+}
+
+// TestADriverMalformedArmIsRefused (C8, D-PROTO-6): a driver's frame that is no #Stream, relayed on a copy or on a
+// console, is refused `invalid` by core before it reaches the command.
+func TestADriverMalformedArmIsRefused(t *testing.T) {
+	bad := `{"bogus":{}}`
+	copyDriver := &terminalDriver{venue: aVenue("copy"), from: []string{bad}}
+	_, host, header, id := terminalProject(t, copyDriver, []spec.Word{"copy"}, "venue", "copy")
+	stream := openCopy(t, host, header, id, `{"identity":"app","from":"/etc/hosts"}`)
+	if err := stream.CloseSend(); err != nil {
+		t.Fatal(err)
+	}
+	if err := endOf(stream); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "copy driver") || !strings.Contains(err.Error(), "its stream") {
+		t.Errorf("the copy's driver arm: got %v, want invalid naming its stream", err)
+	}
+
+	consoleDriver := &terminalDriver{venue: aVenue("console"), started: make(chan struct{}), sendBad: bad}
+	_, host, header, id = terminalProject(t, consoleDriver, []spec.Word{"console"}, "venue", "console")
+	stream2 := openConsole(t, t.Context(), host, header, id, `{"identity":"app"}`)
+	if err := endOf(stream2); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "console driver") || !strings.Contains(err.Error(), "its stream") {
+		t.Errorf("the console's driver arm: got %v, want invalid naming its stream", err)
 	}
 }
