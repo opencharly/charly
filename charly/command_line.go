@@ -31,7 +31,7 @@ type coreOptions struct {
 
 	Format string `name:"format" enum:"text,json" default:"text" help:"The form of what the command prints: text or json"`
 
-	Refresh bool `name:"refresh" help:"Ask again what each tag of a repository is, except a CalVer tag"`
+	Refresh bool `name:"refresh" help:"Ask again what each tag of a repository is, except a CalVer tag, and fetch again what is damaged in the cache"`
 }
 
 // outputFormats are the forms `--format` takes (D-CLI-4).
