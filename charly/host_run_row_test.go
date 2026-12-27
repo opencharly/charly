@@ -885,7 +885,7 @@ func TestCharlyWithoutAnyCommandEnds(t *testing.T) {
 	}
 }
 
-// lookingCommand is a command that asks core, in its own call, for the documents of its project and the commands there.
+// lookingCommand is a command that asks core, in its own call, for all that depends on its project.
 type lookingCommand struct {
 	pb.UnimplementedCharlyServer
 	core   pb.CharlyClient
@@ -907,7 +907,11 @@ func (p *lookingCommand) Run(stream pb.Charly_RunServer) error {
 		var value spec.StoreValueWire
 		answer, err := p.core.Get(stream.Context(), &pb.GetInput{Get: []byte(key), HeaderJson: first.GetHeaderJson()})
 		if err != nil {
-			p.saw = append(p.saw, status.Code(err).String())
+			why := status.Code(err).String()
+			if said, ok := errors.AsType[*callerror.Error](callerror.Received(err, nil)); ok && len(said.Said.Diagnostic) == 1 {
+				why = said.Said.Diagnostic[0].Message
+			}
+			p.saw = append(p.saw, why)
 			continue
 		}
 		if err := json.Unmarshal(answer.GetGet(), &value); err != nil {
@@ -988,7 +992,7 @@ func TestACommandRunsInTheProjectOfItsDirectory(t *testing.T) {
 	}
 	starts("one/sub", "one", "writes first", "types command", "types look", "has first")
 	starts("two", "two", "writes second", "types command", "types look", "types y", "has second")
-	starts("later", "", "FailedPrecondition", "types command", "types look", "InvalidArgument")
+	starts("later", "", "FailedPrecondition", "types command", "types look", "outside a project: "+noProjectError{filepath.Join(projects, "later")}.Error())
 	if err := os.WriteFile(filepath.Join(projects, "later", "charly.yml"), []byte("repo: acme/later\nthird: {description: d}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
