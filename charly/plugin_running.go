@@ -48,17 +48,22 @@ func askKind(ctx context.Context, p servingPlugin, method, kind string, identity
 	return json.Unmarshal(reply, out)
 }
 
-// runningPlugins holds one running instance of each `(repo, rev)` (D-PLUG-8). One that failed to start is not
-// started again (D-PROTO-4).
+// runningPlugins holds one running instance of each `(repo, rev)` (D-PLUG-8), for every command.
 type runningPlugins struct {
 	instances sharedWork[string, *pluginInstance]
 }
 
-var plugins = &runningPlugins{}
+var plugins = newRunningPlugins()
+
+func newRunningPlugins() *runningPlugins {
+	return &runningPlugins{instances: sharedWork[string, *pluginInstance]{forgetful: true}}
+}
 
 // run is the plugin p, started on the first call to it. Other calls to it wait.
 func (r *runningPlugins) run(ctx context.Context, p servingPlugin) (*pluginInstance, error) {
-	instance, err := r.instances.get(ctx, p.Key, func(ctx context.Context) (*pluginInstance, error) { return startPlugin(ctx, p) })
+	instance, err := projectOf(ctx).work.starts.get(ctx, p.Key, func(ctx context.Context) (*pluginInstance, error) {
+		return r.instances.get(ctx, p.Key, func(ctx context.Context) (*pluginInstance, error) { return startPlugin(ctx, p) })
+	})
 	if errors.Is(err, errClosed) || err != nil && ctx.Err() != nil {
 		return nil, fmt.Errorf("plugin %s: %w", p.Key, err)
 	}

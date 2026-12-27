@@ -77,7 +77,7 @@ func askingForCommands(t *testing.T) (pb.CharlyClient, context.Context, string) 
 	}
 	was := readProject
 	readProject = func(context.Context, string) (*projectRegistry, error) { return project, nil }
-	t.Cleanup(func() { readProject = was; *theProject = callProject{} })
+	t.Cleanup(func() { readProject = was; *theProject = callProject{work: newCommandWork(false)} })
 	theProject.dir, theProject.registered = dir, project
 	return overSocket(t, coreHostServerFor("plugin-asker")), ctx, dir
 }

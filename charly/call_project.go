@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/opencharly/charly/charly/internal/repository"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 )
@@ -15,7 +16,8 @@ import (
 // callProject is the project of a command, and of every call made for it: that of the directory it was typed in or a
 // plugin started it in, as the documents stand when it begins (D-PROTO-16, D-PROTO-25).
 type callProject struct {
-	dir string
+	dir  string
+	work *commandWork
 	// registered has the plugins of the project, or unread says why it cannot be read.
 	registered *projectRegistry
 	unread     error
@@ -35,6 +37,23 @@ type loadOutcome struct {
 	err     error
 }
 
+// commandWork is what is found out once for a command, a failure too. It ends with the command, so what an earlier one met
+// is no answer for a later one.
+type commandWork struct {
+	// repositories answers each reference once, so all of a command sees the same rev of a tag.
+	repositories func() (*repository.Repositories, error)
+	// starts is what became of the start of each plugin, by its key. One that failed is not started again (D-PROTO-4).
+	starts sharedWork[string, *pluginInstance]
+	// locals are the local documents it loaded, each under the digest of all that its load is made of (D-LOAD-4). While one
+	// is judged, a kind finds the nodes of the project too (D-ROLE-7).
+	locals sharedWork[spec.Digest, *loadedProject]
+}
+
+// newCommandWork is that of a command nobody has begun. With refresh, a tag that can move is asked for again (D-STORE-5).
+func newCommandWork(refresh bool) *commandWork {
+	return &commandWork{repositories: sync.OnceValues(func() (*repository.Repositories, error) { return repository.Open(refresh) })}
+}
+
 type projectKey struct{}
 
 // withProject is ctx for the calls of a command in this project.
@@ -47,7 +66,7 @@ func projectOf(ctx context.Context) *callProject {
 	if p, ok := ctx.Value(projectKey{}).(*callProject); ok {
 		return p
 	}
-	return &callProject{unread: errors.New("no command made this call, so it is of no project")}
+	return &callProject{work: newCommandWork(false), unread: errors.New("no command made this call, so it is of no project")}
 }
 
 // projectHere is the project charly was started in: its plugins bring the commands, so it is read before the command
@@ -55,15 +74,16 @@ func projectOf(ctx context.Context) *callProject {
 func projectHere(ctx context.Context) *callProject {
 	dir, err := os.Getwd()
 	if err != nil {
-		return &callProject{unread: err}
+		return &callProject{work: newCommandWork(refreshTags), unread: err}
 	}
-	return projectIn(ctx, dir)
+	return projectIn(ctx, dir, refreshTags)
 }
 
-// projectIn is the project of a directory.
-func projectIn(ctx context.Context, dir string) *callProject {
-	registered, err := readProject(ctx, dir)
-	return &callProject{dir: dir, registered: registered, unread: err}
+// projectIn is the project of a directory, for a command that begins.
+func projectIn(ctx context.Context, dir string, refresh bool) *callProject {
+	p := &callProject{dir: dir, work: newCommandWork(refresh)}
+	p.registered, p.unread = readProject(withProject(ctx, p), dir)
+	return p
 }
 
 // readProject reads the project of a directory, which is the local document alone outside one (D-PLUG-5). A test reads

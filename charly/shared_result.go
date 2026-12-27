@@ -7,12 +7,14 @@ import (
 	"time"
 )
 
-// sharedWork makes each result once, for every call that asks for its key. A result, also one that is an error, is
-// kept. Work that is ended before it has one leaves nothing, and the next call begins it again.
+// sharedWork makes each result once, for every call that asks for its key. A result is kept, and an error too unless
+// forgetful is set. Work that is ended before it has one leaves nothing, and the next call begins it again.
 type sharedWork[K comparable, T any] struct {
 	mu     sync.Mutex
 	byKey  map[K]*sharedResult[T]
 	closed bool
+	// forgetful gives an error to the calls that wait for it, and to no later one.
+	forgetful bool
 }
 
 // errClosed is what a call gets that asks for shared work after its end, or waits for it then.
@@ -94,11 +96,9 @@ func (w *sharedWork[K, T]) make(ctx context.Context, key K, r *sharedResult[T], 
 	r.value, r.err = produce(ctx)
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if r.err != nil && ctx.Err() != nil {
-		r.ended = true
-		if w.byKey[key] == r {
-			delete(w.byKey, key)
-		}
+	r.ended = r.err != nil && ctx.Err() != nil
+	if (r.ended || r.err != nil && w.forgetful) && w.byKey[key] == r {
+		delete(w.byKey, key)
 	}
 	close(r.done)
 }

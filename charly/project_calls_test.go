@@ -101,18 +101,20 @@ func runs(t *testing.T, plugin string, p *pluginInstance) {
 	t.Helper()
 	started := &sharedResult[*pluginInstance]{done: make(chan struct{}), value: p, end: func() {}}
 	close(started.done)
-	all := &plugins.instances
-	all.mu.Lock()
-	defer all.mu.Unlock()
-	if all.byKey == nil {
-		all.byKey = map[string]*sharedResult[*pluginInstance]{}
+	set := func(started *sharedResult[*pluginInstance]) {
+		for of, result := range map[*sharedWork[string, *pluginInstance]]*sharedResult[*pluginInstance]{&plugins.instances: started, &theProject.work.starts: nil} {
+			of.mu.Lock()
+			if of.byKey == nil {
+				of.byKey = map[string]*sharedResult[*pluginInstance]{}
+			}
+			if of.byKey[plugin] = result; result == nil {
+				delete(of.byKey, plugin)
+			}
+			of.mu.Unlock()
+		}
 	}
-	all.byKey[plugin] = started
-	t.Cleanup(func() {
-		all.mu.Lock()
-		defer all.mu.Unlock()
-		delete(all.byKey, plugin)
-	})
+	set(started)
+	t.Cleanup(func() { set(nil) })
 }
 
 // overSocket is the client of a plugin behind a real gRPC connection, as one of its own process is.

@@ -57,7 +57,7 @@ func startCommand(ctx context.Context, key spec.Key, request []byte) error {
 	if info, err := os.Stat(string(in.Directory)); err != nil || !info.IsDir() {
 		return callerror.Errorf("invalid", "run: %s is no directory", in.Directory)
 	}
-	project := projectIn(ctx, string(in.Directory))
+	project := projectIn(ctx, string(in.Directory), false)
 	commands, err := project.commands()
 	if err != nil {
 		return fmt.Errorf("run: %w", err)
