@@ -246,6 +246,9 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 		"{\n// F.\nfrom?: *to | string\n// T.\nto?: string\n// N.\nnames?: *others | [...string]\n// O.\nothers?: list.MaxItems(2) & [...string]}": {
 			`{"additionalProperties":false,"properties":{"from":{"type":"string","description":"F."},"to":{"type":"string","description":"T."},"names":{"type":"array","items":{"type":"string"},"description":"N."},"others":{"type":"array","items":{"type":"string"},"maxItems":2,"description":"O."}},"required":[],"type":"object"}`,
 			map[string]string{`{"to":"a"}`: `{"from":"a","to":"a"}`, `{"to":"a","from":"b"}`: `{"from":"b","to":"a"}`}},
+		"{\n// F.\nfrom: *to | string\n// T.\nto?: string}": {
+			`{"additionalProperties":false,"properties":{"from":{"type":"string","description":"F."},"to":{"type":"string","description":"T."}},"required":[],"type":"object"}`,
+			map[string]string{`{}`: "it needs --from", `{"to":"a"}`: `{"from":"a","to":"a"}`}},
 		"{\n// C.\ncount!: #Count\n// S.\nsome?: [string, ...string]}": {
 			`{"$defs":{"Count":{"type":"integer","minimum":1}},"additionalProperties":false,"properties":{"count":{"$ref":"#/$defs/Count","description":"C."},"some":{"type":"array","items":{"type":"string"},"prefixItems":[{"type":"string"}],"minItems":1,"description":"S."}},"required":["count"],"type":"object"}`,
 			map[string]string{`{"count":0}`: "count: 0 is not what it takes", `{"count":1,"some":[]}`: "--some: a list of these 0 is not what it takes, [string, ...string]"}},
