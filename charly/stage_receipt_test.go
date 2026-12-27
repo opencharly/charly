@@ -2,10 +2,14 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // TestReadyChecksAreTheReadyPhaseOfTheResolvedValue (D-DEP-10, D-CANDY-9): the ready checks are the checks of phase
@@ -51,5 +55,23 @@ func TestARecordLivesInTheStateRoot(t *testing.T) {
 	}
 	if ok, err := s.Recorded("web", "bindings", &got); err != nil || ok {
 		t.Errorf("another deployment's record: %v, %v", ok, err)
+	}
+}
+
+// TestAGrantWithoutALeaseNeedsNoClaim (D-HW-12): a grant that carries no lease is claimed at once, a grant that
+// carries one answers `unavailable` naming the lease World leg (opencharly/charly#1719), and a deployment with no
+// lease record in the state root ends cleanly.
+func TestAGrantWithoutALeaseNeedsNoClaim(t *testing.T) {
+	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
+	s := &stageHost{}
+	if err := s.Claim(t.Context(), "db", []spec.GrantItem{{Need: "gpu"}}); err != nil {
+		t.Errorf("a grant without a lease: %v", err)
+	}
+	err := s.Claim(t.Context(), "db", []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}})
+	if status.Code(callerror.Answer(err)) != codes.Unavailable || err == nil || !strings.Contains(err.Error(), "opencharly/charly#1719") {
+		t.Errorf("a grant with a lease: %v", err)
+	}
+	if err := s.End(t.Context(), "db", "success"); err != nil {
+		t.Errorf("a deployment with no lease record: %v", err)
 	}
 }

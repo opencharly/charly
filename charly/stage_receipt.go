@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/opencharly/charly/charly/internal/lease"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
@@ -93,6 +94,42 @@ func (s *stageHost) Lock(identity spec.Ref) (func() error, error) {
 		return nil, err
 	}
 	return release, nil
+}
+
+// Claim claims the lease of each granted item, right after grant and before admit (D-HW-12). The one lease.World of
+// core — the deployment's state, its preemptible and resume policy and needs from the load, and the transition
+// through its kind — is the next leg of opencharly/charly#1719; until it lands a grant that carries no lease needs
+// no claim, and one that does answers `unavailable` naming the leg.
+func (s *stageHost) Claim(_ context.Context, identity spec.Ref, items []spec.GrantItem) error {
+	leased := 0
+	for _, item := range items {
+		if item.Lease != nil {
+			leased++
+		}
+	}
+	if leased == 0 {
+		return nil
+	}
+	return callerror.Errorf("unavailable", "claim of %s: %d granted item(s) carry a lease, and core's lease World is the next leg of opencharly/charly#1719", identity, leased)
+}
+
+// End ends the claimed leases of the deployment with outcome (D-HW-13). A deployment with no lease record in the
+// state root has none to end; one that has a record waits for the lease World of opencharly/charly#1719.
+func (s *stageHost) End(_ context.Context, identity spec.Ref, _ string) error {
+	store, err := lease.Default()
+	if err != nil {
+		return err
+	}
+	records, err := store.List()
+	if err != nil {
+		return err
+	}
+	for _, rec := range records {
+		if rec.Claimant == spec.Name(identity) {
+			return callerror.Errorf("unavailable", "end of %s: its lease record on %s waits for the lease World, the next leg of opencharly/charly#1719", identity, rec.Resource)
+		}
+	}
+	return nil
 }
 
 // Ready runs the node's ready checks (§16.5): a node with none is ready, and a node with one needs core's check
