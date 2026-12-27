@@ -40,12 +40,12 @@ func openHostStore() (*statestore.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return withContentStore(state, storekit.OpenStore), nil
+	content, err := storekit.Open()
+	return withContentStore(state, content, err), nil
 }
 
-// withContentStore attaches the content store. State and records are served also when it does not open.
-func withContentStore(state *statestore.Store, open func(string) (*storekit.Store, error)) *statestore.Store {
-	content, err := open(storekit.ImageStoreName)
+// withContentStore attaches the content store. State and records are served also when it did not open, with err.
+func withContentStore(state *statestore.Store, content *storekit.Store, err error) *statestore.Store {
 	if err != nil {
 		return state.WithContent(closedContentStore{fmt.Errorf("%w: %w", statestore.ErrContentUnavailable, err)})
 	}
@@ -100,6 +100,9 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnRelease: func(ctx context.Context, repo spec.Repo, headerJSON []byte) (spec.Release, error) {
 			return hostReleaseRow(by(ctx), repo, headerJSON)
 		},
+		OnHostPath: func(ctx context.Context, path spec.HostPath, headerJSON []byte) (spec.Directory, error) {
+			return hostPathRow(by(ctx), path, headerJSON)
+		},
 		OnGetLocalDocument: func(ctx context.Context, headerJSON []byte) (spec.LocalDocument, error) {
 			return hostGetLocalDocument(by(ctx), headerJSON)
 		},
@@ -132,15 +135,18 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 
 // relayHostRow answers a row that a plugin sent for the key of another one (D-ROLE-3). The call of an api goes to its
 // owner, as a call of its own: its header is new, and it ends no later than the caller's. A request about a node never
-// goes on as the plugin wrote it, because core derives what the owner gets (D-ROLE-7). No stage of core does, so the
-// answer is `unavailable`.
+// goes on as the plugin wrote it, because core derives what the owner gets (D-ROLE-7). Core does it for the methods that
+// only read a deployment, and answers `unavailable` for every other one.
 func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 	call, err := authorizeHostRow(ctx, row, key, headerJSON, payload)
 	if err != nil {
 		return nil, err
 	}
 	role, word, _ := strings.Cut(key, ":")
-	if role != string(ClassAPI) {
+	switch {
+	case role == string(ClassKind) && (row == opStatus || row == opVenue):
+		return askDriver(ctx, call, row)
+	case role != string(ClassAPI):
 		return nil, callerror.Errorf("unavailable", "%s %s: no stage of core runs it", row, key)
 	}
 	ctx, end := call.within(ctx)

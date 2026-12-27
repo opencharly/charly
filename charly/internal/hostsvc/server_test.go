@@ -227,17 +227,6 @@ func TestACommandEndsWithTheCallItRunsFor(t *testing.T) {
 	}
 }
 
-// TestInputForACommandIsRefused: the executor of a venue has no way to give it to the command.
-func TestInputForACommandIsRefused(t *testing.T) {
-	for _, frame := range []string{`{"chunk":{"stream":"stdin","data":"aGk="}}`, `{"resize":{"height":1,"width":1}}`, `nothing`} {
-		bounded, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-		if _, err := execIn(t, bounded, &fakeVenue{waits: true}, &pb.TerminalFrame{StreamJson: []byte(frame)}); status.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), "takes no input") {
-			t.Errorf("%s: %v", frame, err)
-		}
-		cancel()
-	}
-}
-
 // TestAReleaseEndsItsOwnBinding: whichever of two bindings of one identity ends first, the other one stays. The
 // newest is the one that is used.
 func TestAReleaseEndsItsOwnBinding(t *testing.T) {

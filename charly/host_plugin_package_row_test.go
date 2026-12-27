@@ -159,14 +159,13 @@ func TestAnAnswerOfPackagesIsCompleteOrAnError(t *testing.T) {
 func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 	_, ctx := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n"})
 	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
-	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Tree: schemaPlugin("asker", "").Tree})
+	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Tree: schemaPlugin("asker", "").Tree, Rows: []spec.Word{"plugin_package"}})
 	store, err := statestore.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := coreHostServerFor("plugin-asker")
-	content := t.TempDir()
-	store = withContentStore(store, func(string) (*storekit.Store, error) { return storekit.OpenStore(content) })
+	store = withContentStore(store, storekit.OpenStoreDir(t.TempDir()), nil)
 	server.Store = func() (*statestore.Store, error) { return store, nil }
 	server.OnSecret = func(context.Context, spec.Name, []byte) (spec.Base64, error) { return "", nil }
 	host := sdk.NewInProcExecutor(overSocket(t, server), "")
@@ -202,7 +201,7 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 			t.Errorf("the packages in the call %s: %v", call, err)
 		}
 	}
-	if want := []string{"grant", "host_path"}; !slices.Equal(unanswered, want) {
+	if want := []string{"grant"}; !slices.Equal(unanswered, want) {
 		t.Errorf("core does not answer %v, want %v", unanswered, want)
 	}
 }

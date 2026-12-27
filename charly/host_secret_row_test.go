@@ -34,6 +34,7 @@ func (d *secretDriver) Read(_ context.Context, in *pb.ReadInput, _ ...grpc.CallO
 func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
 	config := t.TempDir()
 	t.Setenv("CHARLY_CONFIG_HOME", config)
+	t.Setenv("HOME", "")
 	if err := os.WriteFile(filepath.Join(config, "token"), []byte("in a file\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +42,7 @@ func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
   module: github.com/acme/plugin-ask
   provide: {subcommand: {ask: {}}}
   need: {secret: {held: {}}}
-  use: {secret: {filed: {src: $CHARLY_CONFIG_HOME/token}, lacking: {src: /nowhere/token}}}
+  use: {secret: {filed: {src: $CHARLY_CONFIG_HOME/token}, lacking: {src: /nowhere/token}, homeless: {src: ~/token}}}
 `
 	src := wordSource(t, map[string]map[string]string{"github.com/acme/plugin-ask:v1": {"charly.yml": doc}})
 	dir := writeTree(t, map[string]string{"charly.yml": "plugin: {ask: '@github.com/acme/plugin-ask:v1'}\n"})
@@ -75,10 +76,11 @@ func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
 		value string
 		code  codes.Code
 	}{
-		"filed":   {"in a file\n", codes.OK},
-		"held":    {"held", codes.OK},
-		"lacking": {"", codes.FailedPrecondition},
-		"other":   {"", codes.PermissionDenied},
+		"filed":    {"in a file\n", codes.OK},
+		"held":     {"held", codes.OK},
+		"lacking":  {"", codes.FailedPrecondition},
+		"homeless": {"", codes.Unavailable},
+		"other":    {"", codes.PermissionDenied},
 	} {
 		value, err := hostSecretRow(ctx, name, header)
 		got, _ := base64.StdEncoding.DecodeString(string(value))

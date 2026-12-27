@@ -58,7 +58,7 @@ const startedDefinitions = `
 func askingForCommands(t *testing.T) (pb.CharlyClient, context.Context, string) {
 	t.Helper()
 	_, ctx := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n", "sub/charly.yml": "repo: acme/sub\n"})
-	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"get", "run"}})
+	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"command", "run"}})
 	x := builtinPlugin{Repo: "github.com/opencharly/plugin-x", Rev: "b0", Tag: "v0", Tree: filesOf(
 		withCommands(startedDefinitions, "x:\n  module: example.com/x\n  provide: {subcommand: {x: {}, part: {}, old: {}}}\n"))}
 	dir, err := os.Getwd()
