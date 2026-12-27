@@ -86,7 +86,7 @@ func callServing(ctx context.Context, serves *hostCoreCall, prov provider, metho
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	recordCoreCall(string(header.CallID), hostCoreCall{
-		Key: string(prov.key), Method: method, Identity: string(identity), Context: ctx, Serves: serves,
+		Key: string(prov.key), Method: method, Identity: string(identity), Context: ctx, Screens: screensOf(payload), Serves: serves,
 	})
 	defer forgetCoreCall(string(header.CallID))
 	return callProviderRow(ctx, prov, method, payload, raw)

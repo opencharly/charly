@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 
 	"cuelang.org/go/cue"
 	"go.yaml.in/yaml/v4"
@@ -39,12 +40,35 @@ func secretsOf(n yaml.Node) map[spec.Name]spec.HostPath {
 
 // unreadable refuses a secret the plugin caller neither lists nor made.
 func unreadable(name spec.Name, caller string) error {
-	return callerror.Errorf("denied", "get secret %q: plugin %s neither made it nor lists it under `need:` or `use:` (D-ROLE-7)", name, caller)
+	return callerror.Errorf("denied", "get secret %q: plugin %s neither made it nor lists it under `need:` or `use:`, and it is of no display of a venue the call is given (D-ROLE-7)", name, caller)
+}
+
+// screensOf are the secrets of the displays of the venues that a request of core holds (D-ROLE-7): the one a check
+// observes, and the one a deployment is realized in. A request that is no message never reaches its plugin.
+func screensOf(request []byte) (secrets []spec.Name) {
+	type venue struct {
+		Display struct {
+			Secret spec.Name `json:"secret"`
+		} `json:"display"`
+	}
+	var in struct {
+		Venue  venue `json:"venue"`
+		Parent venue `json:"parent"`
+	}
+	if json.Unmarshal(request, &in) != nil {
+		return nil
+	}
+	for _, at := range []venue{in.Venue, in.Parent} {
+		if at.Display.Secret != "" {
+			secrets = append(secrets, at.Display.Secret)
+		}
+	}
+	return secrets
 }
 
 // hostSecretRow answers `get secret`: a plugin reads the secrets its own candy lists (D-CAP-10), each from the
-// host file its `use:` entry names, or else from the secret driver the local document selects (D-SEC-1), and in a
-// call about a deployment of its own those it made (D-ROLE-7).
+// host file its `use:` entry names, or else from the secret driver the local document selects (D-SEC-1), a call
+// that is given a venue the one of its display, and a call about a deployment of its own those its plugin made (D-ROLE-7).
 func hostSecretRow(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error) {
 	call, err := servedCall(ctx, "get secret", headerJSON)
 	if err != nil {
@@ -56,6 +80,7 @@ func hostSecretRow(ctx context.Context, name spec.Name, headerJSON []byte) (spec
 	hostAuthMu.RLock()
 	src, listed := hostCallerSecrets[caller][name]
 	hostAuthMu.RUnlock()
+	listed = listed || slices.Contains(call.authority().Screens, name)
 	if src == "" {
 		if !listed {
 			var refused *callerror.Error

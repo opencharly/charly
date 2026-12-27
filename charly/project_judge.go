@@ -104,7 +104,10 @@ func (d *parsedDocument) judge(t kindTable) error {
 		if word == "default" {
 			written = withoutNulls(written, shapes)
 		}
-		j.value(written, shapes, word)
+		before := len(j.errs)
+		if j.value(written, shapes, word); len(j.errs) > before {
+			j.errs[len(j.errs)-1] = otherForm(word, j.errs[len(j.errs)-1])
+		}
 	}
 	return errors.Join(j.errs...)
 }

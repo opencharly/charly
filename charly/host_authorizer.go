@@ -59,6 +59,8 @@ type hostCoreCall struct {
 	ID      string
 	// Caller is the plugin that serves the call, which servedCall takes from the request's context.
 	Caller string
+	// Screens are the secrets of the displays of the venues core gave the call.
+	Screens []spec.Name
 	// Serves is, for the call of an api, the call whose plugin asked for it.
 	Serves *hostCoreCall
 	// found is the node of the call's request, looked up once: the permission and the kind of a kind method, and

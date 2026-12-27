@@ -5,7 +5,7 @@ says where each stage is and what it hands on; what each must do is DESIGN's.
 
 | Stage | File | Gives |
 |---|---|---|
-| Read | `project_read.go`, `read_refs.go` | the root project and every project its imports reach, each once, as raw documents |
+| Read | `project_read.go`, `read_refs.go`, `directive_form.go` | the root project and every project its imports reach, each once, as raw documents; the error of a directive in another form shows the form to write (D-SCH-5) |
 | Register | `project_register.go`, `project_words.go`, `host_closure_row.go`, `closure_words.go` | every plugin of the load as data, and for each project the plugins its words resolve to |
 | Schema | `document_schema.go` | the document schema of a scope: core's tag tables and the CUE module of each of its plugins |
 | Parse | `document_parse.go`, `document_words.go` | nodes and directives with their place, and the words each document writes |
