@@ -165,8 +165,7 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := coreHostServerFor("plugin-asker")
-	content := t.TempDir()
-	store = withContentStore(store, func(string) (*storekit.Store, error) { return storekit.OpenStore(content) })
+	store = withContentStore(store, storekit.OpenStoreDir(t.TempDir()), nil)
 	server.Store = func() (*statestore.Store, error) { return store, nil }
 	server.OnSecret = func(context.Context, spec.Name, []byte) (spec.Base64, error) { return "", nil }
 	host := sdk.NewInProcExecutor(overSocket(t, server), "")

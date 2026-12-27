@@ -33,7 +33,7 @@ func hostNodeRow(ctx context.Context, key spec.NodeKey, headerJSON []byte) (spec
 	if done.err != nil {
 		return nil, invalidLoad(done.err)
 	}
-	content, err := storekit.OpenStore(storekit.ImageStoreName)
+	content, err := storekit.Open()
 	if err != nil {
 		return nil, callerror.Errorf("unavailable", "node: %s", err)
 	}
