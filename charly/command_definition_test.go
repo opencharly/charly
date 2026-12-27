@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/alecthomas/kong"
@@ -538,7 +539,8 @@ func TestCharlysHelpIsThatOfTheDefinitions(t *testing.T) {
 	}
 }
 
-// TestTheDeadlineOfACommandIsThatOfItsCall (D-PROTO-8): the time its plugin takes to be there is no part of it.
+// TestTheDeadlineOfACommandIsThatOfItsCall (D-PROTO-8): the time its plugin takes to be there is no part of it. The clock
+// of the test moves only while everything waits, so a slow machine changes nothing.
 func TestTheDeadlineOfACommandIsThatOfItsCall(t *testing.T) {
 	src := wordSource(t, map[string]map[string]string{
 		"github.com/opencharly/plugin-x:v1": withCommands("// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1s\", argument: close({})}\n", "x:\n  module: example.com/x\n  provide: {subcommand: {x: {}}}\n"),
@@ -550,20 +552,22 @@ func TestTheDeadlineOfACommandIsThatOfItsCall(t *testing.T) {
 	}
 	t.Chdir(dir)
 	const name = "github.com/opencharly/plugin-x@v1"
-	plugin := &recordingCommand{}
-	running(t, name, overSocket(t, plugin), "subcommand:x", "run")
-	all := &plugins.instances
-	all.mu.Lock()
-	there := all.byKey[name].done
-	all.byKey[name].done = make(chan struct{})
-	starting := all.byKey[name].done
-	all.mu.Unlock()
-	<-there
-	time.AfterFunc(1500*time.Millisecond, func() { close(starting) })
-	command, _ := parsedCommand(t, r, "x")
-	if err := dispatchCommand(command, "text"); err != nil || plugin.runs.Load() != 1 {
-		t.Errorf("%v, after %d runs", err, plugin.runs.Load())
-	}
+	synctest.Test(t, func(t *testing.T) {
+		plugin := &recordingCommand{}
+		running(t, name, overSocket(t, plugin), "subcommand:x", "run")
+		all := &plugins.instances
+		all.mu.Lock()
+		there := all.byKey[name].done
+		all.byKey[name].done = make(chan struct{})
+		starting := all.byKey[name].done
+		all.mu.Unlock()
+		<-there
+		time.AfterFunc(1500*time.Millisecond, func() { close(starting) })
+		command, _ := parsedCommand(t, r, "x")
+		if err := dispatchCommand(command, "text"); err != nil || plugin.runs.Load() != 1 {
+			t.Errorf("%v, after %d runs", err, plugin.runs.Load())
+		}
+	})
 }
 
 // TestACommandStartsWithWhatItsDefinitionSays: the plugin gets the arguments by name, the format somebody asked
