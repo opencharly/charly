@@ -41,7 +41,7 @@ plugin is documented in its own repository.
 | `host_closure_row.go` | The `closure` row, and the walk over the declarations (D-PLUG-6) |
 | `command_report.go` | The `command` store of `get`: every command, with the JSON Schema of its arguments (D-PROTO-25) |
 | `host_run_row.go` | The `run` row a plugin sends: it starts a command, whose terminal is the plugin (D-PROTO-25) |
-| `host_secret_row.go` | The `secret` store of `get`: which secrets the caller may read, those its candy lists and those its plugin made (D-CAP-10, D-ROLE-7), and `driverOf`, the driver the local document selects for a subsystem, such as the secret driver (D-DRV-1) |
+| `host_secret_row.go` | The `secret` store of `get`: which secrets the caller may read, those its candy lists, those its plugin made and the one of the display of a venue the call is given (D-CAP-10, D-ROLE-7), and `driverOf`, the driver the local document selects for a subsystem, such as the secret driver (D-DRV-1) |
 | `host_secret_store.go` | The `secret` store of `put`, `delete` and `list`: which secrets the caller may store or delete, who may see their names, and the record of which plugin made each (D-ROLE-7, D-PROTO-20) |
 | `host_config_row.go` | The `config` store of `get`: the section of the local document that is the caller's own, with the defaults of its plugin's schema (D-STORE-2, D-SCH-10) |
 | `host_lock.go` | The lock of a store that every charly of the host writes, a file in the state root (D-LAW-6, D-PROTO-8) |

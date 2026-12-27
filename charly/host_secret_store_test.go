@@ -280,6 +280,101 @@ func TestAPluginReadsTheSecretItMade(t *testing.T) {
 	}
 }
 
+// asksFrames is a request for the api of these tests.
+const asksFrames = `{"request":{"show":{}}}`
+
+// screen is a verb that reads a secret while it serves a check, or, asked for an api, while that api serves it.
+type screen struct {
+	pb.CharlyClient
+	t      *testing.T
+	key    string
+	secret spec.Name
+	asks   *provider // the api it calls, which reads the secret in its place
+	got    spec.Base64
+	err    error
+}
+
+// serve reads the secret, or asks the api, which then does.
+func (s *screen) serve(header []byte) error {
+	ctx := withHostCaller(s.t.Context(), s.key)
+	if s.asks == nil {
+		s.got, s.err = hostSecretRow(ctx, s.secret, header)
+		return nil
+	}
+	call, err := servedCall(ctx, "call", header)
+	if err == nil {
+		_, err = callServing(ctx, &call, *s.asks, opCall, "", []byte(asksFrames))
+	}
+	return err
+}
+
+func (s *screen) Check(_ context.Context, in *pb.CheckInput, _ ...grpc.CallOption) (*pb.CheckOutput, error) {
+	return &pb.CheckOutput{Check: []byte(`{}`)}, s.serve(in.GetHeaderJson())
+}
+
+func (s *screen) Call(_ context.Context, in *pb.CallInput, _ ...grpc.CallOption) (*pb.CallOutput, error) {
+	return &pb.CallOutput{Call: []byte(`{"reply":{"show":{}}}`)}, s.serve(in.GetHeaderJson())
+}
+
+// TestACheckReadsTheSecretOfItsScreen (D-ROLE-7, D-VENUE-5): a check, and an api it calls, reads the one secret that the
+// display of its venue names. A call without that venue does not.
+func TestACheckReadsTheSecretOfItsScreen(t *testing.T) {
+	serving := func(client pb.CharlyClient, key spec.Key) provider {
+		api := apiMessagesOf(apiPlugin("frames@v1", "frames", "#FramesApi: show: {request: {}, reply: {}}", "api:frames"), noProvider)
+		return provider{pluginInstance: &pluginInstance{client: client, methods: map[spec.Key][]spec.Word{key: {opCheck, opCall}}, api: api}, key: key}
+	}
+	selectsKeyring(t, &keyring{held: map[spec.Name]spec.Base64{"ticket": "b25l", "outer": "b25l", "other": "b25l"}})
+	deployed(t, map[spec.Ref]string{"web": pluginKey("github.com/acme/plugin-pod", "v1")})
+	check := func(venue string) string { return `{"config":{"look":{}},"phase":"deployment","venue":` + venue + `}` }
+	const ssh = `{"ssh":{"host":"h"},"access":`
+	ticket := check(ssh + `["display"],"display":{"address":"127.0.0.1:5900","secret":"ticket"},"via":` +
+		ssh + `["display"],"display":{"socket":"/run/x","secret":"outer"}}}`)
+	for name, c := range map[string]struct {
+		secret  spec.Name
+		payload string
+		code    codes.Code
+	}{
+		"its screen":                    {"ticket", ticket, codes.OK},
+		"the screen it is entered with": {"outer", ticket, codes.PermissionDenied},
+		"another secret":                {"other", ticket, codes.PermissionDenied},
+		"a screen without a secret":     {"ticket", check(ssh + `["display"],"display":{"address":"127.0.0.1:5900"}}`), codes.PermissionDenied},
+		"a venue without a screen":      {"ticket", check(ssh + `["exec"]}`), codes.PermissionDenied},
+	} {
+		for _, through := range []string{"itself", "an api"} {
+			t.Run(name+" by "+through, func(t *testing.T) {
+				verb := &screen{t: t, key: pluginKey("github.com/acme/plugin-look", "v1"), secret: c.secret}
+				knowCaller(t, servingPlugin{Key: verb.key, Repo: "github.com/acme/plugin-look", Provide: []spec.Key{"verb:look"}})
+				reads := verb
+				if through == "an api" {
+					reads = &screen{t: t, key: pluginKey("github.com/acme/plugin-frames", "v1"), secret: c.secret}
+					knowCaller(t, servingPlugin{Key: reads.key, Repo: "github.com/acme/plugin-frames", Provide: []spec.Key{"api:frames"}})
+					api := serving(reads, "api:frames")
+					verb.asks = &api
+				}
+				if _, err := callProvider(t.Context(), serving(verb, "verb:look"), opCheck, "web", []byte(c.payload)); err != nil {
+					t.Fatal(err)
+				}
+				if status.Code(reads.err) != c.code || (reads.got == "b25l") != (c.code == codes.OK) {
+					t.Errorf("it reads %q, %v; want %s", reads.got, reads.err, c.code)
+				}
+			})
+		}
+	}
+	frames := &screen{t: t, key: pluginKey("github.com/acme/plugin-frames", "v1"), secret: "ticket"}
+	if _, err := callProvider(t.Context(), serving(frames, "api:frames"), opCall, "web", []byte(asksFrames)); err != nil || status.Code(frames.err) != codes.PermissionDenied {
+		t.Errorf("a call for no check: %v; it reads %q, %v", err, frames.got, frames.err)
+	}
+	for request, want := range map[string][]spec.Name{
+		`{"identity":"web","parent":{"display":{"secret":"ticket"}}}`:              {"ticket"},
+		`{"venue":{"display":{"secret":"a"}},"parent":{"display":{"secret":"b"}}}`: {"a", "b"},
+		`{"venue":{"display":{"secret":"a"}},"parent":7}`:                          nil,
+	} {
+		if got := screensOf([]byte(request)); !slices.Equal(got, want) {
+			t.Errorf("the screens of %s are %q, want %q", request, got, want)
+		}
+	}
+}
+
 // TestThePutRowReachesTheSecretDriver: a request on the wire is answered with the digest of the value.
 func TestThePutRowReachesTheSecretDriver(t *testing.T) {
 	k := &keyring{held: map[spec.Name]spec.Base64{}}
