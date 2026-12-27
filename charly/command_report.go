@@ -103,9 +103,9 @@ func (r commandRow) report() (spec.CommandReport, error) {
 }
 
 // jsonSchema is the JSON Schema of the arguments, with the doc comment and the default of each (D-PROTO-25). CUE's
-// generator has the type of each; the defaults are those core fills in. Required is what no other argument makes needless:
-// JSON Schema gets no condition, and core says what is missing beside the values of a call. Where arguments depend on each
-// other the generator would take the defaults for the values, so the schema has only what core reads each argument as.
+// generator has the type of each; the defaults are those core fills in. Where arguments depend on each other the
+// generator would take the defaults for the values, so the schema has only what core reads each argument as. Required is
+// what no other argument makes needless; core says what else is missing beside the values of a call.
 func (r commandRow) jsonSchema() (spec.Opaque, error) {
 	dependent, err := r.dependent()
 	if err != nil {
@@ -124,10 +124,6 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 		from[i+1] = len(types)
 	}
 	exprs, shared, err := jsonschema.GenerateMany(types, "#/$defs", &jsonschema.GenerateConfig{DescriptionFunc: func(cue.Value) string { return "" }})
-	if err != nil {
-		return nil, err
-	}
-	bare, err := r.values(nil)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +153,7 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 		} else if a.Default.Exists() {
 			property["default"] = a.Default
 		}
-		if _, there := bare[a.Name]; !there && a.Required && (!dependent || !a.Always) { // another may give such a one its value
+		if a.Required && (!dependent || !a.Always) { // another argument may give one that is not marked `!` its value
 			required = append(required, a.Name)
 		}
 		properties[a.Name] = property
