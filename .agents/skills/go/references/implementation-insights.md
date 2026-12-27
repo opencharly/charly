@@ -27,11 +27,32 @@ says its rev, and an entry for each rev, which has its files. A branch such as `
 - **A plain run** reaches the network only for an entry the store does not have. A `main` that moved on its
   host stays unnoticed, and a repeated run works without a network.
 - **`--refresh`** asks again for the rev of every tag the run names, and downloads only what moved. A CalVer tag never moves
-  (D-STORE-5), so it is not asked for again.
+  (D-STORE-5), so it is not asked for again, unless what the store has of it is damaged.
+- **A damaged file in the store** is repaired like this, for a CalVer tag as for any other:
+  - *The rev of a tag,* or the files that describe the entry of a tag or of a rev: a plain run stops with an error that
+    names `--refresh`. `charly --refresh …` asks the host again and stores the entry again, also for a CalVer tag.
+  - *A file of a repository:* a plain run does not check the content of these files, so it uses a damaged one. When a
+    file is lost, it stops with an error that names `--refresh`. `--refresh` checks all files of the repositories the
+    run names, and fetches a repository with a damaged or lost file again.
+  - *What the kinds said about a load* (`project_verdict.go`): the user does nothing and is told nothing. The next load
+    asks the kinds again, so every error and warning is there, and stores their answer again.
+  - *A plugin program that charly built:* the next call builds it again.
+  - *`index.json` of the store,* which names all entries: every run that reads a project stops, also with `--refresh`,
+    and the error names the path of the file. Move the directory `store` that it is in out of the cache, by default
+    `~/.cache/charly/store`. The next run fetches the repositories again and builds the plugins again. Do not delete the
+    old directory before you know what else is in it: images that charly stored are there too, and nothing fetches them
+    again.
+  - *Anything else that is wrong,* such as a file that charly may not read: every run that needs the file stops with
+    what the system says, also with `--refresh`. Put that right by hand.
+- **Code that stores content and then its entry** calls `written, err := store.Writing()` before it stores the
+  content, and `written()` after it has stored the entry, or when storing failed (a `defer`). `resolve` in
+  `internal/repository/repository.go` is an example. Otherwise a sweep, which removes what no entry names, can take the
+  content in between.
 - **A host that is asked and does not answer** is an error, with and without `--refresh`.
 - **Never write into the directory of a repository,** the one a document is read from and a plugin is built
   from. Its files are hard links into the store, so a write would change the stored file, and they are read-only.
   When the directory is gone, charly makes it again from the store.
+  Its directories are read-only too, so `rm -rf` of the whole cache first needs `chmod -R u+w`.
 - **Code that needs several repositories** calls `repoSource.prepare` (`host_closure_row.go`) with all of them
   first, which gets them at the same time.
 

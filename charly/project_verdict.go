@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -15,9 +16,6 @@ import (
 	"github.com/opencharly/spec/spec"
 	"go.yaml.in/yaml/v4"
 )
-
-// loadStoreName names the store tree of the load results (D-STORE-3).
-const loadStoreName = "load"
 
 const mediaTypeLoad = "application/vnd.opencharly.load.v1+json"
 
@@ -74,14 +72,21 @@ func addFile(add func(...string), dir, name string) {
 	}
 }
 
-// recalled is the verdict the store holds for a load of this digest, nil when it holds none.
+// verdictKey is the key of what the kinds said about a load.
+func verdictKey(digest spec.Digest) string { return storekit.KeyOf("load", string(digest)) }
+
+// recalled is the verdict the store holds for a load of this digest, nil when it holds none or a damaged one: the
+// kinds are asked again then, and record stores it again.
 func recalled(store *storekit.Store, digest spec.Digest) (*loadVerdict, error) {
-	entry, found, err := store.LookupEntry(string(digest))
-	if err != nil || !found {
-		return nil, err
+	entry, found, err := store.LookupEntry(verdictKey(digest))
+	var data []byte
+	if found {
+		data, err = store.ReadBlob(entry.Payload)
 	}
-	data, err := store.ReadBlob(entry.Payload)
-	if err != nil {
+	if errors.Is(err, storekit.ErrDamaged) {
+		return nil, nil
+	}
+	if err != nil || !found {
 		return nil, err
 	}
 	var verdict loadVerdict
@@ -97,10 +102,15 @@ func record(store *storekit.Store, digest spec.Digest, verdict loadVerdict) erro
 	if err != nil {
 		return err
 	}
+	written, err := store.Writing()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = written() }()
 	payload, err := store.PutBlob(data)
 	if err != nil {
 		return err
 	}
-	_, err = store.PutEntry(storekit.Entry{Key: string(digest), MediaType: mediaTypeLoad, Payload: payload})
+	_, err = store.PutEntry(storekit.Entry{Key: verdictKey(digest), MediaType: mediaTypeLoad, Payload: payload})
 	return err
 }
