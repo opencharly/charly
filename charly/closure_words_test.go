@@ -428,14 +428,15 @@ func TestABareWordNamesThePluginThatServesIt(t *testing.T) {
 	}
 }
 
-// TestOnlyFirstPartyListsTheHostsOwnStores (D-SEC-4, D-DOC-4): a command that lists one of these rows reaches every
-// secret, or the whole local document, so a plugin of another owner that lists one does not load.
+// TestOnlyFirstPartyListsTheHostsOwnStores (D-SEC-4, D-DOC-4, D-PROTO-25): a command that lists one of these rows
+// reaches every secret, the whole local document, or every command, so a plugin of another owner that lists one does not
+// load.
 func TestOnlyFirstPartyListsTheHostsOwnStores(t *testing.T) {
 	const doc = "ask:\n  module: m\n  provide: {subcommand: {ask: {}}}\n  use: {host: {%s: {}}}\n"
-	for _, row := range []string{"secret", "local_document", "node", "exec"} {
+	for _, row := range []string{"secret", "local_document", "run", "node", "exec"} {
 		files := map[string]string{"charly.yml": fmt.Sprintf(doc, row)}
 		src := wordSource(t, map[string]map[string]string{"github.com/acme/plugin-ask:v1": files, "github.com/opencharly/plugin-ask:v1": files})
-		for owner, refused := range map[string]bool{"acme": row == "secret" || row == "local_document", "opencharly": false} {
+		for owner, refused := range map[string]bool{"acme": row == "secret" || row == "local_document" || row == "run", "opencharly": false} {
 			for form, project := range map[string]map[string]string{
 				"declared": {"charly.yml": "plugin: {ask: '@github.com/" + owner + "/plugin-ask:v1'}\n"},
 				"its own":  {"charly.yml": "repo: " + owner + "/plugin-ask\n" + files["charly.yml"]},

@@ -65,7 +65,7 @@ func TestThePackagesOfEveryPluginThatRuns(t *testing.T) {
 		return files(pluginTree("tool", needing("acme", "tool", "{verb: {tool: {}}}", packages), "#ToolCheck: {}\n"))
 	}
 	builtin := []builtinPlugin{
-		carried("box", "{subcommand: {box: {}}}", "  package: [skopeo]\n  use: {api: {store: {}, nobody: {}}}\n", "#BoxSubcommand: {}\n"),
+		carried("box", "{subcommand: {box: {}}}", "  package: [skopeo]\n  use: {api: {store: {}, nobody: {}}}\n", "// Box.\n#BoxSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close({})}\n"),
 		carried("store", "{api: {store: {}}}", "  package: [zstd]\n  use: {api: {disk: {}}}\n", "#StoreApi: {read: {input: {}, output: {}}}\n"),
 		carried("disk", "{api: {disk: {}}}", "  package: [e2fsprogs]\n", "#DiskApi: {read: {input: {}, output: {}}}\n"),
 		carried("cache", "{api: {cache: {}}}", "  package: [redis]\n", "#CacheApi: {read: {input: {}, output: {}}}\n"),
@@ -180,6 +180,7 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 		"local_document": {LocalDocument: empty},
 		"node":           {Node: &spec.NodeKey{Kind: []spec.Word{"box"}}},
 		"plugin_package": {PluginPackage: empty},
+		"publication":    {Publication: &spec.GrantKey{Identity: "web"}},
 		"record":         {Record: "last"},
 		"release":        {Release: "acme/shop"},
 		"secret":         {Secret: "token"},
@@ -201,7 +202,7 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 			t.Errorf("the packages in the call %s: %v", call, err)
 		}
 	}
-	if want := []string{"command", "grant"}; !slices.Equal(unanswered, want) {
+	if want := []string{"grant", "publication"}; !slices.Equal(unanswered, want) {
 		t.Errorf("core does not answer %v, want %v", unanswered, want)
 	}
 }

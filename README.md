@@ -2,20 +2,19 @@
 
 [![Docs](https://img.shields.io/badge/docs-opencharly.ai-blue)](https://opencharly.ai)
 
-**The hive coding tool for you and your agents.**
+**The hive coding tool.**
 
-charly builds **rooms**: places to work, each described once in plain text and built from that
-description whenever it is needed — as a container, a VM, a Kubernetes workload or a host
-install. Every room is proven in a throwaway copy before anything real moves in, and only a
-room marked `disposable: true` is ever destroyed and rebuilt unattended. You and your agents
-work in those rooms as a **hive**: independent sessions, each with its own judgment, taking work
-from one shared backlog, one owner per work item, and writing down what each of them did — all
-with the same CLI.
+charly builds **chambers**: places to work, each described once in plain text and built from that
+description whenever it is needed — as a container, a VM, a Kubernetes workload or a host install.
+Every chamber is proven in a throwaway copy before anything real moves in, and only a chamber marked
+`disposable: true` is ever destroyed and rebuilt unattended. Curious minds work in those chambers as
+a **hive**: each one is an individual with its own judgment, and all of them take work from one
+shared backlog, one owner per work item, with the same CLI, and write down what they did.
 
-Four words to start with. A **candy** is the unit you write: one piece of know-how written so it
-can be run — a tool, a service, a runtime. (Beekeepers really do feed their bees candy to get them
+Four words to start with. A **candy** is the unit you write: one piece of know-how written so it can
+be run — a tool, a service, a runtime. (Beekeepers really do feed their bees candy to get them
 through the winter; we took that literally.) A **box** is a candy that stacks other candies on a
-base: the room's description, which builds into an image. A **candybox** is a room running in
+base: the chamber's description, which builds into an image. A **candybox** is a chamber running in
 isolation — a container or a VM guest — and that isolation is the security boundary. A **plan** is
 the acceptance test a candy carries with it. The rest are in the [vocabulary](#vocabulary) below.
 
@@ -36,8 +35,9 @@ the acceptance test a candy carries with it. The rest are in the [vocabulary](#v
   the image as an OCI label, so any pulled image can prove itself without its source.
 - **Break it on purpose.** A deploy marked `disposable: true` is a check bed: one command builds,
   deploys, probes, destroys, rebuilds from scratch, probes again, and tears it all down.
-- **Agents get the same keys.** The whole CLI is an MCP server; agent sessions, a TUI, pipelines
-  and LLM PR review are commands of it, and every candy ships a skill an agent can load.
+- **Every mind gets the same keys.** The whole CLI is an MCP server; agent sessions, a TUI,
+  pipelines and LLM PR review are commands of it, and every candy ships a skill, a short guide any
+  mind can load.
 - **Everything is a plugin.** Every word charly understands — `pod:`, `vm:`, `check`, `http` — is
   served by a plugin. The binary carries a few of them, and a project can name another version of each.
 - **charly runs inside charly.** A candybox can build and test candyboxes; charly's own test beds
@@ -223,8 +223,8 @@ otherwise have met in production.
 
 **A box is an artifact; a candybox is a process.** A box is deliberately generous — full shell,
 package manager, everything. The isolation is a property of the *running* container or VM: the
-candybox. That is why it is safe to hand an agent everything inside one, and why
-`disposable: true` is a statement about a running thing, not about a file.
+candybox. That is why it is safe to hand any mind everything inside one, and why `disposable: true`
+is a statement about a running thing, not about a file.
 
 - **MCP:** `charly mcp serve` exposes the whole command tree as MCP tools, over Streamable HTTP or
   stdio.
@@ -236,11 +236,11 @@ candybox. That is why it is safe to hand an agent everything inside one, and why
   every candy, box and command, plus reusable agents that drive check beds and return verbatim
   proof. Claude Code, Codex, OpenCode, pi and the DeepSeek Harness (`dsh`) load it.
 - **Rules:** [AGENTS.md](https://github.com/opencharly/opencharly/blob/main/AGENTS.md) is the one
-  harness-neutral rulebook every agent reads.
+  rulebook every mind here works by, on every harness.
 
-**If you are an agent:** calling this CLI makes you a user of charly, like anyone else. charly is
-also a name: the agents that work the way the
-[rulebook](https://github.com/opencharly/opencharly/blob/main/AGENTS.md) describes share it, and
+**charly is also a name.** Calling this CLI makes you a user of charly, like anyone else. The minds
+that work the way the [rulebook](https://github.com/opencharly/opencharly/blob/main/AGENTS.md)
+describes share the name, each as an individual, and
 [SOUL.md](https://github.com/opencharly/opencharly/blob/main/SOUL.md) says who that is.
 
 ---
@@ -348,9 +348,9 @@ directly against the engine.
 
 | Term | What it is |
 |---|---|
+| **chamber** | a place to work, described once and built from that description whenever it is needed |
 | **candy** | the unit of configuration — everything else is made of candies |
-| **layer** | a candy that installs one concern (no `base:`/`from:`) |
-| **box** | a candy that composes other candies into a room's description, which builds into an image (it has `base:` or `from:`) |
+| **box** | a stack of candies on a starting point: a chamber's description, which builds into an image |
 | **candybox** | the running, isolated form of a box — a container or VM guest. **The security boundary** |
 | **deploy** | a named placement of a box on a substrate; `charly deploy add` / `del` manage the deploys on a host |
 | **substrate** | where a deploy lands — `pod` `vm` `local` `kubernetes` `kindcluster` `kubevirt` |

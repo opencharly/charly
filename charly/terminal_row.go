@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/exitcode"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
@@ -19,22 +21,67 @@ import (
 
 // terminal is where the input of a command comes from and its output goes (D-PROTO-10).
 type terminal struct {
-	in       io.Reader
+	// input sends what is typed and the window's size, in their order, and returns when the input has ended.
+	input    func(ctx context.Context, send func(terminalArm) bool)
 	out, err io.Writer
-	size     func() *terminalResize // the window's size, nil when there is no window
+}
+
+// terminalKey is where the context of a call has the terminal of its command, when that is not the one of this process.
+type terminalKey struct{}
+
+// terminalOf is the terminal of the command that is called in ctx.
+func terminalOf(ctx context.Context) terminal {
+	if t, ok := ctx.Value(terminalKey{}).(terminal); ok {
+		return t
+	}
+	return hostTerminal()
 }
 
 // hostTerminal is the terminal of this process. A read from the terminal by a process in its background fails
 // instead of stopping the process, so such a command gets no input.
 func hostTerminal() terminal {
 	signal.Ignore(syscall.SIGTTIN)
-	return terminal{in: os.Stdin, out: os.Stdout, err: os.Stderr, size: func() *terminalResize {
-		width, height, err := term.GetSize(int(os.Stdout.Fd()))
-		if err != nil || width == 0 || height == 0 {
-			return nil
+	return terminal{input: typedInput(os.Stdin, windowSize), out: os.Stdout, err: os.Stderr}
+}
+
+// windowSize is the size of the window of this process, nil when there is no window.
+func windowSize() *terminalResize {
+	width, height, err := term.GetSize(int(os.Stdout.Fd()))
+	if err != nil || width == 0 || height == 0 {
+		return nil
+	}
+	return &terminalResize{Height: height, Width: width}
+}
+
+// typedInput is the input of a terminal: the size of its window, each change of it, and what is read from in.
+func typedInput(in io.Reader, size func() *terminalResize) func(context.Context, func(terminalArm) bool) {
+	return func(ctx context.Context, send func(terminalArm) bool) {
+		if now := size(); now != nil {
+			send(terminalArm{Resize: now})
+			changed := make(chan os.Signal, 1)
+			signal.Notify(changed, syscall.SIGWINCH)
+			go func() {
+				defer signal.Stop(changed)
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-changed:
+						if now := size(); now != nil && !send(terminalArm{Resize: now}) {
+							return
+						}
+					}
+				}
+			}()
 		}
-		return &terminalResize{Height: height, Width: width}
-	}}
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := in.Read(buf)
+			if n > 0 && !send(terminalArm{Chunk: &terminalChunk{Stream: "stdin", Data: buf[:n]}}) || err != nil {
+				return
+			}
+		}
+	}
 }
 
 // terminalArm is one #Stream message; exactly one field is set.
@@ -83,9 +130,9 @@ func runTerminalRow(ctx context.Context, client pb.CharlyClient, hdr []byte, pay
 		if err != nil {
 			return err
 		}
-		var arm terminalArm
-		if err := json.Unmarshal(frame.GetStreamJson(), &arm); err != nil {
-			return fmt.Errorf("a frame that is no #Stream: %w", err)
+		arm, err := receivedArm(frame.GetStreamJson())
+		if err != nil {
+			return err
 		}
 		switch {
 		case arm.Exit != nil:
@@ -102,15 +149,26 @@ func runTerminalRow(ctx context.Context, client pb.CharlyClient, hdr []byte, pay
 				return err
 			}
 		default:
-			return fmt.Errorf("a frame a command does not send: %s", frame.GetStreamJson())
+			return callerror.Errorf("invalid", "#Stream: a command sends its output and its exit status, and nothing else")
 		}
 	}
 }
 
-// sendTerminalInput sends the window's size, each change of it, and the input; the end of the input ends this
-// side of the stream. A send fails when the call is over, which the receiving side reports.
+// receivedArm is one received #Stream message, held to its definition (D-PROTO-6). What it says of a wrong one quotes no
+// input, which may be a password.
+func receivedArm(raw []byte) (arm terminalArm, err error) {
+	var held any
+	if err := climodel.DecodeReceivedJSON("#Stream", raw, &held); err != nil {
+		return arm, callerror.Errorf("invalid", "%s", err)
+	}
+	return arm, json.Unmarshal(raw, &arm)
+}
+
+// sendTerminalInput sends the input of the terminal; its end ends this side of the stream, and nothing is sent after it.
+// A send fails when the call is over, which the receiving side reports.
 func sendTerminalInput(ctx context.Context, stream pb.Charly_RunClient, t terminal) {
 	var mu sync.Mutex // a stream takes one message at a time
+	ended := false
 	send := func(arm terminalArm) bool {
 		raw, err := json.Marshal(arm)
 		if err != nil {
@@ -118,39 +176,13 @@ func sendTerminalInput(ctx context.Context, stream pb.Charly_RunClient, t termin
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		return stream.Send(&pb.TerminalFrame{StreamJson: raw}) == nil
-	}
-	if size := t.size(); size != nil {
-		send(terminalArm{Resize: size})
-		changed := make(chan os.Signal, 1)
-		signal.Notify(changed, syscall.SIGWINCH)
-		go func() {
-			defer signal.Stop(changed)
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-changed:
-					if size := t.size(); size != nil && !send(terminalArm{Resize: size}) {
-						return
-					}
-				}
-			}
-		}()
+		return !ended && stream.Send(&pb.TerminalFrame{StreamJson: raw}) == nil
 	}
 	go func() {
-		buf := make([]byte, 32<<10)
-		for {
-			n, err := t.in.Read(buf)
-			if n > 0 && !send(terminalArm{Chunk: &terminalChunk{Stream: "stdin", Data: buf[:n]}}) {
-				return
-			}
-			if err != nil {
-				mu.Lock()
-				defer mu.Unlock()
-				_ = stream.CloseSend()
-				return
-			}
-		}
+		t.input(ctx, send)
+		mu.Lock()
+		defer mu.Unlock()
+		ended = true
+		_ = stream.CloseSend()
 	}()
 }

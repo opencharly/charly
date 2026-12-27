@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -19,8 +20,6 @@ type CLI struct {
 
 	coreOptions `embed:""`
 
-	CliModel CliModelCmd `cmd:"" name:"__cli-model" hidden:"" help:"internal: emit the CLI command tree as JSON (spec.CLIModel) for the out-of-process MCP bridge"`
-
 	// version is core's own: it names the binary itself, so it answers whatever the project is.
 	Version VersionCmd `cmd:"" help:"Print the version of this binary"`
 }
@@ -28,10 +27,16 @@ type CLI struct {
 // VersionCmd prints the version of this binary.
 type VersionCmd struct{}
 
-func (c *VersionCmd) Run() error {
+func (c *VersionCmd) Run(cli *CLI) error {
 	// The BINARY's identity (stamped at build time), NOT the wall clock.
 	v := CharlyVersion()
-	fmt.Println(v)
+	if cli.Format == "json" {
+		if err := json.NewEncoder(os.Stdout).Encode(map[string]string{"version": v}); err != nil {
+			return err
+		}
+	} else {
+		fmt.Println(v)
+	}
 	if v == "unknown" {
 		// A script can tell an unstamped binary by the exit code; the version is printed all the same.
 		return fmt.Errorf("unstamped binary (version %q) — build with `scripts/bootstrap-charly.sh`", v)
@@ -80,21 +85,22 @@ func run() int {
 	var cli CLI
 	// The plugins of the project bring its commands, so it is read before the command line is parsed. When it
 	// cannot be read, only the commands of the built-in plugins are there.
-	registered, unread := thisProject()
+	registered, unread, err := projectOfCommands()
 	if unread != nil {
 		fmt.Fprintf(os.Stderr, "charly: only the built-in commands are here, because the project cannot be read: %v\n", unread)
-		if registered, unread = builtinsAlone(builtinPlugins); unread != nil {
-			fmt.Fprintf(os.Stderr, "charly: %v\n", unread)
-			return 1
-		}
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "charly: %v\n", err)
+		return 1
 	}
 	var commands map[string]pluginCommand
 	cli.Plugins, commands = pluginCommands(registered)
 
 	ctx := kong.Parse(&cli,
 		kong.Name("charly"),
-		kong.Description("OpenCharly — The hive coding tool for you and your agents."),
+		kong.Description("OpenCharly — The hive coding tool."),
 		kong.UsageOnError(),
+		kong.Help(commandHelp(commands)),
 		kong.Exit(exit),
 	)
 
@@ -117,9 +123,8 @@ func run() int {
 	// Remove the temporary files that a killed charly left behind (spec proc SweepStaleTemps).
 	proc.SweepStaleTemps()
 
-	var err error
 	if command, ok := typedCommand(ctx.Command(), commands); ok {
-		err = dispatchCommand(command)
+		err = dispatchCommand(command, cli.Format)
 	} else {
 		err = ctx.Run()
 	}

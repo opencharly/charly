@@ -191,7 +191,7 @@ func (c *inprocClient) Restore(ctx context.Context, in *pb.RestoreInput, _ ...gr
 	return startServerStream(ctx, func(s *serverStream) error { return c.srv.Restore(in, s) }), nil
 }
 
-// bidiStream is a bidirectional row's server side (Run, Exec): Recv reads what the client sent,
+// bidiStream is a bidirectional row's server side (Run, Exec, Copy, Console): Recv reads what the client sent,
 // Send queues a frame for the client.
 type bidiStream struct {
 	grpc.ServerStream
@@ -210,11 +210,15 @@ func (s *bidiStream) Send(f *pb.TerminalFrame) error {
 	}
 }
 func (s *bidiStream) Recv() (*pb.TerminalFrame, error) {
-	f, ok := <-s.toServer
-	if !ok {
-		return nil, io.EOF
+	select {
+	case f, ok := <-s.toServer:
+		if !ok {
+			return nil, io.EOF
+		}
+		return f, nil
+	case <-s.ctx.Done():
+		return nil, s.ctx.Err()
 	}
-	return f, nil
 }
 
 // bidiStreamClient is the client side of the same call.
@@ -223,6 +227,7 @@ type bidiStreamClient struct {
 	ctx      context.Context
 	toServer chan *pb.TerminalFrame
 	toClient chan *pb.TerminalFrame
+	ended    <-chan struct{} // the server method has returned
 	err      chan error
 	once     sync.Once
 }
@@ -234,6 +239,8 @@ func (c *bidiStreamClient) Send(f *pb.TerminalFrame) error {
 		return nil
 	case <-c.ctx.Done():
 		return c.ctx.Err()
+	case <-c.ended:
+		return io.EOF // Recv says why it ended
 	}
 }
 func (c *bidiStreamClient) CloseSend() error {
@@ -251,15 +258,18 @@ func (c *bidiStreamClient) Recv() (*pb.TerminalFrame, error) {
 	return nil, io.EOF
 }
 
-// startBidiStream runs the server method in a goroutine and returns the client side.
+// startBidiStream runs the server method in a goroutine and returns the client side. As over a socket, the context of the
+// server side ends with the method.
 func startBidiStream(ctx context.Context, run func(s *bidiStream) error) *bidiStreamClient {
+	served, end := context.WithCancel(ctx)
 	s := &bidiStream{
-		ctx:      ctx,
+		ctx:      served,
 		toServer: make(chan *pb.TerminalFrame, 16),
 		toClient: make(chan *pb.TerminalFrame, 16),
 	}
-	cli := &bidiStreamClient{ctx: ctx, toServer: s.toServer, toClient: s.toClient, err: make(chan error, 1)}
+	cli := &bidiStreamClient{ctx: ctx, toServer: s.toServer, toClient: s.toClient, ended: served.Done(), err: make(chan error, 1)}
 	go func() {
+		defer end()
 		serr := run(s)
 		cli.err <- serr
 		close(s.toClient)
@@ -272,4 +282,10 @@ func (c *inprocClient) Run(ctx context.Context, _ ...grpc.CallOption) (pb.Charly
 }
 func (c *inprocClient) Exec(ctx context.Context, _ ...grpc.CallOption) (pb.Charly_ExecClient, error) {
 	return startBidiStream(ctx, func(s *bidiStream) error { return c.srv.Exec(s) }), nil
+}
+func (c *inprocClient) Copy(ctx context.Context, _ ...grpc.CallOption) (pb.Charly_CopyClient, error) {
+	return startBidiStream(ctx, func(s *bidiStream) error { return c.srv.Copy(s) }), nil
+}
+func (c *inprocClient) Console(ctx context.Context, _ ...grpc.CallOption) (pb.Charly_ConsoleClient, error) {
+	return startBidiStream(ctx, func(s *bidiStream) error { return c.srv.Console(s) }), nil
 }

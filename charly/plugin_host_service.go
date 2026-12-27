@@ -13,6 +13,7 @@ import (
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
+	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
 
@@ -86,6 +87,12 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		},
 		OnDocument: func(ctx context.Context, headerJSON []byte) ([]spec.DocumentReport, error) {
 			return hostDocumentRow(by(ctx), headerJSON)
+		},
+		OnRun: func(stream pb.Charly_RunServer) error {
+			return hostRunRow(by(stream.Context()), stream)
+		},
+		OnCommand: func(ctx context.Context, headerJSON []byte) ([]spec.CommandReport, error) {
+			return hostCommandRow(by(ctx), headerJSON)
 		},
 		OnNode: func(ctx context.Context, key spec.NodeKey, headerJSON []byte) (spec.NodeSet, error) {
 			return hostNodeRow(by(ctx), key, headerJSON)

@@ -9,9 +9,10 @@ plugin is documented in its own repository.
 |---|---|
 | `main.go` | The order of a run: the directory of `-C`, `--host`, the project, the grammar, the command |
 | `command_line.go` | The options of `charly` itself, the directory a command runs in, and the root of its project (D-PROTO-16) |
-| `provider_command_external.go` | The grammar of every command a plugin serves, and its `run` call |
+| `provider_command_external.go` | The command words of every plugin in the grammar of `charly`, and the `run` call that starts one of them |
+| `command_definition.go` | Reads the definition of a command from the module of its plugin, and checks that it follows the rules: one that does not is a load error (D-CLI-8) |
+| `command_words.go` | Reads the words typed after a command word into the arguments of its call, and prints the command's help, both by its definition |
 | `host_exec.go` | `--host`: the same command on another machine |
-| `cli_model_cmd.go` | `charly __cli-model`: the assembled command tree as JSON, for the docs and MCP generators |
 | `version.go` | The CalVer the build stamps |
 
 ## Plugins
@@ -22,7 +23,7 @@ plugin is documented in its own repository.
 | `plugin_builtin_registration.go`, `plugin_describe.go` | Admission: what a plugin's `describe` says must equal what its candy says |
 | `plugin_running.go` | One running instance per plugin and rev, started by the first call to it |
 | `plugin_start.go` | Starting it: a process with two sockets and nothing else of core's (D-PROTO-2), or the copy the binary carries (D-PROTO-3) |
-| `terminal_row.go` | The `run` row of a command: its terminal, its signals and its exit status |
+| `terminal_row.go` | The terminal of a running command: its input, its window, its signals and its exit status. It is that of the shell for a command somebody typed, and the calling plugin for one that `host_run_row.go` starts |
 | `shared_result.go` | Work that several calls wait for: done once, and ended with the last of them |
 | `provider.go` | One key of a running plugin, and the methods the plugin lists for it (D-PROTO-5) |
 | `provider_rows.go` | One call of core to such a key: its header, its deadline (D-PROTO-8), and one case for each method core calls. `spec` defines the methods, in its `schema/method_table.cue` |
@@ -38,6 +39,8 @@ plugin is documented in its own repository.
 | `call_nodes.go` | The nodes of a call: those of its project, then those of the local document as it stands, and while a load is validated its own (D-ROLE-7) |
 | `host_authorizer.go` | Who asks, and for which call of core (D-PROTO-12) |
 | `host_closure_row.go` | The `closure` row, and the walk over the declarations (D-PLUG-6) |
+| `command_report.go` | The `command` store of `get`: every command, with the JSON Schema of its arguments (D-PROTO-25) |
+| `host_run_row.go` | The `run` row a plugin sends: it starts a command, whose terminal is the plugin (D-PROTO-25) |
 | `host_secret_row.go` | The `secret` store of `get`: which secrets the caller may read, those its candy lists and those its plugin made (D-CAP-10, D-ROLE-7), and `driverOf`, the driver the local document selects for a subsystem, such as the secret driver (D-DRV-1) |
 | `host_secret_store.go` | The `secret` store of `put`, `delete` and `list`: which secrets the caller may store or delete, who may see their names, and the record of which plugin made each (D-ROLE-7, D-PROTO-20) |
 | `host_config_row.go` | The `config` store of `get`: the section of the local document that is the caller's own, with the defaults of its plugin's schema (D-STORE-2, D-SCH-10) |
