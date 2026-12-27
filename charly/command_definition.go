@@ -15,6 +15,7 @@ import (
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/token"
 	"github.com/opencharly/spec/schemacompose"
+	"github.com/opencharly/spec/spec"
 )
 
 // commandDefinition is what a plugin defines for a command word (D-CLI-8). One of a plugin that parses its words
@@ -33,6 +34,7 @@ type commandRow struct {
 	Deadline time.Duration
 	Mutates  bool
 	Argument cue.Value
+	Schema   spec.Opaque       // the JSON Schema of Argument
 	Fields   []commandArgument // in the order of the definition
 	Place    []string
 	Rest     string
@@ -131,13 +133,13 @@ func commandDefinitionOf(word string, v, row, table cue.Value) (commandDefinitio
 	if args, ok := fields["args"]; ok && cueKind(args) == cue.ListKind {
 		all := commandArgument{Name: "args", Text: comment(args), Type: args, List: true, Required: true}
 		def.Open = commandRow{Deadline: openDeadline, Fields: []commandArgument{all}, Rest: all.Name,
-			Argument: cuecontext.New().CompileString("close({args!: _})").FillPath(cue.MakePath(cue.Str(all.Name)), args)}
-		if _, err := def.Open.jsonSchema(); err != nil { // the type refers to a field beside `args` that has no value
-			return def, err
-		}
+			Argument: row.LookupPath(cue.MakePath(cue.Str("argument").Required())).FillPath(cue.MakePath(cue.Str(all.Name)), args)}
 		if written, ok := fields["deadline"]; ok {
-			def.Open.Deadline, err = deadlineOf(written)
+			if def.Open.Deadline, err = deadlineOf(written); err != nil {
+				return def, err
+			}
 		}
+		def.Open.Schema, err = def.Open.jsonSchema() // it has none where the type refers to a field beside `args` without a value
 		return def, err
 	}
 	deadline, single := fields["deadline"]
@@ -233,7 +235,11 @@ func commandRowOf(v, argumentName cue.Value, path []string, text string) (comman
 			return row, err
 		}
 	}
-	return row, row.check()
+	if err := row.check(); err != nil {
+		return row, err
+	}
+	row.Schema, err = row.jsonSchema()
+	return row, err
 }
 
 // boolTrials are values the bools of a row can have: none of them typed, each alone, and all. They show a condition on

@@ -69,10 +69,7 @@ func (s commandServing) reports(word string) ([]spec.CommandReport, error) {
 	}
 	var reports []spec.CommandReport
 	for _, row := range definition.calls() {
-		report, err := row.report()
-		if err != nil {
-			return nil, fmt.Errorf("command %q: %w", strings.Join(append([]string{typedName(word)}, row.Path...), " "), err)
-		}
+		report := row.report()
 		report.Namespace, report.Word, report.Summary = spec.Name(namespace), spec.KeyWord(name), spec.Text(cmp.Or(definition.Summary, undescribed(word)))
 		report.Description = cmp.Or(report.Description, report.Summary)
 		reports = append(reports, report)
@@ -88,16 +85,15 @@ func (d commandDefinition) calls() []commandRow {
 	return d.Rows
 }
 
-func (r commandRow) report() (spec.CommandReport, error) {
-	argument, err := r.jsonSchema()
+func (r commandRow) report() spec.CommandReport {
 	place := make([]spec.ArgumentName, len(r.Place))
 	for i, name := range r.Place {
 		place[i] = spec.ArgumentName(name)
 	}
 	return spec.CommandReport{
-		Path: spec.CommandPath(strings.Join(r.Path, " ")), Description: spec.Text(r.Text), Argument: argument,
+		Path: spec.CommandPath(strings.Join(r.Path, " ")), Description: spec.Text(r.Text), Argument: r.Schema,
 		Place: place, Rest: spec.ArgumentName(r.Rest), Deadline: durationText(r.Deadline), Mutates: r.Mutates,
-	}, err
+	}
 }
 
 // jsonSchema is the JSON Schema of the arguments, with the doc comment and the default of each (D-PROTO-25). CUE's
@@ -128,19 +124,15 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 	for i, a := range r.Fields {
 		parts := make([]map[string]any, from[i+1]-from[i])
 		for n := range parts {
-			at := from[i] + n
-			if parts[n], err = asJSON(exprs[at]); err != nil {
+			says, err := asJSON(exprs[from[i]+n])
+			if err != nil {
 				return nil, err
 			}
-			if len(parts[n]) == 0 {
-				parts[n]["$comment"] = fmt.Sprintf("JSON Schema has no word for %v, which holds too.", types[at])
-			}
+			parts[n], _ = says.(map[string]any) // else it is `true`: JSON Schema has no word for the rule
 		}
 		property := allOf(parts)
 		if dependent {
 			property = map[string]any{"$comment": "What this argument takes can depend on the others, and charly checks it. A default is that of a call with no argument."}
-		} else if a.Type.IncompleteKind() == cue.StringKind { // the generator leaves it out where only a rule says so
-			property["type"] = "string"
 		}
 		if a.Text != "" { // only a list `args` may be without one
 			property["description"] = a.Text
@@ -155,6 +147,7 @@ func (r commandRow) jsonSchema() (spec.Opaque, error) {
 		properties[a.Name] = property
 	}
 	schema := spec.Opaque{"$schema": jsonschema.VersionDraft2020_12.String(), "type": "object", "properties": properties,
+		"$comment": "Charly checks the arguments by the definition of the command, which can have a rule that JSON Schema has no word for.",
 		"required": required, "additionalProperties": false}
 	if len(shared) > 0 {
 		defs := map[string]any{}
@@ -237,12 +230,12 @@ func allOf(parts []map[string]any) map[string]any {
 	return one
 }
 
-func asJSON(expr ast.Expr) (map[string]any, error) {
+func asJSON(expr ast.Expr) (any, error) {
 	data, err := cuecontext.New().BuildExpr(expr).MarshalJSON()
 	if err != nil {
 		return nil, err
 	}
-	var value map[string]any
+	var value any
 	return value, decodeExact(data, &value)
 }
 

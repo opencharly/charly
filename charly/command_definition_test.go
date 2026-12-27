@@ -22,7 +22,7 @@ func withCommands(definitions, document string) map[string]string {
 	return map[string]string{
 		"charly.yml":         document,
 		"cue.mod/module.cue": "module: \"example.com/commands@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
-		"schema/command.cue": "package schema\n\nimport (\n\t\"list\"\n\t\"github.com/opencharly/spec/schema\"\n)\n\n_name: schema.#Name\n_max: list.MaxItems(9)\n" + definitions,
+		"schema/command.cue": "package schema\n\nimport (\n\t\"list\"\n\t\"net\"\n\t\"strings\"\n\t\"github.com/opencharly/spec/schema\"\n)\n\n_used: [schema.#Name, list.MaxItems(9), net.IPv4, strings.MinRunes(1)]\n" + definitions,
 	}
 }
 
@@ -374,6 +374,7 @@ func TestADefinitionThatBreaksARuleIsALoadError(t *testing.T) {
 		row("argument: close({\n// S.\ns?: [...bool]})"):                                                                          "the argument s is a bool, which no word can be",
 		row("argument: close({\n// S.\ns?: bool | \"auto\"})"):                                                                    "the argument s is a bool or something else",
 		row("argument: close({\n// B.\nb!: string\n// S.\ns: b})"):                                                                "the argument s has no type until something else is typed",
+		row("argument: close({\n// S.\ns?: 3 & !=3})"):                                                                            "argument.s: invalid value 3 (out of bound !=3)",
 		row("argument: close({\n// S.\ns!: bool})"):                                                                               "the argument s is a bool that has to be typed",
 		row("mutates: true, argument: close({\n// N.\nn!: schema.#Ref @ref(pod, vm)\n// F.\nf?: string}), place: [\"n\", \"f\"]"): "the argument n of `place` names the deployment the command mutates",
 		row("mutates: true, argument: close({\n// N.\nn!: [...schema.#Ref] @ref(pod)}), place: [\"n\"]"):                          "the argument n of `place` names the deployment the command mutates",

@@ -211,16 +211,16 @@ const dependentSays = "What this argument takes can depend on the others, and ch
 
 // TestTheSchemaOfTheArgumentsIsWhatCoreTakes: a caller that goes by it sends what core accepts, and the other way round.
 func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
-	const form = "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1500ms\", argument: close(%s)}\n#Form: *\"x\" | \"y\"\n#Few: [...#Low]\n#Low: =~\"^[a-z]+$\"\n#Count: int & >=1\n#Args: {\n// W.\nwhat!: string\n// F.\nform: #Form}\n"
+	const form = "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1500ms\", argument: close(%s)}\n#Form: *\"x\" | \"y\"\n#Few: [...#Low]\n#Low: =~\"^[a-z]+$\"\n#Count: int & >=1\n#Any: _\n#Args: {\n// W.\nwhat!: string\n// F.\nform: #Form}\n"
 	for argument, c := range map[string]struct {
 		schema string
 		sent   map[string]string // what comes of it, or the error
 	}{
 		"#Args": {
-			`{"$defs":{"Form":{"enum":["x","y"]}},"additionalProperties":false,"properties":{"form":{"$ref":"#/$defs/Form","type":"string","default":"x","description":"F."},"what":{"type":"string","description":"W."}},"required":["what"],"type":"object"}`,
+			`{"$defs":{"Form":{"enum":["x","y"]}},"additionalProperties":false,"properties":{"form":{"$ref":"#/$defs/Form","default":"x","description":"F."},"what":{"type":"string","description":"W."}},"required":["what"],"type":"object"}`,
 			map[string]string{`{"what":"a"}`: `{"what":"a","form":"x"}`, `{"form":"y"}`: "it needs --what"}},
 		`#Args & {what: =~"^a"}`: {
-			`{"$defs":{"Form":{"enum":["x","y"]}},"additionalProperties":false,"properties":{"form":{"$ref":"#/$defs/Form","type":"string","default":"x","description":"F."},"what":{"type":"string","pattern":"^a","description":"W."}},"required":["what"],"type":"object"}`,
+			`{"$defs":{"Form":{"enum":["x","y"]}},"additionalProperties":false,"properties":{"form":{"$ref":"#/$defs/Form","default":"x","description":"F."},"what":{"type":"string","pattern":"^a","description":"W."}},"required":["what"],"type":"object"}`,
 			map[string]string{`{"what":"a"}`: `{"what":"a","form":"x"}`, `{"what":"b"}`: `what: "b" is not what it takes`}},
 		"{\n// R.\nr: bool\n// S.\ns?: bool}": {
 			`{"additionalProperties":false,"properties":{"r":{"type":"boolean","default":false,"description":"R."},"s":{"type":"boolean","default":false,"description":"S."}},"required":[],"type":"object"}`,
@@ -233,8 +233,14 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 				`{"near":1e999999999}`: "near: 1e999999999 is not what it takes", `{"near":1e-999999999}`: "near: 1e-999999999 is not what it takes",
 				`{"text":3}`: "text: 3 is not what it takes", `{"text":["a"]}`: "--text: a list of these 1 is not what it takes, string", `{"text":null}`: "text: null is not what it takes"}},
 		"{\n// D.\nd?: list.Contains(\"a\") & [...string]\n// M.\nm?: list.MinItems(2) & [...string]\n// N.\nn?: !=\"\"\n}": {
-			`{"additionalProperties":false,"properties":{"d":{"$comment":"JSON Schema has no word for list.Contains(\"a\"), which holds too.","type":"array","items":{"type":"string"},"description":"D."},"m":{"type":"array","items":{"type":"string"},"minItems":2,"description":"M."},"n":{"type":"string","not":{"const":""},"description":"N."}},"required":[],"type":"object"}`,
+			`{"additionalProperties":false,"properties":{"d":{"type":"array","items":{"type":"string"},"description":"D."},"m":{"type":"array","items":{"type":"string"},"minItems":2,"description":"M."},"n":{"not":{"const":""},"description":"N."}},"required":[],"type":"object"}`,
 			map[string]string{`{"d":["a"],"m":["b","c"],"n":"x"}`: `{"d":["a"],"m":["b","c"],"n":"x"}`, `{"d":["b"]}`: "--d: a list of these 1 is not what it takes, list.Contains(\"a\") & [...string]", `{"m":["b"]}`: "--m: a list of these 1 is not what it takes, list.MinItems(2) & [...string]", `{"n":5}`: "n: 5 is not what it takes"}},
+		"{\n// A.\na?: string & net.IPv4\n// L.\nl?: [...(string & net.IPv4)]\n// S.\ns?: string & #Any\n// P.\np?: string & strings.HasPrefix(\"x\")\n}": { // JSON Schema has no word for these rules
+			`{"$defs":{"Any":true,"IPv4":true},"additionalProperties":false,"properties":{"a":{"$ref":"#/$defs/IPv4","type":"string","description":"A."},"l":{"type":"array","items":{"$ref":"#/$defs/IPv4","type":"string"},"description":"L."},"s":{"$ref":"#/$defs/Any","type":"string","description":"S."},"p":{"type":"string","description":"P."}},"required":[],"type":"object"}`,
+			map[string]string{`{"a":"10.0.0.1","l":["10.0.0.2"],"s":"b","p":"xy"}`: `{"a":"10.0.0.1","l":["10.0.0.2"],"s":"b","p":"xy"}`, `{"a":"b"}`: `a: "b" is not what it takes`, `{"p":"y"}`: `p: "y" is not what it takes`}},
+		"{\n// B.\nb?: string | [...string] & list.MinItems(1)}": {
+			`{"additionalProperties":false,"properties":{"b":{"anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"},"minItems":1}],"description":"B."}},"required":[],"type":"object"}`,
+			map[string]string{`{"b":"q"}`: `{"b":"q"}`, `{"b":["q"]}`: `{"b":["q"]}`}},
 		"{\n// D.\nd?: #Few & list.MatchN(>=1, \"a\") & list.MaxItems(3)\n// E.\ne?: [string, ...] & [...=~\"^e\"]\n// S.\ns?: #Few\n}": {
 			`{"$defs":{"Few":{"items":{"$ref":"#/$defs/Low"},"type":"array"},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"d":{"$ref":"#/$defs/Few","contains":{"const":"a"},"minContains":1,"maxItems":3,"type":"array","description":"D."},"e":{"minItems":1,"prefixItems":[{"type":"string"}],"type":"array","allOf":[{"items":{"pattern":"^e","type":"string"},"type":"array"}],"description":"E."},"s":{"$ref":"#/$defs/Few","description":"S."}},"required":[],"type":"object"}`,
 			map[string]string{`{"d":["a","b"],"e":["e","ee"]}`: `{"d":["a","b"],"e":["e","ee"]}`, `{"d":["b"]}`: "--d: ", `{"e":["x"]}`: "--e: ", `{"d":["a","B"]}`: "--d: ", `{"d":["a","a","a","a"]}`: "--d: "}},
@@ -254,7 +260,7 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 			`{"additionalProperties":false,"properties":{"from":{"$comment":"DEPENDENT","description":"F."},"to":{"$comment":"DEPENDENT","description":"T."},"names":{"$comment":"DEPENDENT","description":"N."},"others":{"$comment":"DEPENDENT","description":"O."}},"required":[],"type":"object"}`,
 			map[string]string{`{"to":"a"}`: `{"from":"a","to":"a"}`, `{"to":"a","from":"b"}`: `{"from":"b","to":"a"}`}},
 		"{\n// T.\nto!: string\n// O.\none?: #Form | #Low}": {
-			`{"$defs":{"Form":{"enum":["x","y"]},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"to":{"type":"string","description":"T."},"one":{"anyOf":[{"$ref":"#/$defs/Form"},{"$ref":"#/$defs/Low"}],"type":"string","default":"x","description":"O."}},"required":["to"],"type":"object"}`,
+			`{"$defs":{"Form":{"enum":["x","y"]},"Low":{"pattern":"^[a-z]+$","type":"string"}},"additionalProperties":false,"properties":{"to":{"type":"string","description":"T."},"one":{"anyOf":[{"$ref":"#/$defs/Form"},{"$ref":"#/$defs/Low"}],"default":"x","description":"O."}},"required":["to"],"type":"object"}`,
 			map[string]string{`{"to":"ab"}`: `{"to":"ab","one":"x"}`, `{"to":"ab","one":"b"}`: `{"to":"ab","one":"b"}`}},
 		"{\n// A.\na?: string\n// B.\nb?: {a: \"x\" | \"y\"}.a}": {
 			`{"additionalProperties":false,"properties":{"a":{"type":"string","description":"A."},"b":{"type":"string","description":"B."}},"required":[],"type":"object"}`,
@@ -274,15 +280,15 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 			t.Errorf("%s: %v", argument, err)
 			continue
 		}
-		report, err := definition.calls()[0].report()
-		if err != nil {
-			t.Errorf("%s: %v", argument, err)
-			continue
-		}
+		report := definition.calls()[0].report()
 		if says := report.Argument["$schema"]; says != "https://json-schema.org/draft/2020-12/schema" {
 			t.Errorf("%s: a schema of %v", argument, says)
 		}
+		if says := report.Argument["$comment"]; says != "Charly checks the arguments by the definition of the command, which can have a rule that JSON Schema has no word for." {
+			t.Errorf("%s: a schema with the comment %v", argument, says)
+		}
 		delete(report.Argument, "$schema")
+		delete(report.Argument, "$comment")
 		if got, err := json.Marshal(report.Argument); err != nil || !sameJSON(t, string(got), strings.ReplaceAll(c.schema, "DEPENDENT", dependentSays)) {
 			t.Errorf("%s: %v, the schema\n%s\nwant\n%s", argument, err, got, c.schema)
 		}
@@ -308,6 +314,43 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 				t.Errorf("%s of %s: %s, %v, want %s", sent, argument, got, err, want)
 			}
 		}
+	}
+}
+
+// TestNoSchemaRefusesWhatCoreTakes: types of each sort, alone, in a list, and beside a list with a rule, against values
+// of each sort.
+func TestNoSchemaRefusesWhatCoreTakes(t *testing.T) {
+	var arguments strings.Builder
+	for i, of := range []string{"string", "int", "float", "number", "uint8", `"a"`, "3", `=~"^a"`, `!=""`, `>"a"`, ">=1", "!=3", "string & net.IPv4", `string & strings.HasPrefix("a")`, "strings.MinRunes(2)",
+		"string & #Any", "#S", "#L", "#U", "#E", "schema.#Name", "schema.#Ref", "[...string]", "[...int]", "[string, ...string]", "[string, int]", `list.Contains("a") & [...string]`, "list.UniqueItems() & [...string]", "string | int", "string | [...string]"} {
+		fmt.Fprintf(&arguments, "// A.\na%d?: %s\n// O.\no%d?: (%s) | [...string] & list.MinItems(1)\n", i, of, i, of)
+		if !strings.Contains(of, "[") && of != "#L" && of != "#U" { // a list of lists is none that words can be
+			fmt.Fprintf(&arguments, "// L.\nl%d?: [...(%s)]\n// M.\nm%d?: [...(%s)] & list.MaxItems(1)\n", i, of, i, of)
+		}
+	}
+	definition, err := defined(t, "// X.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close({\n"+arguments.String()+"})}\n#Any: _\n#S: =~\"^a\"\n#L: [...string] & list.MinItems(1)\n#U: string | [...string]\n#E: *\"x\" | \"y\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, taken := definition.calls()[0], 0
+	schema := schemaOf(t, row.Schema)
+	for _, a := range row.Fields {
+		for _, value := range []string{`"a"`, `"b"`, `"x"`, `""`, `"ab"`, `"1.2.3.4"`, "3", "4", "1.5", "-1", "300", "true", "null", "[]", `["a"]`, `["b","a"]`, `["a",3]`, `["a","a"]`, "[1]", "[1,2]", `[["a"]]`} {
+			var sent any
+			if err := decodeExact([]byte(value), &sent); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := a.value(sentValue(sent)); err != nil {
+				continue
+			}
+			taken++
+			if err := schema.FillPath(cue.MakePath(cue.Str(a.Name)), cuecontext.New().CompileString(value)).Validate(cue.Concrete(true)); err != nil {
+				t.Errorf("%v takes %s, and its schema does not: %v", a.Type, value, err)
+			}
+		}
+	}
+	if taken < len(row.Fields) {
+		t.Errorf("the %d arguments take %d values", len(row.Fields), taken)
 	}
 }
 
@@ -337,6 +380,23 @@ func TestACommandNobodyDescribedHasAnEntry(t *testing.T) {
 	}
 	if err := climodel.ValidateGenerated("#CommandReport", reports[0]); err != nil || reports[0].Summary != "x, a command of a plugin" {
 		t.Errorf("%+v, %v", reports[0], err)
+	}
+}
+
+// TestWordsOfATypeOfTheContract: a list `args` can name a definition of the contract, and has no other argument.
+func TestWordsOfATypeOfTheContract(t *testing.T) {
+	definition, err := defined(t, "#XSubcommand: {args!: [...schema.#Name]}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for sent, want := range map[string]string{`{"args":["a"]}`: "", `{"args":["B"]}`: `args: "B" is not what it takes`, `{"args":["a"],"b":"c"}`: "it has no argument b", `{}`: "it needs <args>"} {
+		var config spec.Opaque
+		if err := decodeExact([]byte(sent), &config); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := definition.started(config); fmt.Sprint(err) != "<nil>" && want == "" || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: %v, want %q", sent, err, want)
+		}
 	}
 }
 
@@ -659,11 +719,7 @@ func TestTheSchemaRefusesNothingThatCoreTakes(t *testing.T) {
 			t.Errorf("%s: %v", c.arguments, err)
 			continue
 		}
-		report, err := definition.calls()[0].report()
-		if err != nil {
-			t.Errorf("%s: %v", c.arguments, err)
-			continue
-		}
+		report := definition.calls()[0].report()
 		b := report.Argument["properties"].(map[string]any)["b"].(map[string]any)
 		if b["$comment"] != dependentSays {
 			t.Errorf("%s: b is %v", c.arguments, b)
@@ -691,10 +747,7 @@ func TestArgumentsOfTheContractDependOnEachOtherToo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := definition.calls()[0].report()
-	if err != nil {
-		t.Fatal(err)
-	}
+	report := definition.calls()[0].report()
 	if bridge := report.Argument["properties"].(map[string]any)["bridge"].(map[string]any); bridge["$comment"] != dependentSays {
 		t.Errorf("%v", bridge)
 	}
@@ -706,10 +759,7 @@ func TestANameThatIsComputedCountsAsAReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := definition.calls()[0].report()
-	if err != nil {
-		t.Fatal(err)
-	}
+	report := definition.calls()[0].report()
 	if err := bySchema(t, report.Argument, `{"a":"c","b":"2"}`); err != nil {
 		t.Errorf("%v: %v", report.Argument, err)
 	}
@@ -721,10 +771,7 @@ func TestWordsWithADefaultNeedNotBeGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := definition.calls()[0].report()
-	if err != nil {
-		t.Fatal(err)
-	}
+	report := definition.calls()[0].report()
 	if required := report.Argument["required"].([]string); len(required) > 0 {
 		t.Errorf("%v has to be given", required)
 	}
@@ -733,10 +780,6 @@ func TestWordsWithADefaultNeedNotBeGiven(t *testing.T) {
 // bySchema checks a JSON value by a JSON Schema. To JSON Schema 4.0 is an integer, and to CUE it is none, so CUE gets it as 4.
 func bySchema(t *testing.T, schema spec.Opaque, value string) error {
 	t.Helper()
-	data, err := json.Marshal(schema)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var sent any
 	if err := json.Unmarshal([]byte(value), &sent); err != nil {
 		t.Fatal(err)
@@ -745,12 +788,22 @@ func bySchema(t *testing.T, schema spec.Opaque, value string) error {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return schemaOf(t, schema).Unify(cuecontext.New().CompileBytes(whole)).Validate(cue.Concrete(true))
+}
+
+// schemaOf is a JSON Schema as a value that holds what it is unified with to it.
+func schemaOf(t *testing.T, schema spec.Opaque) cue.Value {
+	t.Helper()
+	data, err := json.Marshal(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx := cuecontext.New()
 	file, err := jsonschema.Extract(ctx.CompileBytes(data), &jsonschema.Config{DefaultVersion: jsonschema.VersionDraft2020_12})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ctx.BuildFile(file).Unify(ctx.CompileBytes(whole)).Validate(cue.Concrete(true))
+	return ctx.BuildFile(file)
 }
 
 // TestWordsAreDescribedByTheirComment: the list "args" of a definition without a form, held to each of its rules.
@@ -759,12 +812,9 @@ func TestWordsAreDescribedByTheirComment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := definition.calls()[0].report()
-	if err != nil {
-		t.Fatal(err)
-	}
+	report := definition.calls()[0].report()
 	args := report.Argument["properties"].(map[string]any)["args"].(map[string]any)
-	if args["description"] != "The words." || !strings.HasPrefix(fmt.Sprint(args["$comment"]), "JSON Schema has no word for list.IsSorted(") {
+	if args["description"] != "The words." || args["type"] != "array" {
 		t.Errorf("%v", args)
 	}
 	if byDefault, there := args["default"]; there || !slices.Equal(report.Argument["required"].([]string), []string{"args"}) {
