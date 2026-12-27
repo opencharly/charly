@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/opencharly/sdk"
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
@@ -141,4 +143,42 @@ func TestTheNodesAreAllThereOrNone(t *testing.T) {
 	refused("a load with errors", nodeKey("candy"), "a fault", "another")
 	outcome.Store(nil)
 	refused("outside a project", nodeKey("candy"), "outside a project")
+}
+
+// TestTheNodeStoreIsListedByItsStoreName (D-ROLE-7): a command plugin reads the node store when its candy lists the
+// store word under `host:`; a plugin that lists none, or lists a method word instead, is refused.
+func TestTheNodeStoreIsListedByItsStoreName(t *testing.T) {
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	for name, c := range map[string]struct {
+		rows   []spec.Word
+		denied bool
+	}{
+		"lists node": {[]spec.Word{"node"}, false},
+		"lists none": {nil, true},
+		"lists get":  {[]spec.Word{"get"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(writeTree(t, map[string]string{"charly.yml": "repo: acme/shop\nweb: {description: d}\n"}))
+			before := builtinPlugins
+			builtinPlugins = schemaBuiltins()
+			t.Cleanup(func() { builtinPlugins = before })
+			asker := servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: c.rows}
+			knowCaller(t, asker)
+			call := fmt.Sprintf("%032x", len(t.Name())+len(name)+len(c.rows))
+			recordCoreCall(call, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: t.Context()})
+			t.Cleanup(func() { forgetCoreCall(call) })
+			host := sdk.NewInProcExecutor(overSocket(t, coreHostServerFor(asker.Key)), "")
+			loadedHere(t)
+			value, err := host.Get(calledAs(call), nodeKey("candy"))
+			if c.denied {
+				if status.Code(err) != codes.PermissionDenied {
+					t.Errorf("a plugin that %s: %+v, %v; want denied", name, value, err)
+				}
+				return
+			}
+			if err != nil || value.Node == nil || len(*value.Node) != 1 {
+				t.Errorf("a plugin that %s: %+v, %v", name, value, err)
+			}
+		})
+	}
 }

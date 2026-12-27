@@ -39,13 +39,13 @@ func (c hostCoreCall) permit(row string, permissions []string, identity spec.Ref
 }
 
 // permitStore is the call a `get` of a store is made for, when the permissions of the store let it in. The entries of
-// the store are about no node.
+// the store are about no node, and a `served_command` store is listed by its own name under `host:` (D-ROLE-7).
 func permitStore(ctx context.Context, store string, headerJSON []byte) (hostCoreCall, error) {
 	call, err := servedCall(ctx, "get "+store, headerJSON)
 	if err != nil {
 		return call, err
 	}
-	return call, call.permit("get", spec.StorePermits[store], "")
+	return call, call.permit(store, spec.StorePermits[store], "")
 }
 
 // permitNode judges a request that starts a method of a node, under the word of the node's kind. The request holds the
