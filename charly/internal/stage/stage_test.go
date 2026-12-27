@@ -222,6 +222,7 @@ func TestTheDerivedInputsAreTheLoads(t *testing.T) {
 	d.Driver = spec.SelectedDriver{"driver": "podman"}
 	d.Need = spec.Need{"gpu": map[string]any{"count": 1}}
 	d.Use = spec.Use{"net": map[string]any{"name": "shop"}}
+	host.outputs["grant"] = json.RawMessage(`{"item":[{"need":"gpu","grant":{"card":0}}]}`)
 	cmd := &Command{Host: host, Deployment: d}
 	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
 		t.Fatal(err)
@@ -330,6 +331,22 @@ func TestARealizationWithNeedsAndNoGrantIsRefused(t *testing.T) {
 	}
 }
 
+func TestANeedWithoutAGrantedItemIsUnmetBeforeAnyEffect(t *testing.T) {
+	host := newHost()
+	d := deployment()
+	d.Need = spec.Need{"gpu": map[string]any{"count": 1}}
+	cmd := &Command{Host: host, Deployment: d}
+	if _, _, err := cmd.Realize(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "no granted item") {
+		t.Fatalf("the error is %v, want unmet", err)
+	}
+	if got := strings.Join(host.methods(), " "); got != "grant" {
+		t.Errorf("the calls are %s, want grant alone", got)
+	}
+	if _, ok := host.records[grants]; ok {
+		t.Errorf("the granted items were recorded although a need was not granted")
+	}
+}
+
 func TestTheGrantedItemsAreClaimedAfterGrantAndBeforeAdmit(t *testing.T) {
 	host := newHost()
 	grantWithLease(host)
@@ -346,6 +363,10 @@ func TestTheGrantedItemsAreClaimedAfterGrantAndBeforeAdmit(t *testing.T) {
 	}
 	if len(host.ends) != 0 {
 		t.Errorf("the leases were ended on success: %v", host.ends)
+	}
+	var granted []spec.GrantItem
+	if err := json.Unmarshal(host.records[grants], &granted); err != nil || len(granted) != 1 || granted[0].Need != "gpu" {
+		t.Errorf("the granted items recorded are %s (%v), want the one item", host.records[grants], err)
 	}
 }
 

@@ -1,7 +1,6 @@
 // Package stage is core's stage sequencer: it runs a deployment's realization in the order DESIGN §14.3 gives,
-// under the deployment lock (D-DEP-4), over the receipt a host row hands it as Host. It knows no driver, no kind
-// and no capability type (D-CORE-2): a driver is reached only through Host.Call, on the key the load gives the
-// node.
+// under the deployment lock (D-DEP-4), over the Host a host row hands it. It knows no driver, no kind and no
+// capability type (D-CORE-2): a driver is reached only through Host.Call, on the key the load gives the node.
 package stage
 
 import (
@@ -16,9 +15,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// Host is the receipt of a caller's request for a deployment. Core implements it (opencharly/charly#1738, the
-// changing part): it holds every call to the method table, selects the driver the load names (D-DRV-1) and takes
-// the lock (D-DEP-4).
+// Host is the receipt of a caller's request for a deployment: it holds every call to the method table, selects the
+// driver the load names (D-DRV-1) and takes the lock (D-DEP-4).
 type Host interface {
 	// Serves reports whether the owner of key serves method (D-ROLE-1): a method it does not serve is never called.
 	Serves(key spec.Key, method string) bool
@@ -73,8 +71,12 @@ type Command struct {
 	Deployment Deployment
 }
 
-// bindings is the name under which the deployment's state keeps its bindings.
-const bindings spec.Name = "bindings"
+// bindings is the name under which the deployment's state keeps its bindings, and grants the name under which it
+// keeps the items its driver granted (D-DEP-5).
+const (
+	bindings spec.Name = "bindings"
+	grants   spec.Name = "grants"
+)
 
 // held is one recorded binding: the type that made it, and the binding itself.
 type held struct {
@@ -102,9 +104,15 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	defer func() { err = errors.Join(err, end()) }()
 
 	// grant: an ungrantable need stops the realization before any effect (D-HW-3).
-	leased, err := c.grant(ctx)
+	items, err := c.grant(ctx)
 	if err != nil {
 		return out, "", err
+	}
+	leased := make([]spec.GrantItem, 0, len(items))
+	for _, item := range items {
+		if item.Lease != nil {
+			leased = append(leased, item)
+		}
 	}
 
 	// claim: the lease of each granted item is claimed right after grant and before admit (D-HW-12); a failure
@@ -139,7 +147,7 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	if revision, err = c.admit(ctx, r); err != nil {
 		return fail(errors.Join(err, c.undo(ctx, now, before)))
 	}
-	if err := c.settle(ctx, before, now); err != nil {
+	if err := c.settle(ctx, before, now, items); err != nil {
 		return fail(err)
 	}
 
@@ -168,8 +176,8 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	return out, revision, nil
 }
 
-// grant calls the driver's grant and answers the items that hold a lease (D-HW-3, D-HW-8). A deployment with needs
-// or uses must be served grant.
+// grant calls the driver's grant and answers the items it granted (D-HW-3, D-HW-8). A deployment with needs or uses
+// must be served grant, and a need the answer holds no item for is unmet before any effect (D-HW-3, D-VAL-31).
 func (c *Command) grant(ctx context.Context) ([]spec.GrantItem, error) {
 	d := c.Deployment
 	if !c.Host.Serves(d.Key, "grant") {
@@ -187,13 +195,16 @@ func (c *Command) grant(ctx context.Context) ([]spec.GrantItem, error) {
 	if err := json.Unmarshal(raw, &granted); err != nil {
 		return nil, fmt.Errorf("grant of %s: %w", d.Identity, err)
 	}
-	leased := make([]spec.GrantItem, 0, len(granted.Item))
+	answered := make(map[string]bool, len(granted.Item))
 	for _, item := range granted.Item {
-		if item.Lease != nil {
-			leased = append(leased, item)
+		answered[string(item.Need)] = true
+	}
+	for need := range d.Need {
+		if !answered[need] {
+			return nil, callerror.Errorf("unmet", "grant of %s: the need %s has no granted item", d.Identity, need)
 		}
 	}
-	return leased, nil
+	return granted.Item, nil
 }
 
 // bind makes each binding in memory; nothing is recorded until admit has passed (D-CAP-4). A failure ends the
@@ -219,8 +230,8 @@ func (c *Command) bind(ctx context.Context, before map[spec.Name]held) ([]made, 
 }
 
 // admit asks the driver to admit the one input of admit and realize (D-ROLE-1), and answers the revision: the
-// driver's when it serves admit, else the digest of the input. An error diagnostic stops the realization before
-// any effect.
+// driver's when it serves admit, else the digest of the input. An error diagnostic of admit stops the realization
+// before realize; what was bound or claimed is ended again.
 func (c *Command) admit(ctx context.Context, r spec.RealizeInput) (spec.Digest, error) {
 	d := c.Deployment
 	encoded, err := json.Marshal(r)
@@ -250,9 +261,9 @@ func (c *Command) admit(ctx context.Context, r spec.RealizeInput) (spec.Digest, 
 	return revision, nil
 }
 
-// settle records the bindings made and ends the recorded ones whose binding changed or that are gone, after admit
-// and before realize (§8.3, D-CAP-4).
-func (c *Command) settle(ctx context.Context, before map[spec.Name]held, now []made) error {
+// settle records the bindings made and the items granted (D-DEP-5), and ends the recorded bindings whose binding
+// changed or that are gone, after admit and before realize (§8.3, D-CAP-4).
+func (c *Command) settle(ctx context.Context, before map[spec.Name]held, now []made, granted []spec.GrantItem) error {
 	after := make(map[spec.Name]held, len(now))
 	for _, m := range now {
 		after[m.name] = m.held
@@ -265,7 +276,13 @@ func (c *Command) settle(ctx context.Context, before map[spec.Name]held, now []m
 			return err
 		}
 	}
-	return c.Host.Record(c.Deployment.Identity, bindings, after)
+	if err := c.Host.Record(c.Deployment.Identity, bindings, after); err != nil {
+		return err
+	}
+	if len(granted) > 0 {
+		return c.Host.Record(c.Deployment.Identity, grants, granted)
+	}
+	return nil
 }
 
 // Transition moves a realized deployment to the state asked for. Before the transition to absent it ends every
