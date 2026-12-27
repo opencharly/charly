@@ -225,6 +225,13 @@ func TestThePackagesAreThoseOfTheProjectOfTheCall(t *testing.T) {
 	}
 }
 
+// pushAPI is a built-in plugin that serves the api push, and answers with what it is given.
+type pushAPI struct{ sayingAPI }
+
+func (*pushAPI) Describe(context.Context, *pb.Empty) (*pb.DescribeOutput, error) {
+	return &pb.DescribeOutput{Describe: []byte(`{"module":"github.com/opencharly/plugin-push","method":{"api":{"push":["call"]}}}`)}, nil
+}
+
 // TestTheMessagesOfAnAPIAreMadeInTheProjectOfTheCall (D-PLUG-8): it finds the plugin whose module they import.
 func TestTheMessagesOfAnAPIAreMadeInTheProjectOfTheCall(t *testing.T) {
 	src := wordSource(t, map[string]map[string]string{
@@ -241,14 +248,26 @@ func TestTheMessagesOfAnAPIAreMadeInTheProjectOfTheCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	message := []byte(`{"request":{"push":{"sign":{"digest":"d"}}}}`)
+	pushing := &pushAPI{sayingAPI{says: `{"reply":{"push":{}}}`}}
+	before := builtinPlugins
+	t.Cleanup(func() { builtinPlugins = before; forgetCaller(owner) })
+	owner.Dir, builtinPlugins = "", []builtinPlugin{{Repo: "github.com/opencharly/plugin-push", Rev: "v1", server: pushing}}
+	instance, err := startPlugin(t.Context(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := provider{pluginInstance: instance, plugin: owner.Key, key: "api:push"}
 	for want, p := range map[string]*callProject{"": {registered: registered}, "it is broken": {unread: errors.New("it is broken")}} {
-		if _, err := p.messagesOf(owner).check("api:push", apiRequest, message); want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
-			t.Errorf("%v, want %q", err, want)
+		answer, err := callProviderRow(withProject(t.Context(), p), served, opCall, []byte(`{"request":{"push":{"sign":{"digest":"d"}}}}`), []byte(`{}`))
+		if want == "" && (err != nil || string(answer) != pushing.says) || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s, %v, want %q", answer, err, want)
 		}
 		first := p.messagesOf(owner)
 		if again := p.messagesOf(owner); again != first {
 			t.Error("they are made again for each call")
 		}
+	}
+	if pushing.calls.Load() != 1 {
+		t.Errorf("the plugin was called %d times, want once", pushing.calls.Load())
 	}
 }
