@@ -89,7 +89,7 @@ func TestThePackagesOfEveryPluginThatRuns(t *testing.T) {
 		"opencharly/plugin-store":  {Package: []spec.OsPackage{"zstd"}},
 		"opencharly/plugin-disk":   {Package: []spec.OsPackage{"e2fsprogs"}}, // an api of an api
 		"opencharly/plugin-podman": {Package: []spec.OsPackage{"crun", "podman"}},
-		"opencharly/plugin-candy":  {Package: []spec.OsPackage{}}, // it serves a command, and needs none
+		"opencharly/plugin-candy":  {Package: []spec.OsPackage{"buildkit", "rootlesskit", "runc"}}, // it serves a command
 		"acme/plugin-tool":         {Package: []spec.OsPackage{"curl", "jq"}},
 	}
 	got, err := pluginPackages("", local, []string{"arch"}, builtin, src, nil)
@@ -108,17 +108,17 @@ func TestThePackagesOfEveryPluginThatRuns(t *testing.T) {
 }
 
 // TestTheNearestNameOfTheHostGivesThePackages: the first name of the host's family with an override applies, and its
-// packages stand in the place of the others (D-CANDY-6).
+// packages come beside the common ones, each once (D-CANDY-6, D-SRC-2).
 func TestTheNearestNameOfTheHostGivesThePackages(t *testing.T) {
 	var candy yaml.Node
-	if err := yaml.Unmarshal([]byte("package: [redis]\nos_override: {arch: {package: [valkey]}, manjaro: {package: []}, debian: {path_append: [/opt/bin]}}\n"), &candy); err != nil {
+	if err := yaml.Unmarshal([]byte("package: [redis]\nos_override: {arch: {package: [valkey, redis]}, manjaro: {package: []}, debian: {path_append: [/opt/bin]}}\n"), &candy); err != nil {
 		t.Fatal(err)
 	}
 	p, err := packagesOf(candy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for family, want := range map[string]string{"arch": "[valkey]", "cachyos arch": "[valkey]", "manjaro arch": "[]", "fedora": "[redis]", "ubuntu debian": "[redis]", "debian arch": "[redis]"} {
+	for family, want := range map[string]string{"arch": "[redis valkey]", "cachyos arch": "[redis valkey]", "manjaro arch": "[redis]", "fedora": "[redis]", "ubuntu debian": "[redis]", "debian arch": "[redis]"} {
 		if got, err := p.on(strings.Fields(family)); err != nil || fmt.Sprint(got) != want {
 			t.Errorf("on %s: %v, %v, want %s", family, got, err, want)
 		}
