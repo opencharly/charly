@@ -24,12 +24,12 @@ const defaultKind = "candy"
 type kindRow struct {
 	Fields        map[string]bool
 	Admit, Beside []string
-	Drive         []string                  // the inner kinds its own driver drives (D-DRV-1)
-	host          map[string]map[string]any // what a node of it needs of the machine it is written in (D-NEST-7)
-	Deployment    bool                      // it has a row in the table of the deployment kinds
-	OnlyInner     bool                      // it never stands at the top or beside another node (D-NEST-6)
-	forms         []cue.Value               // the body's alternatives
-	inner         []cue.Value               // those of a node written inside another, which may differ (D-NEST-6)
+	Drive         []string                             // the inner kinds its own driver drives (D-DRV-1)
+	host          map[string]map[string]map[string]any // what a node of it needs of the machine it is written in (D-NEST-7)
+	Deployment    bool                                 // it has a row in the table of the deployment kinds
+	OnlyInner     bool                                 // it never stands at the top or beside another node (D-NEST-6)
+	forms         []cue.Value                          // the body's alternatives
+	inner         []cue.Value                          // those of a node written inside another, which may differ (D-NEST-6)
 }
 
 // formsWith returns the forms of a body with what it writes in them: a schema may declare a field only beside
@@ -429,6 +429,7 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 	if err != nil {
 		return t, err
 	}
+	need := document.LookupPath(cue.ParsePath("#Need"))
 	innerForms := map[string][]cue.Value{}
 	onlyInner := map[string]bool{}
 	for word, node := range inner {
@@ -459,12 +460,16 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 		if declared, ok := rows[word]; ok {
 			var nesting struct {
 				Admit, Beside, Drive []string
-				Host                 map[string]map[string]any
 			}
 			if err := declared.Decode(&nesting); err != nil {
 				return t, fmt.Errorf("document schema: kind %s: %w", word, err)
 			}
-			row.Admit, row.Beside, row.Drive, row.host, row.Deployment = nesting.Admit, nesting.Beside, nesting.Drive, nesting.Host, true
+			if host := declared.LookupPath(cue.ParsePath("host")); host.Exists() {
+				if err := host.Unify(need).Decode(&row.host); err != nil {
+					return t, fmt.Errorf("document schema: kind %s: its host: %w", word, err)
+				}
+			}
+			row.Admit, row.Beside, row.Drive, row.Deployment = nesting.Admit, nesting.Beside, nesting.Drive, true
 			maps.Copy(t.deployField, row.Fields)
 		}
 		t.Kinds[word] = row

@@ -12,8 +12,9 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// capability is what an entry of `need:`, `use:` or `provide:` names: a type, and a name of it. To is the node the
-// name refers to, for a type whose names are nodes.
+// capability is what an entry of `need:`, `use:` or `provide:` names: a type, and a name of it. A type written without
+// a name (`gpu: {}`) has none, and stands for any of it (D-HW-9). To is the node the name refers to, for a type whose
+// names are nodes.
 type capability struct {
 	Type, Name string
 	To         *linkedNode
@@ -23,13 +24,13 @@ func (c capability) compare(other capability) int {
 	return cmp.Or(cmp.Compare(c.Type, other.Type), cmp.Compare(c.Name, other.Name))
 }
 
-// capabilityEntry is what the node By, which is part of the deployment Of, writes for a capability, and the name it
-// writes for it: none for a need that comes of where By stands.
+// capabilityEntry is what the node By, which is part of the deployment Of, writes under Under for a capability, and the
+// name it writes for it. A need that comes of where By stands is not written: it is Derived.
 type capabilityEntry struct {
-	Of, By *linkedNode
-	Name   string
-	Line   int
-	Body   map[string]any
+	Of, By      *linkedNode
+	Under, Name string
+	Line        int
+	Derived     map[string]any
 }
 
 func (e capabilityEntry) String() string {
@@ -68,6 +69,9 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 		if c.Type == string(ClassHost) || table.provided[c.Type] && !table.bound[c.Type] {
 			continue // core, the registry or a build gives it, and no realization
 		}
+		if c.Name == "" && table.bound[c.Type] {
+			continue // only a host has any of something
+		}
 		w := wantedCapability{capability: c, Needed: needs[c] != nil, Entry: all[c][0]}
 		if table.provided[c.Type] {
 			seen := provides[c]
@@ -83,7 +87,11 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 		}
 		// A need has no default, so needs are held to needs and uses to uses.
 		for _, same := range [][]capabilityEntry{needs[c], uses[c]} {
-			if other := w.differs(same); other != nil {
+			other, err := w.differs(same)
+			if err != nil {
+				return nil, err
+			}
+			if other != nil {
 				errs = append(errs, fmt.Errorf("%s: %s: %s and %s say different things of the %s %s, and a deployment has one need or use of it (D-CAP-3, D-CAP-6)", n.at(), n.Identity, same[0], other, c.Type, c.Name))
 			}
 		}
@@ -95,22 +103,28 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 	return out, nil
 }
 
-// differs is the first of entries that says something else than the one before all others. A default does not count where a node
-// provides the capability, because then nothing takes it.
-func (w wantedCapability) differs(entries []capabilityEntry) *capabilityEntry {
-	said := func(e capabilityEntry) map[string]any {
-		body := maps.Clone(e.Body)
+// differs is the first of entries that says something else than the one before all others, with every default applied. The
+// default of a use does not count where a node provides the capability, because then nothing takes it.
+func (w wantedCapability) differs(entries []capabilityEntry) (*capabilityEntry, error) {
+	if len(entries) < 2 {
+		return nil, nil
+	}
+	var first spec.Opaque
+	for i, e := range entries {
+		said, err := e.resolved(w.Type)
+		if err != nil {
+			return nil, err
+		}
 		if w.Provide != nil {
-			delete(body, "default")
+			delete(said, "default")
 		}
-		return body
-	}
-	for _, other := range entries {
-		if !maps.EqualFunc(said(entries[0]), said(other), reflect.DeepEqual) {
-			return &other
+		if i == 0 {
+			first = said
+		} else if !maps.EqualFunc(first, said, reflect.DeepEqual) {
+			return &e, nil
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // capabilities are the entries that deployments have under `need:`, `use:` or `provide:`, each with its box and all
@@ -123,15 +137,17 @@ func (l *projectLink) capabilities(under string, deployments ...*linkedNode) map
 			if types == nil {
 				continue
 			}
-			for word, names := range entries(resolved(types)) {
-				for name, value := range entries(resolved(names)) {
+			for word, names := range entries(types) {
+				if len(names.Content) == 0 {
+					c := capability{Type: word.Value}
+					out[c] = append(out[c], capabilityEntry{Of: of, By: by.linkedNode, Line: word.Line})
+				}
+				for name := range entries(names) {
 					c := capability{Type: word.Value, Name: name.Value, To: l.targets[name]}
 					if c.To != nil {
 						c.Name = c.To.where()
 					}
-					body, _ := plain(value) // the schema judges what is no mapping
-					written, _ := body.(map[string]any)
-					out[c] = append(out[c], capabilityEntry{Of: of, By: by.linkedNode, Name: name.Value, Line: name.Line, Body: written})
+					out[c] = append(out[c], capabilityEntry{Of: of, By: by.linkedNode, Under: under, Name: name.Value, Line: name.Line})
 				}
 			}
 		}
@@ -153,8 +169,8 @@ func (n *linkedNode) innerNeeds() map[capability]capabilityEntry {
 			continue
 		}
 		for word, names := range kinds[inner.Kind].host {
-			for name := range names {
-				out[capability{Type: word, Name: name}] = capabilityEntry{Of: n, By: inner, Line: inner.Line}
+			for name, derived := range names {
+				out[capability{Type: word, Name: name}] = capabilityEntry{Of: n, By: inner, Line: inner.Line, Derived: derived}
 			}
 		}
 	}
@@ -194,7 +210,7 @@ func (p *loadedProject) capabilitiesOf(n *linkedNode, d *stage.Deployment) (with
 	table := n.Project.kinds
 	need, use := map[string]any{}, map[string]any{}
 	for _, w := range wanted {
-		config, err := w.Entry.resolved(strengthOf(w.Needed), w.Type)
+		config, err := w.Entry.resolved(w.Type)
 		if err != nil {
 			return nil, err
 		}
@@ -208,7 +224,9 @@ func (p *loadedProject) capabilitiesOf(n *linkedNode, d *stage.Deployment) (with
 				names = map[string]any{}
 				granted[w.Type] = names
 			}
-			names[w.Name] = config
+			if w.Name != "" {
+				names[w.Name] = config
+			}
 			continue
 		}
 		in := spec.BindInput{Need: spec.BindNeed{Type: spec.Word(w.Type), Name: spec.Text(w.Name), Config: config}, Deployment: p.refs[n]}
@@ -217,7 +235,7 @@ func (p *loadedProject) capabilitiesOf(n *linkedNode, d *stage.Deployment) (with
 			in.Need.Name = spec.Text(p.refs[w.To])
 			in.Provide = &spec.BindProvide{Node: p.refs[w.To], Config: spec.Opaque{}}
 		case w.Provide != nil:
-			provided, err := w.Provide.resolved("provide", w.Type)
+			provided, err := w.Provide.resolved(w.Type)
 			if err != nil {
 				return nil, err
 			}
@@ -228,27 +246,22 @@ func (p *loadedProject) capabilitiesOf(n *linkedNode, d *stage.Deployment) (with
 		}
 		d.Bind = append(d.Bind, stage.Bind{Key: spec.Key("type:" + w.Type), Input: in})
 	}
+	// What the deployment needs of a type is any of it, too (D-CAP-6).
+	maps.DeleteFunc(use, func(word string, names any) bool { return need[word] != nil && len(names.(map[string]any)) == 0 })
 	d.Need, d.Use = need, use
 	return without, nil
 }
 
-func strengthOf(needed bool) string {
-	if needed {
-		return "need"
-	}
-	return "use"
-}
-
 // resolved is an entry with every default applied, those of the schema too (D-DEF-3).
-func (e capabilityEntry) resolved(under, word string) (spec.Opaque, error) {
-	if e.Name == "" {
-		return spec.Opaque{}, nil
+func (e capabilityEntry) resolved(word string) (spec.Opaque, error) {
+	if e.Derived != nil {
+		return e.Derived, nil
 	}
 	body, err := e.By.body()
 	if err != nil {
 		return nil, err
 	}
-	types, _ := body.Value[under].(map[string]any)
+	types, _ := body.Value[e.Under].(map[string]any)
 	names, _ := types[word].(map[string]any)
 	config, _ := names[e.Name].(map[string]any)
 	return config, nil
