@@ -66,12 +66,9 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 	if err != nil {
 		return none, err
 	}
-	dir, there, err := artifactIn(store, start.Digest)
+	dir, err := heldArtifact(store, start.Digest)
 	if err != nil {
-		return none, err
-	}
-	if !there {
-		return none, callerror.Errorf("not_found", "the start image %s of %s has left the store", start.Digest, n.Identity)
+		return none, p.whole(n, err)
 	}
 	in, err := p.buildInput(ctx, n, store, start, dir)
 	if err != nil {
@@ -104,7 +101,8 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 	if out.Artifact != made {
 		return none, callerror.Errorf("internal", "plugin %s answers the %s %s, and not the one core asked it to make", n.Plugin.Key, out.Artifact.Form, out.Artifact.Digest)
 	}
-	if _, there, err = artifactIn(store, key); err == nil && !there {
+	_, there, err := artifactIn(store, key)
+	if err == nil && !there {
 		err = callerror.Errorf("internal", "plugin %s answers an artifact it did not put into the store", n.Plugin.Key)
 	}
 	return made, err

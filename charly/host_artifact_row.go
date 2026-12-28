@@ -22,11 +22,17 @@ func hostArtifactRow(ctx context.Context, digest spec.Digest, headerJSON []byte)
 	if err != nil {
 		return "", callerror.Errorf("unavailable", "artifact: %s", err)
 	}
+	dir, err := heldArtifact(store, digest)
+	return spec.Directory(dir), err
+}
+
+// heldArtifact is the view of an artifact that the store has to have.
+func heldArtifact(store *storekit.Store, digest spec.Digest) (string, error) {
 	dir, there, err := artifactIn(store, digest)
 	if err == nil && !there {
 		err = callerror.Errorf("not_found", "the store holds no artifact %s", digest)
 	}
-	return spec.Directory(dir), err
+	return dir, err
 }
 
 // artifactIn is the view of an artifact, and whether the store has it. Only the user can enter the directory the views

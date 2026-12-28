@@ -20,7 +20,6 @@ import (
 
 	"github.com/opencharly/charly/charly/internal/resolved"
 	"github.com/opencharly/sdk/storekit"
-	"github.com/opencharly/spec/calver"
 	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/storeroot"
 )
@@ -34,15 +33,6 @@ const (
 )
 
 var revForm = regexp.MustCompile(`^[0-9a-f]{40}$`)
-
-// isRelease says whether a tag has the CalVer form, which orders by its text.
-func isRelease(tag string) bool {
-	version, ok := strings.CutPrefix(tag, "v")
-	if ok {
-		_, ok = calver.ParseCalVer(version)
-	}
-	return ok
-}
 
 // Files is where the files of a repository stand, read-only, and the rev they are.
 type Files struct {
@@ -175,7 +165,7 @@ func (r *Repositories) resolve(ctx context.Context, ref Reference) (string, erro
 		return ref.At, nil
 	}
 	tags := resolved.Tags{Store: r.store, Refresh: r.refresh, Of: "repository", MediaType: mediaTypeRev}
-	return tags.Get(ctx, ref.Repo+":"+ref.At, !isRelease(ref.At), func(ctx context.Context) (string, error) {
+	return tags.Get(ctx, ref.Repo+":"+ref.At, ref.At, func(ctx context.Context) (string, error) {
 		return askHost(ctx, r.url(ref.Repo), ref.At)
 	})
 }
@@ -200,7 +190,7 @@ func newestOf(ctx context.Context, url string) (release, commit string, err erro
 		return "", "", err
 	}
 	for name := range commits {
-		if t := strings.TrimPrefix(name, "refs/tags/"); isRelease(t) {
+		if t := strings.TrimPrefix(name, "refs/tags/"); resolved.IsRelease(t) {
 			release = max(release, t)
 		}
 	}
@@ -217,7 +207,7 @@ func askHost(ctx context.Context, url, tag string) (string, error) {
 		return commit, err
 	}
 	names := []string{"refs/tags/" + tag, "refs/heads/" + tag}
-	if isRelease(tag) {
+	if resolved.IsRelease(tag) {
 		names = names[:1]
 	}
 	commits, err := listed(ctx, url, names...)

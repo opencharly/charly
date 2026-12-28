@@ -37,22 +37,28 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// prepareTests puts the roots of charly below home, so no test reads or writes those of the user who runs it, or waits
-// for a lock that another charly of that user has. The variables of charly for a root come before those of XDG
-// (D-STORE-1), so an inherited one is cleared.
+// prepareTests puts the roots of charly and what it searches below home, so no test reads or writes those of the user who
+// runs it, or waits for a lock that another charly of that user has. The variables of charly come before those of XDG
+// (D-STORE-1), so an inherited one is cleared, but for the runtime root: other programs use that of XDG too.
 func prepareTests(home string) error {
 	// Go's build cache follows XDG_CACHE_HOME, and a build in an empty one compiles every dependency again.
 	if err := pinGoBuildCache(); err != nil {
 		return err
 	}
-	for _, root := range []string{"CACHE", "CONFIG", "DATA", "STATE"} {
-		if err := os.Setenv("XDG_"+root+"_HOME", filepath.Join(home, strings.ToLower(root))); err != nil {
+	for _, name := range []string{
+		"CHARLY_CACHE_HOME", "CHARLY_CACHE_DIR", "CHARLY_CONFIG_HOME", "CHARLY_CONFIG_DIRS", "CHARLY_DATA_HOME",
+		"CHARLY_DATA_DIRS", "CHARLY_STATE_HOME", "CHARLY_REPO_CACHE",
+	} {
+		if err := os.Unsetenv(name); err != nil {
 			return err
 		}
-		for _, name := range []string{"CHARLY_" + root + "_HOME", "CHARLY_" + root + "_DIR"} {
-			if err := os.Unsetenv(name); err != nil {
-				return err
-			}
+	}
+	for name, dir := range map[string]string{
+		"XDG_CACHE_HOME": "cache", "XDG_CONFIG_HOME": "config", "XDG_CONFIG_DIRS": "config-dirs", "XDG_DATA_HOME": "data",
+		"XDG_DATA_DIRS": "data-dirs", "XDG_STATE_HOME": "state", "CHARLY_RUNTIME_DIR": "runtime",
+	} {
+		if err := os.Setenv(name, filepath.Join(home, dir)); err != nil {
+			return err
 		}
 	}
 	// The tests ask Go about this module. In the workspace the same question, `go list -m all`, writes a
@@ -62,15 +68,23 @@ func prepareTests(home string) error {
 
 // TestTheRootsAreTheTestsOwn: what a test writes below a root of charly does not reach the user who runs it.
 func TestTheRootsAreTheTestsOwn(t *testing.T) {
-	for _, root := range []storeroot.Root{storeroot.RootCache, storeroot.RootConfig, storeroot.RootData, storeroot.RootState} {
-		dir, err := storeroot.Dir(root)
+	own := func(dirs []string, err error) {
+		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(dir, testHome+string(filepath.Separator)) {
-			t.Errorf("a root of the tests is %s", dir)
+		for _, dir := range dirs {
+			if !strings.HasPrefix(dir, testHome+string(filepath.Separator)) {
+				t.Errorf("a root of the tests is %s", dir)
+			}
 		}
 	}
+	for _, root := range []storeroot.Root{storeroot.RootCache, storeroot.RootConfig, storeroot.RootData, storeroot.RootState, storeroot.RootRuntime} {
+		dir, err := storeroot.Dir(root)
+		own([]string{dir}, err)
+	}
+	own(storeroot.Dirs(storeroot.RootConfig))
+	own(storeroot.Dirs(storeroot.RootData))
 }
 
 // pinGoBuildCache sets GOCACHE, for every `go` the tests start, to the build cache of this host. Its default is

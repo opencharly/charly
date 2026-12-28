@@ -309,6 +309,18 @@ func TestABoxThatCannotBeBuilt(t *testing.T) {
 	}
 }
 
+// TestABoxFromADeploymentNeedsItsCapture, and core keeps none yet; so does a box from that box.
+func TestABoxFromADeploymentNeedsItsCapture(t *testing.T) {
+	load, _ := loadOf(t, "app: {pod: {description: d, from: lib.base}}\nweb: {description: d, from: app}\nover: {description: d, from: web}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	store := storekit.OpenStoreDir(t.TempDir())
+	for _, box := range []spec.Ref{"web", "over"} {
+		_, err := load.imageOf(t.Context(), store, load.named[box])
+		if want := "unavailable: app is a pod, and core keeps no capture of one yet"; err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("%s: %v, want %s", box, err, want)
+		}
+	}
+}
+
 // TestABoxIsBuiltAfterTheProjectIsValid: a plugin that resolves or validates a node cannot have a box built for it.
 func TestABoxIsBuiltAfterTheProjectIsValid(t *testing.T) {
 	_, load, _ := bakery(t, boxes)

@@ -203,6 +203,22 @@ func TestAnImageIsFetchedOnce(t *testing.T) {
 	}
 }
 
+// TestACalVerTagOfAnImageNeverResolvesAgain, on a refresh neither (D-STORE-5). Any other tag does.
+func TestACalVerTagOfAnImageNeverResolvesAgain(t *testing.T) {
+	s, store := newServer(t), newStore(t)
+	for tag, moves := range map[string]bool{"v2026.276.1100": false, "2026.276.1100": true, "v1": true, "latest": true} {
+		first := s.image(tag, layer(t, "gzip", "a", "a"))
+		s.images(false, store).mustFetch(t, "example.org/"+repo+":"+tag)
+		want, asked := s.image(tag, layer(t, "gzip", "b", "b")), s.asked
+		if !moves {
+			want = first
+		}
+		if got := s.images(true, store).mustFetch(t, "example.org/"+repo+":"+tag); got != string(want) || (s.asked != asked) != moves {
+			t.Errorf("a refresh of %s gives %s after %d requests, want %s", tag, got, s.asked-asked, want)
+		}
+	}
+}
+
 // TestAnImageInTheFormOfDocker keeps the digest it was fetched by as its key, and stands in the store in the OCI form.
 func TestAnImageInTheFormOfDocker(t *testing.T) {
 	s := newServer(t)

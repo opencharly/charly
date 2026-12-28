@@ -1,8 +1,12 @@
 package main
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/opencharly/spec/spec"
@@ -42,6 +46,35 @@ func TestWhatABoxCopiesIsAFileOfItsRepository(t *testing.T) {
 		if out, err := build(`{"identity":"web","form":"image"}`); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, %v, want %s", change[1], out, err, want)
 		}
+	}
+}
+
+// TestADownloadWithoutADigestGetsTheOneItHas (D-STORE-5): core resolves it before the build, and a second box finds it
+// in the store.
+func TestADownloadWithoutADigestGetsTheOneItHas(t *testing.T) {
+	const content = "what is there"
+	var asked atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		_, _ = io.WriteString(w, content)
+	}))
+	t.Cleanup(server.Close)
+	before := http.DefaultClient.Transport
+	t.Cleanup(func() { http.DefaultClient.Transport = before })
+	http.DefaultClient.Transport = server.Client().Transport
+	from := "file: {/x: {download: {url: '" + server.URL + "/x'}}}"
+	b, _, build := bakery(t, boxes+"one: {description: d, from: src, "+from+"}\ntwo: {description: d, from: src, entrypoint: [/x], "+from+"}\n")
+	for _, box := range []string{"one", "two"} {
+		if _, err := build(`{"identity":"` + box + `","form":"image"}`); err != nil {
+			t.Fatal(err)
+		}
+		want := `"sha256":"` + strings.TrimPrefix(contentDigest([]byte(content)), "sha256:") + `"`
+		if got := actions(t, b.built[len(b.built)-1].Ir); !strings.Contains(got, want) {
+			t.Errorf("%s has %s, want %s", box, got, want)
+		}
+	}
+	if asked.Load() != 1 {
+		t.Errorf("it was downloaded %d times", asked.Load())
 	}
 }
 

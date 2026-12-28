@@ -54,7 +54,11 @@ func (i Images) Fetch(ctx context.Context, name string, platform v1.Platform) (s
 	}
 	from := source{registry, ref}
 	tags := resolved.Tags{Store: i.Store, Refresh: i.Refresh, Of: "registry", MediaType: mediaTypeDigest}
-	key, err := tags.Get(ctx, name+" "+platformName(platform), ref.Digest == "", func(ctx context.Context) (string, error) {
+	tag := ref.Tag
+	if ref.Digest != "" { // it says which one, whatever the tag is
+		tag = ""
+	}
+	key, err := tags.Get(ctx, name+" "+platformName(platform), tag, func(ctx context.Context) (string, error) {
 		return from.manifestFor(ctx, platform)
 	})
 	if err != nil {
