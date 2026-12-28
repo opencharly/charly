@@ -120,6 +120,27 @@ func TestLinkRefusesAReferenceThatFails(t *testing.T) {
 	}
 }
 
+// TestAMountMayNameAVolumeToCome (D-VOL-2): only a name without a dot may name no node yet, and only in a mount.
+func TestAMountMayNameAVolumeToCome(t *testing.T) {
+	const lib, box = "data: {volume: {description: d}}\n", "web: {description: d, from: lib.base, mount: {m: {path: /m}}}\nstore: {volume: {description: d}}\n"
+	for name, want := range map[string]string{
+		"store": "", "lib.data": "", "later": "",
+		"web":       `"web" is of the kind box, and this field names volume`,
+		"lib":       `"lib" is a namespace and names no node of it`,
+		"lib.later": `"lib.later" names no node: `,
+		"web.later": `"web.later" names no node: `,
+	} {
+		_, _, err := linked(t, "app: {pod: {description: d, from: web, mount: {m: {name: "+name+"}}}}\n"+box, lib+"base: {source: {url: 'https://example.com/x'}}\n")
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: want %q, got %v", name, want, err)
+		}
+	}
+	const from = `"later" names no node: `
+	if _, _, err := linked(t, "more: {volume: {description: d, from: later}}\n", lib); err == nil || !strings.Contains(err.Error(), from) {
+		t.Errorf("the source of a volume: want %q, got %v", from, err)
+	}
+}
+
 // TestLinkRefusesAnInstanceOfItself (D-VAL-3): it would take the nodes inside its source without end. What is wrong
 // elsewhere is reported too.
 func TestLinkRefusesAnInstanceOfItself(t *testing.T) {

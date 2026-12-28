@@ -96,25 +96,7 @@ func (r *projectRegistry) link(local *yaml.Node) (*projectLink, error) {
 	errs = append(errs, unplaced...)
 	for _, n := range l.all {
 		n.Refs = l.references(n, n.Body, func(ref *yaml.Node, kinds []string) (*linkedNode, error) {
-			var kind string
-			to, err := l.resolve(n.Project, ref.Value)
-			if err == nil {
-				kind = to.kind()
-			}
-			if len(unplaced) > 0 {
-				// No instance has its nodes in place. What is written still says whether the node is there, and its kind.
-				same, through := l.written(n.Project, ref.Value)
-				if slices.ContainsFunc(through, l.unknown) {
-					// The circle, or the `from:` without an answer, is reported itself. This reference is judged once that is fixed.
-					return nil, nil
-				}
-				if len(same) > 0 {
-					to, err, kind = same[0], nil, kindOf(l.madeOf(same))
-				}
-			}
-			if err == nil && !slices.Contains(kinds, kind) {
-				err = fmt.Errorf("is of the kind %s, and this field names %s", kind, strings.Join(kinds, " or "))
-			}
+			to, err := l.name(n.Project, ref.Value, kinds, len(unplaced) > 0)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s:%d: %s: %q %w", n.File, ref.Line, n.Identity, ref.Value, err))
 			}
@@ -138,6 +120,34 @@ func (r *projectRegistry) link(local *yaml.Node) (*projectLink, error) {
 		return nil, err
 	}
 	return l, l.order()
+}
+
+// name is the node that a reference written in p names, of one of kinds. It is nil without an error where the answer is
+// still to come: a volume that `deploy add` writes, or a node whose instance has an error of its own (unplaced).
+func (l *projectLink) name(p *project, ref string, kinds []string, unplaced bool) (*linkedNode, error) {
+	var kind string
+	to, err := l.resolve(p, ref)
+	if err == nil {
+		kind = to.kind()
+	}
+	if unplaced {
+		// No instance has its nodes in place. What is written still says whether the node is there, and its kind.
+		same, through := l.written(p, ref)
+		if slices.ContainsFunc(through, l.unknown) {
+			// The circle, or the `from:` without an answer, is reported itself. This reference is judged once that is fixed.
+			return nil, nil
+		}
+		if len(same) > 0 {
+			to, err, kind = same[0], nil, kindOf(l.madeOf(same))
+		}
+	}
+	if err != nil && mayBeUnwritten(p, ref, kinds) {
+		return nil, nil
+	}
+	if err == nil && !slices.Contains(kinds, kind) {
+		err = fmt.Errorf("is of the kind %s, and this field names %s", kind, strings.Join(kinds, " or "))
+	}
+	return to, err
 }
 
 // references are the references a body of n holds, find saying what node each one names.
@@ -475,6 +485,13 @@ func (l *projectLink) resolve(p *project, name string) (*linkedNode, error) {
 		at = found.Placed
 	}
 	return found, nil
+}
+
+// mayBeUnwritten says whether a name may name no node yet. Only a mount's name does, the one field that takes a volume
+// and nothing else: without a dot it is then the top-level volume `deploy add` writes (D-VOL-2, D-VAL-2).
+func mayBeUnwritten(p *project, name string, kinds []string) bool {
+	_, path, _ := locate(p, name)
+	return slices.Equal(kinds, []string{"volume"}) && slices.Equal(path, []string{name})
 }
 
 func names[T any](m map[string]T) map[string]bool {
