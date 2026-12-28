@@ -1,0 +1,13 @@
+repo: opencharly/plugin-file
+
+plugin-file:
+    description: |-
+        The check verb `file`: whether a path exists where the check runs, and its type,
+        mode, owner, group, size, digest, content and link target. It needs only a shell
+        and the core utilities there, and BusyBox has them.
+    module: github.com/opencharly/plugin-file
+    provide:
+        verb: {file: {}}
+    step:
+        - check: the root directory is a directory
+          file: {path: /, filetype: directory}

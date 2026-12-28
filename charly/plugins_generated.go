@@ -16,26 +16,38 @@ import (
 	cp_plugin_cpu "github.com/opencharly/plugin-cpu"
 	cp_plugin_dbus "github.com/opencharly/plugin-dbus"
 	cp_plugin_device "github.com/opencharly/plugin-device"
+	cp_plugin_dns "github.com/opencharly/plugin-dns"
 	cp_plugin_doc "github.com/opencharly/plugin-doc"
 	cp_plugin_driver_api "github.com/opencharly/plugin-driver-api"
 	cp_plugin_endpoint "github.com/opencharly/plugin-endpoint"
 	cp_plugin_env "github.com/opencharly/plugin-env"
+	cp_plugin_file "github.com/opencharly/plugin-file"
 	cp_plugin_gpu "github.com/opencharly/plugin-gpu"
+	cp_plugin_group "github.com/opencharly/plugin-group"
 	cp_plugin_harness "github.com/opencharly/plugin-harness"
 	cp_plugin_hook "github.com/opencharly/plugin-hook"
+	cp_plugin_http "github.com/opencharly/plugin-http"
 	cp_plugin_init "github.com/opencharly/plugin-init"
+	cp_plugin_interface "github.com/opencharly/plugin-interface"
 	cp_plugin_isolation "github.com/opencharly/plugin-isolation"
+	cp_plugin_kernel_param "github.com/opencharly/plugin-kernel-param"
 	cp_plugin_memory "github.com/opencharly/plugin-memory"
+	cp_plugin_mount "github.com/opencharly/plugin-mount"
 	cp_plugin_network "github.com/opencharly/plugin-network"
 	cp_plugin_os "github.com/opencharly/plugin-os"
 	cp_plugin_outbound "github.com/opencharly/plugin-outbound"
+	cp_plugin_package "github.com/opencharly/plugin-package"
 	cp_plugin_parameter "github.com/opencharly/plugin-parameter"
 	cp_plugin_pipeline "github.com/opencharly/plugin-pipeline"
+	cp_plugin_port "github.com/opencharly/plugin-port"
 	cp_plugin_privilege "github.com/opencharly/plugin-privilege"
+	cp_plugin_process "github.com/opencharly/plugin-process"
 	cp_plugin_secret "github.com/opencharly/plugin-secret"
+	cp_plugin_service "github.com/opencharly/plugin-service"
 	cp_plugin_skill "github.com/opencharly/plugin-skill"
 	cp_plugin_source "github.com/opencharly/plugin-source"
 	cp_plugin_storage "github.com/opencharly/plugin-storage"
+	cp_plugin_user "github.com/opencharly/plugin-user"
 	cp_plugin_volume "github.com/opencharly/plugin-volume"
 )
 
@@ -48,26 +60,38 @@ func init() {
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-cpu", Rev: "0eeb90d22175976e058470c3c2d5c3dc4517c02d", Tag: "v2026.361.0227", Tree: builtinTree("plugin-cpu")}, cp_plugin_cpu.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-dbus", Rev: "514a2f6818f32cd24f5d5bafb36be7bd8dec26ba", Tag: "v2026.361.0725", Tree: builtinTree("plugin-dbus")}, cp_plugin_dbus.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-device", Rev: "b933ff4c65da3c25a8bcbacf959b785e5bc7c800", Tag: "v2026.357.0751", Tree: builtinTree("plugin-device")}, cp_plugin_device.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-dns", Rev: "31fec7e9f4aac4baa9ea3d228fac3e782365402e", Tag: "v2026.361.1218", Tree: builtinTree("plugin-dns")}, cp_plugin_dns.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-doc", Rev: "76b228cc18baca4e6b4d040f2c1a1da6426e41bb", Tag: "v2026.361.0427", Tree: builtinTree("plugin-doc")}, cp_plugin_doc.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-driver-api", Rev: "2601bf48335186060e7778042c77f3f2d232f737", Tag: "v2026.360.0342", Tree: builtinTree("plugin-driver-api")}, cp_plugin_driver_api.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-endpoint", Rev: "2f62ae5d9e741d2cecf60000b6f675403ac35895", Tag: "v2026.360.0341", Tree: builtinTree("plugin-endpoint")}, cp_plugin_endpoint.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-env", Rev: "f8782731ce60ad647696010d277e96bb6e4f31f5", Tag: "v2026.360.0336", Tree: builtinTree("plugin-env")}, cp_plugin_env.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-file", Rev: "71e29de948ffa19e8d8328019665b7e58c47492c", Tag: "v2026.361.1410", Tree: builtinTree("plugin-file")}, cp_plugin_file.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-gpu", Rev: "fecc932190937ef176566dc5030f33cb9504ab61", Tag: "v2026.360.0411", Tree: builtinTree("plugin-gpu")}, cp_plugin_gpu.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-group", Rev: "b96637634d1f8b9b66e6f480701d38fbdffc4483", Tag: "v2026.361.2105", Tree: builtinTree("plugin-group")}, cp_plugin_group.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-harness", Rev: "2199da61ea644cc99f4e80e38bcb34d1a3fd3ba2", Tag: "v2026.360.0352", Tree: builtinTree("plugin-harness")}, cp_plugin_harness.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-hook", Rev: "b284d930e0d5d76ddf4380a532697b323768956c", Tag: "v2026.357.0408", Tree: builtinTree("plugin-hook")}, cp_plugin_hook.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-http", Rev: "9b0bd2d299455baf3491ea6e155d0d3f62f0dd3d", Tag: "v2026.361.2105", Tree: builtinTree("plugin-http")}, cp_plugin_http.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-init", Rev: "99f8e27ec08685dd926b3db50bab57d32bedcba3", Tag: "v2026.357.0356", Tree: builtinTree("plugin-init")}, cp_plugin_init.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-interface", Rev: "65c89bef09116687f1f589596b46d84ad782982c", Tag: "v2026.361.1357", Tree: builtinTree("plugin-interface")}, cp_plugin_interface.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-isolation", Rev: "143ff2e4e127d9f8d3c41575859926d32c5d9818", Tag: "v2026.360.0342", Tree: builtinTree("plugin-isolation")}, cp_plugin_isolation.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-kernel-param", Rev: "5f7d0071ac9d356f9a7d546ce0836b8b975f2f73", Tag: "v2026.361.0801", Tree: builtinTree("plugin-kernel-param")}, cp_plugin_kernel_param.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-memory", Rev: "2f56a14a1ecab8320dd4d14293c5b14fc4b50b67", Tag: "v2026.360.0328", Tree: builtinTree("plugin-memory")}, cp_plugin_memory.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-mount", Rev: "34e1fca2f3e189ab51d9115246b6f4a89c9ac816", Tag: "v2026.361.0921", Tree: builtinTree("plugin-mount")}, cp_plugin_mount.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-network", Rev: "caba29fa2031569f8335b4165c72818ce819ac46", Tag: "v2026.360.0343", Tree: builtinTree("plugin-network")}, cp_plugin_network.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-os", Rev: "ded87f4033af768f5656c63ef4fd55ab4cfbae3f", Tag: "v2026.357.0411", Tree: builtinTree("plugin-os")}, cp_plugin_os.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-outbound", Rev: "8295ba7383b245567f79138ed33758f8c39eb688", Tag: "v2026.360.0342", Tree: builtinTree("plugin-outbound")}, cp_plugin_outbound.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-package", Rev: "890a04c127bb8ad109096ce297c9c302ae103f66", Tag: "v2026.361.0923", Tree: builtinTree("plugin-package")}, cp_plugin_package.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-parameter", Rev: "603136f9744715826debc422e56d8f50448a11f0", Tag: "v2026.357.0749", Tree: builtinTree("plugin-parameter")}, cp_plugin_parameter.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-pipeline", Rev: "6a58670aa388eb83e8ebac9da8983917e762efed", Tag: "v2026.360.0129", Tree: builtinTree("plugin-pipeline")}, cp_plugin_pipeline.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-port", Rev: "2ee4122791ba17f34e5de102bf63d2113baad64b", Tag: "v2026.361.1200", Tree: builtinTree("plugin-port")}, cp_plugin_port.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-privilege", Rev: "e6a5fc068a48d6cbca37f53665c27e68c96eebe3", Tag: "v2026.360.0329", Tree: builtinTree("plugin-privilege")}, cp_plugin_privilege.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-process", Rev: "dad19fa5b23520e25ee9d2d93863cc30c1783f6e", Tag: "v2026.361.1218", Tree: builtinTree("plugin-process")}, cp_plugin_process.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-secret", Rev: "d7d176aee81e6fdf5cb0711ff92bc4786f0ff6b9", Tag: "v2026.361.0141", Tree: builtinTree("plugin-secret")}, cp_plugin_secret.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-service", Rev: "a28ff4cfa91acea25a149274161f45de45e979ad", Tag: "v2026.361.1428", Tree: builtinTree("plugin-service")}, cp_plugin_service.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-skill", Rev: "064c16786da1146d86c380c5932a25167443e574", Tag: "v2026.358.1520", Tree: builtinTree("plugin-skill")}, cp_plugin_skill.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-source", Rev: "f0b6debeccefb137969089f3cdf447eb298d2d7b", Tag: "v2026.358.0933", Tree: builtinTree("plugin-source")}, cp_plugin_source.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-storage", Rev: "45e1c0411719b4bead8c6ae5cdbb955dc143e14f", Tag: "v2026.360.0328", Tree: builtinTree("plugin-storage")}, cp_plugin_storage.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-user", Rev: "aa51425c91dc4ea593c7d637ff321a77abca7d45", Tag: "v2026.361.1357", Tree: builtinTree("plugin-user")}, cp_plugin_user.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-volume", Rev: "f2ed809775c829c94f0a56d9d3db9a5a1b1a5ed4", Tag: "v2026.359.0921", Tree: builtinTree("plugin-volume")}, cp_plugin_volume.NewServer())
 }
 
