@@ -2,14 +2,16 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// TestWorkspaceHasOneMemberAndNoSumFile: go.work has the one member ./charly, and its go.sum carries every
-// checksum the build needs. A go.work.sum beside it would be a second lock that no tool keeps clean.
-func TestWorkspaceHasOneMemberAndNoSumFile(t *testing.T) {
+// TestWorkspaceHasOneMemberAndNoLock: go.work has the one member ./charly, and its go.sum carries every checksum the
+// build needs. A committed go.work.sum would be a second lock that no tool keeps clean. Go itself writes one for modules
+// that no build uses, so the file may be there.
+func TestWorkspaceHasOneMemberAndNoLock(t *testing.T) {
 	root := ".."
 	work, err := os.ReadFile(filepath.Join(root, "go.work"))
 	if err != nil {
@@ -27,10 +29,12 @@ func TestWorkspaceHasOneMemberAndNoSumFile(t *testing.T) {
 	if want := "./charly"; members[0] != want {
 		t.Errorf("go.work's member is %q, want %q", members[0], want)
 	}
-	sum := filepath.Join(root, "go.work.sum")
-	if _, err := os.Stat(sum); err == nil {
-		t.Errorf("%s sits beside go.work — the single member's go.sum carries every hash the build needs, so the workspace has no checksum lock of its own. Delete it.", sum)
-	} else if !os.IsNotExist(err) {
-		t.Fatalf("stat %s: %v", sum, err)
+	if tracked, err := exec.Command("git", "-C", root, "ls-files", "go.work.sum").Output(); err != nil {
+		t.Fatalf("ask git for go.work.sum: %v", err)
+	} else if len(tracked) > 0 {
+		t.Error("go.work.sum is committed: go.sum carries every hash the build needs, so take it out of git")
+	}
+	if out, err := exec.Command("git", "-C", root, "check-ignore", "--no-index", "go.work.sum").CombinedOutput(); err != nil {
+		t.Errorf("git does not ignore the go.work.sum that Go writes: %v %s", err, out)
 	}
 }
