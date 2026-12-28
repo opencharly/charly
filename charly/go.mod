@@ -50,12 +50,12 @@ require (
 	github.com/opencharly/plugin-service v0.2026361.1428
 	github.com/opencharly/plugin-skill v0.2026358.1520
 	github.com/opencharly/plugin-source v0.2026358.933
-	github.com/opencharly/plugin-start v0.2026362.1003
-	github.com/opencharly/plugin-stop v0.2026362.1015
+	github.com/opencharly/plugin-start v0.2026362.2105
+	github.com/opencharly/plugin-stop v0.2026362.2105
 	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-user v0.2026361.1357
 	github.com/opencharly/plugin-volume v0.2026362.1614
-	github.com/opencharly/sdk v0.2026362.1814
+	github.com/opencharly/sdk v0.2026362.2103
 	github.com/opencharly/spec v0.2026362.1625
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
