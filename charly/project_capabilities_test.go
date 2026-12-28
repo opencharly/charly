@@ -32,9 +32,11 @@ func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 		{name: "a node beside it provides it", of: "run", doc: needs + gives + "run: {pod: {from: web}, side: {pod: {from: db}}}\n", bind: bound},
 		{name: "a use without a provide takes its default", of: "run", doc: "run: {pod: {from: plain, use: {env: {DB: {default: y}}}}}\n",
 			bind: `{"need":{"type":"env","name":"DB","config":{"default":"y"}},"deployment":"run"}`},
-		{name: "a name that is a node's too, of a type that names none", of: "run", doc: "db: {description: d, file: {/x: {content: y}}}\nrun: {pod: {from: plain, use: {env: {db: {default: y}}}}}\n",
+		{name: "a name that is a node's too, of a type that names none", of: "run", doc: "db: {description: d, from: src}\nrun: {pod: {from: db, use: {env: {db: {default: y}}}}}\n",
 			bind: `{"need":{"type":"env","name":"db","config":{"default":"y"}},"deployment":"run"}`},
-		{name: "a use without either goes without", of: "run", doc: "run: {pod: {from: plain, use: {env: {DB: {}}}}}\n", without: "DB"},
+		{name: "a use without either goes without", of: "run", doc: "run: {pod: {from: plain, use: {env: {DB: {}}}}}\n", without: "env DB of run"},
+		{name: "the box's use goes without", of: "run", doc: "web: {description: d, from: src, use: {env: {DB: {}}}}\nrun: {pod: {from: web}}\n", without: "env DB of web"},
+		{name: "two provides that nothing asks for", of: "run", doc: gives + "run: {pod: {from: db, provide: {env: {DB: {value: y}}}}}\n"},
 		{name: "two defaults, and a provide", of: "run",
 			doc:  "a: {description: d, use: {env: {DB: {default: z}}}}\ndb: {description: d, from: src, require: [a], provide: {env: {DB: {value: x}}}}\nrun: {pod: {from: db, use: {env: {DB: {default: y}}}, in: {pod: {from: plain}}}}\n",
 			bind: `{"need":{"type":"env","name":"DB","config":{"default":"z"}},"provide":{"node":"db","config":{"value":"x"}},"deployment":"run"}`,
@@ -67,12 +69,12 @@ func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 				bind = append(bind, jsonOf(t, b.Input))
 			}
 			for _, w := range without {
-				left = append(left, string(w.Name))
+				left = append(left, w.Type+" "+w.Name+" of "+w.Entry.By.Identity)
 			}
 			for _, got := range [][3]string{
 				{"bind", strings.Join(bind, "\n"), strings.ReplaceAll(c.bind, "%s", c.of)},
 				{"need", jsonOf(t, d.Need), orEmpty(c.need)}, {"use", jsonOf(t, d.Use), orEmpty(c.use)},
-				{"without", strings.Join(left, " "), c.without},
+				{"without", strings.Join(left, "\n"), c.without},
 			} {
 				if got[1] != got[2] {
 					t.Errorf("%s:\n%s\nwant\n%s", got[0], got[1], got[2])

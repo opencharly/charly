@@ -183,9 +183,9 @@ func (n *linkedNode) sees() []*linkedNode {
 }
 
 // capabilitiesOf gives d the needs and uses its driver grants, and a bind request for each other one that has something
-// to bind: what provides it, the default of a use, or, for a type no node provides, its owner (D-CAP-4). The uses left
-// over go without (D-CAP-1).
-func (p *loadedProject) capabilitiesOf(n *linkedNode, d *stage.Deployment) (without []spec.BindNeed, err error) {
+// to bind: what provides it, the default of a use, or, for a type no node provides, its owner (D-CAP-4). It returns the
+// uses that go without, each with the node that wrote it (D-CAP-1, D-CAP-3).
+func (p *loadedProject) capabilitiesOf(n *linkedNode, d *stage.Deployment) (without []wantedCapability, err error) {
 	wanted, err := p.wanted(n)
 	if err != nil {
 		return nil, err
@@ -222,7 +222,7 @@ func (p *loadedProject) capabilitiesOf(n *linkedNode, d *stage.Deployment) (with
 			}
 			in.Provide = &spec.BindProvide{Node: p.refs[w.Provide.By], Config: provided}
 		case table.provided[w.Type] && config["default"] == nil:
-			without = append(without, in.Need)
+			without = append(without, w)
 			continue
 		}
 		d.Bind = append(d.Bind, stage.Bind{Key: spec.Key("type:" + w.Type), Input: in})
