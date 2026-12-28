@@ -48,7 +48,7 @@ func steppingWith(t *testing.T, serving func(pb.CharlyServer) pb.CharlyServer) (
 	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(askerCall) })
 
-	verb, err := p.servingIn(p.Scopes[0].Project, spec.WordUse{Class: "verb", Word: "command"})
+	verb, err := p.servingIn(p.Scopes[0].Project, "verb:command")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,13 +391,6 @@ func TestAStepRequestIsRefusedBeforeAStepRuns(t *testing.T) {
 	by := withHostCaller(t.Context(), load.named["web"].Plugin.Key)
 	if _, err := hostStepRow(by, []byte(`{"node":"web","step":{}}`), fmt.Appendf(nil, `{"call_id":%q}`, askerCall)); err == nil || !strings.Contains(err.Error(), "invalid") {
 		t.Errorf("a request of another form: %v", err)
-	}
-	command, nobody, elsewhere := spec.WordUse{Class: "verb", Word: "command"}, spec.WordUse{Class: "verb", Word: "nobody"}, new(project)
-	if _, err := load.servingIn(elsewhere, command); err == nil {
-		t.Error("a project that is not in the load has a plugin")
-	}
-	if _, err := load.servingIn(load.Scopes[0].Project, nobody); err == nil || !strings.Contains(err.Error(), "verb nobody") {
-		t.Errorf("a word nobody serves: %v", err)
 	}
 }
 

@@ -258,9 +258,9 @@ func (v *stepVerbs) RunVerb(ctx context.Context, step *spec.Step) (out spec.Chec
 }
 
 func (v *stepVerbs) observe(ctx context.Context, step *spec.Step) (out spec.CheckOutput, err error) {
-	serving, err := v.project.servingIn(v.node.Project, spec.WordUse{Class: string(ClassVerb), Word: spec.Word(step.Verb)})
+	serving, err := v.project.servingIn(v.node.Project, spec.Key("verb:"+step.Verb))
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("verb %s %w", step.Verb, err)
 	}
 	prov, err := providerIn(ctx, serving, ClassVerb, step.Verb)
 	if err != nil {
@@ -288,20 +288,6 @@ func (v *stepVerbs) observe(ctx context.Context, step *spec.Step) (out spec.Chec
 	}
 	err = json.Unmarshal(reply, &out)
 	return out, err
-}
-
-// servingIn is the plugin that serves a word where the documents of a project write it (D-PLUG-8).
-func (p *loadedProject) servingIn(project *project, word spec.WordUse) (servingPlugin, error) {
-	for _, scope := range p.Scopes {
-		if scope.Project == project {
-			serving, err := resolveWord(scope.Words, p.builtins(), wordKey(word))
-			if err != nil {
-				return serving, fmt.Errorf("%s %s %w", word.Class, word.Word, err)
-			}
-			return serving, nil
-		}
-	}
-	return servingPlugin{}, fmt.Errorf("%s %s: the project %s is not in the load", word.Class, word.Word, project.Key)
 }
 
 // callVenueKey is the key of the venue a call runs in, in the context of the call.

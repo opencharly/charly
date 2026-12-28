@@ -64,6 +64,12 @@ func (r *projectRegistry) serving(word spec.Key) (servingPlugin, error) {
 	return resolveWord(r.Scopes[0].Words, r.builtins(), word)
 }
 
+// servingIn is the plugin a word that p writes resolves to, wherever its node is realized (D-REF-6).
+func (r *projectRegistry) servingIn(p *project, word spec.Key) (servingPlugin, error) {
+	at := slices.IndexFunc(r.Scopes, func(s *projectScope) bool { return s.Project == p })
+	return resolveWord(r.Scopes[at].Words, r.builtins(), word)
+}
+
 // serves is the plugin a word resolves to in a call of the plugin caller: a plugin resolves its own
 // `plugin:` as a project does its own, whatever the project of the call declares (D-PLUG-8).
 func (r *projectRegistry) serves(caller string, word spec.Key) (servingPlugin, error) {
