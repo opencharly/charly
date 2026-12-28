@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,16 +42,16 @@ func hostStepRow(ctx context.Context, payload, headerJSON []byte) ([]byte, error
 	if err := call.runsStepsOf(node, in.Node); err != nil {
 		return nil, err
 	}
-	steps, err := project.authoredSteps(node, in.Step)
-	if err != nil {
-		return nil, err
-	}
-	venue, err := machineVenue(in.Env)
-	if err != nil {
-		return nil, err
-	}
 	ctx, end := call.within(ctx)
 	defer end()
+	venue, err := machineVenue(ctx, in.Env)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := project.authoredSteps(node, in.Step, venue.variables)
+	if err != nil {
+		return nil, err
+	}
 	verbs := &stepVerbs{project: project, node: node, identity: in.Node, venue: venue}
 	runner := stepRunner{stepkit.NewRunner(stepkit.RunnerConfig{Exec: venue.executor, Verbs: verbs}), venue.variables}
 	out := spec.StepOutput{Result: make([]spec.StepVerdict, len(steps))}
@@ -75,7 +74,7 @@ func hostStepRow(ctx context.Context, payload, headerJSON []byte) ([]byte, error
 }
 
 // runsStepsOf refuses a request about a node whose steps core cannot run. A node that is no deployment has no venue of
-// its own. Its steps run in the host venue, and only the plugin that serves its kind knows that they do (D-FLOW-1).
+// its own, and only the plugin that serves its kind knows that its steps run on the host, as those of a stage do.
 func (c hostCoreCall) runsStepsOf(node *linkedNode, identity spec.Ref) error {
 	switch {
 	case node == nil:
@@ -83,14 +82,14 @@ func (c hostCoreCall) runsStepsOf(node *linkedNode, identity spec.Ref) error {
 	case node.deployment():
 		return callerror.Errorf("unavailable", "step: core cannot reach the venue of the deployment %s", identity)
 	case node.Plugin.Key != c.Caller:
-		return callerror.Errorf("denied", "step: %s is a %s, whose steps the plugin that serves its kind has core run", identity, node.word())
+		return callerror.Errorf("unavailable", "step: core does not know the venue of the steps of %s: it is a %s, and another plugin serves that kind", identity, node.word())
 	}
 	return nil
 }
 
 // authoredSteps are the steps of a node, each judged and its defaults filled in by the schema of the node's project. A
-// step core cannot run is refused here, before the first one runs.
-func (p *loadedProject) authoredSteps(node *linkedNode, written []spec.Step) ([]*spec.Step, error) {
+// step core cannot run, and one with a name that nothing gives a value, is refused here, before the first one runs.
+func (p *loadedProject) authoredSteps(node *linkedNode, written []spec.Step, variables map[string]string) ([]*spec.Step, error) {
 	steps := make([]*spec.Step, len(written))
 	for i := range written {
 		step := new(spec.Step)
@@ -109,9 +108,24 @@ func (p *loadedProject) authoredSteps(node *linkedNode, written []spec.Step) ([]
 		if what != "" {
 			return nil, callerror.Errorf("unavailable", "step %d of %s: core cannot run %s for a plugin", i+1, node.Identity, what)
 		}
+		if unknown := namesNothingGives(*step, variables); len(unknown) > 0 {
+			return nil, callerror.Errorf("invalid", "step %d of %s: nothing gives ${%s} a value here", i+1, node.Identity, strings.Join(unknown, "}, ${"))
+		}
 		steps[i] = step
 	}
 	return steps, nil
+}
+
+// namesNothingGives are the names of a step that charly does not supply, outside the text of a command. That one a
+// shell reads, which has the variables of the request and its own.
+func namesNothingGives(step spec.Step, variables map[string]string) []string {
+	if stepkit.VerbOf(&step) == "command" {
+		step.Command = ""
+		if step.Verb != "" {
+			step.Input = nil
+		}
+	}
+	return stepkit.ExpandOpVars(&step, variables)
 }
 
 // filled judges value by a definition of the schema of the node's project, and decodes it with its defaults into out.
@@ -121,8 +135,6 @@ func (p *loadedProject) filled(node *linkedNode, definition string, value, out a
 		return err
 	}
 	table := node.Project.kinds
-	p.schema.Lock() // a CUE context serves one goroutine at a time
-	defer p.schema.Unlock()
 	shaped := table.schema.LookupPath(cue.ParsePath(definition)).Unify(table.ctx.CompileBytes(data))
 	if data, err = shaped.MarshalJSON(); err != nil { // it refuses a value the definition refuses, or one that is not complete
 		return err
@@ -139,8 +151,9 @@ type stepVenue struct {
 	variables map[string]string
 }
 
-// machineVenue is the host's own venue, whose commands have the variables of env, and those core gives every step.
-func machineVenue(env map[string]spec.Text) (*stepVenue, error) {
+// machineVenue is the host's own venue, whose commands have the variables of env, and those core gives every step. A
+// request that gives one of core's names is refused: a step would read two values under one name.
+func machineVenue(ctx context.Context, env map[string]spec.Text) (*stepVenue, error) {
 	binary, err := activeCharlyBinary()
 	if err != nil {
 		return nil, err
@@ -157,17 +170,22 @@ func machineVenue(env map[string]spec.Text) (*stepVenue, error) {
 	if err != nil {
 		return nil, err
 	}
+	machine, _, _, err := specexec.ShellExecutor{}.RunCapture(ctx, "uname -m")
+	if err != nil {
+		return nil, err
+	}
 	commands := map[string]string{"CHARLY_BIN": binary, "CHARLY_VERSION": CharlyVersion()}
+	variables := map[string]string{"HOME": home, "USER": me.Username, "UID": me.Uid, "GID": me.Gid,
+		"ARCH": runtime.GOARCH, "BUILD_ARCH": strings.TrimSpace(machine)}
 	for name, value := range env {
+		if commands[name] != "" || variables[name] != "" {
+			return nil, callerror.Errorf("invalid", "#StepInput.env: %s is a name whose value charly gives every step", name)
+		}
 		commands[name] = string(value)
 	}
 	venue := &stepVenue{
 		output:   spec.VenueOutput{"shell": map[string]any{}, "access": []any{"exec", "copy", "log", "forward"}},
-		executor: specexec.ShellExecutor{MachineVenue: true, Env: commands},
-		variables: map[string]string{
-			"HOME": home, "USER": me.Username, "UID": me.Uid, "GID": me.Gid,
-			"ARCH": runtime.GOARCH, "BUILD_ARCH": cmp.Or(map[string]string{"amd64": "x86_64", "arm64": "aarch64", "arm": "armv7l"}[runtime.GOARCH], runtime.GOARCH),
-		},
+		executor: specexec.ShellExecutor{MachineVenue: true, Env: commands}, variables: variables,
 	}
 	for _, word := range append([]string{system.ID}, system.IDLike...) {
 		venue.os = append(venue.os, spec.Name(word))
@@ -227,6 +245,7 @@ func errorOf(err error) *spec.Error {
 // RunVerb has the plugin of the step's verb observe once. The verb runs in the venue of the step, and so does every
 // command it asks core for (D-VENUE-5).
 func (v *stepVerbs) RunVerb(ctx context.Context, step *spec.Step) (out spec.CheckOutput, known bool, err error) {
+	v.observed = nil // what an earlier try saw is not what this one ended with
 	if out, err = v.observe(ctx, step); err == nil {
 		v.observed = &out
 	}
@@ -253,7 +272,7 @@ func (v *stepVerbs) observe(ctx context.Context, step *spec.Step) (out spec.Chec
 	}
 	var in spec.CheckInput
 	if err := v.project.filled(v.node, "#CheckInput", written, &in); err != nil {
-		return out, fmt.Errorf("verb %s: %w", step.Verb, err)
+		return out, callerror.Errorf("invalid", "verb %s: %s", step.Verb, err)
 	}
 	payload, err := json.Marshal(in)
 	if err != nil {
@@ -263,7 +282,8 @@ func (v *stepVerbs) observe(ctx context.Context, step *spec.Step) (out spec.Chec
 	if err != nil {
 		return out, err
 	}
-	return out, json.Unmarshal(reply, &out)
+	err = json.Unmarshal(reply, &out)
+	return out, err
 }
 
 // servingIn is the plugin that serves a word where the documents of a project write it (D-PLUG-8).

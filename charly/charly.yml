@@ -47,6 +47,8 @@ compiled_plugins:
   - plugin-service
   - plugin-skill
   - plugin-source
+  - plugin-start
+  - plugin-stop
   - plugin-storage
   - plugin-user
   - plugin-volume

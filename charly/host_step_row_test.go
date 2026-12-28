@@ -200,7 +200,7 @@ func TestAVerbIsToldWhereItsStepRuns(t *testing.T) {
 
 // TestCharlyKnowsItsHost (D-SCH-7): the names charly substitutes in a step are what the host itself says.
 func TestCharlyKnowsItsHost(t *testing.T) {
-	venue, err := machineVenue(nil)
+	venue, err := machineVenue(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,9 +266,45 @@ func TestAStepSaysTheErrorItsCallEndedIn(t *testing.T) {
 	}
 }
 
-// TestAStepThatDidNotRunSaysSo: the call of the command ends during the second of four steps (D-PROTO-15).
+// TestATryThatEndsInAnErrorObservesNothing: the first try of a check runs and does not match, and the second one is cut
+// off. The verdict is that of the last.
+func TestATryThatEndsInAnErrorObservesNothing(t *testing.T) {
+	host, ctx := stepping(t)
+	again := aCheck(fmt.Sprintf("test -e %[1]s && sleep 30; touch %[1]s; exit 3", filepath.Join(t.TempDir(), "tried")))
+	again.Timeout, again.Retry = "1s", &spec.Retry{Attempt: 2, Interval: "1ms"}
+	out, err := host.Step(ctx, spec.StepInput{Node: "web", Step: []spec.Step{again}})
+	if err != nil || outcomes(out) != "failed" {
+		t.Fatalf("%+v, %v", out.Result, err)
+	}
+	if verdict := out.Result[0]; verdict.Observed != nil || verdict.Error == nil || verdict.Error.Code != "deadline" {
+		t.Errorf("observed %+v, error %+v", verdict.Observed, verdict.Error)
+	}
+}
+
+// TestOnlyAShellReadsANameCharlyDoesNotGive (D-SCH-7, D-LAW-5): in the input of another verb it is refused.
+func TestOnlyAShellReadsANameCharlyDoesNotGive(t *testing.T) {
+	given := map[string]string{"HOME": "/home/me"}
+	for name, c := range map[string]struct {
+		step spec.Step
+		want []string
+	}{
+		"the command of a run step": {aRun("echo ${MINE}"), nil},
+		"the command of a check":    {aCheck("echo ${MINE}"), nil},
+		"a name charly gives":       {spec.Step{Check: "c", Verb: "file", Input: map[string]any{"path": "${HOME}/x"}}, nil},
+		"the input of another verb": {spec.Step{Check: "c", Verb: "file", Input: map[string]any{"path": "${MINE}/x"}}, []string{"MINE"}},
+		"the account of a run step": {spec.Step{Run: "r", Command: "true", RunAs: "${MINE}"}, []string{"MINE"}},
+		"the timeout of a run step": {spec.Step{Run: "r", Command: "echo ${OTHER}", Timeout: "${MINE}"}, []string{"MINE"}},
+	} {
+		if got := namesNothingGives(c.step, given); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// TestAStepThatDidNotRunSaysSo: the call of the command ends during the second of four steps (D-PROTO-15). The answer
+// reaches a caller that keeps its request open past the end of its call.
 func TestAStepThatDidNotRunSaysSo(t *testing.T) {
-	stepping(t)
+	host, ctx := stepping(t)
 	started := t.TempDir() + "/started"
 	call, end := context.WithCancel(inTheProject(t))
 	defer end()
@@ -280,18 +316,13 @@ func TestAStepThatDidNotRunSaysSo(t *testing.T) {
 			}
 		}
 	}()
-	project, err := theProject.valid("step")
-	if err != nil {
-		t.Fatal(err)
+	out, err := host.Step(ctx, spec.StepInput{Node: "web", Step: []spec.Step{aCheck("true"), aCheck("touch " + started + "; sleep 30"), aCheck("true"), aRun("true")}})
+	if err != nil || outcomes(out) != "passed failed skipped skipped" {
+		t.Fatalf("%+v, %v", out.Result, err)
 	}
-	payload := fmt.Appendf(nil, `{"node":"web","step":[{"check":"a","command":"true"},{"check":"b","command":"touch %s; sleep 30"},{"check":"c","command":"true"},{"check":"d","command":"true"}]}`, started)
-	reply, err := hostStepRow(withHostCaller(t.Context(), project.named["web"].Plugin.Key), payload, fmt.Appendf(nil, `{"call_id":%q}`, askerCall))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{`"step":1,"outcome":"passed"`, `"step":2,"outcome":"failed"`, `"step":3,"outcome":"skipped","message":"not run: `, `"step":4,"outcome":"skipped","message":"not run: `} {
-		if !strings.Contains(string(reply), want) {
-			t.Errorf("no %s in %s", want, reply)
+	for _, verdict := range out.Result[2:] {
+		if !strings.HasPrefix(string(verdict.Message), "not run: ") {
+			t.Errorf("step %d says %q", verdict.Step, verdict.Message)
 		}
 	}
 }
@@ -312,11 +343,12 @@ func TestAStepRequestIsRefusedBeforeAStepRuns(t *testing.T) {
 	}{
 		"no node of the project":   {"elsewhere", aCheck("true"), []string{"denied", "elsewhere"}},
 		"a deployment":             {"app", aCheck("true"), []string{"unavailable", "app"}},
-		"a node of another kind":   {"lib.base", aCheck("true"), []string{"denied", "source"}},
+		"a node of another kind":   {"lib.base", aCheck("true"), []string{"unavailable", "source"}},
 		"a harness step":           {"web", spec.Step{HarnessRun: "do it"}, []string{"unavailable", "step 2", "harness"}},
 		"a render":                 {"web", spec.Step{Run: "r", Render: &spec.Render{Schema: "s", RenderFields: spec.RenderFields{Config: spec.Opaque{}, Out: "/x"}}, Guard: &spec.Guard{Unless: "false"}}, []string{"unavailable", "step 2", "`render:`"}},
 		"a check on another node":  {"web", with(func(s *spec.Step) { s.On = &spec.CheckOn{Node: "app"} }), []string{"unavailable", "step 2", "another node"}},
 		"an input of another form": {"web", with(func(s *spec.Step) { s.Input = 7 }), []string{"invalid", "step 2"}},
+		"a name nothing gives":     {"web", with(func(s *spec.Step) { s.RunAs = "${NOBODY}" }), []string{"invalid", "step 2", "${NOBODY}"}},
 		"a verb nobody serves":     {"web", with(func(s *spec.Step) { s.Verb = "comand" }), []string{"invalid", "step 2"}},
 	} {
 		_, err := host.Step(ctx, spec.StepInput{Node: c.node, Step: []spec.Step{aRun("touch " + file), c.last}})
@@ -324,6 +356,12 @@ func TestAStepRequestIsRefusedBeforeAStepRuns(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), says) {
 				t.Errorf("%s: %v, want %q in it", name, err, says)
 			}
+		}
+	}
+	for _, name := range []string{"CHARLY_BIN", "CHARLY_VERSION", "HOME"} {
+		in := spec.StepInput{Node: "web", Step: []spec.Step{aRun("touch " + file)}, Env: map[string]spec.Text{name: "x"}}
+		if _, err := host.Step(ctx, in); err == nil || !strings.Contains(err.Error(), "invalid") || !strings.Contains(err.Error(), name) {
+			t.Errorf("the variable %s of a request: %v", name, err)
 		}
 	}
 	recordCoreCall(otherCall, hostCoreCall{Key: "kind:candy", Method: "build", Context: inTheProject(t)})
