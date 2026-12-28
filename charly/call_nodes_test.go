@@ -17,6 +17,7 @@ import (
 	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/statestore"
 )
 
 // TestTheNodesOfACall (D-ROLE-7, D-PLUG-5): a request finds a node of the project first, then one of the local
@@ -196,6 +197,23 @@ func TestAVerdictIsKeptOnlyWhenNoKindAsked(t *testing.T) {
 	judged()
 	if before != 4 || len(kind.state) != 5 {
 		t.Errorf("the kind judged %d times and then %d, want 4 and 5: a verdict reached while another load was judged was kept", before, len(kind.state))
+	}
+}
+
+// TestARequestThatFailsIsAskedToo (D-LOAD-4): that the state of the host cannot be read is an answer of core as well.
+func TestARequestThatFailsIsAskedToo(t *testing.T) {
+	load, before := &loadedProject{}, hostStateStore
+	t.Cleanup(func() { hostStateStore = before })
+	hostStateStore = func() (*statestore.Store, error) { return nil, errors.New("no state root") }
+	plugin := servingPlugin{Key: "demo@v1", Provide: []spec.Key{"kind:pod"}}
+	knowCaller(t, plugin)
+	id := strings.Repeat("1", 32)
+	t.Cleanup(func() { forgetCoreCall(id) })
+	recordCoreCall(id, hostCoreCall{Key: "kind:pod", Context: context.WithValue(inTheProject(t), validatingKey{}, []*loadedProject{load})})
+	_, err := coreHostServerFor(plugin.Key).Get(t.Context(), &pb.GetInput{
+		Get: []byte(`{"state":{"identity":"mine","name":"room"}}`), HeaderJson: fmt.Appendf(nil, `{"call_id":%q,"key":"kind:pod","project":%q,"deadline":"60s","grace":"10s"}`, id, aProject)})
+	if status.Code(err) != codes.Unavailable || !load.asked.Load() {
+		t.Errorf("%v, and the load counts as asked: %v", err, load.asked.Load())
 	}
 }
 

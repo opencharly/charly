@@ -168,10 +168,9 @@ func (p *loadedProject) validateKept(ctx context.Context) error {
 
 // validate judges every node by its schema and has its kind judge it by the rules a schema cannot state,
 // and reports all they find together (DESIGN's heading "Validation"). What the kinds say of a load is kept in
-// store: they are asked again only when a document, a schema or the rev of a plugin is another (D-LOAD-4), or
-// when what the store has is damaged. A load with a plugin of a working tree is not kept, for no rev says what that
-// plugin is. Nor is one whose kinds asked core for anything: the digest does not have what core answered, such as a
-// node of another load.
+// store, for the next load with the same documents, schemas and revs of plugins (D-LOAD-4). Two loads are put to
+// their kinds each time: one with a plugin of a working tree, for no rev says what that plugin is, and one whose kinds
+// asked core for anything, for the digest does not have what core answered, such as a node of another load.
 func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) error {
 	ctx = context.WithValue(ctx, validatingKey{}, append(slices.Clone(loadsInValidation(ctx)), p))
 	var errs []error

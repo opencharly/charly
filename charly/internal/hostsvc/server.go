@@ -289,8 +289,13 @@ func stdinChunk(frame *pb.TerminalFrame) ([]byte, error) {
 	return data, nil
 }
 
-// state gives the store and the scope of the caller in it, nil when it has none, which the store denies.
+// state gives the store and the scope of the caller in it, nil when it has none, which the store denies. The scope
+// comes first: core learns of the request by it, also when the store does not open.
 func (s *Server) state(ctx context.Context, row string, headerJSON []byte) (*statestore.Store, *statestore.Scope, error) {
+	var scope *statestore.Scope
+	if s.ScopeFor != nil {
+		scope = s.ScopeFor(ctx, row, headerJSON)
+	}
 	if s.Store == nil {
 		return nil, nil, callerror.Errorf("unavailable", "host has no state store")
 	}
@@ -298,10 +303,7 @@ func (s *Server) state(ctx context.Context, row string, headerJSON []byte) (*sta
 	if err != nil {
 		return nil, nil, callerror.Errorf("unavailable", "the state store does not open: %s", err)
 	}
-	if s.ScopeFor == nil {
-		return store, nil, nil
-	}
-	return store, s.ScopeFor(ctx, row, headerJSON), nil
+	return store, scope, nil
 }
 
 // Get answers the `get` row (D-PROTO-13): one store entry by its key, in the caller's scope.
