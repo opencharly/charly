@@ -19,6 +19,14 @@ func (c secretCaller) row(t *testing.T, method, request string) (string, error) 
 		out, err := server.List(t.Context(), &pb.ListInput{List: []byte(request), HeaderJson: header})
 		return string(out.GetList()), err
 	}
+	if method == "put" {
+		out, err := server.Put(t.Context(), &pb.PutInput{Put: []byte(request), HeaderJson: header})
+		return string(out.GetPut()), err
+	}
+	if method == "get" {
+		out, err := server.Get(t.Context(), &pb.GetInput{Get: []byte(request), HeaderJson: header})
+		return string(out.GetGet()), err
+	}
 	_, err := server.Delete(t.Context(), &pb.DeleteInput{Delete: []byte(request), HeaderJson: header})
 	return "", err
 }
@@ -54,6 +62,22 @@ func TestOnlyTheCommandListsTheSecrets(t *testing.T) {
 	k.fail = callerror.Answer(callerror.Errorf("unavailable", "the keyring is locked"))
 	if names, err := command.row(t, "list", secrets); status.Code(err) != codes.Unavailable || names != "" {
 		t.Errorf("a locked keyring answers %s, %v", names, err)
+	}
+}
+
+// TestAnEmptySecretIsOne (D-PROTO-6): it is stored and given back, as any other is.
+func TestAnEmptySecretIsOne(t *testing.T) {
+	k := &keyring{held: map[spec.Name]spec.Base64{}}
+	selectsKeyring(t, k)
+	vm, _, _, _, _, _ := makesSecretCallers(t)
+	if said, err := vm.row(t, "put", `{"key":"empty","secret":""}`); err != nil || said != `{"digest":"`+contentDigest(nil)+`"}` {
+		t.Errorf("put answers %s, %v", said, err)
+	}
+	if _, stored := k.held["empty"]; !stored {
+		t.Error("the keyring has no secret")
+	}
+	if said, err := vm.row(t, "get", `{"secret":"empty"}`); err != nil || said != `{"secret":""}` {
+		t.Errorf("get answers %s, %v", said, err)
 	}
 }
 

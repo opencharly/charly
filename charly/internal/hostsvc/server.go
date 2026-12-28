@@ -355,7 +355,7 @@ func (s *Server) getSecret(ctx context.Context, name spec.Name, headerJSON []byt
 		return nil, callerror.Errorf("unavailable", "host serves no secret")
 	}
 	value, err := s.OnSecret(ctx, name, headerJSON)
-	return entry(spec.StoreValueWire{Secret: value}, err)
+	return entry(spec.StoreValueWire{Secret: &value}, err)
 }
 
 // entry is the answer of a store that core serves itself, or err.
@@ -412,8 +412,8 @@ func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error
 	if err := json.Unmarshal(in.GetPut(), &put); err != nil {
 		return nil, callerror.Errorf("invalid", "put: #PutInput: %s", err)
 	}
-	if name, named := put.Key.(string); named && put.Secret != "" {
-		return s.putSecret(ctx, spec.Name(name), put.Secret, in.GetHeaderJson())
+	if name, named := put.Key.(string); named && put.Secret != nil {
+		return s.putSecret(ctx, spec.Name(name), *put.Secret, in.GetHeaderJson())
 	}
 	if put.LocalDocument != nil {
 		return s.putLocalDocument(ctx, *put.LocalDocument, in.GetHeaderJson())
