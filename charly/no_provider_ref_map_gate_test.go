@@ -112,5 +112,5 @@ func isRegistryKey(s string) bool {
 	if i <= 0 || i == len(s)-1 {
 		return false
 	}
-	return slices.Contains(spec.ProviderClasses, s[:i]) || s[:i] == string(ClassHost)
+	return slices.Contains(spec.ProviderClasses, s[:i])
 }

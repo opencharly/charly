@@ -135,8 +135,8 @@ github.com/opencharly/plugin-kernel-param v0.2026361.801 h1:2ayu4Y3v5fjfZITQ1o02
 github.com/opencharly/plugin-kernel-param v0.2026361.801/go.mod h1:u1ZbelNn2HnhRpVjPtqpBiPEr5+jQphpLUCLkQWnrtw=
 github.com/opencharly/plugin-log v0.2026362.2349 h1:zS1wXbQ/GHyPxzan/l8MHOyhDH7S/fsoFgyW5b6lQz0=
 github.com/opencharly/plugin-log v0.2026362.2349/go.mod h1:ShWiiVM7VHe/zKw9Nizp/Gj+A0zJPdt7pQ1Ukl3b40k=
-github.com/opencharly/plugin-mcp v0.2026362.2222 h1:oiRc4KYxn8IoPJrapDnSuKqK210WQrAPhybZl3LKAHY=
-github.com/opencharly/plugin-mcp v0.2026362.2222/go.mod h1:/pu32arWfwwoPxbE9NgtVPrilq9BXvwYq53DQjyFzsg=
+github.com/opencharly/plugin-mcp v0.2026363.432 h1:l61xOKjKPX8hY5510S+c9sv+OC3TJkFgt0hfVgU3uT8=
+github.com/opencharly/plugin-mcp v0.2026363.432/go.mod h1:s3s1lkhJLeWuaqSUNDYdVYQiOaf3VKdVfYaWP1/LBlo=
 github.com/opencharly/plugin-memory v0.2026360.328 h1:1h2gUDrDdF9Y2jpiyVjuOMFPAnxsARg/2UBxyB2/RPs=
 github.com/opencharly/plugin-memory v0.2026360.328/go.mod h1:rzwn5ad5FrUAW3f+FULmBvNF8iAyQzIe3a9xbcRKq7Q=
 github.com/opencharly/plugin-mount v0.2026361.921 h1:PnH0IDeIzScrber/kcb3PV3ramJ6mqD5ueHwF1W27sM=
@@ -179,8 +179,8 @@ github.com/opencharly/plugin-storage v0.2026360.328 h1:9GlKV/E/dIHW4Di/kdYIFm9NC
 github.com/opencharly/plugin-storage v0.2026360.328/go.mod h1:VavVFMOofDwoqE3T9Xbcdc2SI1CbFbz5FCk9Ku/9yq4=
 github.com/opencharly/plugin-user v0.2026361.1357 h1:ZGvw2Mm9TQ5E7TwAEnetTMvyQHuFZprB/LkbZUQzFQo=
 github.com/opencharly/plugin-user v0.2026361.1357/go.mod h1:j3EiGkrhPAdLNvDhCQMxzVs7BLa6ZD85JkGp15fmJmo=
-github.com/opencharly/plugin-volume v0.2026363.318 h1:7r8Z7ozuVtVxJ8io/i38xWY3xXDt0pZ8SI3EX57Fy40=
-github.com/opencharly/plugin-volume v0.2026363.318/go.mod h1:yVniE/NZO2J+dvKSkEzCMBDm5MwR8yTXRgjkYZtb0Bc=
+github.com/opencharly/plugin-volume v0.2026363.408 h1:kOPBYXlIaabW2knJCe1jWrTE1Q1z50ukT/+gllgbxQo=
+github.com/opencharly/plugin-volume v0.2026363.408/go.mod h1:MeObV0Qp63Wq573R6t360AJqdozFnezo9r20YE3FL34=
 github.com/opencharly/sdk v0.2026362.2347 h1:QWZ4OtKDCR8T+aJzXqutuiL/cKgQKhOIs9ItKBzsVMU=
 github.com/opencharly/sdk v0.2026362.2347/go.mod h1:vfz35pKsdBsYjED3guaAtfzRJU5aojYW27S2tS2ZgzI=
 github.com/opencharly/spec v0.2026362.1625 h1:5QQfkGKO0WCPSBRPF+0cq+h70/RpPohCMkzYlYLA9D0=

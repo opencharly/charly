@@ -31,5 +31,4 @@ const (
 	ClassCommand ProviderClass = "subcommand"
 	ClassType    ProviderClass = "type"
 	ClassAPI     ProviderClass = "api"
-	ClassHost    ProviderClass = "host"
 )

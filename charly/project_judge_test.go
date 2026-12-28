@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -115,5 +116,20 @@ func TestANodeIsNamedAndPlacedAsTheSchemaLetsIt(t *testing.T) {
 		if got := strings.Join(said, "\n"); (got == "") != (want == "") || !strings.Contains(got, want) {
 			t.Errorf("%s got  %s\nwant %s", root, got, want)
 		}
+	}
+}
+
+// TestOnlyAMapOfEntriesLosesItsDefault: `default` is an entry default where a map covers declarations (D-DEF-6), and a
+// field like any other elsewhere.
+func TestOnlyAMapOfEntriesLosesItsDefault(t *testing.T) {
+	ctx := cuecontext.New()
+	shape := ctx.CompileString(`{knob?: {default?: int, turn: *1 | int}, env?: {[string]: int} @covers(declare=env)}`)
+	var value yaml.Node
+	if err := yaml.Unmarshal([]byte("{knob: {default: 5}, env: {A: 1, default: 2}}"), &value); err != nil {
+		t.Fatal(err)
+	}
+	full, err := completedBy(ctx, []cue.Value{shape}, value.Content[0])
+	if got := fmt.Sprint(full); err != nil || got != "map[env:map[A:1] knob:map[default:5 turn:1]]" {
+		t.Errorf("%s, error %v", got, err)
 	}
 }

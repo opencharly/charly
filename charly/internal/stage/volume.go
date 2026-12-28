@@ -99,7 +99,7 @@ func (c *Command) realizeVolume(ctx context.Context, m Mounted, parent spec.Venu
 
 func (c *Command) move(ctx context.Context, m Mounted, to string) error {
 	in := spec.TransitionInput{Identity: m.Identity, Body: m.Body, Reference: m.reference(), To: to}
-	if _, err := c.Host.Call(ctx, VolumeKey, "transition", m.Identity, in); err != nil {
+	if _, err := c.Host.Call(ctx, VolumeKey, m.Identity, "transition", m.Identity, in); err != nil {
 		return fmt.Errorf("volume %s: %w", m.Identity, err)
 	}
 	return nil

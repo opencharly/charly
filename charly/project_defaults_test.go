@@ -470,3 +470,20 @@ func TestANullInAnOpenValueStays(t *testing.T) {
 		t.Errorf("%s, %v; want %s", raw, err, want)
 	}
 }
+
+// TestAnEntryDefaultMergesAListByName: an entry and the default of its map join the elements of one name (D-DEF-4).
+func TestAnEntryDefaultMergesAListByName(t *testing.T) {
+	form := cuecontext.New().CompileString(`#Body: {entry?: [string]: {list?: [...{name!: string, a?: int, b?: int}]}}`).LookupPath(cue.ParsePath("#Body"))
+	var body yaml.Node
+	if err := yaml.Unmarshal([]byte("{entry: {default: {list: [{name: x, b: 2}]}, one: {list: [{name: x, a: 1}]}}}"), &body); err != nil {
+		t.Fatal(err)
+	}
+	var got any
+	if err := (&projectLink{}).expand(&linkedNode{}, body.Content[0], []cue.Value{form}).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"entry":{"one":{"list":[{"a":1,"b":2,"name":"x"}]}}}`
+	if raw, err := json.Marshal(got); err != nil || string(raw) != want {
+		t.Errorf("%s, %v; want %s", raw, err, want)
+	}
+}

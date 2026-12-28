@@ -135,6 +135,19 @@ func TestTwoImplicitVolumesAtOnePlaceAreRefused(t *testing.T) {
 	}
 }
 
+// TestTheVolumeOfAMountStandsWithItsDeployment (D-VOL-2, D-NEST-4, D-DEP-9): a deployment that an instance takes from
+// an imported project is a node of the instance, and so is the volume of its mount.
+func TestTheVolumeOfAMountStandsWithItsDeployment(t *testing.T) {
+	p, _ := loadOf(t, "app: {pod: {description: d, from: lib.one}}\n", "base: {source: {url: 'https://example.com/x'}}\nweb: {description: d, from: base}\n"+
+		"one: {pod: {description: d, from: web, mount: {top: {path: /t}}, side: {pod: {description: d, from: web, mount: {data: {path: /d}}}}}}\n")
+	for of, key := range map[spec.Ref]string{"app": "top", "app.side": "data", "lib.one": "top", "lib.one.side": "data"} {
+		_, volume, err := hostCoreCall{Context: t.Context()}.volumeNode(p, p.named[of], key, "", false)
+		if err != nil || volume == nil || volume.Parent != p.named[of] || p.refs[volume] != of+"."+spec.Ref(key) {
+			t.Errorf("the volume of the mount %s of %s is %+v (%v)", key, of, volume, err)
+		}
+	}
+}
+
 // TestAMountNamedLikeAWrittenInnerNodeIsRefused (D-NEST-4): the implicit volume of a mount takes the mount's name
 // under the deployment, so no written node there can have it.
 func TestAMountNamedLikeAWrittenInnerNodeIsRefused(t *testing.T) {

@@ -26,7 +26,7 @@ func linkedWith(t *testing.T, root, lib string, local *yaml.Node) (*projectLink,
 		return nil, nil, err
 	}
 	p := r.Scopes[0].Project
-	l, err := r.link(local)
+	l, err := r.link(hostStep{body: local, kinds: r.Scopes[0].Project.kinds})
 	return l, p, err
 }
 
@@ -328,6 +328,19 @@ h: {pod: {description: d, from: g, step: [{check: c, command: x, on: {node: nowh
 	}
 	if err != nil && strings.Count(err.Error(), "\n") != 2 {
 		t.Errorf("not three errors: %v", err)
+	}
+}
+
+// TestANameLeadsIntoTheInstance (D-DEP-9): what an instance took from its source is a node of the instance, and a
+// reference to it names that one and not the node of the source.
+func TestANameLeadsIntoTheInstance(t *testing.T) {
+	l, p, err := linked(t, "web: {description: d, from: lib.base}\ns: {pod: {description: d, from: web, n: {pod: {description: d, from: web}}}}\np: {pod: {description: d, from: s}}\nr: {pod: {description: d, from: p.n}}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := l.Nodes[p]
+	if got, want := l.targets[field(nodes["r"].Body, "from")], nodes["p"].Placed["n"]; want == nil || got != want || got == nodes["s"].Placed["n"] {
+		t.Errorf("p.n names %p, want %p", got, want)
 	}
 }
 

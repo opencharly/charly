@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -32,55 +33,69 @@ func (b *bindingOwner) Bind(_ context.Context, in *pb.BindInput) (*pb.BindOutput
 	return &pb.BindOutput{Bind: []byte(`{"binding":{"env":{"value":"1"},"name":"URL"}}`)}, nil
 }
 
-// TestATypeKeyGoesToItsOwnerInTheLoad (D-ROLE-7, D-CAP-4): a call of a capability type's key (`type:env`) goes to
-// the plugin the load resolves that word to for the caller, not to a driver, and its `bind` answer is the binding
-// the type returned.
+// TestATypeKeyGoesToItsOwnerInTheLoad (D-ROLE-7, D-CAP-4, D-REF-6, D-PLUG-5): a call of a capability type's key (`type:env`) goes
+// to the plugin that serves the word in the project of the node that writes it, or of the deployment when that node is gone, or on
+// the host when its local document writes it, and its
+// `bind` answer is the binding the type returned.
 func TestATypeKeyGoesToItsOwnerInTheLoad(t *testing.T) {
 	aStateRoot(t)
-	src := wordSource(t, map[string]map[string]string{
-		"github.com/opencharly/plugin-user:v1": {
-			"charly.yml":         "plugin: {env: '@github.com/opencharly/plugin-env:v1'}\nuser:\n  module: example.com/user\n  provide: {subcommand: {use: {}}}\n",
-			"cue.mod/module.cue": "module: \"example.com/user@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
-			"schema/command.cue": "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n// Use it.\n#UseSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close({})}\n",
-		},
-		"github.com/opencharly/plugin-env:v1": {
-			"charly.yml":         "plugin-env:\n  module: example.com/env\n  provide: {type: {env: {}}}\n",
-			"cue.mod/module.cue": "module: \"example.com/env@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
-			"schema/env.cue":     "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#EnvType: {}\n_text: schema.#Text\n",
-		},
+	env := map[string]string{
+		"charly.yml":         "plugin-env:\n  module: example.com/env\n  provide: {type: {env: {}}}\n",
+		"cue.mod/module.cue": "module: \"example.com/env@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
+		"schema/env.cue":     "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#EnvType: {}\n_text: schema.#Text\n",
+	}
+	src := wordSource(t, map[string]map[string]string{"github.com/opencharly/plugin-env:v1": env, "github.com/opencharly/plugin-env:v2": env, "github.com/opencharly/plugin-env:v3": env})
+	const node = "app: {pod: {description: d, from: web}}\nweb: {description: d, from: src}\nsrc: {source: {url: 'https://example.com/x'}}\n"
+	dir := writeTree(t, map[string]string{
+		"charly.yml":     "import: {lib: {path: lib}}\nplugin: {env: '@github.com/opencharly/plugin-env:v1'}\n" + node,
+		"lib/charly.yml": "repo: acme/lib\nplugin: {env: '@github.com/opencharly/plugin-env:v2'}\n" + node,
+		"local.yml":      "plugin: {env: '@github.com/opencharly/plugin-env:v3'}\n",
 	})
-	dir := writeTree(t, map[string]string{"charly.yml": "plugin: {user: '@github.com/opencharly/plugin-user:v1'}\n"})
 	r, err := openProject(dir, filepath.Join(t.TempDir(), "charly.yml"), schemaBuiltins(), src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := r.load(filepath.Join(dir, "none.yml"), func(context.Context, servingPlugin, string, string, spec.Ref, any, any) error { return nil })
+	p, err := r.load(filepath.Join(dir, "local.yml"), func(context.Context, servingPlugin, string, string, spec.Ref, any, any) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner := &bindingOwner{}
-	running(t, "github.com/opencharly/plugin-env@v1", overSocket(t, owner), "type:env", "bind")
-	host := newStageHost(inTheProject(t), hostCoreCall{Caller: "github.com/opencharly/plugin-user@v1"}, p, nil)
-	if !host.Serves("type:env", "bind") {
-		t.Errorf("the capability type's owner is not served")
+	for by, plugin := range map[spec.Ref]string{"app": "github.com/opencharly/plugin-env@v1", "gone": "github.com/opencharly/plugin-env@v1", "lib.app": "github.com/opencharly/plugin-env@v2", "": "github.com/opencharly/plugin-env@v3"} {
+		owner := &bindingOwner{}
+		running(t, plugin, overSocket(t, owner), "type:env", "bind")
+		host := newStageHost(inTheProject(t), p, p.named["app"])
+		if serves, err := host.Serves("type:env", by, "bind"); err != nil || !serves {
+			t.Errorf("%s: the capability type's owner is not served: %v", by, err)
+		}
+		if serves, err := host.Serves("type:env", by, "unbind"); err != nil || serves {
+			t.Errorf("%s: a method that the type's owner has not: %t, %v", by, serves, err)
+		}
+		raw, err := host.Call(t.Context(), "type:env", by, "bind", "app", spec.BindInput{
+			Need:       spec.BindNeed{Type: "env", Name: "URL", Config: spec.Opaque{}},
+			Deployment: "app",
+		})
+		if err != nil {
+			t.Fatalf("%s: bind of the type: %v", by, err)
+		}
+		var out spec.BindOutput
+		if err := json.Unmarshal(raw, &out); err != nil || out.Binding["env"] == nil {
+			t.Errorf("%s: the binding answer %s: %v", by, raw, err)
+		}
+		if owner.asked.Load() != 1 || owner.got.Load() == nil {
+			t.Fatalf("%s: the type's owner was asked %d times", by, owner.asked.Load())
+		}
+		var in spec.BindInput
+		if err := json.Unmarshal(owner.got.Load().GetBind(), &in); err != nil || in.Deployment != "app" || in.Need.Type != "env" || in.Need.Name != "URL" {
+			t.Errorf("%s: the type's owner was asked %s, %v", by, owner.got.Load().GetBind(), err)
+		}
 	}
-	raw, err := host.Call(t.Context(), "type:env", "bind", "app", spec.BindInput{
-		Need:       spec.BindNeed{Type: "env", Name: "URL", Config: spec.Opaque{}},
-		Deployment: "app",
-	})
-	if err != nil {
-		t.Fatalf("bind of the type: %v", err)
+	if err := os.WriteFile(filepath.Join(dir, "local.yml"), []byte("plugin: 3\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	var out spec.BindOutput
-	if err := json.Unmarshal(raw, &out); err != nil || out.Binding["env"] == nil {
-		t.Errorf("the binding answer %s: %v", raw, err)
+	if _, err := newStageHost(inTheProject(t), p, p.named["app"]).Call(t.Context(), "type:env", "", "unbind", "app", nil); err == nil || !strings.Contains(err.Error(), "local.yml") {
+		t.Errorf("a local document that cannot be read: %v", err)
 	}
-	if owner.asked.Load() != 1 || owner.got.Load() == nil {
-		t.Fatalf("the type's owner was asked %d times", owner.asked.Load())
-	}
-	var in spec.BindInput
-	if err := json.Unmarshal(owner.got.Load().GetBind(), &in); err != nil || in.Deployment != "app" || in.Need.Type != "env" || in.Need.Name != "URL" {
-		t.Errorf("the type's owner was asked %s, %v", owner.got.Load().GetBind(), err)
+	if _, err := newStageHost(inTheProject(t), p, p.named["app"]).Serves("type:env", "", "unbind"); err == nil || !strings.Contains(err.Error(), "local.yml") {
+		t.Errorf("whether a type is served that nobody can say: %v", err)
 	}
 }
 
@@ -88,7 +103,7 @@ func TestATypeKeyGoesToItsOwnerInTheLoad(t *testing.T) {
 // a no-op release, so a receipt asked twice keeps its one lock and ends it once (D-CONC-1).
 func TestAReceiptTakesTheLockOnceAcrossCalls(t *testing.T) {
 	aStateRoot(t)
-	host := newStageHost(context.Background(), hostCoreCall{}, nil, nil)
+	host := newStageHost(context.Background(), nil, nil)
 	first, err := host.Lock("app")
 	if err != nil {
 		t.Fatal(err)

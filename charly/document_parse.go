@@ -24,12 +24,14 @@ const defaultKind = "candy"
 type kindRow struct {
 	Fields        map[string]bool
 	Admit, Beside []string
-	Drive         []string    // the inner kinds its own driver drives (D-DRV-1)
-	Deployment    bool        // it has a row in the table of the deployment kinds
-	OnlyInner     bool        // it never stands at the top or beside another node (D-NEST-6)
-	Applies       bool        // at the top it only connects, so an inner one applies to the node around it (D-NEST-6)
-	forms         []cue.Value // the body's alternatives
-	inner         []cue.Value // those of a node written inside another, which may differ (D-NEST-6)
+	Drive         []string                             // the inner kinds its own driver drives (D-DRV-1)
+	host          map[string]map[string]map[string]any // what a node of it needs of the machine it is written in (D-NEST-7)
+	Deployment    bool                                 // it has a row in the table of the deployment kinds
+	ungranted     bool                                 // its subsystem lists no `grant`, so nothing is granted to it (D-VAL-31)
+	OnlyInner     bool                                 // it never stands at the top or beside another node (D-NEST-6)
+	Applies       bool                                 // at the top it only connects, so an inner one applies to the node around it (D-NEST-6)
+	forms         []cue.Value                          // the body's alternatives
+	inner         []cue.Value                          // those of a node written inside another, which may differ (D-NEST-6)
 }
 
 // formsWith returns the forms of a body with what it writes in them: a schema may declare a field only beside
@@ -80,6 +82,8 @@ type kindTable struct {
 	verbs       map[string]cue.Value // what each verb checks
 	driverTypes map[string]bool      // the capability types whose keys are drivers
 	typeRefs    map[string][]string  // the kinds the keys of a capability type name (DESIGN pattern S9, a reference field)
+	provided    map[string]bool      // the capability types a node, a plugin or a pipeline provides
+	bound       map[string]bool      // those that bind when a deployment is realized
 	steps       map[string]cue.Value // each step but a check, by its intent
 	document    cue.Value            // #Document
 	innerName   cue.Value            // of a candy inside a candy
@@ -144,8 +148,22 @@ func readYAML(file string, data []byte) (yaml.Node, error) {
 		if err := tree.Load(&all, yaml.WithUniqueKeys(false)); err != nil {
 			return tree, fmt.Errorf("%s: %w", file, err)
 		}
+		placeKeys(&tree)
 	}
 	return tree, nil
+}
+
+// placeKeys writes each key that is an alias as what it names, where the alias stands. So a key is one node to
+// everybody who reads the document.
+func placeKeys(n *yaml.Node) {
+	for i, at := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 && at.Kind == yaml.AliasNode {
+			placed := *resolved(at)
+			placed.Line, placed.Column, placed.Anchor, placed.Style = at.Line, at.Column, "", 0
+			n.Content[i] = &placed
+		}
+		placeKeys(n.Content[i])
+	}
 }
 
 func hasAlias(n *yaml.Node) bool {
@@ -287,18 +305,11 @@ func (p *documentParser) pairs(m *yaml.Node) iter.Seq2[*yaml.Node, *yaml.Node] {
 	}
 }
 
-// entries yields each key of a mapping with its value, as they are written. A key that is an alias stands where the
-// alias does.
+// entries yields each key of a mapping with its value, as they are written.
 func entries(m *yaml.Node) iter.Seq2[*yaml.Node, *yaml.Node] {
 	return func(yield func(key, value *yaml.Node) bool) {
 		for i := 0; m.Kind == yaml.MappingNode && i+1 < len(m.Content); i += 2 {
-			key := resolved(m.Content[i])
-			if at := m.Content[i]; at != key {
-				placed := *key
-				placed.Line, placed.Column, placed.Anchor, placed.Style = at.Line, at.Column, "", 0
-				key = &placed
-			}
-			if !yield(key, resolved(m.Content[i+1])) {
+			if !yield(m.Content[i], resolved(m.Content[i+1])) {
 				return
 			}
 		}
@@ -394,8 +405,15 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 	if err != nil {
 		return t, err
 	}
+	bound, err := read(cue.MakePath(cue.Hid("_boundType", pkg)))
+	if err != nil {
+		return t, err
+	}
 	t.driverTypes, t.typeRefs = map[string]bool{}, map[string][]string{}
+	t.provided, t.bound = map[string]bool{}, map[string]bool{}
 	for word, row := range types {
+		_, t.bound[word] = bound[word]
+		t.provided[word] = row.LookupPath(cue.ParsePath("provide")).Exists()
 		if refersTo(row.LookupPath(cue.ParsePath("key")), "#DriverWord") {
 			t.driverTypes[word] = true
 		}
@@ -419,6 +437,7 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 	if err != nil {
 		return t, err
 	}
+	need := document.LookupPath(cue.ParsePath("#Need"))
 	innerForms := map[string][]cue.Value{}
 	onlyInner := map[string]bool{}
 	for word, node := range inner {
@@ -447,17 +466,39 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 			}
 		}
 		if declared, ok := rows[word]; ok {
-			var nesting struct{ Admit, Beside, Drive, Top []string }
-			if err := declared.Decode(&nesting); err != nil {
+			if err := row.deploys(declared, need, document.LookupPath(cue.MakePath(cue.Hid("_subsystem", pkg), cue.Str(word), cue.Str("method")))); err != nil {
 				return t, fmt.Errorf("document schema: kind %s: %w", word, err)
 			}
-			row.Admit, row.Beside, row.Drive, row.Deployment = nesting.Admit, nesting.Beside, nesting.Drive, true
-			row.Applies = slices.Equal(nesting.Top, []string{"connect"})
 			maps.Copy(t.deployField, row.Fields)
 		}
 		t.Kinds[word] = row
 	}
 	return t, nil
+}
+
+// deploys reads the row of a deployment kind, and the methods its subsystem has.
+func (r *kindRow) deploys(declared, need, methods cue.Value) error {
+	var nesting struct {
+		Admit, Beside, Drive, Top []string
+	}
+	if err := declared.Decode(&nesting); err != nil {
+		return err
+	}
+	r.Admit, r.Beside, r.Drive, r.Deployment = nesting.Admit, nesting.Beside, nesting.Drive, true
+	r.Applies = slices.Equal(nesting.Top, []string{"connect"})
+	if host := declared.LookupPath(cue.ParsePath("host")); host.Exists() {
+		if err := host.Unify(need).Decode(&r.host); err != nil {
+			return fmt.Errorf("its host: %w", err)
+		}
+	}
+	if methods.Exists() { // a kind of another plugin has no row there
+		var lifecycle []string
+		if err := methods.Decode(&lifecycle); err != nil {
+			return fmt.Errorf("its subsystem: %w", err)
+		}
+		r.ungranted = !slices.Contains(lifecycle, "grant")
+	}
+	return nil
 }
 
 // keyedForms are the alternatives of the body a node of a kind has under its kind word; the candy's is the

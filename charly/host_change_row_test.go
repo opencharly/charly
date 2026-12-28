@@ -24,6 +24,7 @@ type changeDriver struct {
 	realized []spec.RealizeInput
 	moved    []spec.TransitionInput
 	captured []spec.CaptureInput
+	granted  []spec.GrantInput
 	restored []spec.RestoreInput
 	arms     []string
 	venue    string // the #RealizeOutput of realize
@@ -53,6 +54,15 @@ func (d *changeDriver) Realize(_ context.Context, in *pb.RealizeInput, _ ...grpc
 		reply = `{"venue":{"container":{"driver":"podman","name":"c1"},"access":["exec"]}}`
 	}
 	return &logStream{frames: d.frames(reply), err: d.err}, nil
+}
+
+func (d *changeDriver) Grant(_ context.Context, in *pb.GrantInput, _ ...grpc.CallOption) (*pb.GrantOutput, error) {
+	var got spec.GrantInput
+	if err := json.Unmarshal(in.GetGrant(), &got); err != nil {
+		return nil, err
+	}
+	d.granted = append(d.granted, got)
+	return &pb.GrantOutput{Grant: []byte(`{"item":[{"need":"device","grant":{"path":"/dev/kvm"}}]}`)}, nil
 }
 
 func (d *changeDriver) Transition(_ context.Context, in *pb.TransitionInput, _ ...grpc.CallOption) (*pb.TransitionOutput, error) {
@@ -94,11 +104,11 @@ func (d *changeDriver) Restore(_ context.Context, in *pb.RestoreInput, _ ...grpc
 // asks core for them.
 func changeProject(t *testing.T, driver *changeDriver, methods ...spec.Word) (*loadedProject, context.Context, []byte) {
 	t.Helper()
-	return changeProjectOf(t, "app: {pod: {description: d, from: web}}\n", driver, methods...)
+	return changeProjectOf(t, "app: {pod: {description: d, from: web}}\nweb: {description: d, from: lib.base}\n", driver, methods...)
 }
 
-// changeProjectOf is changeProject with these deployments instead of `app`.
-func changeProjectOf(t *testing.T, deployments string, driver pb.CharlyClient, methods ...spec.Word) (*loadedProject, context.Context, []byte) {
+// changeProjectOf is changeProject with these documents of the root instead of `app` and `web`.
+func changeProjectOf(t *testing.T, root string, driver pb.CharlyClient, methods ...spec.Word) (*loadedProject, context.Context, []byte) {
 	t.Helper()
 	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: ""}))
 	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
@@ -111,9 +121,12 @@ func changeProjectOf(t *testing.T, deployments string, driver pb.CharlyClient, m
 		spec.UnifiedFileName: {Data: []byte("podman:\n  module: m\n  provide: {driver: {podman: {}}}\n")},
 	}}
 	builtinPlugins = append(schemaBuiltins(), podman)
+	if env := slices.IndexFunc(before, func(p builtinPlugin) bool { return p.Repo == "github.com/opencharly/plugin-env" }); env >= 0 {
+		builtinPlugins = append(builtinPlugins, before[env])
+	}
 	running(t, pluginKey(podman.Repo, "b0"), driver, "driver:podman", methods...)
 
-	p, _ := loadOf(t, deployments+"web: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	p, _ := loadWith(t, builtinPlugins, root, "base: {source: {url: 'https://example.com/x'}}\n")
 	theProject.outcome.Store(&loadOutcome{project: p})
 	t.Cleanup(func() { theProject.outcome.Store(nil) })
 	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:x"}, APIs: []spec.Word{"x"}}, "subcommand:x", "")
@@ -146,6 +159,41 @@ func TestTheRealizeRowRunsTheStagesAndAnswersTheVenue(t *testing.T) {
 	if in.Identity != p.refs[p.named["app"]] || in.Body["description"] != "d" || in.Body["from"] != "web" || in.Driver["pod"] != "podman" ||
 		!ok || ref.Value["resolved"] != "web" || ref.Kind != "candy" {
 		t.Errorf("the driver was asked %+v", in)
+	}
+}
+
+// TestARealizationBindsWhatTheLoadSolved (D-CAP-3, D-CAP-4, D-DEP-5): the driver grants what the host gives and gets the
+// bindings that plugin-env makes; the state keeps them, and the use that goes without. A deployment whose need nothing
+// provides is not realized.
+func TestARealizationBindsWhatTheLoadSolved(t *testing.T) {
+	const db = "db: {description: d, provide: {env: {DB: {value: x}}}}\n"
+	const web = "web: {description: d, from: lib.base, REQUIRE need: {env: {DB: {}}, device: {kvm: {}}}, use: {env: {MODE: {default: fast}, TOKEN: {}}}}\napp: {pod: {description: d, from: web}}\n"
+	driver := &changeDriver{}
+	_, ctx, header := changeProjectOf(t, db+strings.Replace(web, "REQUIRE", "require: [db],", 1), driver, opRealize, opTransition, "grant")
+	if _, err := hostChangeRow(ctx, opRealize, "kind:pod", []byte(`{"identity":"app"}`), header, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonOf(t, driver.granted[0].Need) + jsonOf(t, driver.granted[0].Use); got != `{"device":{"kvm":{"exclusive":false}}}null` {
+		t.Errorf("the driver was asked to grant %s", got)
+	}
+	if got := jsonOf(t, driver.realized[0].Binding); got != `[{"env":{"value":"x"},"name":"DB"},{"env":{"value":"fast"},"name":"MODE"}]` {
+		t.Errorf("the driver got the bindings %s", got)
+	}
+	host := &stageHost{}
+	var bound, without spec.Opaque
+	for name, into := range map[spec.Name]*spec.Opaque{"bindings": &bound, "without": &without} {
+		if ok, err := host.Recorded("app", name, into); err != nil || !ok {
+			t.Fatalf("%s: %v, %v", name, ok, err)
+		}
+	}
+	if got := jsonOf(t, without); len(bound) != 2 || got != `{"use":[{"name":"TOKEN","node":"web","type":"env"}]}` {
+		t.Errorf("the state has the bindings %v and the uses without %s", bound, got)
+	}
+
+	driver = &changeDriver{}
+	_, ctx, header = changeProjectOf(t, strings.Replace(web, "REQUIRE", "", 1), driver, opRealize, opTransition, "grant")
+	if _, err := hostChangeRow(ctx, opRealize, "kind:pod", []byte(`{"identity":"app"}`), header, nil); err == nil || !strings.Contains(err.Error(), "no node provides the env DB") || len(driver.granted) > 0 {
+		t.Errorf("without the provide, and after %d grants: %v", len(driver.granted), err)
 	}
 }
 

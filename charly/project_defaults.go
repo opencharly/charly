@@ -16,18 +16,26 @@ import (
 // scope of a reference in it stay known.
 func (l *projectLink) withDefaults(n *linkedNode) *yaml.Node {
 	forms := n.forms
-	n.cleared = nil
 	// What the author wrote stays whole. A default that would make a second form of it is left out.
 	out := without(n.Body, func(key string) bool { return len(fieldsOf(forms, key)) == 0 })
 	ended := map[*yaml.Node]bool{}
+	n.given = map[*yaml.Node]map[*yaml.Node]bool{}
+	out = l.loadNames(out)
 	for _, step := range append(l.defaultSteps(n), schemaDefault(forms)) {
+		step = l.loadNames(step)
 		for key, value := range entries(step) {
-			if len(fieldsOf(forms, key.Value)) > 0 {
+			if own := field(out, key.Value); own != nil && slices.Contains(capabilityFields, key.Value) {
+				merged := l.mergeEntries(n, []string{key.Value}, own, value, ended)
+				out = without(out, func(at string) bool { return at == key.Value })
+				out.Content = append(out.Content, key, merged)
+			} else {
 				out = mergeValue(out, mapping(key, value), forms, ended)
 			}
 		}
 	}
-	return l.expand(n, out, forms)
+	out = l.fitted(n, l.expand(n, out, forms))
+	n.own, n.lent = l.lentTo(n, out)
+	return out
 }
 
 // defaultSteps are the steps of the chain below the node's own body, most specific first. A command's flags
@@ -57,13 +65,14 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 		return steps
 	}
 	for _, candy := range slices.Backward(l.stacks[n]) {
-		add(field(candy.Body, "default"))
+		for _, m := range candy.made() {
+			step := field(m.Body, "default")
+			if add(step); step != nil && step.Tag == "!!null" {
+				break
+			}
+		}
 	}
-	stands := n
-	for stands.Taken {
-		stands = stands.Parent
-	}
-	for _, step := range l.documentDefaults(stands.Project) {
+	for _, step := range l.documentDefaults(n.home()) {
 		add(step)
 	}
 	return steps
@@ -104,7 +113,7 @@ func (n *linkedNode) layers() []instanceLayer {
 
 // documentDefaults are the `default:` of the local document and that of a project, most specific first.
 func (l *projectLink) documentDefaults(p *project) []*yaml.Node {
-	steps := []*yaml.Node{l.local}
+	steps := []*yaml.Node{l.local.body}
 	for _, doc := range p.Docs {
 		if at := doc.Directives["default"]; at != nil {
 			steps = append(steps, resolved(at))
@@ -245,11 +254,14 @@ func (l *projectLink) expand(n *linkedNode, body *yaml.Node, forms []cue.Value) 
 
 // expandAt is expand at a place of the body: a field an explicit null clears and that is no map of named entries goes,
 // and its place is kept, so that the schema's own default is not put back there (D-DEF-5).
-func (l *projectLink) expandAt(n *linkedNode, body *yaml.Node, forms []cue.Value, path []any) *yaml.Node {
+func (l *projectLink) expandAt(n *linkedNode, body *yaml.Node, forms []cue.Value, path []string) *yaml.Node {
 	out := &yaml.Node{Kind: yaml.MappingNode, Line: body.Line}
 	for key, value := range entries(body) {
 		value = resolved(value)
 		fields := fieldsOf(forms, key.Value)
+		if holdsWords(path) {
+			fields = l.entryFields(n, path, key)
+		}
 		shapes := shapesOf(fields)
 		if clears(value, fields) {
 			if namesEntries(shapes) {
@@ -262,7 +274,7 @@ func (l *projectLink) expandAt(n *linkedNode, body *yaml.Node, forms []cue.Value
 		}
 		if value.Kind == yaml.MappingNode {
 			if entry := field(value, "default"); entry != nil && namesEntries(shapes) {
-				value = l.eachEntry(n, value, entry, shapes, covers(fields))
+				value = l.eachEntry(n, value, entry, shapes, covers(fields), append(slices.Clone(path), key.Value))
 			}
 			value = l.expandAt(n, value, shapes, append(path, key.Value))
 		}
@@ -271,13 +283,26 @@ func (l *projectLink) expandAt(n *linkedNode, body *yaml.Node, forms []cue.Value
 	return out
 }
 
-func (l *projectLink) eachEntry(n *linkedNode, value, entry *yaml.Node, shapes []cue.Value, covered []string) *yaml.Node {
+// eachEntry gives each entry of value, a map at path, the fields of its entry default that it does not write. A map of
+// capabilities has the entry defaults of several steps, the more specific first, and a null ends them.
+func (l *projectLink) eachEntry(n *linkedNode, value, entry *yaml.Node, shapes []cue.Value, covered, path []string) *yaml.Node {
 	out := &yaml.Node{Kind: yaml.MappingNode, Line: value.Line}
 	written := map[string]bool{}
 	for name, own := range entries(value) {
-		if written[name.Value] = true; name.Value != "default" {
-			out.Content = append(out.Content, name, mergeValue(own, entry, shapesOf(fieldsOf(shapes, name.Value)), map[*yaml.Node]bool{}))
+		if written[name.Value] = true; name.Value == "default" {
+			continue
 		}
+		if holdsWords(path) {
+			ended := map[*yaml.Node]bool{}
+			for key, entry := range entries(value) {
+				if key.Value == "default" {
+					own = l.mergeInto(n, path, name, key, own, entry, ended)
+				}
+			}
+		} else {
+			own = mergeValue(own, entry, shapesOf(fieldsOf(shapes, name.Value)), map[*yaml.Node]bool{})
+		}
+		out.Content = append(out.Content, name, own)
 	}
 	for _, name := range l.declared(n, covered) {
 		if !written[name.Value] && entry.Tag != "!!null" {
@@ -295,7 +320,7 @@ func (l *projectLink) declared(n *linkedNode, path []string) []*yaml.Node {
 	}
 	var names []*yaml.Node
 	for _, candy := range l.stacks[n] {
-		at := candy.Body
+		at := candy.Resolved
 		for _, step := range path {
 			if at = field(at, step); at == nil {
 				break

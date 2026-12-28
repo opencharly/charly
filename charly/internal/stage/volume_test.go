@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -40,7 +41,10 @@ func (h *volumeHost) Arms(_ context.Context, _ spec.Key, method string, id spec.
 	return json.RawMessage(h.place), nil
 }
 
-func (h *volumeHost) Call(_ context.Context, key spec.Key, method string, id spec.Ref, input any) (json.RawMessage, error) {
+func (h *volumeHost) Call(_ context.Context, key spec.Key, by spec.Ref, method string, id spec.Ref, input any) (json.RawMessage, error) {
+	if by != id {
+		return nil, fmt.Errorf("%s of %s is asked for %s", method, id, by)
+	}
 	to := ""
 	if in, ok := input.(spec.TransitionInput); ok {
 		to = " " + in.To
@@ -120,10 +124,10 @@ func TestATransitionFailsWhereAVolumeOrTheStateDoes(t *testing.T) {
 // servingHost answers the parts of the Host a transition asks before it reaches the volumes.
 type servingHost struct{ Host }
 
-func (servingHost) Serves(spec.Key, string) bool                { return true }
-func (servingHost) Lock(spec.Ref) (func() error, error)         { return func() error { return nil }, nil }
-func (servingHost) Await(spec.Ref) (func() error, error)        { return func() error { return nil }, nil }
-func (servingHost) End(context.Context, spec.Ref, string) error { return nil }
+func (servingHost) Serves(spec.Key, spec.Ref, string) (bool, error) { return true, nil }
+func (servingHost) Lock(spec.Ref) (func() error, error)             { return func() error { return nil }, nil }
+func (servingHost) Await(spec.Ref) (func() error, error)            { return func() error { return nil }, nil }
+func (servingHost) End(context.Context, spec.Ref, string) error     { return nil }
 
 // TestAVolumeIsGivenItsReferencesAndDriver (D-DEF-3, D-DRV-1): the input of a volume's realize and transition
 // carries what the volume references and the driver selected for it, and realize the venue the deployment runs in (D-VOL-8).
@@ -153,7 +157,7 @@ func (h *inputHost) Arms(_ context.Context, _ spec.Key, _ string, _ spec.Ref, in
 	return json.RawMessage(`{"volume":{"directory":"/v"}}`), nil
 }
 
-func (h *inputHost) Call(_ context.Context, _ spec.Key, _ string, _ spec.Ref, input any) (json.RawMessage, error) {
+func (h *inputHost) Call(_ context.Context, _ spec.Key, _ spec.Ref, _ string, _ spec.Ref, input any) (json.RawMessage, error) {
 	h.moved = input
 	return json.RawMessage(`{}`), nil
 }

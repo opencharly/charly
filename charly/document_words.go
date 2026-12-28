@@ -148,9 +148,6 @@ func (w schemaWalk) mapping(n *yaml.Node, forms []cue.Value) {
 			}
 			continue
 		}
-		if types && key.Value == string(ClassHost) {
-			continue // core's own rows, which the schema names (D-ROLE-7, D-CAP-2)
-		}
 		if types && slices.Contains(spec.ProviderClasses, key.Value) {
 			w.roleWords(key.Value, value)
 			continue

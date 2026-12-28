@@ -135,9 +135,9 @@ func TestTheEntryOfTheDeploymentComesFirst(t *testing.T) {
 	uses := func(file string) string { return "use: {secret: {token: {src: $CHARLY_CONFIG_HOME/" + file + "}}}" }
 	p, _ := loadOf(t, "web: {description: d, "+uses("app")+"}\n"+
 		"tool: {description: d, "+uses("tool")+"}\n"+
-		"box: {description: d, from: lib.base, require: [tool], "+uses("box")+"}\n"+
+		"box: {description: d, from: lib.base, "+uses("box")+"}\n"+
 		"plain: {description: d, from: lib.base, require: [tool]}\n"+
-		"app: {pod: {description: d, from: box, "+uses("app")+"}}\n"+
+		"app: {pod: {description: d, from: lib.base, "+uses("app")+"}}\n"+
 		"again: {pod: {description: d, from: app}}\n"+
 		"boxed: {pod: {description: d, from: box}}\n"+
 		"tooled: {pod: {description: d, from: plain}}\n"+
@@ -189,7 +189,7 @@ func (k *readingKind) Validate(ctx context.Context, in *pb.ValidateInput, o ...g
 func TestAValidateReadsTheSecretOfItsNode(t *testing.T) {
 	secret := builtinPlugins[slices.IndexFunc(builtinPlugins, func(p builtinPlugin) bool { return p.Repo == "github.com/opencharly/plugin-secret" })]
 	file := documentHost(t, "base: {source: {url: 'https://example.com/x'}}\nstore: {description: d, from: base, use: {secret: {token: {src: $CHARLY_CONFIG_HOME/box}}}}\n"+
-		"mine: {pod: {description: d, from: store, use: {secret: {token: {src: $CHARLY_CONFIG_HOME/own}}}}}\nplain: {pod: {description: d, from: store}}\n")
+		"mine: {pod: {description: d, from: base, use: {secret: {token: {src: $CHARLY_CONFIG_HOME/own}}}}}\nplain: {pod: {description: d, from: store}}\n")
 	builtinPlugins = append(builtinPlugins, secret)
 	for _, name := range []string{"own", "box"} {
 		if err := os.WriteFile(filepath.Join(filepath.Dir(file), name), []byte("of its "+name), 0o600); err != nil {

@@ -17,7 +17,7 @@ type stackedNode struct {
 
 // revless names a node whatever rev of its repository it is read at.
 func (n *linkedNode) revless() string {
-	repo := n.Project.Key
+	repo := n.home().Key
 	if !filepath.IsAbs(repo) {
 		repo, _, _ = strings.Cut(repo, "@")
 	}
@@ -38,8 +38,8 @@ func (l *projectLink) stack() error {
 }
 
 // stackOf is what a node is built from, in the order it is installed: of a box its `from:` chain, the candies it
-// requires, those written inside it, and itself; of a deployment the stack of the box it starts from. Each
-// candy comes after those it requires (D-CANDY-2).
+// requires, those written inside it, and itself; of a deployment the stack of the box it starts from, and the
+// candies it requires and holds itself, as a `local` does. Each candy comes after those it requires (D-CANDY-2).
 func (l *projectLink) stackOf(n *linkedNode) ([]*stackedNode, error) {
 	if stack, ok := l.stacks[n]; ok {
 		return stack, nil
@@ -62,18 +62,21 @@ func (l *projectLink) stackOf(n *linkedNode) ([]*stackedNode, error) {
 			stack = append(stack, &stackedNode{linkedNode: s.linkedNode, Way: n.Identity + " -> " + s.Way, installed: true})
 		}
 	}
-	if n.kind() == "box" {
+	if n.deployment() || n.kind() == "box" {
 		var err error
 		if stack, err = l.install(n, stack); err != nil {
 			return nil, err
 		}
 	}
+	if n.deployment() {
+		stack = stack[:len(stack)-1] // it runs what is installed
+	}
 	l.stacks[n] = stack
 	return stack, nil
 }
 
-// install puts the candies of a box, and the box, on the stack it is from. A candy reached at several revs enters
-// once, at the rev the box's own `require:` names (D-CANDY-2).
+// install puts the candies of a box, and the box, on the stack it is from, and those of a deployment too. A candy
+// reached at several revs enters once, at the rev the box's own `require:` names (D-CANDY-2).
 func (l *projectLink) install(box *linkedNode, stack []*stackedNode) ([]*stackedNode, error) {
 	reached, chosen := map[string]*stackedNode{}, map[string]*linkedNode{}
 	for _, s := range stack {
@@ -109,8 +112,8 @@ func (l *projectLink) install(box *linkedNode, stack []*stackedNode) ([]*stacked
 				return err
 			}
 		}
-		for _, inner := range n.Inner {
-			if err := visit(n.Placed[inner.Name], way); err != nil {
+		for _, inner := range n.holds() {
+			if err := visit(inner, way); err != nil {
 				return err
 			}
 		}
@@ -121,19 +124,35 @@ func (l *projectLink) install(box *linkedNode, stack []*stackedNode) ([]*stacked
 	return stack, visit(box, box.Identity)
 }
 
-// requires are the candies a node names in its `require:`.
+// requires are the candies a node names in its `require:`, or takes with that field from its source.
 func (l *projectLink) requires(n *linkedNode) []*linkedNode {
 	var out []*linkedNode
-	if require := field(n.Body, "require"); require != nil {
-		for candy := range scalars(require) {
-			out = append(out, l.targets[candy])
+	for _, m := range n.made() {
+		if require := field(m.Body, "require"); require != nil {
+			for candy := range scalars(require) {
+				out = append(out, l.targets[candy])
+			}
+			break
 		}
 	}
 	return out
 }
 
-// where is a node with the project it is read from.
-func (n *linkedNode) where() string { return n.Identity + " (" + n.Project.Key + ")" }
+// holds are the candies that stand inside a node, as they are written.
+func (n *linkedNode) holds() []*linkedNode {
+	var out []*linkedNode
+	for _, m := range n.made() {
+		for _, inner := range m.Inner {
+			if candy := n.Placed[inner.Name]; candy.Kind == defaultKind {
+				out = append(out, candy)
+			}
+		}
+	}
+	return out
+}
+
+// where is a node with the project it stands in.
+func (n *linkedNode) where() string { return n.Identity + " (" + n.home().Key + ")" }
 
 func severalRevs(box *linkedNode, one, other string) error {
 	return fmt.Errorf("%s: %s reaches one candy at two revs: %s, and %s; name the rev to use in the `require:` of %s, or build on a box that carries that rev (D-CANDY-2)", box.at(), box.Identity, one, other, box.Identity)

@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"strings"
 	"sync/atomic"
 
 	"github.com/opencharly/sdk/storekit"
@@ -41,18 +40,11 @@ type kindCall func(ctx context.Context, p servingPlugin, method, kind string, id
 // load parses and links the project r registers, with the `default:` of the local document as the least
 // specific step an author writes (D-DEF-3).
 func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, error) {
-	if err := r.parse(); err != nil {
+	host, unread := r.hostDefault(local)
+	if err := errors.Join(r.parse(), unread); err != nil {
 		return nil, err
 	}
-	root := r.Scopes[0].Project
-	var step *yaml.Node
-	var err error
-	if root.Key != local {
-		if step, err = localDefault(local, root.kinds); err != nil {
-			return nil, err
-		}
-	}
-	l, err := r.link(step)
+	l, err := r.link(host)
 	if err != nil {
 		return nil, err
 	}
@@ -61,14 +53,10 @@ func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, erro
 		refs: map[*linkedNode]spec.Ref{}, named: map[spec.Ref]*linkedNode{},
 		unknown: map[any][]error{},
 	}
-	scopes := map[*project]*projectScope{}
-	for _, s := range r.Scopes {
-		scopes[s.Project] = s
-	}
 	builtins := r.builtins()
 	for _, n := range l.all {
-		s := scopes[n.Project]
-		name := spec.Ref(strings.Join(append(namesOf(s.Namespace), n.Identity), "."))
+		s := l.scopes[n.Project]
+		name := l.ref(n)
 		p.refs[n], p.named[name] = name, n
 		for _, w := range n.Project.kinds.nodeWords(n.documentNode) {
 			plugin, err := resolveUse(s.Words, builtins, n.File, w)
@@ -89,12 +77,57 @@ func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, erro
 			}
 		}
 	}
-	p.Digest, p.revs, err = r.digest(step)
+	p.unknown[host.body] = host.lost
+	p.Digest, p.revs, err = r.digest(host.body, host.serve)
 	return p, err
 }
 
-// localDefault is the `default:` of the local document, nil when the host has none.
-func localDefault(file string, kinds kindTable) (*yaml.Node, error) {
+// hostStep is the `default:` of the local document as a step of a load. The host writes it and no project does, so its
+// words resolve and are judged by what the host declares (D-PLUG-5).
+type hostStep struct {
+	file  string
+	body  *yaml.Node      // nil when the host has none
+	kinds kindTable       // what its words are
+	serve []servingPlugin // the plugins that serve them
+	lost  []error         // of the words that none serves
+}
+
+// hostDefault reads the step of the host whose local document is in file.
+func (r *projectRegistry) hostDefault(file string) (hostStep, error) {
+	h := hostStep{file: file}
+	if r.Scopes[0].Project.Key == file {
+		return h, nil // it is the project, and its `default:` is one of its own
+	}
+	body, err := localDefault(file)
+	if body == nil {
+		return h, err
+	}
+	host, err := r.host(file)
+	if err != nil {
+		return h, err
+	}
+	scope, builtins := host.Scopes[0].Words, host.builtins()
+	schema, err := composeDocumentSchema(scope.schemaPlugins(builtins))
+	if err != nil {
+		return h, err
+	}
+	written := parsedDocument{File: file, Directives: map[string]*yaml.Node{"default": body}}
+	if err := written.judge(schema.Kinds); err != nil {
+		return h, err
+	}
+	for _, w := range schema.Kinds.directiveWords(&written) {
+		if p, err := resolveUse(scope, builtins, file, w); err != nil {
+			h.lost = append(h.lost, err)
+		} else {
+			h.serve = append(h.serve, p)
+		}
+	}
+	h.body, h.kinds = body, schema.Kinds
+	return h, nil
+}
+
+// localDefault is the `default:` of the local document as it is written, nil when the host has none.
+func localDefault(file string) (*yaml.Node, error) {
 	local, err := localProject(file)
 	if err != nil {
 		return nil, err
@@ -108,17 +141,16 @@ func localDefault(file string, kinds kindTable) (*yaml.Node, error) {
 			continue
 		}
 		if step := field(document.Content[0], "default"); step != nil {
-			written := parsedDocument{File: file, Directives: map[string]*yaml.Node{"default": step}}
-			return step, written.judge(kinds)
+			return step, nil
 		}
 	}
 	return nil, nil
 }
 
 // digest names what a load is read from (D-LOAD-4): its documents and schemas, the repository files its nodes
-// name, the revs of its plugin closure and those of the built-in plugins its words use. It says whether each plugin has
+// name, the revs of its plugin closure and those of the plugins its words and the host's use. It says whether each plugin has
 // one: that of a working tree has not.
-func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs bool, err error) {
+func (r *projectRegistry) digest(local *yaml.Node, host []servingPlugin) (digest spec.Digest, revs bool, err error) {
 	h := sha256.New()
 	add := func(parts ...string) {
 		for _, part := range parts {
@@ -126,7 +158,7 @@ func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs boo
 		}
 	}
 	plugins := map[string]bool{}
-	for _, p := range r.Reached {
+	for _, p := range slices.Concat(r.Reached, host) {
 		plugins[p.Key] = true
 	}
 	for _, s := range r.Scopes {
@@ -147,7 +179,11 @@ func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs boo
 	}
 	add(slices.Sorted(maps.Keys(plugins))...)
 	if local != nil {
-		written, err := yaml.Marshal(local)
+		var value any // yaml.Marshal takes the tags from the nodes it writes, and the rules read them
+		if err := local.Decode(&value); err != nil {
+			return "", false, err
+		}
+		written, err := yaml.Marshal(value)
 		if err != nil {
 			return "", false, err
 		}
@@ -184,6 +220,7 @@ func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) err
 			errs = append(errs, doc.judge(s.Project.kinds))
 		}
 	}
+	errs = append(errs, p.unknown[p.local.body]...)
 	judged, named := map[*linkedNode]bool{}, true
 	nodes := map[string]spec.KindNode{}
 	for _, n := range p.Order {
@@ -309,14 +346,10 @@ func (p *loadedProject) composes(box *linkedNode) []spec.Ref {
 
 // body is the body of a node as its kind receives it, its defaults applied, with its digest.
 func (n *linkedNode) body() (spec.Resolved, error) {
-	written, err := plain(n.Resolved)
+	value, err := n.completed()
 	if err != nil {
 		return spec.Resolved{}, fmt.Errorf("%s: %s: %w", n.at(), n.Identity, err)
 	}
-	if written, err = n.completed(written); err != nil {
-		return spec.Resolved{}, fmt.Errorf("%s: %s: %w", n.at(), n.Identity, err)
-	}
-	value, _ := written.(map[string]any)
 	data, err := json.Marshal(value)
 	if err != nil {
 		return spec.Resolved{}, fmt.Errorf("%s: %s: %w", n.at(), n.Identity, err)

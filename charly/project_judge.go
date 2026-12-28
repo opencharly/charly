@@ -40,12 +40,15 @@ func (n *linkedNode) judge() error {
 	} else if table.Kinds[n.Kind].OnlyInner {
 		j.fail(&yaml.Node{Line: n.Line}, "", "a node of the kind %s stands inside another node only", n.Kind)
 	}
-	if j.refused(n.Resolved, forms) != nil {
-		// n.forms hold what the node writes, and not which field tells one alternative from another.
-		j.chosen(n.Resolved, declared, "")
-	}
+	// n.forms hold what the node writes, and not which field tells one alternative from another.
+	j.chosen(n.own, declared, "")
 	if len(j.errs) == 0 {
-		j.value(n.Resolved, forms, "")
+		j.value(n.own, forms, "")
+	}
+	for _, e := range n.lent {
+		at := schemaJudge{ctx: e.table.ctx, file: e.file, name: n.Identity}
+		at.value(e.value, e.shapes(), strings.Join(e.path, "."))
+		j.errs = append(j.errs, at.errs...)
 	}
 	return errors.Join(j.errs...)
 }
@@ -58,28 +61,53 @@ func (n *linkedNode) shapes() []cue.Value {
 	return n.forms
 }
 
-// completed is a resolved body with the schema's own default of each field that no step of the chain gives,
-// the last step of D-DEF-3. A body the schema refuses stays as it is, and judge says what is wrong with it.
-func (n *linkedNode) completed(body any) (any, error) {
-	written := n.Project.kinds.ctx.Encode(body, cue.NilIsAny(false))
-	for _, shape := range n.shapes() {
-		if v := shape.Unify(written); v.Validate(cue.Concrete(true)) == nil {
-			var full map[string]any
-			if err := v.Decode(&full); err != nil {
-				return nil, err
-			}
-			for name, value := range full {
-				// An empty map takes the entry default of the schema again, and its entries are written already (D-DEF-6).
-				if entries, ok := value.(map[string]any); ok && covers(fieldsOf([]cue.Value{shape}, name)) != nil {
-					delete(entries, "default")
-				}
-			}
-			// A field an explicit null cleared does not take the schema's own default again (D-DEF-5).
-			for _, path := range n.cleared {
-				clearPath(full, path)
-			}
-			return full, nil
+// completed is the resolved body with the schema's own default of each field that no step of the chain gives, the last
+// step of D-DEF-3. What a schema refuses stays as it is, and judge says what is wrong with it.
+func (n *linkedNode) completed() (map[string]any, error) {
+	full, err := completedBy(n.Project.kinds.ctx, n.shapes(), n.own)
+	if err != nil {
+		return nil, err
+	}
+	body, _ := full.(map[string]any)
+	for _, e := range n.lent {
+		value, err := completedBy(e.table.ctx, e.shapes(), e.value)
+		if err != nil {
+			return nil, err
 		}
+		put(body, e.path, value)
+	}
+	// A field an explicit null cleared does not take the schema's own default again (D-DEF-5).
+	for _, path := range n.cleared {
+		clearPath(body, path)
+	}
+	return body, nil
+}
+
+// completedBy is a written value with the defaults of the first of shapes that takes it.
+func completedBy(ctx *cue.Context, shapes []cue.Value, value *yaml.Node) (any, error) {
+	body, err := plain(value)
+	if err != nil {
+		return nil, err
+	}
+	written := ctx.Encode(body, cue.NilIsAny(false))
+	for _, shape := range shapes {
+		v := shape.Unify(written)
+		if v.Validate(cue.Concrete(true)) != nil {
+			continue
+		}
+		var full any
+		if err := v.Decode(&full); err != nil {
+			return nil, err
+		}
+		of, _ := full.(map[string]any)
+		for name, value := range of {
+			// An empty map takes the entry default of the schema again, and its entries are written already (D-DEF-6).
+			if covers(fieldsOf([]cue.Value{shape}, name)) != nil {
+				entries, _ := value.(map[string]any)
+				delete(entries, "default")
+			}
+		}
+		return full, nil
 	}
 	return body, nil
 }
@@ -378,15 +406,15 @@ func wordsOf(v cue.Value) []string {
 }
 
 // clearPath takes away the field at path of a decoded body, where an explicit null cleared it (D-DEF-5).
-func clearPath(full map[string]any, path []any) {
+func clearPath(full map[string]any, path []string) {
 	for len(path) > 1 {
-		next, ok := full[path[0].(string)].(map[string]any)
+		next, ok := full[path[0]].(map[string]any)
 		if !ok {
 			return
 		}
 		full, path = next, path[1:]
 	}
 	if len(path) == 1 {
-		delete(full, path[0].(string))
+		delete(full, path[0])
 	}
 }

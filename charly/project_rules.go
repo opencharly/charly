@@ -2,44 +2,66 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
 )
 
 // rules judges what core states over a node and its stack, and no schema and no kind can (DESIGN's
-// heading "Validation"): D-VAL-13, D-VAL-14, D-VAL-15 and D-VAL-33.
+// heading "Validation"): D-VAL-13, D-VAL-14, D-VAL-15 and D-VAL-33, and D-CAP-3.
 func (l *projectLink) rules() []error {
 	var errs []error
 	reported := map[[2]*yaml.Node]bool{}
 	for _, n := range l.Order {
-		errs = append(errs, n.oneStrength()...)
+		errs = append(errs, l.oneStrength(n)...)
 		errs = append(errs, n.oneAccount()...)
-		stack := []*stackedNode{{linkedNode: n}}
-		if n.kind() == "box" {
-			stack = l.stacks[n]
+		stack := l.stacks[n]
+		if n.kind() != "box" { // a box is on its own stack
+			stack = append(slices.Clone(stack), &stackedNode{linkedNode: n})
 		}
-		errs = append(errs, distinctAddresses(n, stack, reported)...)
+		errs = append(errs, l.distinctAddresses(n, stack, reported)...)
 		errs = append(errs, l.published(n)...)
+		if n.deployment() {
+			if _, err := l.wanted(n); err != nil {
+				errs = append(errs, err)
+			}
+		}
 	}
 	return errs
 }
 
-// oneStrength: a node names a capability under `need:` or under `use:` (D-VAL-14).
-func (n *linkedNode) oneStrength() []error {
-	need, use := field(n.Body, "need"), field(n.Body, "use")
-	if need == nil || use == nil {
-		return nil
-	}
+// oneStrength: a node names a capability under `need:` or under `use:` (D-VAL-14). A null names none, it takes back
+// what a less specific step wrote (D-DEF-5).
+func (l *projectLink) oneStrength(n *linkedNode) []error {
+	type named struct{ under, name string }
 	var errs []error
-	for word, needed := range entries(need) {
-		used := field(use, word.Value)
-		if used == nil {
+	seen := map[capability]named{}
+	for _, under := range []string{"need", "use"} {
+		types := field(n.Body, under)
+		if types == nil {
 			continue
 		}
-		for name := range entries(resolved(needed)) {
-			if field(used, name.Value) != nil {
-				errs = append(errs, fmt.Errorf("%s:%d: %s: names %s %s under both need: and use: (D-VAL-14)", n.File, name.Line, n.Identity, word.Value, name.Value))
+		for word, names := range entries(types) {
+			for name, value := range entries(names) {
+				if name.Value == "default" || value.Tag == "!!null" { // the default of the entries is no name (D-DEF-4)
+					continue
+				}
+				c := capability{Type: word.Value, Name: name.Value, To: l.targets[name]}
+				if c.To != nil {
+					c.Name = "" // two names can name one node
+				}
+				first, again := seen[c]
+				switch {
+				case !again:
+					seen[c] = named{under, name.Value}
+				case first.name == name.Value && first.under == under:
+					errs = append(errs, fmt.Errorf("%s:%d: %s: names %s %s twice under %s: (D-VAL-14)", n.File, name.Line, n.Identity, word.Value, name.Value, under))
+				case first.name == name.Value:
+					errs = append(errs, fmt.Errorf("%s:%d: %s: names %s %s under both need: and use: (D-VAL-14)", n.File, name.Line, n.Identity, word.Value, name.Value))
+				default:
+					errs = append(errs, fmt.Errorf("%s:%d: %s: names one %s twice, as %s under %s: and as %s under %s: (D-VAL-14)", n.File, name.Line, n.Identity, word.Value, first.name, first.under, name.Value, under))
+				}
 			}
 		}
 	}
@@ -69,12 +91,12 @@ func (n *linkedNode) oneAccount() []error {
 
 // providedEndpoint is an endpoint a candy provides.
 type providedEndpoint struct {
-	by   *linkedNode
+	file string
 	name *yaml.Node
 	body *yaml.Node
 }
 
-func (e providedEndpoint) at() string { return fmt.Sprintf("%s:%d", e.by.File, e.name.Line) }
+func (e providedEndpoint) at() string { return fmt.Sprintf("%s:%d", e.file, e.name.Line) }
 
 // address is the written value of each of fields, and a tab after each.
 func (e providedEndpoint) address(fields ...string) string {
@@ -85,22 +107,30 @@ func (e providedEndpoint) address(fields ...string) string {
 			value = "tcp" // the default of #Endpoint
 		}
 		if written := field(e.body, name); written != nil {
-			value = written.Value
+			value = plainText(written)
 		}
 		out.WriteString(value + "\t")
 	}
 	return out.String()
 }
 
-func endpointsOf(stack []*stackedNode) []providedEndpoint {
+// plainText is the value of a scalar, and the same for each way to write one number.
+func plainText(n *yaml.Node) string {
+	if value, err := plain(n); err == nil {
+		return fmt.Sprint(value)
+	}
+	return n.Value
+}
+
+// endpointsOf are the endpoints that a stack provides, those included that a node takes from its source.
+func (l *projectLink) endpointsOf(stack []*stackedNode) []providedEndpoint {
 	var out []providedEndpoint
 	for _, candy := range stack {
-		if provided := field(candy.Body, "provide"); provided != nil {
-			if endpoints := field(provided, "endpoint"); endpoints != nil {
-				for name, body := range entries(endpoints) {
-					if body = resolved(body); field(body, "port") != nil {
-						out = append(out, providedEndpoint{candy.linkedNode, name, body})
-					}
+		if endpoints := field(field(candy.Resolved, "provide"), "endpoint"); endpoints != nil {
+			for name, body := range entries(endpoints) {
+				if body = resolved(body); field(body, "port") != nil {
+					_, file := l.writerOf(candy.linkedNode, name)
+					out = append(out, providedEndpoint{file, name, body})
 				}
 			}
 		}
@@ -110,10 +140,10 @@ func endpointsOf(stack []*stackedNode) []providedEndpoint {
 
 // distinctAddresses: two endpoints of one stack never share a whole address (D-VAL-15). A pair is reported at the
 // first stack that holds both.
-func distinctAddresses(n *linkedNode, stack []*stackedNode, reported map[[2]*yaml.Node]bool) []error {
+func (l *projectLink) distinctAddresses(n *linkedNode, stack []*stackedNode, reported map[[2]*yaml.Node]bool) []error {
 	var errs []error
 	first := map[string]providedEndpoint{}
-	for _, e := range endpointsOf(stack) {
+	for _, e := range l.endpointsOf(stack) {
 		address := e.address("port", "transport", "protocol", "host", "path")
 		other, taken := first[address]
 		if !taken {
@@ -135,16 +165,17 @@ func (l *projectLink) published(n *linkedNode) []error {
 		return nil
 	}
 	provided := map[string]providedEndpoint{}
-	for _, e := range endpointsOf(l.stacks[n]) {
+	for _, e := range l.endpointsOf(l.stacks[n]) {
 		provided[e.name.Value] = e
 	}
 	var errs []error
 	type publication struct{ name, port string }
 	hosts := map[string]publication{}
 	for name, body := range entries(publish) {
+		_, file := l.writerOf(n, name)
 		e, ok := provided[name.Value]
 		if !ok {
-			errs = append(errs, fmt.Errorf("%s:%d: %s: publishes %q, and its stack provides no such endpoint%s (D-VAL-13)", n.File, name.Line, n.Identity, name.Value, nearest(name.Value, names(provided))))
+			errs = append(errs, fmt.Errorf("%s:%d: %s: publishes %q, and its stack provides no such endpoint%s (D-VAL-13)", file, name.Line, n.Identity, name.Value, nearest(name.Value, names(provided))))
 			continue
 		}
 		port := field(resolved(body), "port")
@@ -152,11 +183,11 @@ func (l *projectLink) published(n *linkedNode) []error {
 			continue
 		}
 		guest := e.address("port", "transport")
-		if other, ok := hosts[guest]; ok && other.port != port.Value {
-			errs = append(errs, fmt.Errorf("%s:%d: %s: publishes %s at %s and %s at %s, and both are port %s of the guest (D-VAL-13)", n.File, name.Line, n.Identity, other.name, other.port, name.Value, port.Value, field(e.body, "port").Value))
+		if other, ok := hosts[guest]; ok && other.port != plainText(port) {
+			errs = append(errs, fmt.Errorf("%s:%d: %s: publishes %s at %s and %s at %s, and both are port %s of the guest (D-VAL-13)", file, name.Line, n.Identity, other.name, other.port, name.Value, port.Value, field(e.body, "port").Value))
 			continue
 		}
-		hosts[guest] = publication{name.Value, port.Value}
+		hosts[guest] = publication{name.Value, plainText(port)}
 	}
 	return errs
 }

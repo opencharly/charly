@@ -28,6 +28,7 @@ _deploymentKind: {
 }
 _#InnerNode: {vm: {vm!: {from!: string}}, agent: {agent!: {from!: string}}}
 _checkField: {check?: string}
+_boundType: {}
 _capabilityType: {}
 _verb: {}
 _stepAlt: {}
@@ -128,6 +129,7 @@ func TestParseDocumentRefusals(t *testing.T) {
 		{"- a\n", []string{"f.yml:1: a document is a mapping"}},
 		{"[a]: {}\n", []string{"f.yml:1: a key is one word"}},
 		{"web: &a {candy: {description: d, x: *a}}\n", []string{"f.yml: ", "L1.", "'a' value contains itself"}},
+		{"default: &a {*a : x}\n", []string{"f.yml: ", "L1.", "'a' value contains itself"}},
 		{aliasesOfAliases(26), []string{"f.yml: ", "excessive aliasing"}},
 		{"a:\n  stepp: []\nb:\n  packag: []\n", []string{`f.yml:2:`, `"step"`, `f.yml:4:`, `"package"`}},
 	} {
@@ -180,5 +182,56 @@ func TestParseDocumentLeavesTheSource(t *testing.T) {
 	n := p.node(&yaml.Node{Kind: yaml.ScalarNode, Value: "a"}, tree.Content[0])
 	if len(p.errs) > 0 || len(n.Body.Content) != 2 || len(tree.Content[0].Content) != 4 {
 		t.Errorf("errors %v, body %d, source %d", p.errs, len(n.Body.Content), len(tree.Content[0].Content))
+	}
+}
+
+// TestATableOfTheWrongFormIsRefused: each table that core reads from its document schema is refused where it has another
+// form, and a kind whose row names no `host:` is no machine.
+func TestATableOfTheWrongFormIsRefused(t *testing.T) {
+	schema := parseTestSchema + "#Need: {env?: {...}}\n"
+	table := func(of string) (kindTable, error) {
+		ctx := cuecontext.New()
+		v := ctx.CompileString(of)
+		if v.Err() != nil {
+			t.Fatal(v.Err())
+		}
+		return kindTableOf(ctx, v, ":document")
+	}
+	for name, c := range map[string][2]string{
+		"the bound types":    {"_boundType: {}", "_boundType: 1"},
+		"a row of a kind":    {`admit: ["vm", "agent"]`, "admit: 1"},
+		"the host of a kind": {`drive: ["agent"]`, `drive: ["agent"], host: 1`},
+		"the methods of one": {"_verb: {}", "_verb: {}\n_subsystem: {pod: {method: 1}}"},
+	} {
+		if _, err := table(strings.Replace(schema, c[0], c[1], 1)); err == nil || !strings.Contains(err.Error(), "document schema: ") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	read, err := table(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if host := read.Kinds["pod"].host; host != nil {
+		t.Errorf("a pod whose row names no host has the host %v", host)
+	}
+}
+
+// TestOnlyAKeyThatIsAnAliasIsPlaced: every other node of a document with aliases stays as it is written.
+func TestOnlyAKeyThatIsAnAliasIsPlaced(t *testing.T) {
+	tree, err := readYAML("f.yml", []byte("&k \"q\": &x v\nb: [*x, y, *x]\n*x : c\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	top := tree.Content[0].Content
+	if key := top[0]; key.Anchor != "k" || key.Style != yaml.DoubleQuotedStyle {
+		t.Errorf("a key that is no alias: anchor %q, style %d", key.Anchor, key.Style)
+	}
+	for _, i := range []int{0, 2} {
+		if element := top[3].Content[i]; element.Kind != yaml.AliasNode {
+			t.Errorf("an element that is an alias: kind %d", element.Kind)
+		}
+	}
+	if key := top[4]; key.Kind != yaml.ScalarNode || key.Value != "v" {
+		t.Errorf("a key that is an alias: %d %q", key.Kind, key.Value)
 	}
 }

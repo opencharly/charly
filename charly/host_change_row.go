@@ -52,11 +52,15 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s: %w", method, req.Identity, err)
 	}
-	cmd := &stage.Command{Host: newStageHost(ctx, call, load, n), Deployment: d}
+	cmd := &stage.Command{Host: newStageHost(ctx, load, n), Deployment: d}
 	switch method {
 	case opRealize:
 		if cmd.Deployment.Parent, err = call.venueAround(ctx, load, n); err != nil {
 			return nil, fmt.Errorf("%s: %s: %w", method, req.Identity, err)
+		}
+		// Only a realization makes bindings: a deployment is stopped with those its state records (D-CAP-11).
+		if err := load.capabilitiesOf(n, &cmd.Deployment); err != nil {
+			return nil, err
 		}
 		out, _, err := cmd.Realize(ctx, send)
 		if err != nil {
@@ -82,9 +86,9 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 }
 
 // deploymentFor is what core derives of the deployment node n from the load for the stage sequencer (D-ROLE-7): its
-// kind key, identity, body, resolved references and the driver its subsystem selects (D-DRV-1). mountedFor adds what a
-// realization mounts, and venueAround the parent's venue, which no other method takes. The load gives no artifact, IR or
-// bindings yet — core has no producer for them.
+// kind key, identity, body, resolved references and the driver its subsystem selects (D-DRV-1). mountedFor,
+// capabilitiesOf and venueAround add what a realization mounts, binds and runs in, and no other method takes the last.
+// The load gives no artifact or IR yet — core has no producer for them.
 func (c hostCoreCall) deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (stage.Deployment, error) {
 	in, err := c.nodeInput(ctx, load, n)
 	if err != nil {

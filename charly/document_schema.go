@@ -394,9 +394,16 @@ _#InnerNode: {
 
 // The capability types: the rows of spec, and those of the plugins. @word says that the keys of a shape are
 // words of that role, also where another shape spreads it.
+_capabilityType: [string]: schema.#CapabilityRow
 _capabilityType: {
 	for t, r in schema._capability {(t): {r...}}
 TYPES}
+// Those that bind when a deployment is realized (D-CAP-4): the ones spec says so of, and each type of a plugin that a
+// node provides. What else a node provides binds elsewhere: a role word in the registry, a parameter in a build.
+_boundType: {
+	for t, _ in schema.#BindingAlt {(t): true}
+	for t, r in _capabilityType if r.provide != _|_ && schema._capability[t] == _|_ {(t): true}
+}
 #Need: {@word(type), for t, c in _capabilityType if c.need != _|_ {
 	(t)?: {[c.key]: {c.need..., if c.lease {schema.#LeaseFields...}}}
 }}

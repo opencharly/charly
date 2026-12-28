@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -39,6 +41,19 @@ func (d *nestedDriver) Venue(_ context.Context, in *pb.VenueInput, _ ...grpc.Cal
 	return &pb.VenueOutput{Venue: []byte(`{"container":{"driver":"podman","name":"` + strings.ReplaceAll(call.Identity, ".", "--") + `"},"access":` + access + d.via + `}`)}, nil
 }
 
+// Grant grants every need: a machine that others are written in needs what they do (D-NEST-7).
+func (d *nestedDriver) Grant(_ context.Context, in *pb.GrantInput, _ ...grpc.CallOption) (*pb.GrantOutput, error) {
+	var got spec.GrantInput
+	if err := json.Unmarshal(in.GetGrant(), &got); err != nil {
+		return nil, err
+	}
+	var items []string
+	for _, word := range slices.Sorted(maps.Keys(got.Need)) {
+		items = append(items, fmt.Sprintf(`{"need":%q,"grant":{}}`, word))
+	}
+	return &pb.GrantOutput{Grant: []byte(`{"item":[` + strings.Join(items, ",") + `]}`)}, nil
+}
+
 // box is the venue of a container that is reached through via, as nestedDriver answers it.
 func box(name string, via spec.VenueOutput) spec.VenueOutput {
 	v := spec.VenueOutput{"container": map[string]any{"driver": "podman", "name": name}, "access": []any{"exec", "copy"}}
@@ -57,7 +72,7 @@ const nestedDeployments = "a: {pod: {description: d, from: web, here: {local: {d
 // around it, with the way through those around that one, and the venue it answers is reached the same way.
 func TestANestedDeploymentIsRealizedThroughItsParentsVenue(t *testing.T) {
 	driver := &nestedDriver{}
-	_, ctx, header := changeProjectOf(t, nestedDeployments, driver, opRealize, opTransition, opVenue)
+	_, ctx, header := changeProjectOf(t, nestedDeployments+"web: {description: d, from: lib.base}\n", driver, opRealize, opTransition, opVenue, "grant")
 	for identity, parent := range map[string]spec.VenueOutput{"a": nil, "a.side": nil, "a.b": box("a", nil), "a.b.c": box("a--b", box("a", nil))} {
 		driver.realized = nil
 		reply, err := hostChangeRow(ctx, opRealize, "kind:pod", []byte(`{"identity":"`+identity+`"}`), header, nil)
@@ -102,7 +117,7 @@ func TestANestedDeploymentIsRealizedThroughItsParentsVenue(t *testing.T) {
 // it. A local written in another applies to that one: it has its venue and is asked nothing itself.
 func TestTheWayToANestedDeployment(t *testing.T) {
 	driver := &nestedDriver{}
-	p, ctx, header := changeProjectOf(t, nestedDeployments, driver, opVenue, opCopy)
+	p, ctx, header := changeProjectOf(t, nestedDeployments+"web: {description: d, from: lib.base}\n", driver, opVenue, opCopy, "grant")
 	call := hostCoreCall{Context: ctx}
 	a, b := box("a", nil), box("a--b", box("a", nil))
 	for identity, want := range map[string]spec.VenueOutput{"a": a, "a.b": b, "a.here": a, "a.b.c": box("a--b--c", b), "a.b.c.in-c": box("a--b--c", b)} {

@@ -21,6 +21,7 @@ type projectRegistry struct {
 	Lost    []lostPlugin
 	Reached []servingPlugin // what each declaration serves
 	Builtin []builtinServing
+	host    func(local string) (*projectRegistry, error) // the local document alone, whose words the host writes (D-PLUG-5)
 }
 
 // projectScope is one project of the load with the plugins its words resolve among. Its namespace is the
@@ -77,6 +78,7 @@ func reachedFrom(p *project) map[*project]bool {
 // found beside it.
 func registerProjects(root *project, builtin []builtinPlugin, src repoSource) (*projectRegistry, error) {
 	r := &projectRegistry{Scopes: projectScopes(root)}
+	r.host = func(local string) (*projectRegistry, error) { return openProject("", local, builtin, src, nil) }
 	var errs []error
 	r.Decls, r.Lost = declarationWalk(r.Scopes, withBuiltins(src, builtin))
 	var lost []lostPlugin

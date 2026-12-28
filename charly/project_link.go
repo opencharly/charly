@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"cuelang.org/go/cue"
 	"github.com/opencharly/spec/spec"
 	"go.yaml.in/yaml/v4"
 )
@@ -24,8 +25,11 @@ type linkedNode struct {
 	Source   []*linkedNode          // the written nodes its source is made of, nearest first
 	Taken    bool                   // no document writes it: it stands here because it stands in a source
 	Refs     []nodeReference
-	Resolved *yaml.Node // the body with every default applied (D-DEF-3)
-	cleared  [][]any    // the places of an explicit null that cleared a field (D-DEF-5)
+	Resolved *yaml.Node                         // the body with every default applied (D-DEF-3)
+	own      *yaml.Node                         // Resolved without the lent entries
+	lent     []lentEntry                        // those that the schema of another project judges
+	given    map[*yaml.Node]map[*yaml.Node]bool // by the key of an entry, its parts from a step of another version
+	cleared  [][]string                         // the places of an explicit null that cleared a field (D-DEF-5)
 }
 
 // nodeReference is one written reference and the node it names.
@@ -66,23 +70,25 @@ type projectLink struct {
 	Order []*linkedNode
 
 	all      []*linkedNode
+	scopes   map[*project]*projectScope
 	targets  map[*yaml.Node]*linkedNode // what each written reference names
+	renamed  map[*yaml.Node]*yaml.Node  // by a key of a merged body, the written one that it stands for
 	sources  instanceSources
 	open     map[*linkedNode]bool // the nodes whose source has no answer, and those that take from one
 	stacks   map[*linkedNode][]*stackedNode
-	local    *yaml.Node    // the `default:` of the local document
+	local    hostStep
 	implicit []*linkedNode // the inner volumes of the mounts that name none (D-VOL-2)
 }
 
 // link connects every reference of the parsed projects to the node it names, and refuses one that names
 // nothing, a node of a kind its field does not take, or a node that needs it in turn (D-VAL-2, D-VAL-3).
-// Then it resolves the fields of every node along the defaults chain; local is the local document's step.
-func (r *projectRegistry) link(local *yaml.Node) (*projectLink, error) {
-	l := &projectLink{Nodes: map[*project]map[string]*linkedNode{}, targets: map[*yaml.Node]*linkedNode{}, stacks: map[*linkedNode][]*stackedNode{}, local: local}
+// Then it resolves the fields of every node along the defaults chain; local is the step of the local document.
+func (r *projectRegistry) link(local hostStep) (*projectLink, error) {
+	l := &projectLink{Nodes: map[*project]map[string]*linkedNode{}, scopes: map[*project]*projectScope{}, targets: map[*yaml.Node]*linkedNode{}, renamed: map[*yaml.Node]*yaml.Node{}, stacks: map[*linkedNode][]*stackedNode{}, local: local}
 	var errs []error
 	for _, s := range r.Scopes {
 		top := map[string]*linkedNode{}
-		l.Nodes[s.Project] = top
+		l.Nodes[s.Project], l.scopes[s.Project] = top, s
 		for _, doc := range s.Project.Docs {
 			for _, n := range doc.Nodes {
 				if _, ok := s.Project.Imports[n.Name]; ok {
@@ -94,14 +100,32 @@ func (r *projectRegistry) link(local *yaml.Node) (*projectLink, error) {
 	}
 	unplaced := l.instances(r.Scopes)
 	errs = append(errs, unplaced...)
-	for _, n := range l.all {
-		n.Refs = l.references(n, n.Body, func(ref *yaml.Node, kinds []string) (*linkedNode, error) {
-			to, err := l.name(n.Project, ref.Value, kinds, len(unplaced) > 0)
+	// name finds what a reference names, of what p writes in file, and says of whom an error is.
+	name := func(p *project, file, of string) func(*yaml.Node, []string) (*linkedNode, error) {
+		return func(ref *yaml.Node, kinds []string) (*linkedNode, error) {
+			to, err := l.name(p, ref.Value, kinds, len(unplaced) > 0)
 			if err != nil {
-				errs = append(errs, fmt.Errorf("%s:%d: %s: %q %w", n.File, ref.Line, n.Identity, ref.Value, err))
+				errs = append(errs, fmt.Errorf("%s:%d: %s: %q %w", file, ref.Line, of, ref.Value, err))
 			}
 			return to, err
-		})
+		}
+	}
+	for _, n := range l.all {
+		n.Refs = l.references(func(w schemaWalk) {
+			w.table = n.Project.kinds
+			w.mapping(n.Body, n.forms)
+		}, name(n.Project, n.File, n.Identity))
+	}
+	for _, s := range r.Scopes { // a `default:` names nodes of the project that writes it
+		for _, doc := range s.Project.Docs {
+			find, kinds := name(s.Project, doc.File, "default"), s.Project.kinds
+			w := schemaWalk{table: kinds, reference: func(ref *yaml.Node, of []string) {
+				l.targets[ref], _ = find(ref, of) // find keeps the error
+			}}
+			if at := doc.Directives["default"]; at != nil {
+				w.value(at, shapesOf(fieldsOf([]cue.Value{kinds.document}, "default")))
+			}
+		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
@@ -112,14 +136,23 @@ func (r *projectRegistry) link(local *yaml.Node) (*projectLink, error) {
 	if err := l.stack(); err != nil {
 		return nil, err
 	}
-	for _, n := range l.all {
-		n.Resolved = l.withDefaults(n)
-		n.Refs = l.references(n, n.Resolved, func(ref *yaml.Node, _ []string) (*linkedNode, error) { return l.targets[ref], nil })
+	for _, deployments := range []bool{false, true} { // a deployment reads what the candies of its stack say
+		for _, n := range l.all {
+			if n.deployment() == deployments {
+				n.Resolved = l.withDefaults(n)
+				n.Refs = l.references(n.walk, func(ref *yaml.Node, _ []string) (*linkedNode, error) { return l.targets[ref], nil })
+			}
+		}
 	}
 	if err := l.implicitVolumes(); err != nil {
 		return nil, err
 	}
 	return l, l.order()
+}
+
+// ref is the name of a node in this load: its namespaces and its identity.
+func (l *projectLink) ref(n *linkedNode) spec.Ref {
+	return spec.Ref(strings.Join(append(namesOf(l.scopes[n.home()].Namespace), n.Identity), "."))
 }
 
 // name is the node that a reference written in p names, of one of kinds. It is nil without an error where the answer is
@@ -150,16 +183,15 @@ func (l *projectLink) name(p *project, ref string, kinds []string, unplaced bool
 	return to, err
 }
 
-// references are the references a body of n holds, find saying what node each one names.
-func (l *projectLink) references(n *linkedNode, body *yaml.Node, find func(ref *yaml.Node, kinds []string) (*linkedNode, error)) []nodeReference {
+// references are the references a body holds, walk going through it and find saying what node each one names.
+func (l *projectLink) references(walk func(schemaWalk), find func(ref *yaml.Node, kinds []string) (*linkedNode, error)) []nodeReference {
 	var refs []nodeReference
-	w := schemaWalk{table: n.Project.kinds, reference: func(ref *yaml.Node, kinds []string) {
+	walk(schemaWalk{reference: func(ref *yaml.Node, kinds []string) {
 		if to, err := find(ref, kinds); err == nil && to != nil {
 			l.targets[ref] = to
 			refs = append(refs, nodeReference{Name: ref.Value, Line: ref.Line, To: to})
 		}
-	}}
-	w.mapping(body, n.forms)
+	}})
 	return refs
 }
 
@@ -428,6 +460,15 @@ func (l *projectLink) fill(n *linkedNode, same []*linkedNode) {
 		}
 		l.fill(ours, theirs)
 	}
+}
+
+// home is the project a node stands in, and has its name in: that of the outermost node around it, for a node that an
+// instance takes from its source is one of the instance. Project is where its content is written.
+func (n *linkedNode) home() *project {
+	for n.Parent != nil {
+		n = n.Parent
+	}
+	return n.Project
 }
 
 // below are the written nodes n takes fields and nodes from, nearest first.

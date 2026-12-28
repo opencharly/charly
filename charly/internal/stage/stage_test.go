@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,15 +29,19 @@ type fakeHost struct {
 	outputs      map[string]json.RawMessage
 	fail         map[string]error   // by method of a Call
 	failKey      map[spec.Key]error // by the key of a Call
+	failServes   map[string]error   // by method, of a plugin that does not start
 	failLock     error
 	failRecorded error
 	failRecord   error
+	failOnly     spec.Name // the one record that failRecord is for, or none for each
 	failReady    error
 	failClaim    error
 	failEnd      error
 	releaseErr   error
 	arms         map[string][][]byte // the arms a streaming method sends, as #Stream JSON
 	calls        []call
+	asked        []string   // the key of each Serves, and the node that writes its word
+	by           []spec.Ref // of each Call, the node that writes the word of its key
 	claims       [][]spec.GrantItem
 	ends         []string
 	records      map[spec.Name]json.RawMessage
@@ -61,10 +68,13 @@ func newHost() *fakeHost {
 	}
 }
 
-func (f *fakeHost) Serves(key spec.Key, method string) bool { return f.served[key][method] }
+func (f *fakeHost) Serves(key spec.Key, by spec.Ref, method string) (bool, error) {
+	f.asked = append(f.asked, string(key)+" "+string(by))
+	return f.served[key][method], f.failServes[method]
+}
 
-func (f *fakeHost) Call(_ context.Context, key spec.Key, method string, _ spec.Ref, input any) (json.RawMessage, error) {
-	f.calls = append(f.calls, call{key, method, input})
+func (f *fakeHost) Call(_ context.Context, key spec.Key, by spec.Ref, method string, _ spec.Ref, input any) (json.RawMessage, error) {
+	f.calls, f.by = append(f.calls, call{key, method, input}), append(f.by, by)
 	if err := f.fail[method]; err != nil {
 		return nil, err
 	}
@@ -78,7 +88,7 @@ func (f *fakeHost) Call(_ context.Context, key spec.Key, method string, _ spec.R
 }
 
 func (f *fakeHost) Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error) {
-	raw, err := f.Call(ctx, key, method, identity, input)
+	raw, err := f.Call(ctx, key, identity, method, identity, input)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +138,7 @@ func (f *fakeHost) Ready(_ context.Context, _ spec.Ref, _ spec.VenueOutput) erro
 }
 
 func (f *fakeHost) Record(_ spec.Ref, name spec.Name, value any) error {
-	if f.failRecord != nil {
+	if f.failRecord != nil && (f.failOnly == "" || f.failOnly == name) {
 		return f.failRecord
 	}
 	raw, err := json.Marshal(value)
@@ -182,6 +192,7 @@ func deployment() Deployment {
 		},
 		Bind: []Bind{{
 			Key:   "type:env",
+			Node:  "lib.tool",
 			Input: spec.BindInput{Need: spec.BindNeed{Type: "env", Name: "PATH"}, Deployment: "web"},
 		}},
 	}
@@ -447,6 +458,23 @@ func TestABindTypeWithoutBindIsSkipped(t *testing.T) {
 	if err := json.Unmarshal(host.records[bindings], &recorded); err != nil || len(recorded) != 0 {
 		t.Errorf("the recorded bindings are %s (%v), want none", host.records[bindings], err)
 	}
+	if got := string(host.records[without]); got != `{"use":[{"type":"env","name":"PATH","node":"lib.tool"}]}` {
+		t.Errorf("the uses that go without are %s, want the env PATH of lib.tool (D-CAP-3)", got)
+	}
+}
+
+// TestANeedWhoseTypeNobodyBindsStopsTheRealization (D-CAP-1): before admit, with the bindings already made ended.
+func TestANeedWhoseTypeNobodyBindsStopsTheRealization(t *testing.T) {
+	host := newHost()
+	d := deployment()
+	d.Bind = append(d.Bind, Bind{Key: "type:lost", Needed: true, Input: spec.BindInput{Need: spec.BindNeed{Type: "lost", Name: "thing"}, Deployment: "web"}})
+	_, _, err := (&Command{Host: host, Deployment: d}).Realize(context.Background(), nil)
+	if err == nil || !strings.Contains(err.Error(), "it needs the lost thing, and no plugin binds that type") {
+		t.Errorf("the error is %v", err)
+	}
+	if got := strings.Join(host.methods(), " "); got != "grant bind unbind" {
+		t.Errorf("the calls are %s", got)
+	}
 }
 
 func TestABindingWhoseProvideChangedIsUnboundBeforeRealize(t *testing.T) {
@@ -503,6 +531,44 @@ func TestARecordedBindingNoLongerMadeIsUnbound(t *testing.T) {
 	if err := json.Unmarshal(host.records[bindings], &after); err != nil || len(after) != 1 {
 		t.Errorf("the recorded bindings are %s (%v), want the one binding made", host.records[bindings], err)
 	}
+}
+
+// TestABindingThatCannotEndStaysRecorded: a failed unbind loses neither the old binding nor the new one of its name, and
+// the next realization ends the old one (D-CAP-11).
+func TestABindingThatCannotEndStaysRecorded(t *testing.T) {
+	host := newHost()
+	host.record(t, map[spec.Name]held{"binding-env-PATH": {Key: "type:env", Binding: spec.Binding{"env": "OLD"}}})
+	refused := errors.New("cannot end")
+	host.fail["unbind"] = refused
+	cmd := &Command{Host: host, Deployment: deployment()}
+	recorded := func(want string) {
+		t.Helper()
+		var after map[spec.Name]held
+		if err := json.Unmarshal(host.records[bindings], &after); err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, name := range slices.Sorted(maps.Keys(after)) {
+			got += fmt.Sprintf("%s=%v ", name, after[name].Binding["env"])
+		}
+		if got != want {
+			t.Errorf("the recorded bindings are %s, want %s", got, want)
+		}
+	}
+	for range 2 {
+		if _, _, err := cmd.Realize(context.Background(), nil); !errors.Is(err, refused) {
+			t.Fatalf("the error is %v", err)
+		}
+		if got := strings.Join(host.methods(), " "); strings.Contains(got, "realize") {
+			t.Errorf("the calls are %s, want no realize", got)
+		}
+	}
+	recorded("binding-env-PATH=A=1 binding-env-PATH-was=OLD ")
+	delete(host.fail, "unbind")
+	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	recorded("binding-env-PATH=A=1 ")
 }
 
 func TestABindingUnservedByItsTypeIsNotUnbound(t *testing.T) {
@@ -622,15 +688,25 @@ func TestAnErrorEndsTheRealizationAtItsStage(t *testing.T) {
 		set   func(*fakeHost)
 		calls string // the calls made until the error
 	}{
-		"lock":     {func(h *fakeHost) { h.failLock = boom }, ""},
-		"grant":    {func(h *fakeHost) { h.fail["grant"] = boom }, "grant"},
-		"recorded": {func(h *fakeHost) { h.failRecorded = boom }, "grant"},
-		"bind":     {func(h *fakeHost) { h.fail["bind"] = boom }, "grant bind"},
-		"admit":    {func(h *fakeHost) { h.fail["admit"] = boom }, "grant bind admit unbind"},
-		"record":   {func(h *fakeHost) { h.failRecord = boom }, "grant bind admit"},
-		"realize":  {func(h *fakeHost) { h.fail["realize"] = boom }, "grant bind admit realize"},
-		"ready":    {func(h *fakeHost) { h.failReady = boom }, "grant bind admit realize"},
-		"activate": {func(h *fakeHost) { h.fail["activate"] = boom }, "grant bind admit realize activate"},
+		"lock":                               {func(h *fakeHost) { h.failLock = boom }, ""},
+		"grant":                              {func(h *fakeHost) { h.fail["grant"] = boom }, "grant"},
+		"recorded":                           {func(h *fakeHost) { h.failRecorded = boom }, "grant"},
+		"bind":                               {func(h *fakeHost) { h.fail["bind"] = boom }, "grant bind"},
+		"admit":                              {func(h *fakeHost) { h.fail["admit"] = boom }, "grant bind admit unbind"},
+		"record":                             {func(h *fakeHost) { h.failRecord = boom }, "grant bind admit"},
+		"record of the uses that go without": {func(h *fakeHost) { h.failRecord, h.failOnly = boom, without }, "grant bind admit"},
+		"realize":                            {func(h *fakeHost) { h.fail["realize"] = boom }, "grant bind admit realize"},
+		"ready":                              {func(h *fakeHost) { h.failReady = boom }, "grant bind admit realize"},
+		"activate":                           {func(h *fakeHost) { h.fail["activate"] = boom }, "grant bind admit realize activate"},
+		"no start for grant":                 {func(h *fakeHost) { h.failServes = map[string]error{"grant": boom} }, ""},
+		"no start for bind":                  {func(h *fakeHost) { h.failServes = map[string]error{"bind": boom} }, "grant"},
+		"no start for admit":                 {func(h *fakeHost) { h.failServes = map[string]error{"admit": boom} }, "grant bind unbind"},
+		"no start for realize":               {func(h *fakeHost) { h.failServes = map[string]error{"realize": boom} }, "grant bind admit"},
+		"no start for activate":              {func(h *fakeHost) { h.failServes = map[string]error{"activate": boom} }, "grant bind admit realize"},
+		"no start for unbind": {func(h *fakeHost) {
+			h.record(t, old)
+			h.failServes = map[string]error{"unbind": boom}
+		}, "grant bind admit"},
 		"changed binding": {func(h *fakeHost) {
 			h.record(t, old)
 			h.fail["unbind"] = boom
@@ -746,6 +822,51 @@ func TestARealizationWithNothingGrantedClearsTheGrantedRecord(t *testing.T) {
 	}
 }
 
+// TestABindingBelongsToTheNodeThatWritesItsNeed (D-CAP-4, D-CAP-11, D-REF-6): `bind` and `unbind` go to the plugin of its project.
+func TestABindingBelongsToTheNodeThatWritesItsNeed(t *testing.T) {
+	host := newHost()
+	d := deployment()
+	d.Bind[0].By = "lib.tool"
+	if _, _, err := (&Command{Host: host, Deployment: d}).Realize(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Command{Host: host, Deployment: d}).Transition(context.Background(), "absent"); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range slices.DeleteFunc(slices.Clone(host.calls), func(c call) bool { return c.key == "lease" }) {
+		if want := map[bool]spec.Ref{true: "lib.tool", false: "web"}[c.key == "type:env"]; host.by[i] != want {
+			t.Errorf("%s of %s is by %q, want %q", c.method, c.key, host.by[i], want)
+		}
+	}
+	slices.Sort(host.asked)
+	if got := slices.Compact(host.asked); !slices.Equal(got, []string{"kind:pod web", "type:env lib.tool"}) {
+		t.Errorf("who serves was asked of %q", got)
+	}
+}
+
+// TestARealizationRecordsTheUsesThatGoWithout (D-CAP-3): each with its node, and none once each is set.
+func TestARealizationRecordsTheUsesThatGoWithout(t *testing.T) {
+	host := newHost()
+	d := deployment()
+	host.outputs["grant"] = json.RawMessage(`{"item":[{"need":"gpu","grant":{}}]}`)
+	for _, c := range []struct {
+		without, granted []Without
+		want             string
+	}{
+		{[]Without{{Type: "env", Name: "TOKEN", Node: "lib.tool"}}, nil, `{"use":[{"type":"env","name":"TOKEN","node":"lib.tool"}]}`},
+		{nil, []Without{{Type: "gpu", Node: "web"}, {Type: "device", Name: "kvm", Node: "lib.tool"}}, `{"use":[{"type":"device","name":"kvm","node":"lib.tool"}]}`},
+		{nil, nil, `{"use":[]}`},
+	} {
+		d.Without, d.Granted = c.without, c.granted
+		if _, _, err := (&Command{Host: host, Deployment: d}).Realize(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(host.records[without]); got != c.want {
+			t.Errorf("the record is %s, want %s", got, c.want)
+		}
+	}
+}
+
 func TestATransitionStopsAtItsError(t *testing.T) {
 	boom := errors.New("boom")
 	recorded := map[spec.Name]held{"binding-env-PATH": {Key: "type:env", Binding: spec.Binding{"env": "A=1"}}}
@@ -754,9 +875,14 @@ func TestATransitionStopsAtItsError(t *testing.T) {
 		to    string
 		calls string
 	}{
-		"lock":       {func(h *fakeHost) { h.failLock = boom }, "absent", ""},
-		"recorded":   {func(h *fakeHost) { h.record(t, recorded); h.failRecorded = boom }, "absent", ""},
-		"unbind":     {func(h *fakeHost) { h.record(t, recorded); h.fail["unbind"] = boom }, "absent", "unbind"},
+		"lock":     {func(h *fakeHost) { h.failLock = boom }, "absent", ""},
+		"recorded": {func(h *fakeHost) { h.record(t, recorded); h.failRecorded = boom }, "absent", ""},
+		"unbind":   {func(h *fakeHost) { h.record(t, recorded); h.fail["unbind"] = boom }, "absent", "unbind"},
+		"no start": {func(h *fakeHost) { h.failServes = map[string]error{"transition": boom} }, "absent", ""},
+		"no start of the type": {func(h *fakeHost) {
+			h.record(t, recorded)
+			h.failServes = map[string]error{"unbind": boom}
+		}, "absent", ""},
 		"record":     {func(h *fakeHost) { h.record(t, recorded); h.failRecord = boom }, "absent", "unbind"},
 		"transition": {func(h *fakeHost) { h.fail["transition"] = boom }, "absent", "transition"},
 		"end":        {func(h *fakeHost) { h.failEnd = boom }, "stopped", "transition end"},
@@ -885,8 +1011,10 @@ func TestCaptureAndRestoreStopAtTheirError(t *testing.T) {
 		set func(*fakeHost)
 		run func(*Command) error
 	}{
-		"capture lock": {func(h *fakeHost) { h.served["kind:pod"]["capture"] = true; h.failLock = boom }, func(c *Command) error { _, err := c.Capture(context.Background(), "filesystem", nil); return err }},
-		"capture call": {func(h *fakeHost) { h.served["kind:pod"]["capture"] = true; h.fail["capture"] = boom }, func(c *Command) error { _, err := c.Capture(context.Background(), "filesystem", nil); return err }},
+		"capture lock":         {func(h *fakeHost) { h.served["kind:pod"]["capture"] = true; h.failLock = boom }, func(c *Command) error { _, err := c.Capture(context.Background(), "filesystem", nil); return err }},
+		"no start for capture": {func(h *fakeHost) { h.failServes = map[string]error{"capture": boom} }, func(c *Command) error { _, err := c.Capture(context.Background(), "filesystem", nil); return err }},
+		"no start for restore": {func(h *fakeHost) { h.failServes = map[string]error{"restore": boom} }, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
+		"capture call":         {func(h *fakeHost) { h.served["kind:pod"]["capture"] = true; h.fail["capture"] = boom }, func(c *Command) error { _, err := c.Capture(context.Background(), "filesystem", nil); return err }},
 		"capture release": {func(h *fakeHost) {
 			h.served["kind:pod"]["capture"] = true
 			h.releaseErr = boom
@@ -941,9 +1069,9 @@ func (l *lockedHost) probe(where string) {
 	}
 }
 
-func (l *lockedHost) Call(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any) (json.RawMessage, error) {
+func (l *lockedHost) Call(ctx context.Context, key spec.Key, by spec.Ref, method string, identity spec.Ref, input any) (json.RawMessage, error) {
 	l.probe(method)
-	return l.fakeHost.Call(ctx, key, method, identity, input)
+	return l.fakeHost.Call(ctx, key, by, method, identity, input)
 }
 
 func (l *lockedHost) Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error) {
