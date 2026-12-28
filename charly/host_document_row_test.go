@@ -30,10 +30,10 @@ func askingIn(t *testing.T, files map[string]string) (*sdk.Executor, context.Con
 	before := builtinPlugins
 	builtinPlugins = schemaBuiltins()
 	t.Cleanup(func() { builtinPlugins = before })
-	asker := servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"node", "plugin_package"}}
+	asker := servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}}
 	knowCaller(t, asker)
-	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: inTheProject(t)})
-	recordCoreCall(otherCall, hostCoreCall{Key: "subcommand:other", Method: opRun, Context: inTheProject(t)})
+	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Context: inTheProject(t)})
+	recordCoreCall(otherCall, hostCoreCall{Key: "subcommand:other", Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(askerCall); forgetCoreCall(otherCall) })
 	return sdk.NewInProcExecutor(overSocket(t, coreHostServerFor(asker.Key)), ""), calledAs(askerCall)
 }
@@ -66,7 +66,7 @@ func TestACommandReadsTheDocumentsAsTheyStand(t *testing.T) {
 		}
 	}
 	for _, call := range []string{otherCall, madeUpCall} {
-		if _, err := host.Get(calledAs(call), documentKey); status.Code(err) != codes.PermissionDenied {
+		if _, err := host.Get(calledAs(call), documentKey); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("the call %s: %v", call, err)
 		}
 	}
@@ -77,13 +77,10 @@ func TestACommandReadsTheDocumentsAsTheyStand(t *testing.T) {
 	}
 }
 
-// TestACommandLearnsTheNewestReleaseFromItsHost (D-PROTO-18): of a repository a document names that is not refused,
-// asked for each time, and never the working tree that stands in for it.
+// TestACommandLearnsTheNewestReleaseFromItsHost (D-PROTO-18): of any repository, asked for each time, and
+// never the working tree that stands in for it. Outside a project too.
 func TestACommandLearnsTheNewestReleaseFromItsHost(t *testing.T) {
-	host, ctx := askingIn(t, map[string]string{
-		"charly.yml":     "repo: acme/shop\ndiscover: [box]\nplugin: {tool: '@github.com/acme/plugin-tool:v2026.300.0100', none: '@git.example.org/acme/plugin-none:v1', gone: '@github.com/acme/plugin-gone:v1'}\nwork: {description: d, step: [{harness_run: r, harness: a, checkout: [nonsense, github.com/acme/shop]}]}\n",
-		"box/charly.yml": "bad: [\n# '@github.com/acme/refused:v1'\n",
-	})
+	host, ctx := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n"})
 	t.Setenv("CHARLY_REPO_OVERRIDE", "acme/plugin-tool="+writeTree(t, map[string]string{"charly.yml": commandDoc("tool")})+
 		",git.example.org/acme/plugin-none="+t.TempDir()+",acme/plugin-gone="+t.TempDir())
 	var mu sync.Mutex
@@ -112,8 +109,8 @@ func TestACommandLearnsTheNewestReleaseFromItsHost(t *testing.T) {
 	}
 	for repo, want := range map[spec.Repo]codes.Code{
 		"git.example.org/acme/plugin-none": codes.NotFound, "acme/plugin-gone": codes.Unavailable, "acme/shop": codes.Unavailable,
-		"acme/refused": codes.PermissionDenied, "acme/unnamed": codes.PermissionDenied,
-		"nonsense": codes.InvalidArgument, "github.com/acme/shop": codes.InvalidArgument,
+		"acme/unnamed": codes.Unavailable,
+		"nonsense":     codes.InvalidArgument, "github.com/acme/shop": codes.InvalidArgument,
 	} {
 		together.Go(func() {
 			if _, err := host.Get(ctx, spec.StoreKeyWire{Release: repo}); status.Code(err) != want {
@@ -122,31 +119,15 @@ func TestACommandLearnsTheNewestReleaseFromItsHost(t *testing.T) {
 		})
 	}
 	together.Wait()
-	if len(asked) != 5 {
+	if len(asked) != 6 {
 		t.Errorf("the hosts were asked %q", asked)
 	}
-	if _, err := host.Get(calledAs(madeUpCall), spec.StoreKeyWire{Release: "acme/plugin-tool"}); status.Code(err) != codes.PermissionDenied {
+	if _, err := host.Get(calledAs(madeUpCall), spec.StoreKeyWire{Release: "acme/plugin-tool"}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("a call core did not make: %v", err)
 	}
-	// An import that was missing when the project was read may be there at the next request, and no document changed.
-	if err := os.WriteFile("charly.yml", []byte("repo: acme/shop\nimport: {near: {path: near}}\nplugin: {tool: '@github.com/acme/plugin-tool:v1'}\napp: {pod: {description: d, from: web}}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := host.Get(ctx, spec.StoreKeyWire{Release: "acme/plugin-tool"}); status.Code(err) != codes.PermissionDenied {
-		t.Errorf("a repository only a refused document names: %v", err)
-	}
-	if err := errors.Join(os.Mkdir("near", 0o700), os.WriteFile("near/charly.yml", []byte("repo: acme/near\n"), 0o600)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := host.Get(ctx, spec.StoreKeyWire{Release: "acme/plugin-tool"}); err != nil {
-		t.Errorf("after its import came: %v", err)
-	}
-	// What a document names now counts, not what it named at the last request.
-	if err := os.WriteFile(filepath.Join(".", "charly.yml"), []byte("repo: acme/shop\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := host.Get(ctx, spec.StoreKeyWire{Release: "acme/plugin-tool"}); status.Code(err) != codes.PermissionDenied {
-		t.Errorf("a repository no document names any more: %v", err)
+	at(t, t.TempDir())
+	if value, err := host.Get(ctx, spec.StoreKeyWire{Release: "acme/plugin-tool"}); err != nil || value.Release != "v2026.350.0001" {
+		t.Errorf("outside a project: %+v, %v", value, err)
 	}
 }
 
@@ -187,7 +168,7 @@ func TestARequestThatEndedSaysSo(t *testing.T) {
 // TestARequestEndsWithTheCallItIsMadeFor (D-PROTO-8): a request has no more time than what is left of its call.
 func TestARequestEndsWithTheCallItIsMadeFor(t *testing.T) {
 	_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}\n"})
-	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"node", "plugin_package"}})
+	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}})
 	made, _ := exec.CallHeaderFromContext(asking)
 	header, err := json.Marshal(made)
 	if err != nil {
@@ -206,7 +187,7 @@ func TestARequestEndsWithTheCallItIsMadeFor(t *testing.T) {
 			call, over := context.WithCancel(inTheProject(t))
 			defer over()
 			repositorytest.EndlessHost(t, over)
-			recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: call})
+			recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Context: call})
 			if _, err := coreHostServerFor("plugin-asker").Get(t.Context(), &pb.GetInput{Get: []byte(key), HeaderJson: header}); status.Code(err) != codes.Canceled {
 				t.Errorf("%v, want the end of the call", err)
 			}
@@ -219,7 +200,7 @@ func TestAFetchEndsWithTheRequestItIsFor(t *testing.T) {
 	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
 	for _, names := range []string{"plugin: {tool: '@silent.example.org/acme/plugin-tool:v1'}", "import: {lib: '@silent.example.org/acme/lib:v1'}"} {
 		_, asking := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n" + names + "\n"})
-		knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"node", "plugin_package"}})
+		knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}})
 		made, _ := exec.CallHeaderFromContext(asking)
 		header, err := json.Marshal(made)
 		if err != nil {

@@ -50,7 +50,6 @@ tools:
     storage: {root: {size: 5G}}
     isolation: {userns: {}}
     privilege: {rootful: {}}
-    outbound: {internet: {}}
     gpu: {nvidia: {memory: 8G}}
   provide:
     network: {backend: {}}
@@ -184,7 +183,6 @@ refused 'an unknown kind of memory' 's/memory: {ram:/memory: {rom:/' "$(line 'me
 refused 'storage without its size' 's/{root: {size: 5G}}/{root: {}}/' "$(line 'storage: {root')"
 refused 'an unknown isolation' 's/{userns: {}}/{usrns: {}}/' "$(line 'isolation: {userns')"
 refused 'a privilege by the name of a capability' 's/{rootful: {}}/{SYS_ADMIN: {}}/' "$(line 'privilege: {rootful')"
-refused 'an outbound address' 's/{internet: {}}/{example.com: {}}/' "$(line 'outbound: {internet')"
 refused 'a network with an address' 's/network: {backend: {}}$/network: {backend: {subnet: 10.0.0.0\/8}}/' "$(line 'network: {backend')"
 refused 'an unknown maker of a graphics card' 's/gpu: {nvidia:/gpu: {nvidea:/' "$(line 'gpu: {nvidia')"
 refused 'an endpoint without its port' 's/{port: 8080, protocol: http}/{protocol: http}/' "$(line 'endpoint: {page')"

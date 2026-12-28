@@ -15,7 +15,7 @@ import (
 )
 
 // TestAuthorizeHostRow: host rows are never relayed, an api key needs the caller's need:/use: listing (D-CAP-5), and
-// every other key that is no kind, such as a direct verb check, is denied.
+// every other key that is no kind, such as a direct verb check, is refused.
 func TestAuthorizeHostRow(t *testing.T) {
 	nodePayload, _ := json.Marshal(spec.NodeInput{Identity: "web", Body: spec.Opaque{}, Reference: map[string]spec.Resolved{}})
 	recordCoreCall("c-verb", hostCoreCall{Key: "verb:kube", Identity: "web", Context: inTheProject(t)})
@@ -34,25 +34,25 @@ func TestAuthorizeHostRow(t *testing.T) {
 
 	verbHdr := []byte(`{"call_id":"c-verb","key":"verb:kube","project":"proj"}`)
 	if _, err := authorizeHostRow(withHostCaller(t.Context(), "plugin-check"), "check", "verb:kube", verbHdr, nodePayload); err == nil {
-		t.Fatal("a direct verb check from a plugin must be denied")
+		t.Fatal("a direct verb check from a plugin must be refused")
 	}
 	if _, err := authorizeHostRow(withHostCaller(t.Context(), "plugin-check"), "get", "host:core", []byte(`{"call_id":"c-host","key":"host:core","project":"proj"}`), nil); err == nil {
 		t.Fatal("a host row must be answered by the host service, never relayed")
 	}
 	apiHdr := []byte(`{"call_id":"c-api","key":"api:build","project":"proj"}`)
 	if _, err := authorizeHostRow(withHostCaller(t.Context(), "plugin-check"), "call", "api:build", apiHdr, nil); err == nil {
-		t.Fatal("an api key not listed by the caller must be denied")
+		t.Fatal("an api key not listed by the caller must be refused")
 	}
 	if _, err := authorizeHostRow(withHostCaller(t.Context(), "plugin-check"), "call", "api:build", []byte(`{"key":"api:build","project":"proj"}`), nil); err == nil {
-		t.Fatal("a plugin-asserted call without a core record must be denied (D-PROTO-12)")
+		t.Fatal("a plugin-asserted call without a core record must be refused (D-PROTO-12)")
 	}
 	check.APIs = []spec.Word{"build"}
 	knowCaller(t, check)
 	if _, err := authorizeHostRow(withHostCaller(t.Context(), "plugin-check"), "call", "api:build", apiHdr, nil); err != nil {
-		t.Errorf("a listed api key must be permitted: %v", err)
+		t.Errorf("a listed api key must be served: %v", err)
 	}
 	if _, err := authorizeHostRow(withHostCaller(t.Context(), "other"), "call", "api:build", apiHdr, nil); err == nil {
-		t.Errorf("an api key must be permitted only for the caller that lists it")
+		t.Errorf("an api key must be served only for the caller that lists it")
 	}
 	recordCoreCall("c-plain", hostCoreCall{Key: "verb:kube", Identity: "web", Context: inTheProject(t)})
 	defer forgetCoreCall("c-plain")
@@ -110,7 +110,7 @@ func TestTheProjectRowAnswersANode(t *testing.T) {
 	if err != nil || json.Unmarshal(out, &got) != nil || got.Kind != "candy" || got.Value["resolved"] != "web" {
 		t.Errorf("web = %s, %v", out, err)
 	}
-	if out, err := hostProjectRow(ctx, []byte(`{"identity":"wep"}`), header); status.Code(err) != codes.PermissionDenied || !strings.Contains(err.Error(), `"web"`) {
+	if out, err := hostProjectRow(ctx, []byte(`{"identity":"wep"}`), header); status.Code(err) != codes.NotFound || !strings.Contains(err.Error(), `"web"`) {
 		t.Errorf("a node the project does not have: %s, %v", out, err)
 	}
 }
@@ -167,7 +167,6 @@ func forgetCaller(p servingPlugin) {
 	hostAuthMu.Lock()
 	defer hostAuthMu.Unlock()
 	delete(hostCallerAPIs, p.Key)
-	delete(hostCallerRows, p.Key)
 	delete(hostCallerSecrets, p.Key)
 	delete(hostCallerCaps, p.Key)
 	delete(hostCallerTree, p.Key)

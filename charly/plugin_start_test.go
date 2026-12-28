@@ -139,7 +139,7 @@ func TestAPluginProcessGetsTwoSocketsAndNothingElse(t *testing.T) {
 	if got["directory"] != "/" || got["terminal"] != "none" || got["files"] != nil {
 		t.Errorf("directory %v, terminal %v, files %v", got["directory"], got["terminal"], got["files"])
 	}
-	if got["host"] != codes.PermissionDenied.String() {
+	if got["host"] != codes.InvalidArgument.String() {
 		t.Errorf("its host service answered %v to a request for the state of a deployment that is not its own", got["host"])
 	}
 }
@@ -153,7 +153,7 @@ func TestABuiltInPluginIsAnsweredAsAProcessIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := probed(t, instance)["host"]; got != codes.PermissionDenied.String() {
+	if got := probed(t, instance)["host"]; got != codes.InvalidArgument.String() {
 		t.Errorf("its host service answered %v", got)
 	}
 	if _, err := startBuiltin(t.Context(), p, &probePlugin{mode: "boasts"}); err == nil || !strings.Contains(err.Error(), "verb.more") {
