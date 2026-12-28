@@ -62,7 +62,7 @@ type Deployment struct {
 	Parent    spec.VenueOutput     // the parent's venue, for a nested deployment
 	Driver    spec.SelectedDriver  // the driver the load selects for its subsystem
 	Reference map[string]spec.Resolved
-	Volume    map[string]spec.VolumePlace
+	Mounted   []Mounted // the volume behind each mount (D-VOL-2)
 	Bind      []Bind    // the bindings its needs and uses make (D-CAP-4)
 	Need      spec.Need // its needs and uses, for grant
 	Use       spec.Use
@@ -159,9 +159,14 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	if err != nil {
 		return fail(err)
 	}
+	// The volumes are realized after bind and before admit, and admit gets their places (D-VOL-8).
+	places, err := c.realizeVolumes(ctx)
+	if err != nil {
+		return fail(errors.Join(err, c.undo(ctx, now, before)))
+	}
 	r := spec.RealizeInput{
 		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: d.Driver,
-		Binding: bindingsOf(now), Reference: d.Reference, Volume: d.Volume,
+		Binding: bindingsOf(now), Reference: d.Reference, Volume: places,
 	}
 	if revision, err = c.admit(ctx, r); err != nil {
 		return fail(errors.Join(err, c.undo(ctx, now, before)))
@@ -341,9 +346,32 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 			}
 		}
 	}
+	mounted, err := c.recordedVolumes()
+	if err != nil {
+		return err
+	}
+	if to == "running" {
+		for _, m := range mounted { // before every start (D-VOL-8)
+			if err := c.move(ctx, m, to); err != nil {
+				return err
+			}
+		}
+	}
 	in := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: to}
 	if _, err = c.Host.Call(ctx, d.Key, d.Identity, "transition", d.Identity, in); err != nil {
 		return err
+	}
+	if to == "absent" {
+		for _, m := range mounted {
+			if m.Inner { // a node of its own stays (D-VOL-5)
+				if err := c.move(ctx, m, to); err != nil {
+					return err
+				}
+			}
+		}
+		if err := c.Host.Record(d.Identity, volumes, mountedVolumes{Item: []Mounted{}}); err != nil {
+			return err
+		}
 	}
 	if to == "stopped" || to == "absent" {
 		return c.Host.End(ctx, d.Identity, "success")

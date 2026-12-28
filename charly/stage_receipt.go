@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/opencharly/charly/charly/internal/lease"
+	"github.com/opencharly/charly/charly/internal/stage"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
@@ -35,6 +36,9 @@ func (s *stageHost) ownerOfKey(key spec.Key, by spec.Ref) (provider, error) {
 	role, word, ok := strings.Cut(string(key), ":")
 	if !ok || word == "" || strings.Contains(word, ":") {
 		return provider{}, callerror.Errorf("invalid", "key %q is not <role>:<word> (D-ROLE-6)", key)
+	}
+	if key == stage.VolumeKey {
+		return driverOf(s.ctx, "volume")
 	}
 	if ProviderClass(role) == ClassKind {
 		return driverOf(s.ctx, s.n.subsystem())

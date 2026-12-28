@@ -66,12 +66,13 @@ type projectLink struct {
 	Nodes map[*project]map[string]*linkedNode // the top-level nodes
 	Order []*linkedNode
 
-	all     []*linkedNode
-	targets map[*yaml.Node]*linkedNode // what each written reference names
-	sources instanceSources
-	open    map[*linkedNode]bool // the nodes whose source has no answer, and those that take from one
-	stacks  map[*linkedNode][]*stackedNode
-	local   *yaml.Node // the `default:` of the local document
+	all      []*linkedNode
+	targets  map[*yaml.Node]*linkedNode // what each written reference names
+	sources  instanceSources
+	open     map[*linkedNode]bool // the nodes whose source has no answer, and those that take from one
+	stacks   map[*linkedNode][]*stackedNode
+	local    *yaml.Node    // the `default:` of the local document
+	implicit []*linkedNode // the inner volumes of the mounts that name none (D-VOL-2)
 
 	localFile string
 }
@@ -136,6 +137,9 @@ func (r *projectRegistry) link(local *yaml.Node) (*projectLink, error) {
 				n.Refs = l.references(n, n.Resolved, func(ref *yaml.Node, _ []string) (*linkedNode, error) { return l.targets[ref], nil })
 			}
 		}
+	}
+	if err := l.implicitVolumes(); err != nil {
+		return nil, err
 	}
 	return l, l.order()
 }
@@ -448,10 +452,10 @@ func (l *projectLink) fill(n *linkedNode, same []*linkedNode) {
 	}
 }
 
-// home is the project a node stands in, and has its name in: for one that no document writes, that of the instance
-// around it. Project is where its content is written.
+// home is the project a node stands in, and has its name in: that of the outermost node around it, for a node that an
+// instance takes from its source is one of the instance. Project is where its content is written.
 func (n *linkedNode) home() *project {
-	for n.Taken {
+	for n.Parent != nil {
 		n = n.Parent
 	}
 	return n.Project
