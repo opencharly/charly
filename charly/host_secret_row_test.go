@@ -126,17 +126,28 @@ func TestTheEntryOfTheDeploymentComesFirst(t *testing.T) {
 	config := t.TempDir()
 	documentHost(t, "")
 	t.Setenv("CHARLY_CONFIG_HOME", config)
-	for _, name := range []string{"candy", "app"} {
+	for _, name := range []string{"candy", "app", "box", "tool"} {
 		if err := os.WriteFile(filepath.Join(config, name), []byte("of the "+name), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	const ofCandy, ofApp = spec.HostPath("$CHARLY_CONFIG_HOME/candy"), "$CHARLY_CONFIG_HOME/app"
-	p, _ := loadOf(t, "web: {description: d, use: {secret: {token: {src: "+ofApp+"}}}}\napp: {pod: {description: d, from: lib.base, use: {secret: {token: {src: "+ofApp+"}}}}}\nbare: {pod: {description: d, from: lib.base}}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	const ofCandy = spec.HostPath("$CHARLY_CONFIG_HOME/candy")
+	uses := func(file string) string { return "use: {secret: {token: {src: $CHARLY_CONFIG_HOME/" + file + "}}}" }
+	p, _ := loadOf(t, "web: {description: d, "+uses("app")+"}\n"+
+		"tool: {description: d, "+uses("tool")+"}\n"+
+		"box: {description: d, from: lib.base, require: [tool], "+uses("box")+"}\n"+
+		"plain: {description: d, from: lib.base, require: [tool]}\n"+
+		"app: {pod: {description: d, from: box, "+uses("app")+"}}\n"+
+		"again: {pod: {description: d, from: app}}\n"+
+		"boxed: {pod: {description: d, from: box}}\n"+
+		"tooled: {pod: {description: d, from: plain}}\n"+
+		"bare: {pod: {description: d, from: lib.base}}\n", "base: {source: {url: 'https://example.com/x'}}\n")
 	theProject.outcome.Store(&loadOutcome{project: p})
 	t.Cleanup(func() { theProject.outcome.Store(nil) })
 	asks := servingPlugin{Key: "asks@v1", Provide: []spec.Key{"kind:pod"}, Secrets: map[spec.Name]spec.HostPath{"token": ofCandy}}
-	for about, want := range map[string]string{"app": "of the app", "bare": "of the candy", "web": "of the candy", "": "of the candy"} {
+	for about, want := range map[string]string{
+		"app": "of the app", "again": "of the app", "boxed": "of the box", "tooled": "of the tool", "bare": "of the candy", "web": "of the candy", "": "of the candy",
+	} {
 		ctx, header := asking(t, asks, "kind:pod", about)
 		value, err := hostSecretRow(ctx, "token", header)
 		if got, _ := base64.StdEncoding.DecodeString(string(value)); err != nil || string(got) != want {

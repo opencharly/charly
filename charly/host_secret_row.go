@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 
 	"cuelang.org/go/cue"
 	"go.yaml.in/yaml/v4"
@@ -73,12 +74,12 @@ func hostSecretRow(ctx context.Context, name spec.Name, headerJSON []byte) (spec
 // secretFile is the host file that holds a secret for the call, empty when the secret driver holds it.
 func (c hostCoreCall) secretFile(name spec.Name) (spec.HostPath, error) {
 	if c.Identity != "" {
-		_, n, err := c.node("get secret", spec.Ref(c.Identity))
+		load, n, err := c.node("get secret", spec.Ref(c.Identity))
 		if err != nil {
 			return "", err
 		}
 		if n != nil && n.deployment() {
-			if src := secretsOf(*n.Body)[name]; src != "" {
+			if src := load.secretFile(n, name); src != "" {
 				return src, nil
 			}
 		}
@@ -86,6 +87,21 @@ func (c hostCoreCall) secretFile(name spec.Name) (spec.HostPath, error) {
 	hostAuthMu.RLock()
 	defer hostAuthMu.RUnlock()
 	return hostCallerSecrets[c.Caller][name], nil
+}
+
+// secretFile is the host file that a deployment names for a secret, in its own `use:` or in that of its box or of a
+// candy, which are its uses too (D-CAP-6). The entry nearest to the deployment counts, and the box is nearer than its
+// candies.
+func (l *projectLink) secretFile(n *linkedNode, name spec.Name) spec.HostPath {
+	if src := secretsOf(*n.Resolved)[name]; src != "" {
+		return src
+	}
+	for _, s := range slices.Backward(l.stacks[n]) {
+		if src := secretsOf(*s.Resolved)[name]; src != "" {
+			return src
+		}
+	}
+	return ""
 }
 
 // readSecretFrom reads a secret from the selected secret driver.

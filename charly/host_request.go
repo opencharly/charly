@@ -15,8 +15,8 @@ import (
 // opExec is the row that runs a command in the venue of a deployment.
 const opExec = "exec"
 
-// kindMethods and driverMethods are the methods of a node that a plugin may start (D-ROLE-7): those of its kind, and
-// those of its driver, which only a deployment has.
+// kindMethods and driverMethods are the methods of a node that a plugin may start (D-ROLE-7): those of its kind, of
+// which only a candy has `build`, and those of its driver, which only a deployment has.
 var (
 	kindMethods   = []string{opValidate, opResolve, opMigrate, opBuild}
 	driverMethods = []string{opRealize, opTransition, opStatus, opLog, opCopy, opConsole, opVenue, opCapture, opRestore}
@@ -37,6 +37,9 @@ func (c hostCoreCall) startsMethod(row, word string, request []byte) error {
 	}
 	if string(n.word()) != word {
 		return callerror.Errorf("invalid", "%s: %q is of the kind %s, not %s (D-ROLE-7)", row, about.Identity, n.word(), word)
+	}
+	if row == opBuild && word != defaultKind {
+		return callerror.Errorf("invalid", "%s: %q is of the kind %s, and only a candy is built (D-ROLE-7)", row, about.Identity, word)
 	}
 	if slices.Contains(driverMethods, row) {
 		return n.isDeployment(row, about.Identity)

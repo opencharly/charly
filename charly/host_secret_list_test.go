@@ -51,7 +51,7 @@ func TestTheNamesOfTheSecrets(t *testing.T) {
 
 // TestASecretIsDeleted (D-PROTO-20): once, and no other.
 func TestASecretIsDeleted(t *testing.T) {
-	k := &keyring{held: map[spec.Name]spec.Base64{"by-hand": "aGFuZA==", "other": "eA=="}}
+	k := &keyring{held: map[spec.Name]spec.Base64{"of-the-guest": "Zw==", "by-hand": "aGFuZA==", "other": "eA=="}}
 	selectsKeyring(t, k)
 	vm, _, _, command := makesSecretCallers(t)
 	for _, step := range []struct {
@@ -59,8 +59,9 @@ func TestASecretIsDeleted(t *testing.T) {
 		name string
 		code codes.Code
 	}{
-		{vm, "by-hand", codes.OK},
-		{command, "by-hand", codes.NotFound},
+		{vm, "of-the-guest", codes.OK},
+		{command, "of-the-guest", codes.NotFound},
+		{command, "by-hand", codes.OK},
 		{command, "never", codes.NotFound},
 	} {
 		if _, err := step.by.row(t, "delete", `{"secret":"`+step.name+`"}`); status.Code(err) != step.code {

@@ -62,6 +62,9 @@ func TestARequestThatCoreRefuses(t *testing.T) {
 	theProject.outcome.Load().project.named["shelf"] = &linkedNode{
 		documentNode: &documentNode{Kind: "shelf"}, Plugin: servingPlugin{Key: "shelf@v1"}, Project: &project{kinds: kindTable{Kinds: map[string]kindRow{"shelf": {}}}},
 	}
+	theProject.outcome.Load().project.named["box"] = &linkedNode{
+		documentNode: &documentNode{Kind: defaultKind}, Plugin: servingPlugin{Key: "candy@v1"}, Project: &project{},
+	}
 	ctx, header := asking(t, servingPlugin{Key: "asks@v1", Provide: []spec.Key{"verb:look"}, APIs: []spec.Word{"draw"}}, "verb:look", "")
 	for name, c := range map[string]struct {
 		row, key, request string
@@ -71,7 +74,9 @@ func TestARequestThatCoreRefuses(t *testing.T) {
 		"the resolve of a kind":              {opResolve, "kind:shelf", `{"identity":"shelf"}`, codes.OK, ""},
 		"the validate of a kind":             {opValidate, "kind:shelf", `{"identity":"shelf"}`, codes.OK, ""},
 		"the migrate of a kind":              {opMigrate, "kind:shelf", `{"identity":"shelf"}`, codes.OK, ""},
-		"the build of a kind":                {opBuild, "kind:shelf", `{"identity":"shelf","form":"image"}`, codes.OK, ""},
+		"the build of a candy":               {opBuild, "kind:candy", `{"identity":"box","form":"image"}`, codes.OK, ""},
+		"the build of another kind":          {opBuild, "kind:shelf", `{"identity":"shelf","form":"image"}`, codes.InvalidArgument, `"shelf" is of the kind shelf, and only a candy is built`},
+		"the build of a deployment":          {opBuild, "kind:pod", `{"identity":"web","form":"image"}`, codes.InvalidArgument, `"web" is of the kind pod, and only a candy is built`},
 		"a method of a driver":               {opStatus, "kind:pod", `{"identity":"web"}`, codes.OK, ""},
 		"a node that is not there":           {opStatus, "kind:pod", `{"identity":"elsewhere"}`, codes.NotFound, `"elsewhere": it is no node of the call`},
 		"a node of another kind":             {opStatus, "kind:vm", `{"identity":"web"}`, codes.InvalidArgument, `"web" is of the kind pod, not vm`},
