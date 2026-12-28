@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -47,8 +46,7 @@ func (l *projectLink) stackOf(n *linkedNode) ([]*stackedNode, error) {
 	}
 	var base *linkedNode
 	for _, m := range n.made() {
-		// What a deployment takes from another one is in what it is made of.
-		if from := field(m.Body, "from"); from != nil && l.targets[from] != nil && !l.targets[from].deployment() {
+		if from := field(m.Body, "from"); from != nil {
 			base = l.targets[from]
 			break
 		}
@@ -145,7 +143,7 @@ func (n *linkedNode) holds() []*linkedNode {
 	var out []*linkedNode
 	for _, m := range n.made() {
 		for _, inner := range m.Inner {
-			if candy := n.Placed[inner.Name]; candy.Kind == defaultKind && !slices.Contains(out, candy) {
+			if candy := n.Placed[inner.Name]; candy.Kind == defaultKind {
 				out = append(out, candy)
 			}
 		}

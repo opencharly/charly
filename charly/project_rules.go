@@ -33,7 +33,8 @@ func (l *projectLink) rules() []error {
 	return errs
 }
 
-// oneStrength: a node names a capability under `need:` or under `use:` (D-VAL-14).
+// oneStrength: a node names a capability under `need:` or under `use:` (D-VAL-14). A null names none, it takes back
+// what a less specific step wrote (D-DEF-5).
 func (n *linkedNode) oneStrength() []error {
 	need, use := field(n.Body, "need"), field(n.Body, "use")
 	if need == nil || use == nil {
@@ -45,8 +46,8 @@ func (n *linkedNode) oneStrength() []error {
 		if used == nil {
 			continue
 		}
-		for name := range entries(resolved(needed)) {
-			if field(used, name.Value) != nil {
+		for name, need := range entries(resolved(needed)) {
+			if use := field(used, name.Value); use != nil && use.Tag != "!!null" && need.Tag != "!!null" {
 				errs = append(errs, fmt.Errorf("%s:%d: %s: names %s %s under both need: and use: (D-VAL-14)", n.File, name.Line, n.Identity, word.Value, name.Value))
 			}
 		}
