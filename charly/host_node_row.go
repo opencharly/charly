@@ -40,7 +40,7 @@ func hostNodeRow(ctx context.Context, key spec.NodeKey, headerJSON []byte) (spec
 	if err != nil {
 		return nil, callerror.Errorf("unavailable", "node: %s", err)
 	}
-	nodes, err := done.project.nodesOf(key.Kind, content.PutBlob)
+	nodes, err := done.project.nodesOf(key.Kind, heldContent{content}.PutBlob)
 	if err != nil {
 		return nil, invalidLoad(err)
 	}

@@ -1,0 +1,16 @@
+repo: opencharly/plugin-doctor
+
+plugin-doctor:
+    description: "The command `doctor`: the OS packages the plugins need and this host lacks."
+    module: github.com/opencharly/plugin-doctor
+    provide:
+        subcommand: {doctor: {}}
+    need:
+        host: {plugin_package: {}}
+
+charly-doctor-skill:
+    skill:
+        description: What this host lacks for charly, with `charly doctor`.
+        location: .agents/skills/charly-doctor/SKILL.md
+        family: core
+        owner: plugin-doctor
