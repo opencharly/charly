@@ -32,7 +32,7 @@ require (
 	github.com/opencharly/plugin-interface v0.2026361.1357
 	github.com/opencharly/plugin-isolation v0.2026360.342
 	github.com/opencharly/plugin-kernel-param v0.2026361.801
-	github.com/opencharly/plugin-mcp v0.2026361.1237
+	github.com/opencharly/plugin-mcp v0.2026362.1015
 	github.com/opencharly/plugin-memory v0.2026360.328
 	github.com/opencharly/plugin-mount v0.2026361.921
 	github.com/opencharly/plugin-network v0.2026360.343
