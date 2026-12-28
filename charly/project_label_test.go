@@ -75,3 +75,15 @@ func TestTheTagOfAProject(t *testing.T) {
 		t.Errorf("got %q, %q, %q and %q", p.Tag, p.Imports["a"].Tag, p.Imports["b"].Tag, p.Imports["c"].Tag)
 	}
 }
+
+// TestAnImportThatCannotBeReadIsAnError: reading a project always gives one, with its errors, so the entry that binds
+// it reports them.
+func TestAnImportThatCannotBeReadIsAnError(t *testing.T) {
+	broken := writeTree(t, map[string]string{"charly.yml": "repo: [\n"})
+	trees := map[string][2]string{"github.com/o/a:v1": {broken, "github.com/o/a@" + strings.Repeat("a", 40)}}
+	root := writeTree(t, map[string]string{"charly.yml": "repo: o/app\nimport: {a: '@github.com/o/a:v1'}\n"})
+	p, err := readProjects(root, repoSource{}, fetching(trees))
+	if err == nil || !strings.Contains(err.Error(), "github.com/o/a@") || p.Imports["a"] == nil {
+		t.Errorf("got %v, %v", p, err)
+	}
+}
