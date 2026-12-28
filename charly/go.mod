@@ -44,6 +44,7 @@ require (
 	github.com/opencharly/plugin-port v0.2026361.1200
 	github.com/opencharly/plugin-privilege v0.2026360.329
 	github.com/opencharly/plugin-process v0.2026361.1218
+	github.com/opencharly/plugin-restart v0.2026362.911
 	github.com/opencharly/plugin-review v0.2026361.639
 	github.com/opencharly/plugin-secret v0.2026361.141
 	github.com/opencharly/plugin-secret-service v0.2026361.622
