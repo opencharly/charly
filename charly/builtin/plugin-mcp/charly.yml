@@ -10,5 +10,3 @@ plugin-mcp:
         subcommand: {mcp: {}}
         verb: {mcp: {}}
     # `charly mcp serve` offers every command of its call and starts the one that is asked for.
-    need:
-        host: {command: {}, run: {}}

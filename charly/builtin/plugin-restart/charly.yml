@@ -1,8 +1,8 @@
 repo: opencharly/plugin-restart
 
 # The plugin-restart repository: the one plugin candy serving the `restart` word (D-PLUG-1).
-# `module:` names the Go module that serves it, `provide:` is its manifest (D-PROTO-5), and `need:`
-# lists the host row the command asks core for under the `served_command` permit (D-ROLE-7).
+# `module:` names the Go module that serves it and `provide:` is its manifest (D-PLUG-12). The command
+# asks core only for a driver method, `transition`, which needs no listing (D-ROLE-7).
 plugin-restart:
     description: |-
         The plugin serving `subcommand:restart`, the `charly restart <deployment>` command: it stops a
@@ -13,8 +13,6 @@ plugin-restart:
     module: github.com/opencharly/plugin-restart
     provide:
         subcommand: {restart: {}}
-    need:
-        host: {transition: {}}
 restart-skill:
     skill:
         description: Stop a deployment and start it again with `charly restart <deployment>`, keeping what is on its disk.
