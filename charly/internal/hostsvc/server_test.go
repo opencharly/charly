@@ -196,10 +196,11 @@ func TestAStateRowIsJudgedByItsDeployment(t *testing.T) {
 		ask   func() error
 		code  codes.Code
 	}{
-		"get state":  {"get", "web", func() error { return get(`{"state":{"identity":"web","name":"port"}}`) }, codes.InvalidArgument},
-		"put state":  {"put", "web", func() error { return put(`{"state":{},"key":{"identity":"web","name":"port"}}`) }, codes.InvalidArgument},
-		"get record": {"get", "", func() error { return get(`{"record":"port"}`) }, codes.NotFound},
-		"put record": {"put", "", func() error { return put(`{"record":{},"key":"last"}`) }, codes.OK},
+		"get state":                        {"get", "web", func() error { return get(`{"state":{"identity":"web","name":"port"}}`) }, codes.InvalidArgument},
+		"put state":                        {"put", "web", func() error { return put(`{"state":{},"key":{"identity":"web","name":"port"}}`) }, codes.InvalidArgument},
+		"get record":                       {"get", "", func() error { return get(`{"record":"port"}`) }, codes.NotFound},
+		"get config of a host without one": {"get", "", func() error { return get(`{"config":{}}`) }, codes.OK},
+		"put record":                       {"put", "", func() error { return put(`{"record":{},"key":"last"}`) }, codes.OK},
 		"list": {"list", "", func() error {
 			_, err := s.List(t.Context(), &pb.ListInput{List: []byte(`{"store":"record"}`), HeaderJson: header})
 			return err

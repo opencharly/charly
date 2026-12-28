@@ -147,6 +147,7 @@ func TestTheEntryOfTheDeploymentComesFirst(t *testing.T) {
 	asks := servingPlugin{Key: "asks@v1", Provide: []spec.Key{"kind:pod"}, Secrets: map[spec.Name]spec.HostPath{"token": ofCandy}}
 	for about, want := range map[string]string{
 		"app": "of the app", "again": "of the app", "boxed": "of the box", "tooled": "of the tool", "bare": "of the candy", "web": "of the candy", "": "of the candy",
+		"gone": "of the candy", // it was taken out of its document while the call ran
 	} {
 		ctx, header := asking(t, asks, "kind:pod", about)
 		value, err := hostSecretRow(ctx, "token", header)
