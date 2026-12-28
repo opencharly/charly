@@ -2,11 +2,76 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
+
+// lockingCommand is a plugin that serves a command: while its run is in flight it asks for a deployment's lock
+// and records whether core already holds it.
+type lockingCommand struct {
+	pb.UnimplementedCharlyServer
+	identity spec.Ref
+	asked    atomic.Bool
+	held     atomic.Bool
+	refusal  atomic.Pointer[string]
+}
+
+func (p *lockingCommand) Run(stream pb.Charly_RunServer) error {
+	if _, err := stream.Recv(); err != nil {
+		return err
+	}
+	release, err := lockDeployment(p.identity)
+	if err == nil {
+		_ = release()
+	} else {
+		text := err.Error()
+		p.refusal.Store(&text)
+		p.held.Store(strings.Contains(text, "still held by"))
+	}
+	p.asked.Store(true)
+	return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":0}}`)})
+}
+
+// TestAMutatingCommandHoldsItsDeploymentLockForItsWholeRun (D-DEP-4): a command whose row mutates the deployment
+// its first place argument names takes that deployment's lock before the plugin runs and holds it until the plugin
+// answers; another mutator fails naming the holder while the command runs, and the lock is free after it ends.
+func TestAMutatingCommandHoldsItsDeploymentLockForItsWholeRun(t *testing.T) {
+	aStateRoot(t)
+	src := wordSource(t, map[string]map[string]string{
+		"github.com/acme/plugin-lock:v1": withCommands("// Apply the deployment.\n#ApplySubcommand: schema.#CommandRow & {deadline: \"1m\", mutates: true, place: [\"n\"], argument: close({\n// N.\nn!: schema.#Ref @ref(pod)})}\n", "lock:\n  module: example.com/lock\n  provide: {subcommand: {apply: {}}}\n"),
+	})
+	dir := writeTree(t, map[string]string{"charly.yml": "plugin: {lock: '@github.com/acme/plugin-lock:v1'}\n"})
+	r, err := openProject(dir, filepath.Join(t.TempDir(), "charly.yml"), nil, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	plugin := &lockingCommand{identity: "app"}
+	running(t, "github.com/acme/plugin-lock@v1", overSocket(t, plugin), "subcommand:apply", "run")
+	c, ok := parsedCommand(t, r, "lock.apply", "app")
+	if !ok {
+		t.Fatal("the command is not in the grammar")
+	}
+	if err := dispatchCommand(typedHere(t), c, "text"); err != nil {
+		t.Fatal(err)
+	}
+	if !plugin.asked.Load() {
+		t.Fatal("the plugin ran no command")
+	}
+	if !plugin.held.Load() {
+		t.Fatalf("while the command ran its deployment's lock was free: %v", plugin.refusal.Load())
+	}
+	release, err := lockDeployment("app")
+	if err != nil {
+		t.Fatalf("after the command the lock is still held: %v", err)
+	}
+	_ = release()
+}
 
 // aStateRoot isolates the state root of the test, where the deployment locks are files (D-LAW-6).
 func aStateRoot(t *testing.T) {
