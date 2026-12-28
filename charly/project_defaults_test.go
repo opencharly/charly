@@ -384,32 +384,35 @@ web: {description: d, from: lib.base, mount: {data: {path: /data}, cache: {path:
 	}
 }
 
-// TestAStepOfAnotherFormGivesNothing: a step whose value has another form is left out alone. A step between it and the
-// node still gives what it has, and a null below a value ends it (D-DEF-5).
-func TestAStepOfAnotherFormGivesNothing(t *testing.T) {
+// TestAStepGivesOnlyWhatTheValueStillTakes: a step whose value has another form is left out alone, and those around it still
+// give what they have. A null ends the value it stands at, in a map and in a named element of a list, and no other (D-DEF-5).
+func TestAStepGivesOnlyWhatTheValueStillTakes(t *testing.T) {
 	form := cuecontext.New().CompileString(`#Pull: {source!: string, to?: string, note?: string} | {command!: string, guard!: string}
-#Body: {pull?: #Pull}`).LookupPath(cue.ParsePath("#Body"))
+#At: {x?: int, y?: int}
+#Body: {pull?: #Pull, list?: [...{name!: string, at?: #At}], map?: [string]: #At}`).LookupPath(cue.ParsePath("#Body"))
 	for _, c := range []struct {
 		name  string
 		steps []string // most specific first
 		want  string
 	}{
-		{"another form comes last", []string{"{source: a}", "{to: b}", "{command: c, guard: d}"}, `{"source":"a","to":"b"}`},
-		{"another form stands between", []string{"{source: a}", "{command: c, guard: d}", "{to: b}"}, `{"source":"a","to":"b"}`},
-		{"a null stands between", []string{"{source: a}", "null", "{to: b}"}, `{"source":"a"}`},
-		{"a null of a field stands between", []string{"{source: a}", "{to: null}", "{to: b, note: n}"}, `{"note":"n","source":"a"}`},
+		{"another form comes last", []string{"pull: {source: a}", "pull: {to: b}", "pull: {command: c, guard: d}"}, `{"pull":{"source":"a","to":"b"}}`},
+		{"another form stands between", []string{"pull: {source: a}", "pull: {command: c, guard: d}", "pull: {to: b}"}, `{"pull":{"source":"a","to":"b"}}`},
+		{"a null stands between", []string{"pull: {source: a}", "pull: null", "pull: {to: b}"}, `{"pull":{"source":"a"}}`},
+		{"a null of a field stands between", []string{"pull: {source: a}", "pull: {to: null}", "pull: {to: b, note: n}"}, `{"pull":{"note":"n","source":"a"}}`},
+		{"a null stands in an element of a list", []string{"list: [{name: n, at: {x: 1}}]", "list: [{name: n, at: null}]", "list: [{name: n, at: {y: 2}}]"}, `{"list":[{"at":{"x":1},"name":"n"}]}`},
+		{"a null of one entry, and both are one alias", []string{"map: {ka: &v {x: 1}, kb: *v}", "map: {ka: null}", "map: {ka: {y: 2}, kb: {y: 2}}"}, `{"map":{"ka":{"x":1},"kb":{"x":1,"y":2}}}`},
 	} {
 		var nodes []*linkedNode
 		for _, step := range c.steps {
 			var body yaml.Node
-			if err := yaml.Unmarshal([]byte("pull: "+step), &body); err != nil {
+			if err := yaml.Unmarshal([]byte(step), &body); err != nil {
 				t.Fatal(err)
 			}
 			nodes = append(nodes, &linkedNode{Project: &project{}, documentNode: &documentNode{Body: body.Content[0], forms: []cue.Value{form}}})
 		}
 		nodes[0].Source = nodes[1:]
 		var got any
-		if err := field((&projectLink{}).withDefaults(nodes[0]), "pull").Decode(&got); err != nil {
+		if err := (&projectLink{}).withDefaults(nodes[0]).Decode(&got); err != nil {
 			t.Fatal(err)
 		}
 		if raw, err := json.Marshal(got); err != nil || string(raw) != c.want {
