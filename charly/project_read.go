@@ -181,7 +181,7 @@ func (r *projectReader) importOf(p *project, e importEntry, fetched bool) (*proj
 			return nil, err
 		}
 		read, err := r.read(dir, key, true)
-		if read != nil && read.Tag == "" && atRev.MatchString(key) && !strings.HasSuffix(key, "@"+at) {
+		if read.Tag == "" && atRev.MatchString(key) && !strings.HasSuffix(key, "@"+at) {
 			read.Tag = spec.RepositoryTag(at)
 		}
 		return read, err
