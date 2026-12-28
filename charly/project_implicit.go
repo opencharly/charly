@@ -53,6 +53,8 @@ func (l *projectLink) implicitVolumes() error {
 			}
 			volume.Resolved = l.withDefaults(volume)
 			l.implicit = append(l.implicit, volume)
+			// Its words count like written ones for what the project uses (D-PLUG-6, D-LOAD-4).
+			n.Project.Words = append(n.Project.Words, documentWords{Document: n.File, Words: n.Project.kinds.nodeWords(volume.documentNode)})
 		}
 	}
 	l.all = append(l.all, l.implicit...)
