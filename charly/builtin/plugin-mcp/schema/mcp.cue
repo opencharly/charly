@@ -28,6 +28,7 @@ import "github.com/opencharly/spec/schema"
 // Offer charly's commands to a program that speaks MCP, such as a coding agent.
 #McpSubcommand: schema.#CommandTable & {
 	// Run an MCP server whose tools are the commands of charly and of the project it is started in.
+	// A tool runs its command there, or in the directory that the caller names as in_directory.
 	// It asks for nobody's permission: whoever reaches it can run every command. A tool that changes a deployment
 	// is marked destructive. The server ends when it is stopped, or, with --stdio, when its client leaves.
 	serve: {
