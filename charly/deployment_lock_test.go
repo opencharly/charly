@@ -1,0 +1,234 @@
+package main
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/spec"
+)
+
+// lockingCommand is a plugin that serves a command: while its run is in flight it asks for a deployment's lock
+// and records whether core already holds it.
+type lockingCommand struct {
+	pb.UnimplementedCharlyServer
+	identity spec.Ref
+	asked    atomic.Bool
+	held     atomic.Bool
+	refusal  atomic.Pointer[string]
+}
+
+func (p *lockingCommand) Run(stream pb.Charly_RunServer) error {
+	if _, err := stream.Recv(); err != nil {
+		return err
+	}
+	release, err := lockDeployment(p.identity)
+	if err == nil {
+		_ = release()
+	} else {
+		text := err.Error()
+		p.refusal.Store(&text)
+		p.held.Store(strings.Contains(text, "still held by"))
+	}
+	p.asked.Store(true)
+	return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":0}}`)})
+}
+
+// TestAMutatingCommandHoldsItsDeploymentLockForItsWholeRun (D-DEP-4): a command whose row mutates the deployment
+// its first place argument names takes that deployment's lock before the plugin runs and holds it until the plugin
+// answers; another mutator fails naming the holder while the command runs, and the lock is free after it ends.
+func TestAMutatingCommandHoldsItsDeploymentLockForItsWholeRun(t *testing.T) {
+	aStateRoot(t)
+	src := wordSource(t, map[string]map[string]string{
+		"github.com/acme/plugin-lock:v1": withCommands("// Apply the deployment.\n#ApplySubcommand: schema.#CommandRow & {deadline: \"1m\", mutates: true, place: [\"n\"], argument: close({\n// N.\nn!: schema.#Ref @ref(pod)})}\n", "lock:\n  module: example.com/lock\n  provide: {subcommand: {apply: {}}}\n"),
+	})
+	dir := writeTree(t, map[string]string{"charly.yml": "plugin: {lock: '@github.com/acme/plugin-lock:v1'}\n"})
+	r, err := openProject(dir, filepath.Join(t.TempDir(), "charly.yml"), nil, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	plugin := &lockingCommand{identity: "app"}
+	running(t, "github.com/acme/plugin-lock@v1", overSocket(t, plugin), "subcommand:apply", "run")
+	c, ok := parsedCommand(t, r, "lock.apply", "app")
+	if !ok {
+		t.Fatal("the command is not in the grammar")
+	}
+	if err := dispatchCommand(typedHere(t), c, "text"); err != nil {
+		t.Fatal(err)
+	}
+	if !plugin.asked.Load() {
+		t.Fatal("the plugin ran no command")
+	}
+	if !plugin.held.Load() {
+		t.Fatalf("while the command ran its deployment's lock was free: %v", plugin.refusal.Load())
+	}
+	release, err := lockDeployment("app")
+	if err != nil {
+		t.Fatalf("after the command the lock is still held: %v", err)
+	}
+	_ = release()
+}
+
+// aStateRoot isolates the state root of the test, where the deployment locks are files (D-LAW-6).
+func aStateRoot(t *testing.T) {
+	t.Helper()
+	t.Setenv("CHARLY_STATE_HOME", "")
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+}
+
+// TestTheDeploymentLockFailsAtOnceNamingTheHolder (D-DEP-4): a second mutator fails at once, and its error names the
+// process that holds the lock; another deployment's lock is its own, and the release hands the lock on.
+func TestTheDeploymentLockFailsAtOnceNamingTheHolder(t *testing.T) {
+	aStateRoot(t)
+	release, err := lockDeployment("db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := lockDeployment("db")
+	if again != nil || err == nil || !strings.Contains(err.Error(), "db") || !strings.Contains(err.Error(), "still held by") || !strings.Contains(err.Error(), "pid ") {
+		t.Errorf("a second lock of db: %v; want it naming the holder", err)
+	}
+	other, err := lockDeployment("web")
+	if err != nil {
+		t.Errorf("another deployment's lock: %v", err)
+	} else {
+		_ = other()
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+	third, err := lockDeployment("db")
+	if err != nil {
+		t.Fatalf("after the release: %v", err)
+	}
+	_ = third()
+}
+
+// TestTheDeploymentLockIsOneForTheWholeCommand (D-DEP-4): a command that already holds the lock takes no second
+// one, and its no-op release does not end the lock; the one that took it ends it once.
+func TestTheDeploymentLockIsOneForTheWholeCommand(t *testing.T) {
+	aStateRoot(t)
+	first, rel1, err := holdDeployment(context.Background(), "db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rel2, err := holdDeployment(first, "db")
+	if err != nil {
+		t.Errorf("the same command takes the lock again: %v", err)
+	}
+	if _, err := lockDeployment("db"); err == nil {
+		t.Errorf("while the command holds it, another mutator took it")
+	}
+	if err := rel2(); err != nil {
+		t.Errorf("the no-op release: %v", err)
+	}
+	if _, err := lockDeployment("db"); err == nil {
+		t.Errorf("the no-op release ended the command's lock")
+	}
+	if err := rel1(); err != nil {
+		t.Fatalf("the release: %v", err)
+	}
+	if err := rel1(); err != nil {
+		t.Errorf("a second release of the same lock: %v", err)
+	}
+	next, err := lockDeployment("db")
+	if err != nil {
+		t.Fatalf("after the command ends: %v", err)
+	}
+	_ = next()
+}
+
+// TestOneCommandTakesItsDeploymentLockOnceUnderConcurrentCalls (D-DEP-4, D-CONC-1): a plugin's methods may call
+// core concurrently for one command (D-PROTO-9); every call finds the command's one set of locks on its context,
+// each deployment's file lock is taken once however many calls name it, and every lock is free after the calls
+// release it.
+func TestOneCommandTakesItsDeploymentLockOnceUnderConcurrentCalls(t *testing.T) {
+	aStateRoot(t)
+	const calls = 16
+	identities := []spec.Ref{"app", "web"}
+	ctx := withDeploymentLocks(context.Background())
+	var wg sync.WaitGroup
+	releases := make([]func() error, calls)
+	errs := make([]error, calls)
+	for i := range calls {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, releases[i], errs[i] = holdDeployment(ctx, identities[i%len(identities)])
+		}(i)
+	}
+	wg.Wait()
+	for i := range calls {
+		if errs[i] != nil {
+			t.Fatalf("concurrent hold %d: %v", i, errs[i])
+		}
+	}
+	for _, identity := range identities {
+		if again, err := lockDeployment(identity); err == nil {
+			_ = again()
+			t.Errorf("the command holds no lock of %s after its concurrent calls", identity)
+		}
+	}
+	for _, release := range releases {
+		if err := release(); err != nil {
+			t.Errorf("release: %v", err)
+		}
+	}
+	for _, identity := range identities {
+		next, err := lockDeployment(identity)
+		if err != nil {
+			t.Fatalf("after the command ends, %s: %v", identity, err)
+		}
+		_ = next()
+	}
+}
+
+// TestTheDeploymentLockRefusesANameNoDeploymentHas (D-DEP-4): an identity that is no name is refused before any file
+// is made.
+func TestTheDeploymentLockRefusesANameNoDeploymentHas(t *testing.T) {
+	aStateRoot(t)
+	for _, identity := range []spec.Ref{"", ".", "..", "a/b", `a\b`} {
+		if release, err := lockDeployment(identity); release != nil || err == nil || !strings.Contains(err.Error(), "is not a name") {
+			t.Errorf("lockDeployment(%q): %v", identity, err)
+		}
+	}
+}
+
+// TestAMutatingCommandLocksTheDeploymentItsFirstPlaceArgumentNames (D-CLI-8, D-DEP-4): the identity is the first
+// argument in `place` where that is a reference, under the words of the row for a subcommand; a command that does not
+// mutate, or whose first argument in `place` is no reference, names none.
+func TestAMutatingCommandLocksTheDeploymentItsFirstPlaceArgumentNames(t *testing.T) {
+	row := func(rest string) string {
+		return "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", " + rest + "}\n"
+	}
+	callTo := func(t *testing.T, definition string, words ...string) (spec.Ref, bool) {
+		t.Helper()
+		def, err := defined(t, definition)
+		if err != nil {
+			t.Fatal(err)
+		}
+		call, err := def.read(words)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return call.mutatedDeployment()
+	}
+	if got, ok := callTo(t, row("mutates: true, argument: close({\n// N.\nn!: schema.#Ref @ref(pod, vm)\n// F.\nf?: string}), place: [\"n\", \"f\"]"), "app"); !ok || got != "app" {
+		t.Errorf("the mutating row: %q, %v; want app", got, ok)
+	}
+	if got, ok := callTo(t, row("argument: close({\n// N.\nn!: schema.#Ref @ref(pod)}), place: [\"n\"]"), "app"); ok {
+		t.Errorf("a command that only reads names %q", got)
+	}
+	if got, ok := callTo(t, row("mutates: true, argument: close({\n// N.\nn!: string\n// T.\nt!: schema.#Ref @ref(pod)}), place: [\"n\", \"t\"]"), "app", "x"); ok {
+		t.Errorf("a first argument in place that is no reference names %q", got)
+	}
+	sub := "// It.\n#XSubcommand: schema.#CommandTable & {\n// S.\nset: {deadline: \"1m\", mutates: true, argument: close({\n// N.\nn!: schema.#Ref @ref(pod)}), place: [\"n\"]}}\n"
+	if got, ok := callTo(t, sub, "set", "web"); !ok || got != "web" {
+		t.Errorf("the subcommand's config: %q, %v; want web", got, ok)
+	}
+}

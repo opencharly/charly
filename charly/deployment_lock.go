@@ -1,0 +1,120 @@
+package main
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"cuelang.org/go/cue"
+	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/lock"
+	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/storeroot"
+)
+
+// deploymentLocks are the deployment locks one command holds, on its context (D-DEP-4): every method the command
+// calls runs under that one lock, so a method that asks for a lock the command already holds does not take it
+// again. A plugin's methods may call core concurrently for one command (D-PROTO-9), so the locks are guarded.
+type deploymentLocks struct {
+	mu   sync.Mutex
+	held map[spec.Ref]func() error
+}
+
+// deploymentLocksKey is the context key of the locks a command holds.
+type deploymentLocksKey struct{}
+
+// withDeploymentLocks answers ctx with the locks of its command, which is the one it already carries or a new,
+// empty set, so every holder of the context — a receipt, a later call — finds the one set (D-CONC-1).
+func withDeploymentLocks(ctx context.Context) context.Context {
+	if held, _ := ctx.Value(deploymentLocksKey{}).(*deploymentLocks); held != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, deploymentLocksKey{}, &deploymentLocks{held: map[spec.Ref]func() error{}})
+}
+
+// deploymentLockWait is how long a second mutator waits for a deployment's lock before it fails naming its holder
+// (D-DEP-4). It is not zero: a zero wait's timer can fire before the kernel grants a free lock, and it leaves a
+// waiter queued behind the holder; a positive wait is granted at once on a free lock and a held one fails almost at
+// once, naming the process that holds it.
+const deploymentLockWait = 100 * time.Millisecond
+
+// lockDeployment holds a deployment's lock until release (D-DEP-4). The lock is one file of the state root
+// (D-LAW-6), keyed by the deployment's identity; a second mutator fails almost at once, naming the process that
+// holds it.
+func lockDeployment(identity spec.Ref) (release func() error, err error) {
+	if identity == "" || identity == "." || identity == ".." || strings.ContainsAny(string(identity), "/\\") {
+		return nil, callerror.Errorf("invalid", "the deployment name %q is not a name", identity)
+	}
+	state, err := storeroot.Dir(storeroot.RootState)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(state, "deployments", string(identity)+".lock")
+	release, err = lock.AcquireFileLockWithin(path, true, deploymentLockWait)
+	if err != nil {
+		return nil, callerror.Errorf("unavailable", "deployment %s: %s", identity, err)
+	}
+	return release, nil
+}
+
+// holdDeployment takes the lock of identity for the command ctx belongs to, unless that command already holds it,
+// and answers ctx carrying the command's locks (D-DEP-4). The release it answers ends the lock once; for a lock
+// the command already held it does nothing, and the call that took the lock ends it.
+func holdDeployment(ctx context.Context, identity spec.Ref) (context.Context, func() error, error) {
+	ctx = withDeploymentLocks(ctx)
+	held, _ := ctx.Value(deploymentLocksKey{}).(*deploymentLocks)
+	held.mu.Lock()
+	defer held.mu.Unlock()
+	if _, ok := held.held[identity]; ok {
+		return ctx, func() error { return nil }, nil
+	}
+	release, err := lockDeployment(identity)
+	if err != nil {
+		return ctx, nil, err
+	}
+	held.held[identity] = release
+	var once sync.Once
+	var ended error
+	return ctx, func() error {
+		once.Do(func() {
+			held.mu.Lock()
+			defer held.mu.Unlock()
+			ended = release()
+			delete(held.held, identity)
+		})
+		return ended
+	}, nil
+}
+
+// mutatedDeployment is the deployment a command that mutates locks: the value of the first argument in `place`,
+// where that is a reference (D-CLI-8, D-DEP-4). A command that does not mutate, or whose first argument in
+// `place` is no reference, names none.
+func (c commandCall) mutatedDeployment() (spec.Ref, bool) {
+	if c.Row == nil || !c.Row.Mutates || len(c.Row.Place) == 0 {
+		return "", false
+	}
+	a, ok := c.Row.argument(c.Row.Place[0])
+	if !ok || len(referenceKinds([]cue.Value{a.Type})) == 0 {
+		return "", false
+	}
+	config := c.Config
+	if len(c.Row.Path) > 0 {
+		var inner spec.Opaque
+		switch value := config[strings.Join(c.Row.Path, " ")].(type) {
+		case spec.Opaque:
+			inner = value
+		case map[string]any:
+			inner = value
+		default:
+			return "", false
+		}
+		config = inner
+	}
+	name, ok := config[a.Name].(string)
+	if !ok || name == "" {
+		return "", false
+	}
+	return spec.Ref(name), true
+}
