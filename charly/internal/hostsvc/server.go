@@ -13,9 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"slices"
 	"strings"
-	"sync"
 
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
@@ -26,57 +24,17 @@ import (
 	"github.com/opencharly/spec/statestore"
 )
 
-// Venues maps the identity the `exec` row names to the live executor of that venue. Core issues the identity
-// (D-PROTO-12), and a binding lasts as long as the call that made it.
-type Venues struct {
-	mu     sync.RWMutex
-	byName map[string][]*spec.DeployExecutor // several calls may have bound one identity; the newest is last
-}
-
-// NewVenues returns an empty registry.
-func NewVenues() *Venues { return &Venues{byName: map[string][]*spec.DeployExecutor{}} }
-
-// Register binds identity to its live venue executor, and returns the function that ends the binding. It leaves
-// every other binding of the same identity alone.
-func (v *Venues) Register(identity string, ex spec.DeployExecutor) (release func()) {
-	binding := &ex
-	v.mu.Lock()
-	v.byName[identity] = append(v.byName[identity], binding)
-	v.mu.Unlock()
-	return func() {
-		v.mu.Lock()
-		defer v.mu.Unlock()
-		v.byName[identity] = slices.DeleteFunc(v.byName[identity], func(other *spec.DeployExecutor) bool { return other == binding })
-		if len(v.byName[identity]) == 0 {
-			delete(v.byName, identity)
-		}
-	}
-}
-
-// Resolve returns the venue executor bound to identity last.
-func (v *Venues) Resolve(identity string) (spec.DeployExecutor, error) {
-	v.mu.RLock()
-	defer v.mu.RUnlock()
-	bindings := v.byName[identity]
-	if len(bindings) == 0 {
-		return nil, callerror.Errorf("not_found", "no venue is registered for identity %q", identity)
-	}
-	return *bindings[len(bindings)-1], nil
-}
-
 // Server answers the rows core serves to plugins. The rows it does not serve are inherited from
 // pb.UnimplementedCharlyServer and refuse loudly.
 type Server struct {
 	pb.UnimplementedCharlyServer
 
-	// Venues is the identity → live venue executor registry the `exec` row resolves against.
-	Venues *Venues
 	// Store opens the store `get`, `put` and `commit` work on. A nil callback answers them `unavailable`.
 	Store func() (*statestore.Store, error)
-	// ExecCall gives the context of the call an `exec` on identity is made for, with which the command ends, and the
-	// identity whose venue it runs in, which is the one of the call when the request names none (D-VENUE-5). An error
-	// says that the caller may not run it there (D-ROLE-7). A nil callback denies.
-	ExecCall func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.Ref, error)
+	// OnVenue gives the context of the call that an `exec` on identity is made for, with which the command ends, and the
+	// venue it runs in, which is the one of the call when the request names none (D-VENUE-5). An error says that the
+	// caller may not run it there (D-ROLE-7), or that there is no such venue. A nil callback denies.
+	OnVenue func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error)
 	// ScopeFor derives the state scope of a request for row from its call header (D-PROTO-12); a nil callback denies.
 	ScopeFor func(ctx context.Context, row string, headerJSON []byte) *statestore.Scope
 	// OnSecret answers the `secret` store of `get` (D-SEC-1); a nil callback answers it `unavailable`.
@@ -182,18 +140,11 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 	if err := json.Unmarshal(first.GetInputJson(), &in); err != nil {
 		return callerror.Errorf("invalid", "exec: %s", err)
 	}
-	if s.Venues == nil {
-		return callerror.Errorf("unavailable", "the host serves no venue")
-	}
-	if s.ExecCall == nil {
+	if s.OnVenue == nil {
 		return callerror.Errorf("denied", "the host lets no plugin run a command in a venue")
 	}
 	ctx := stream.Context()
-	call, venue, err := s.ExecCall(ctx, in.Identity, first.GetHeaderJson())
-	if err != nil {
-		return err
-	}
-	ex, err := s.Venues.Resolve(string(venue))
+	call, ex, err := s.OnVenue(ctx, in.Identity, first.GetHeaderJson())
 	if err != nil {
 		return err
 	}
