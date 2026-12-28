@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/spec"
@@ -191,6 +190,20 @@ func TestADocumentIsReadWithEveryChoiceOfRevs(t *testing.T) {
 	}
 }
 
+// choiceLimit ends after a number of choices. A read asks before each choice whether its request has ended.
+type choiceLimit struct {
+	context.Context
+	left int
+}
+
+func (c *choiceLimit) Err() error {
+	if c.left == 0 {
+		return errors.New("one choice too many")
+	}
+	c.left--
+	return c.Context.Err()
+}
+
 // TestManyPluginsAtTwoRevsAreRead: a document is read with the revs of the plugins it names, or twelve plugins at two revs
 // would need 4096 schemas. A request that has ended is not read on.
 func TestManyPluginsAtTwoRevsAreRead(t *testing.T) {
@@ -205,8 +218,7 @@ func TestManyPluginsAtTwoRevsAreRead(t *testing.T) {
 	}
 	files["charly.yml"] = "repo: acme/shop\ndiscover: [box]\nplugin: {" + plugins + "}\n"
 	dir, src := writeTree(t, files), wordSource(t, repos)
-	ctx, end := context.WithTimeout(t.Context(), 2*time.Minute)
-	defer end()
+	ctx := &choiceLimit{Context: t.Context(), left: 12*2 + 1} // two for each document in box, one for that of the root
 	documents, err := projectDocumentsIn(ctx, dir, schemaBuiltins(), src, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -216,8 +228,12 @@ func TestManyPluginsAtTwoRevsAreRead(t *testing.T) {
 			t.Errorf("%s is refused: %s", d.File, d.Error.Message)
 		}
 	}
+	if ctx.left != 0 {
+		t.Errorf("%d choices were not read", ctx.left)
+	}
+	ended, end := context.WithCancel(t.Context())
 	end()
-	if _, err := projectDocumentsIn(ctx, dir, schemaBuiltins(), src, nil); !errors.Is(err, context.Canceled) {
+	if _, err := projectDocumentsIn(ended, dir, schemaBuiltins(), src, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("a request that has ended: %v", err)
 	}
 }
