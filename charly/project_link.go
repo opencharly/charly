@@ -65,12 +65,13 @@ type projectLink struct {
 	Nodes map[*project]map[string]*linkedNode // the top-level nodes
 	Order []*linkedNode
 
-	all     []*linkedNode
-	targets map[*yaml.Node]*linkedNode // what each written reference names
-	sources instanceSources
-	open    map[*linkedNode]bool // the nodes whose source has no answer, and those that take from one
-	stacks  map[*linkedNode][]*stackedNode
-	local   *yaml.Node // the `default:` of the local document
+	all      []*linkedNode
+	targets  map[*yaml.Node]*linkedNode // what each written reference names
+	sources  instanceSources
+	open     map[*linkedNode]bool // the nodes whose source has no answer, and those that take from one
+	stacks   map[*linkedNode][]*stackedNode
+	local    *yaml.Node    // the `default:` of the local document
+	implicit []*linkedNode // the inner volumes of the mounts that name none (D-VOL-2)
 }
 
 // link connects every reference of the parsed projects to the node it names, and refuses one that names
@@ -132,6 +133,9 @@ func (r *projectRegistry) link(local *yaml.Node) (*projectLink, error) {
 	for _, n := range l.all {
 		n.Resolved = l.withDefaults(n)
 		n.Refs = l.references(n, n.Resolved, func(ref *yaml.Node, _ []string) (*linkedNode, error) { return l.targets[ref], nil })
+	}
+	if err := l.implicitVolumes(); err != nil {
+		return nil, err
 	}
 	return l, l.order()
 }

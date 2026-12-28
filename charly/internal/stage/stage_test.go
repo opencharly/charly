@@ -174,7 +174,6 @@ func deployment() Deployment {
 		Key:      "kind:pod",
 		Identity: "web",
 		Body:     spec.Opaque{"description": "The web."},
-		Volume:   map[string]spec.VolumePlace{"data": {Directory: "/srv/data"}},
 		Reference: map[string]spec.Resolved{
 			"box": {Kind: "candy", Digest: "sha256:box"},
 		},
@@ -233,7 +232,7 @@ func TestTheDerivedInputsAreTheLoads(t *testing.T) {
 	}
 	wantRealize := spec.RealizeInput{
 		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: d.Driver,
-		Binding: []spec.Binding{{"env": "A=1"}}, Reference: d.Reference, Volume: d.Volume,
+		Binding: []spec.Binding{{"env": "A=1"}}, Reference: d.Reference,
 	}
 	if got, ok := host.calls[2].input.(spec.AdmitInput); !ok || !reflect.DeepEqual(got, spec.AdmitInput(wantRealize)) {
 		t.Errorf("admit got %#v, want %#v", host.calls[2].input, spec.AdmitInput(wantRealize))
