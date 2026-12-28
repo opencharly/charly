@@ -16,11 +16,23 @@ import (
 
 // deploymentLocks are the deployment locks one command holds, on its context (D-DEP-4): every method the command
 // calls runs under that one lock, so a method that asks for a lock the command already holds does not take it
-// again.
-type deploymentLocks map[spec.Ref]func() error
+// again. A plugin's methods may call core concurrently for one command (D-PROTO-9), so the locks are guarded.
+type deploymentLocks struct {
+	mu   sync.Mutex
+	held map[spec.Ref]func() error
+}
 
 // deploymentLocksKey is the context key of the locks a command holds.
 type deploymentLocksKey struct{}
+
+// withDeploymentLocks answers ctx with the locks of its command, which is the one it already carries or a new,
+// empty set, so every holder of the context — a receipt, a later call — finds the one set (D-CONC-1).
+func withDeploymentLocks(ctx context.Context) context.Context {
+	if held, _ := ctx.Value(deploymentLocksKey{}).(*deploymentLocks); held != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, deploymentLocksKey{}, &deploymentLocks{held: map[spec.Ref]func() error{}})
+}
 
 // deploymentLockWait is how long a second mutator waits for a deployment's lock before it fails naming its holder
 // (D-DEP-4). It is not zero: a zero wait's timer can fire before the kernel grants a free lock, and it leaves a
@@ -51,25 +63,26 @@ func lockDeployment(identity spec.Ref) (release func() error, err error) {
 // and answers ctx carrying the command's locks (D-DEP-4). The release it answers ends the lock once; for a lock
 // the command already held it does nothing, and the call that took the lock ends it.
 func holdDeployment(ctx context.Context, identity spec.Ref) (context.Context, func() error, error) {
-	held, _ := ctx.Value(deploymentLocksKey{}).(deploymentLocks)
-	if held == nil {
-		held = deploymentLocks{}
-		ctx = context.WithValue(ctx, deploymentLocksKey{}, held)
-	}
-	if _, ok := held[identity]; ok {
+	ctx = withDeploymentLocks(ctx)
+	held, _ := ctx.Value(deploymentLocksKey{}).(*deploymentLocks)
+	held.mu.Lock()
+	defer held.mu.Unlock()
+	if _, ok := held.held[identity]; ok {
 		return ctx, func() error { return nil }, nil
 	}
 	release, err := lockDeployment(identity)
 	if err != nil {
 		return ctx, nil, err
 	}
-	held[identity] = release
+	held.held[identity] = release
 	var once sync.Once
 	var ended error
 	return ctx, func() error {
 		once.Do(func() {
+			held.mu.Lock()
+			defer held.mu.Unlock()
 			ended = release()
-			delete(held, identity)
+			delete(held.held, identity)
 		})
 		return ended
 	}, nil

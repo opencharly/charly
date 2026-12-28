@@ -16,6 +16,36 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// TestAReceiptTakesTheLockOnceAcrossCalls (D-DEP-4): a receipt that has taken a deployment's lock hands a second call
+// a no-op release, so a receipt asked twice keeps its one lock and ends it once (D-CONC-1).
+func TestAReceiptTakesTheLockOnceAcrossCalls(t *testing.T) {
+	aStateRoot(t)
+	host := newStageHost(context.Background(), hostCoreCall{}, nil, nil)
+	first, err := host.Lock("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := host.Lock("app")
+	if err != nil {
+		t.Fatalf("the second Lock of one receipt: %v", err)
+	}
+	if err := second(); err != nil {
+		t.Errorf("the no-op release: %v", err)
+	}
+	if again, err := lockDeployment("app"); err == nil {
+		_ = again()
+		t.Errorf("the no-op release ended the receipt's lock")
+	}
+	if err := first(); err != nil {
+		t.Fatal(err)
+	}
+	next, err := lockDeployment("app")
+	if err != nil {
+		t.Fatalf("after the release: %v", err)
+	}
+	_ = next()
+}
+
 // TestReadyChecksAreTheReadyPhaseOfTheResolvedValue (D-DEP-10, D-CANDY-9): the ready checks are the checks of phase
 // `ready` under `step` in the node's resolved value; the checks of the other phases are not ready checks, and a
 // value without steps has none.

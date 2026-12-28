@@ -424,6 +424,9 @@ func (r commandRow) check() error {
 		case !a.Required:
 			optional = name
 		}
+		if i == 0 && r.Mutates && a.List && len(referenceKinds([]cue.Value{a.Type})) > 0 {
+			fail(name, "of `place` is a list of references, and a mutating command locks the one deployment its first argument in `place` names as a reference (D-DEP-4)")
+		}
 	}
 	if r.Rest != "" {
 		switch a, ok := r.argument(r.Rest); {

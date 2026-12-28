@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -140,6 +141,51 @@ func TestTheDeploymentLockIsOneForTheWholeCommand(t *testing.T) {
 		t.Fatalf("after the command ends: %v", err)
 	}
 	_ = next()
+}
+
+// TestOneCommandTakesItsDeploymentLockOnceUnderConcurrentCalls (D-DEP-4, D-CONC-1): a plugin's methods may call
+// core concurrently for one command (D-PROTO-9); every call finds the command's one set of locks on its context,
+// each deployment's file lock is taken once however many calls name it, and every lock is free after the calls
+// release it.
+func TestOneCommandTakesItsDeploymentLockOnceUnderConcurrentCalls(t *testing.T) {
+	aStateRoot(t)
+	const calls = 16
+	identities := []spec.Ref{"app", "web"}
+	ctx := withDeploymentLocks(context.Background())
+	var wg sync.WaitGroup
+	releases := make([]func() error, calls)
+	errs := make([]error, calls)
+	for i := range calls {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, releases[i], errs[i] = holdDeployment(ctx, identities[i%len(identities)])
+		}(i)
+	}
+	wg.Wait()
+	for i := range calls {
+		if errs[i] != nil {
+			t.Fatalf("concurrent hold %d: %v", i, errs[i])
+		}
+	}
+	for _, identity := range identities {
+		if again, err := lockDeployment(identity); err == nil {
+			_ = again()
+			t.Errorf("the command holds no lock of %s after its concurrent calls", identity)
+		}
+	}
+	for _, release := range releases {
+		if err := release(); err != nil {
+			t.Errorf("release: %v", err)
+		}
+	}
+	for _, identity := range identities {
+		next, err := lockDeployment(identity)
+		if err != nil {
+			t.Fatalf("after the command ends, %s: %v", identity, err)
+		}
+		_ = next()
+	}
 }
 
 // TestTheDeploymentLockRefusesANameNoDeploymentHas (D-DEP-4): an identity that is no name is refused before any file

@@ -272,3 +272,28 @@ func TestTheCommandLockIsNotTakenTwiceByItsStages(t *testing.T) {
 		t.Errorf("the stage's release ended the command's lock")
 	}
 }
+
+// TestAHostCallRunsOnTheContextOfItsRecordedCall (D-PROTO-12, D-DEP-4): the host service's own request context
+// carries neither the command's project nor its locks; the row runs on the context recorded when core called the
+// plugin, so the stages find the command's lock and the load (D-CONC-1).
+func TestAHostCallRunsOnTheContextOfItsRecordedCall(t *testing.T) {
+	driver := &changeDriver{}
+	changeProject(t, driver, opRealize, opTransition, opCapture, opRestore)
+	caller := servingPlugin{Key: "user@v4", Provide: []spec.Key{"subcommand:w"}, Rows: []spec.Word{opRealize}}
+	knowCaller(t, caller)
+	held, release, err := holdDeployment(context.Background(), "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = release() }()
+	const id = "command-context-comes-from-the-record"
+	recordCoreCall(id, hostCoreCall{Key: "subcommand:w", Method: opRun, Context: withProject(held, theProject)})
+	t.Cleanup(func() { forgetCoreCall(id) })
+	request := withHostCaller(context.Background(), "user@v4")
+	if _, err := hostChangeRow(request, opRealize, "kind:pod", []byte(`{"identity":"app"}`), []byte(`{"call_id":"`+id+`"}`), nil); err != nil {
+		t.Fatalf("realize on the recorded command's context: %v", err)
+	}
+	if len(driver.realized) != 1 {
+		t.Errorf("the driver was asked %d times", len(driver.realized))
+	}
+}

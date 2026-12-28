@@ -398,6 +398,7 @@ func TestADefinitionThatBreaksARuleIsALoadError(t *testing.T) {
 		row("argument: close({#Common})}\n#Common: {\n// V.\nv: *false | bool\nif v {\n// W.\nw!: string}"):                "the argument w stands only under a condition",
 		row("argument: #Common}\n#Common: {\n// V.\nv: *false | bool\nif v {\n// W.\nw!: string}"):                         "the argument w stands only under a condition",
 		row("argument: close({\n// S.\ns?: [...bool] & list.MinItems(1)})"):                                                "the argument s is a bool, which no word can be",
+		row("mutates: true, argument: close({\n// N.\nn!: [...schema.#Ref] @ref(pod)}), place: [\"n\"]"):                   "the argument n of `place` is a list of references",
 		row("argument: close({a!: string}) | close({b!: string})"):                                                         "is not one closed struct",
 		row("argument: {#A, l?: string}}\n#A: {a?: string"):                                                                "the argument l has no type: field not allowed",
 		row("argument: close({\n// A.\na?: *\"x\" | string\nif a == \"x\" {\n// C.\nc?: string}})"):                        "the argument c stands only under a condition",
