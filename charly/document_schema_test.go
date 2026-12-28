@@ -48,6 +48,7 @@ func schemaScope() []wordPlugin {
 		schemaPlugin("local", `#LocalKind: {create: {install_opt?: schema.#Text}, connect: ["shell"], top: ["connect"], admit: ["candy"], content: true, connect_create: true}
 #LampDriverDriver: {}
 `, "kind:local", "driver:lamp_driver"),
+		schemaPlugin("volume", "#VolumeKind: {create: #VolumeFields, top: [\"create\"]}\n#VolumeFields: {description!: schema.#Text}\n", "kind:volume"),
 		schemaPlugin("lamp", "#LampType: {key: schema.#Name, need: {watt!: int}, use: {watt?: int}, provide: {watt!: int}, lease: true}\n#GlowCheck: {lit!: bool}\n", "type:lamp", "verb:glow"),
 	}
 }
