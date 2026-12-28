@@ -1,0 +1,8 @@
+repo: opencharly/plugin-secret-service
+
+plugin-secret-service:
+    description: |-
+        The secret driver `secret_service`: keeps the values of secrets in the keyring of the desktop session.
+    module: github.com/opencharly/plugin-secret-service
+    provide:
+        driver: {secret_service: {}}
