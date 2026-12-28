@@ -57,13 +57,14 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 		return steps
 	}
 	for _, candy := range slices.Backward(l.stacks[n]) {
-		add(field(candy.Body, "default"))
+		for _, m := range candy.made() {
+			step := field(m.Body, "default")
+			if add(step); step != nil && step.Tag == "!!null" {
+				break
+			}
+		}
 	}
-	stands := n
-	for stands.Taken {
-		stands = stands.Parent
-	}
-	for _, step := range l.documentDefaults(stands.Project) {
+	for _, step := range l.documentDefaults(n.home()) {
 		add(step)
 	}
 	return steps
@@ -295,7 +296,7 @@ func (l *projectLink) declared(n *linkedNode, path []string) []*yaml.Node {
 	}
 	var names []*yaml.Node
 	for _, candy := range l.stacks[n] {
-		at := candy.Body
+		at := candy.Resolved
 		for _, step := range path {
 			if at = field(at, step); at == nil {
 				break

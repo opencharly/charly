@@ -56,6 +56,7 @@ func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, erro
 	if err != nil {
 		return nil, err
 	}
+	l.localFile = local
 	p := &loadedProject{
 		projectRegistry: r, projectLink: l, ask: ask,
 		refs: map[*linkedNode]spec.Ref{}, named: map[spec.Ref]*linkedNode{},
@@ -68,7 +69,7 @@ func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, erro
 	builtins := r.builtins()
 	for _, n := range l.all {
 		s := scopes[n.Project]
-		name := spec.Ref(strings.Join(append(namesOf(s.Namespace), n.Identity), "."))
+		name := spec.Ref(strings.Join(append(namesOf(scopes[n.home()].Namespace), n.Identity), "."))
 		p.refs[n], p.named[name] = name, n
 		for _, w := range n.Project.kinds.nodeWords(n.documentNode) {
 			plugin, err := resolveUse(s.Words, builtins, n.File, w)
@@ -147,7 +148,11 @@ func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs boo
 	}
 	add(slices.Sorted(maps.Keys(plugins))...)
 	if local != nil {
-		written, err := yaml.Marshal(local)
+		var value any // yaml.Marshal takes the tags from the nodes it writes, and the rules read them
+		if err := local.Decode(&value); err != nil {
+			return "", false, err
+		}
+		written, err := yaml.Marshal(value)
 		if err != nil {
 			return "", false, err
 		}

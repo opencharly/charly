@@ -58,9 +58,13 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s: %w", method, req.Identity, err)
 	}
-	cmd := &stage.Command{Host: newStageHost(ctx, call, load, n), Deployment: d}
+	cmd := &stage.Command{Host: newStageHost(ctx, load, n), Deployment: d}
 	switch method {
 	case opRealize:
+		// Only a realization makes bindings: a deployment is stopped with those its state records (D-CAP-4).
+		if err := load.capabilitiesOf(n, &cmd.Deployment); err != nil {
+			return nil, err
+		}
 		out, _, err := cmd.Realize(ctx, send)
 		if err != nil {
 			return nil, err
@@ -85,8 +89,8 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 }
 
 // deploymentFor is what core derives of the deployment node n from the load for the stage sequencer (D-ROLE-7): its
-// kind key, identity, body, resolved references and the driver its subsystem selects (D-DRV-1). The load gives no
-// artifact, IR, bindings, volume places or parent venue yet — core has no producer for them.
+// kind key, identity, body, resolved references and the driver its subsystem selects (D-DRV-1). capabilitiesOf adds what a
+// realization binds. The load gives no artifact, IR, volume places or parent venue yet — core has no producer for them.
 func deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (stage.Deployment, error) {
 	in, err := load.nodeInput(ctx, n)
 	if err != nil {

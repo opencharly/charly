@@ -397,6 +397,8 @@ _#InnerNode: {
 _capabilityType: {
 	for t, r in schema._capability {(t): {r...}}
 TYPES}
+// Those that bind when a deployment is realized (D-CAP-4).
+_boundType: {for t, _ in schema.#BindingAlt {(t): true}}
 #Need: {@word(type), for t, c in _capabilityType if c.need != _|_ {
 	(t)?: {[c.key]: {c.need..., if c.lease {schema.#LeaseFields...}}}
 }}

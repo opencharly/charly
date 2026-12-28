@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"cuelang.org/go/cue"
 	"github.com/opencharly/spec/spec"
 	"go.yaml.in/yaml/v4"
 )
@@ -71,6 +72,8 @@ type projectLink struct {
 	open    map[*linkedNode]bool // the nodes whose source has no answer, and those that take from one
 	stacks  map[*linkedNode][]*stackedNode
 	local   *yaml.Node // the `default:` of the local document
+
+	localFile string
 }
 
 // link connects every reference of the parsed projects to the node it names, and refuses one that names
@@ -93,32 +96,29 @@ func (r *projectRegistry) link(local *yaml.Node) (*projectLink, error) {
 	}
 	unplaced := l.instances(r.Scopes)
 	errs = append(errs, unplaced...)
-	for _, n := range l.all {
-		n.Refs = l.references(n, n.Body, func(ref *yaml.Node, kinds []string) (*linkedNode, error) {
-			var kind string
-			to, err := l.resolve(n.Project, ref.Value)
-			if err == nil {
-				kind = to.kind()
-			}
-			if len(unplaced) > 0 {
-				// No instance has its nodes in place. What is written still says whether the node is there, and its kind.
-				same, through := l.written(n.Project, ref.Value)
-				if slices.ContainsFunc(through, l.unknown) {
-					// The circle, or the `from:` without an answer, is reported itself. This reference is judged once that is fixed.
-					return nil, nil
-				}
-				if len(same) > 0 {
-					to, err, kind = same[0], nil, kindOf(l.madeOf(same))
-				}
-			}
-			if err == nil && !slices.Contains(kinds, kind) {
-				err = fmt.Errorf("is of the kind %s, and this field names %s", kind, strings.Join(kinds, " or "))
-			}
+	// name finds what a reference names, of what p writes in file, and says of whom an error is.
+	name := func(p *project, file, of string) func(*yaml.Node, []string) (*linkedNode, error) {
+		return func(ref *yaml.Node, kinds []string) (*linkedNode, error) {
+			to, err := l.name(p, ref.Value, kinds, len(unplaced) > 0)
 			if err != nil {
-				errs = append(errs, fmt.Errorf("%s:%d: %s: %q %w", n.File, ref.Line, n.Identity, ref.Value, err))
+				errs = append(errs, fmt.Errorf("%s:%d: %s: %q %w", file, ref.Line, of, ref.Value, err))
 			}
 			return to, err
-		})
+		}
+	}
+	for _, n := range l.all {
+		n.Refs = l.references(n, n.Body, name(n.Project, n.File, n.Identity))
+	}
+	for _, s := range r.Scopes { // a `default:` names nodes of the project that writes it
+		for _, doc := range s.Project.Docs {
+			find, kinds := name(s.Project, doc.File, "default"), s.Project.kinds
+			w := schemaWalk{table: kinds, reference: func(ref *yaml.Node, of []string) {
+				l.targets[ref], _ = find(ref, of) // find keeps the error
+			}}
+			if at := doc.Directives["default"]; at != nil {
+				w.value(at, shapesOf(fieldsOf([]cue.Value{kinds.document}, "default")))
+			}
+		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
@@ -129,11 +129,43 @@ func (r *projectRegistry) link(local *yaml.Node) (*projectLink, error) {
 	if err := l.stack(); err != nil {
 		return nil, err
 	}
-	for _, n := range l.all {
-		n.Resolved = l.withDefaults(n)
-		n.Refs = l.references(n, n.Resolved, func(ref *yaml.Node, _ []string) (*linkedNode, error) { return l.targets[ref], nil })
+	for _, deployments := range []bool{false, true} { // a deployment reads what the candies of its stack say
+		for _, n := range l.all {
+			if n.deployment() == deployments {
+				n.Resolved = l.withDefaults(n)
+				n.Refs = l.references(n, n.Resolved, func(ref *yaml.Node, _ []string) (*linkedNode, error) { return l.targets[ref], nil })
+			}
+		}
 	}
 	return l, l.order()
+}
+
+// name is the node that a reference written in p names, of one of kinds. It is nil without an error where the answer is
+// still to come: a volume that `deploy add` writes, or a node whose instance has an error of its own (unplaced).
+func (l *projectLink) name(p *project, ref string, kinds []string, unplaced bool) (*linkedNode, error) {
+	var kind string
+	to, err := l.resolve(p, ref)
+	if err == nil {
+		kind = to.kind()
+	}
+	if unplaced {
+		// No instance has its nodes in place. What is written still says whether the node is there, and its kind.
+		same, through := l.written(p, ref)
+		if slices.ContainsFunc(through, l.unknown) {
+			// The circle, or the `from:` without an answer, is reported itself. This reference is judged once that is fixed.
+			return nil, nil
+		}
+		if len(same) > 0 {
+			to, err, kind = same[0], nil, kindOf(l.madeOf(same))
+		}
+	}
+	if err != nil && mayBeUnwritten(p, ref, kinds) {
+		return nil, nil
+	}
+	if err == nil && !slices.Contains(kinds, kind) {
+		err = fmt.Errorf("is of the kind %s, and this field names %s", kind, strings.Join(kinds, " or "))
+	}
+	return to, err
 }
 
 // references are the references a body of n holds, find saying what node each one names.
@@ -416,6 +448,15 @@ func (l *projectLink) fill(n *linkedNode, same []*linkedNode) {
 	}
 }
 
+// home is the project a node stands in, and has its name in: for one that no document writes, that of the instance
+// around it. Project is where its content is written.
+func (n *linkedNode) home() *project {
+	for n.Taken {
+		n = n.Parent
+	}
+	return n.Project
+}
+
 // below are the written nodes n takes fields and nodes from, nearest first.
 func (n *linkedNode) below() []*linkedNode { return slices.Concat(n.Same, n.Source) }
 
@@ -471,6 +512,13 @@ func (l *projectLink) resolve(p *project, name string) (*linkedNode, error) {
 		at = found.Placed
 	}
 	return found, nil
+}
+
+// mayBeUnwritten says whether a name may name no node yet. Only a mount's name does, the one field that takes a volume
+// and nothing else: without a dot it is then the top-level volume `deploy add` writes (D-VOL-2, D-VAL-2).
+func mayBeUnwritten(p *project, name string, kinds []string) bool {
+	_, path, _ := locate(p, name)
+	return slices.Equal(kinds, []string{"volume"}) && slices.Equal(path, []string{name})
 }
 
 func names[T any](m map[string]T) map[string]bool {

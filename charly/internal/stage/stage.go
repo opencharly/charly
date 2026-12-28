@@ -18,12 +18,13 @@ import (
 // Host is the receipt of a caller's request for a deployment: it holds every call to the method table, selects the
 // driver the load names (D-DRV-1) and takes the lock (D-DEP-4).
 type Host interface {
-	// Serves reports whether the owner of key serves method (D-ROLE-1): a method it does not serve is never called.
-	Serves(key spec.Key, method string) bool
+	// Serves reports whether the owner of key serves method (D-ROLE-1): a method it does not serve is never called. The
+	// owner is the plugin that serves the word in the project of by, the node that writes it (D-REF-6).
+	Serves(key spec.Key, by spec.Ref, method string) bool
 	// Call calls method on the owner of key about the node identity. input is a Go value of the method's input
 	// definition; core marshals it, holds the input and the answer to the definitions (D-PROTO-6) and answers the
 	// output as JSON.
-	Call(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any) (json.RawMessage, error)
+	Call(ctx context.Context, key spec.Key, by spec.Ref, method string, identity spec.Ref, input any) (json.RawMessage, error)
 	// Arms calls method like Call and hands each arm of the method's stream to send as its #Stream JSON, in order
 	// (D-PROTO-10); send may be nil when the caller has no stream. It answers the output.
 	Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error)
@@ -42,11 +43,13 @@ type Host interface {
 	Recorded(identity spec.Ref, name spec.Name, into any) (bool, error)
 }
 
-// Bind is one binding a deployment's need or use makes: the registry key of the capability type's owner, and the
-// input of its bind (D-CAP-4).
+// Bind is one binding a deployment's need or use makes: the registry key of the capability type's owner, the node that
+// writes the entry, and the input of its bind (D-CAP-4).
 type Bind struct {
-	Key   spec.Key
-	Input spec.BindInput
+	Key    spec.Key
+	By     spec.Ref
+	Needed bool
+	Input  spec.BindInput
 }
 
 // Deployment is what core derived from the load for one deployment. No plugin's request reaches the sequencer.
@@ -63,6 +66,14 @@ type Deployment struct {
 	Bind      []Bind    // the bindings its needs and uses make (D-CAP-4)
 	Need      spec.Need // its needs and uses, for grant
 	Use       spec.Use
+	Without   []Without // its uses that nothing sets and that have no default (D-CAP-1)
+}
+
+// Without is one use that goes without, and the node that wrote it (D-CAP-3).
+type Without struct {
+	Type spec.Word `json:"type"`
+	Name spec.Text `json:"name"`
+	Node spec.Ref  `json:"node"`
 }
 
 // Command runs the realization of one deployment under its lock.
@@ -71,16 +82,18 @@ type Command struct {
 	Deployment Deployment
 }
 
-// bindings is the name under which the deployment's state keeps its bindings, and grants the name under which it
-// keeps the items its driver granted (D-DEP-5).
+// bindings is the name under which the deployment's state keeps its bindings, grants the name under which it keeps the
+// items its driver granted, and without the name under which it keeps the uses that go without (D-DEP-5).
 const (
 	bindings spec.Name = "bindings"
 	grants   spec.Name = "grants"
+	without  spec.Name = "without"
 )
 
-// held is one recorded binding: the type that made it, and the binding itself.
+// held is one recorded binding: the type that made it, the node that wrote its need or use, and the binding itself.
 type held struct {
 	Key     spec.Key     `json:"key"`
+	By      spec.Ref     `json:"by"`
 	Binding spec.Binding `json:"binding"`
 }
 
@@ -158,7 +171,7 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	}
 
 	// realize, then the ready checks in its venue, then activate.
-	if !c.Host.Serves(d.Key, "realize") {
+	if !c.Host.Serves(d.Key, d.Identity, "realize") {
 		return fail(callerror.Errorf("unmet", "realize of %s: the driver has no such method", d.Identity))
 	}
 	raw, err := c.Host.Arms(ctx, d.Key, "realize", d.Identity, r, send)
@@ -173,9 +186,9 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 			return fail(err)
 		}
 	}
-	if c.Host.Serves(d.Key, "activate") {
+	if c.Host.Serves(d.Key, d.Identity, "activate") {
 		in := spec.ActivateInput{Identity: d.Identity, Revision: revision}
-		if _, err := c.Host.Call(ctx, d.Key, "activate", d.Identity, in); err != nil {
+		if _, err := c.Host.Call(ctx, d.Key, d.Identity, "activate", d.Identity, in); err != nil {
 			return fail(err)
 		}
 	}
@@ -187,14 +200,14 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 // that nothing grants goes without (D-CAP-1).
 func (c *Command) grant(ctx context.Context) ([]spec.GrantItem, error) {
 	d := c.Deployment
-	if !c.Host.Serves(d.Key, "grant") {
+	if !c.Host.Serves(d.Key, d.Identity, "grant") {
 		if len(d.Need) > 0 {
 			return nil, callerror.Errorf("unmet", "grant of %s: the driver has no such method, and the deployment has needs", d.Identity)
 		}
 		return nil, nil // a use that nothing grants goes without (D-CAP-1)
 	}
 	in := spec.GrantInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Need: d.Need, Use: d.Use}
-	raw, err := c.Host.Call(ctx, d.Key, "grant", d.Identity, in)
+	raw, err := c.Host.Call(ctx, d.Key, d.Identity, "grant", d.Identity, in)
 	if err != nil {
 		return nil, err
 	}
@@ -220,10 +233,13 @@ func (c *Command) bind(ctx context.Context, before map[spec.Name]held) ([]made, 
 	d := c.Deployment
 	now := make([]made, 0, len(d.Bind))
 	for _, b := range d.Bind {
-		if !c.Host.Serves(b.Key, "bind") {
+		if !c.Host.Serves(b.Key, b.By, "bind") {
+			if b.Needed {
+				return nil, errors.Join(callerror.Errorf("unmet", "bind of %s: it needs the %s %s, and no plugin binds that type", d.Identity, b.Input.Need.Type, b.Input.Need.Name), c.undo(ctx, now, before))
+			}
 			continue // a use that goes without has no binding (D-CAP-4)
 		}
-		raw, err := c.Host.Call(ctx, b.Key, "bind", d.Identity, b.Input)
+		raw, err := c.Host.Call(ctx, b.Key, b.By, "bind", d.Identity, b.Input)
 		if err != nil {
 			return nil, errors.Join(err, c.undo(ctx, now, before))
 		}
@@ -231,7 +247,7 @@ func (c *Command) bind(ctx context.Context, before map[spec.Name]held) ([]made, 
 		if err := json.Unmarshal(raw, &bound); err != nil {
 			return nil, errors.Join(fmt.Errorf("bind of %s: %w", d.Identity, err), c.undo(ctx, now, before))
 		}
-		now = append(now, made{name: recordName(b), held: held{Key: b.Key, Binding: bound.Binding}})
+		now = append(now, made{name: recordName(b), held: held{Key: b.Key, By: b.By, Binding: bound.Binding}})
 	}
 	return now, nil
 }
@@ -246,10 +262,10 @@ func (c *Command) admit(ctx context.Context, r spec.RealizeInput) (spec.Digest, 
 		return "", err
 	}
 	revision := digest(encoded)
-	if !c.Host.Serves(d.Key, "admit") {
+	if !c.Host.Serves(d.Key, d.Identity, "admit") {
 		return revision, nil
 	}
-	raw, err := c.Host.Call(ctx, d.Key, "admit", d.Identity, spec.AdmitInput(r))
+	raw, err := c.Host.Call(ctx, d.Key, d.Identity, "admit", d.Identity, spec.AdmitInput(r))
 	if err != nil {
 		return "", err
 	}
@@ -270,7 +286,7 @@ func (c *Command) admit(ctx context.Context, r spec.RealizeInput) (spec.Digest, 
 
 // settle records the bindings made and the items granted (D-DEP-5) — the granted record always, so that a
 // realization that granted nothing leaves none recorded — and ends the recorded bindings whose binding changed or
-// that are gone, after admit and before realize (§8.3, D-CAP-4).
+// that are gone, after admit and before realize (§8.3, D-CAP-4). It records the uses that go without, too (D-CAP-3).
 func (c *Command) settle(ctx context.Context, before map[spec.Name]held, now []made, granted []spec.GrantItem) error {
 	after := make(map[spec.Name]held, len(now))
 	for _, m := range now {
@@ -285,6 +301,9 @@ func (c *Command) settle(ctx context.Context, before map[spec.Name]held, now []m
 		}
 	}
 	if err := c.Host.Record(c.Deployment.Identity, bindings, after); err != nil {
+		return err
+	}
+	if err := c.Host.Record(c.Deployment.Identity, without, map[string]any{"use": append([]Without{}, c.Deployment.Without...)}); err != nil {
 		return err
 	}
 	items := granted
@@ -304,7 +323,7 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 	}
 	defer func() { err = errors.Join(err, end()) }()
 
-	if !c.Host.Serves(d.Key, "transition") {
+	if !c.Host.Serves(d.Key, d.Identity, "transition") {
 		return callerror.Errorf("unmet", "transition of %s: the driver has no such method", d.Identity)
 	}
 	if to == "absent" {
@@ -323,7 +342,7 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 		}
 	}
 	in := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: to}
-	if _, err = c.Host.Call(ctx, d.Key, "transition", d.Identity, in); err != nil {
+	if _, err = c.Host.Call(ctx, d.Key, d.Identity, "transition", d.Identity, in); err != nil {
 		return err
 	}
 	if to == "stopped" || to == "absent" {
@@ -342,7 +361,7 @@ func (c *Command) Capture(ctx context.Context, capture string, send func(arm []b
 		return out, err
 	}
 	defer func() { err = errors.Join(err, end()) }()
-	if !c.Host.Serves(d.Key, "capture") {
+	if !c.Host.Serves(d.Key, d.Identity, "capture") {
 		return out, callerror.Errorf("unmet", "capture of %s: the driver has no such method", d.Identity)
 	}
 	in := spec.CaptureInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Capture: capture}
@@ -366,7 +385,7 @@ func (c *Command) Restore(ctx context.Context, artifact spec.WireArtifactRef, pr
 		return err
 	}
 	defer func() { err = errors.Join(err, end()) }()
-	if !c.Host.Serves(d.Key, "restore") {
+	if !c.Host.Serves(d.Key, d.Identity, "restore") {
 		return callerror.Errorf("unmet", "restore of %s: the driver has no such method", d.Identity)
 	}
 	in := spec.RestoreInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Artifact: artifact, Process: process}
@@ -392,11 +411,11 @@ func (c *Command) undo(ctx context.Context, made []made, before map[spec.Name]he
 
 // unbind ends one binding on the owner of the capability type that made it.
 func (c *Command) unbind(ctx context.Context, identity spec.Ref, was held) error {
-	if !c.Host.Serves(was.Key, "unbind") {
+	if !c.Host.Serves(was.Key, was.By, "unbind") {
 		return nil
 	}
 	in := spec.UnbindInput{Binding: was.Binding, Deployment: identity}
-	_, err := c.Host.Call(ctx, was.Key, "unbind", identity, in)
+	_, err := c.Host.Call(ctx, was.Key, was.By, "unbind", identity, in)
 	return err
 }
 

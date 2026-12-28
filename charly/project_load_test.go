@@ -50,8 +50,13 @@ func (a *askedKinds) call(_ context.Context, _ servingPlugin, method, _ string, 
 
 func loadOf(t *testing.T, root, lib string) (*loadedProject, *askedKinds) {
 	t.Helper()
+	return loadWith(t, schemaBuiltins(), root, lib)
+}
+
+func loadWith(t *testing.T, builtin []builtinPlugin, root, lib string) (*loadedProject, *askedKinds) {
+	t.Helper()
 	dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + root, "lib/charly.yml": lib})
-	r, err := openProject(dir, filepath.Join(dir, "none.yml"), schemaBuiltins(), repoSource{}, nil)
+	r, err := openProject(dir, filepath.Join(dir, "none.yml"), builtin, repoSource{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,6 +353,46 @@ func TestALoadIsNamedByTheRevsOfItsPlugins(t *testing.T) {
 	}
 	if digest("plugin-pod") != same {
 		t.Error("a rev of a plugin the project does not use changes the digest")
+	}
+}
+
+// TestALoadIsNamedByTheLocalDefault: the `default:` of the local document reaches the nodes, so another one is another
+// load, and the same one the same load (D-LOAD-4).
+func TestALoadIsNamedByTheLocalDefault(t *testing.T) {
+	dir := writeTree(t, map[string]string{"charly.yml": "web: {description: d}\n"})
+	local := filepath.Join(dir, "local.yml")
+	digest := func(written string) spec.Digest {
+		t.Helper()
+		if err := os.WriteFile(local, []byte(written), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r, err := openProject(dir, local, schemaBuiltins(), repoSource{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := r.load(local, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !p.revs {
+			t.Error("a load of plugins at a rev counts as one without")
+		}
+		return p.Digest
+	}
+	none, one, other := digest("{}\n"), digest("default: {image_registry: ghcr.io/o}\n"), digest("default: {image_registry: ghcr.io/x}\n")
+	if none == "" || one == "" || none == one || one == other {
+		t.Errorf("without a default %q, with one %q, with another %q", none, one, other)
+	}
+	if again := digest("# a comment\ndefault: {image_registry: ghcr.io/o}\n"); again != one {
+		t.Errorf("the same default gives %q, then %q", one, again)
+	}
+}
+
+// TestAKindSeesWhatADefaultNames: a node that a `default:` names is a reference of each node that gets it (D-DEF-4).
+func TestAKindSeesWhatADefaultNames(t *testing.T) {
+	p, _ := loadOf(t, "codex: {harness: {}}\nweb: {source: {url: 'https://example.com/x'}}\napp: {pod: {description: d, from: web}}\ndefault: {need: {harness: {codex: {}}}}\n", "z: {description: d}\n")
+	if got := p.kindNode(p.named["app"], nil).Reference["codex"]; got != "codex" {
+		t.Errorf("app refers to %q", got)
 	}
 }
 

@@ -2,30 +2,37 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
 )
 
 // rules judges what core states over a node and its stack, and no schema and no kind can (DESIGN's
-// heading "Validation"): D-VAL-13, D-VAL-14, D-VAL-15 and D-VAL-33.
+// heading "Validation"): D-VAL-13, D-VAL-14, D-VAL-15 and D-VAL-33, and D-CAP-3.
 func (l *projectLink) rules() []error {
 	var errs []error
 	reported := map[[2]*yaml.Node]bool{}
 	for _, n := range l.Order {
 		errs = append(errs, n.oneStrength()...)
 		errs = append(errs, n.oneAccount()...)
-		stack := []*stackedNode{{linkedNode: n}}
-		if n.kind() == "box" {
-			stack = l.stacks[n]
+		stack := l.stacks[n]
+		if n.kind() != "box" { // a box is on its own stack
+			stack = append(slices.Clone(stack), &stackedNode{linkedNode: n})
 		}
-		errs = append(errs, distinctAddresses(n, stack, reported)...)
+		errs = append(errs, l.distinctAddresses(n, stack, reported)...)
 		errs = append(errs, l.published(n)...)
+		if n.deployment() {
+			if _, err := l.wanted(n); err != nil {
+				errs = append(errs, err)
+			}
+		}
 	}
 	return errs
 }
 
-// oneStrength: a node names a capability under `need:` or under `use:` (D-VAL-14).
+// oneStrength: a node names a capability under `need:` or under `use:` (D-VAL-14). A null names none, it takes back
+// what a less specific step wrote (D-DEF-5).
 func (n *linkedNode) oneStrength() []error {
 	need, use := field(n.Body, "need"), field(n.Body, "use")
 	if need == nil || use == nil {
@@ -37,8 +44,11 @@ func (n *linkedNode) oneStrength() []error {
 		if used == nil {
 			continue
 		}
-		for name := range entries(resolved(needed)) {
-			if field(used, name.Value) != nil {
+		for name, need := range entries(resolved(needed)) {
+			if name.Value == "default" { // of the entries, and no name (D-DEF-4)
+				continue
+			}
+			if use := field(used, name.Value); use != nil && use.Tag != "!!null" && need.Tag != "!!null" {
 				errs = append(errs, fmt.Errorf("%s:%d: %s: names %s %s under both need: and use: (D-VAL-14)", n.File, name.Line, n.Identity, word.Value, name.Value))
 			}
 		}
@@ -69,12 +79,12 @@ func (n *linkedNode) oneAccount() []error {
 
 // providedEndpoint is an endpoint a candy provides.
 type providedEndpoint struct {
-	by   *linkedNode
+	file string
 	name *yaml.Node
 	body *yaml.Node
 }
 
-func (e providedEndpoint) at() string { return fmt.Sprintf("%s:%d", e.by.File, e.name.Line) }
+func (e providedEndpoint) at() string { return fmt.Sprintf("%s:%d", e.file, e.name.Line) }
 
 // address is the written value of each of fields, and a tab after each.
 func (e providedEndpoint) address(fields ...string) string {
@@ -92,15 +102,15 @@ func (e providedEndpoint) address(fields ...string) string {
 	return out.String()
 }
 
-func endpointsOf(stack []*stackedNode) []providedEndpoint {
+// endpointsOf are the endpoints that a stack provides, those included that a node takes from its source.
+func (l *projectLink) endpointsOf(stack []*stackedNode) []providedEndpoint {
 	var out []providedEndpoint
 	for _, candy := range stack {
-		if provided := field(candy.Body, "provide"); provided != nil {
-			if endpoints := field(provided, "endpoint"); endpoints != nil {
-				for name, body := range entries(endpoints) {
-					if body = resolved(body); field(body, "port") != nil {
-						out = append(out, providedEndpoint{candy.linkedNode, name, body})
-					}
+		if endpoints := field(field(candy.Resolved, "provide"), "endpoint"); endpoints != nil {
+			for name, body := range entries(endpoints) {
+				if body = resolved(body); field(body, "port") != nil {
+					_, file := l.writerOf(candy.linkedNode, name)
+					out = append(out, providedEndpoint{file, name, body})
 				}
 			}
 		}
@@ -110,10 +120,10 @@ func endpointsOf(stack []*stackedNode) []providedEndpoint {
 
 // distinctAddresses: two endpoints of one stack never share a whole address (D-VAL-15). A pair is reported at the
 // first stack that holds both.
-func distinctAddresses(n *linkedNode, stack []*stackedNode, reported map[[2]*yaml.Node]bool) []error {
+func (l *projectLink) distinctAddresses(n *linkedNode, stack []*stackedNode, reported map[[2]*yaml.Node]bool) []error {
 	var errs []error
 	first := map[string]providedEndpoint{}
-	for _, e := range endpointsOf(stack) {
+	for _, e := range l.endpointsOf(stack) {
 		address := e.address("port", "transport", "protocol", "host", "path")
 		other, taken := first[address]
 		if !taken {
@@ -135,16 +145,17 @@ func (l *projectLink) published(n *linkedNode) []error {
 		return nil
 	}
 	provided := map[string]providedEndpoint{}
-	for _, e := range endpointsOf(l.stacks[n]) {
+	for _, e := range l.endpointsOf(l.stacks[n]) {
 		provided[e.name.Value] = e
 	}
 	var errs []error
 	type publication struct{ name, port string }
 	hosts := map[string]publication{}
 	for name, body := range entries(publish) {
+		_, file := l.writerOf(n, name)
 		e, ok := provided[name.Value]
 		if !ok {
-			errs = append(errs, fmt.Errorf("%s:%d: %s: publishes %q, and its stack provides no such endpoint%s (D-VAL-13)", n.File, name.Line, n.Identity, name.Value, nearest(name.Value, names(provided))))
+			errs = append(errs, fmt.Errorf("%s:%d: %s: publishes %q, and its stack provides no such endpoint%s (D-VAL-13)", file, name.Line, n.Identity, name.Value, nearest(name.Value, names(provided))))
 			continue
 		}
 		port := field(resolved(body), "port")
@@ -153,7 +164,7 @@ func (l *projectLink) published(n *linkedNode) []error {
 		}
 		guest := e.address("port", "transport")
 		if other, ok := hosts[guest]; ok && other.port != port.Value {
-			errs = append(errs, fmt.Errorf("%s:%d: %s: publishes %s at %s and %s at %s, and both are port %s of the guest (D-VAL-13)", n.File, name.Line, n.Identity, other.name, other.port, name.Value, port.Value, field(e.body, "port").Value))
+			errs = append(errs, fmt.Errorf("%s:%d: %s: publishes %s at %s and %s at %s, and both are port %s of the guest (D-VAL-13)", file, name.Line, n.Identity, other.name, other.port, name.Value, port.Value, field(e.body, "port").Value))
 			continue
 		}
 		hosts[guest] = publication{name.Value, port.Value}
