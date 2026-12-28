@@ -66,13 +66,8 @@ func callHeader(ctx context.Context, key spec.Key, deadline time.Time) (spec.Cal
 }
 
 // callProvider is a call core makes itself: of a method of a key, about the node identity where it is about one.
-// What the plugin asks of core for it is granted while the call lasts, and ends with it.
+// What the plugin asks of core for it ends with the call.
 func callProvider(ctx context.Context, prov provider, method string, identity spec.Ref, payload []byte) ([]byte, error) {
-	return callServing(ctx, nil, prov, method, identity, payload)
-}
-
-// callServing is callProvider for the call of an api, which has the permission of the call it serves (D-ROLE-7).
-func callServing(ctx context.Context, serves *hostCoreCall, prov provider, method string, identity spec.Ref, payload []byte) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -91,7 +86,7 @@ func callServing(ctx context.Context, serves *hostCoreCall, prov provider, metho
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	recordCoreCall(string(header.CallID), hostCoreCall{
-		Key: string(prov.key), Method: method, Identity: string(identity), Context: ctx, Screens: screensOf(payload), Serves: serves,
+		Key: string(prov.key), Identity: string(identity), Context: ctx,
 	})
 	defer forgetCoreCall(string(header.CallID))
 	return callProviderRow(ctx, prov, method, payload, raw)
@@ -118,7 +113,7 @@ func callProviderStream(ctx context.Context, prov provider, method string, ident
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	recordCoreCall(string(header.CallID), hostCoreCall{
-		Key: string(prov.key), Method: method, Identity: string(identity), Context: ctx, Screens: screensOf(payload),
+		Key: string(prov.key), Identity: string(identity), Context: ctx,
 	})
 	defer forgetCoreCall(string(header.CallID))
 	return callProviderRowSend(ctx, prov, method, payload, raw, send)

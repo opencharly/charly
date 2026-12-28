@@ -7,15 +7,13 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/opencharly/charly/charly/internal/hostsvc"
 	"github.com/opencharly/charly/charly/internal/stage"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 )
 
 // hostChangeRow answers a plugin's request for one of the methods that change a deployment — `realize`,
-// `transition`, `capture` and `restore` (D-ROLE-7). It checks the #CallerRequest against callerRequest.<method>,
-// permits it by the row's rule, refuses it while nodes are resolved or validated, derives the deployment from the
+// `transition`, `capture` and `restore` (D-ROLE-7). It judges the #CallerRequest by D-ROLE-7, refuses it while nodes are resolved or validated, derives the deployment from the
 // load and runs its stages through charly/internal/stage with the receipt stageHost (D-ROLE-1, D-DEP-4, D-DRV-1).
 // `realize` answers #RealizeOutput, `transition` #Done and `capture` #CaptureOutput; `restore` answers `unmet`
 // naming the capture record core does not keep yet (opencharly/charly#1863, D-CAPTURE-5) and runs no stage.
@@ -24,9 +22,6 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 	case opRealize, opTransition, opCapture, opRestore:
 	default:
 		return nil, callerror.Errorf("unavailable", "%s: core runs no stage for it", method)
-	}
-	if err := hostsvc.CheckCallerRequest(method, payload); err != nil {
-		return nil, err
 	}
 	call, err := authorizeHostRow(ctx, method, key, headerJSON, payload)
 	if err != nil {
@@ -47,13 +42,7 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 	if len(loadsInValidation(call.Context)) > 0 {
 		return nil, callerror.Errorf("unmet", "%s: no deployment is changed while nodes are validated (D-ROLE-8)", method)
 	}
-	load, n, err := call.node(method, req.Identity)
-	if err != nil {
-		return nil, err
-	}
-	if n == nil || !n.deployment() {
-		return nil, callerror.Errorf("denied", "%s: %q is no deployment of the call (D-ROLE-7)", method, req.Identity)
-	}
+	load, n := call.found.load, call.found.n
 	ctx, end := call.within(ctx)
 	defer end()
 	d, err := deploymentFor(ctx, load, n)

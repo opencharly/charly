@@ -139,11 +139,11 @@ func TestTheLogRowRefusesWhatItMayNotCall(t *testing.T) {
 		want         string
 	}{
 		"a field the request does not name": {"kind:pod", `{"identity":"app","body":{}}`, codes.InvalidArgument, "callerRequest.log"},
-		"a node of another kind":            {"kind:vm", `{"identity":"app"}`, codes.PermissionDenied, "no node of the kind vm"},
-		"a node that is no deployment":      {"kind:candy", `{"identity":"web"}`, codes.PermissionDenied, "no deployment kind"},
-		"a node of no call's project":       {"kind:pod", `{"identity":"absent"}`, codes.PermissionDenied, "absent"},
-		"a driver named by the request":     {"driver:podman", `{"identity":"app"}`, codes.PermissionDenied, "may not call driver:podman"},
-		"an api key, which no node permits": {"api:log", `{"identity":"app"}`, codes.PermissionDenied, "names the kind of the node, never its driver"},
+		"a node of another kind":            {"kind:vm", `{"identity":"app"}`, codes.InvalidArgument, "is of the kind pod, not vm"},
+		"a node that is no deployment":      {"kind:candy", `{"identity":"web"}`, codes.InvalidArgument, "which is no deployment"},
+		"a node of no call's project":       {"kind:pod", `{"identity":"absent"}`, codes.NotFound, `"absent": it is no node of the call`},
+		"a driver named by the request":     {"driver:podman", `{"identity":"app"}`, codes.InvalidArgument, "may not send log to driver:podman"},
+		"an api key":                        {"api:log", `{"identity":"app"}`, codes.InvalidArgument, "may not send log to api:log"},
 	} {
 		if _, err := hostLogRow(ctx, c.key, []byte(c.request), header, func([]byte) error { return nil }); status.Code(callerror.Answer(err)) != c.code || err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v; want %s: %s", name, err, c.code, c.want)
@@ -207,7 +207,7 @@ func TestTheLogRowOverTheHostSocket(t *testing.T) {
 	driver := &logDriver{arms: []string{`{"chunk":{"stream":"stdout","data":"aGVsbG8K"}}`, `{"chunk":{"stream":"stderr","data":"d2Fybgo="}}`}, reply: `{}`}
 	logProject(t, driver, "log")
 	const caller, id = "user@v1", "0123456789abcdef0123456789abcdef"
-	recordCoreCall(id, hostCoreCall{Key: "subcommand:log", Method: opRun, Context: inTheProject(t)})
+	recordCoreCall(id, hostCoreCall{Key: "subcommand:log", Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(id) })
 	client := overSocket(t, coreHostServerFor(caller))
 	header := []byte(`{"call_id":"` + id + `","key":"kind:pod","project":"sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","deadline":"60s","grace":"10s"}`)
@@ -226,7 +226,7 @@ func TestTheLogRowOverTheHostSocket(t *testing.T) {
 	if err == nil {
 		_, err = refused.Recv()
 	}
-	if status.Code(err) != codes.PermissionDenied || !strings.Contains(err.Error(), "may not call driver:podman") {
+	if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "may not send log to driver:podman") {
 		t.Errorf("a driver key: %v", err)
 	}
 	if len(driver.asked) != asked {

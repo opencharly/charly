@@ -25,7 +25,7 @@ func TestInProcForwardPreservesRequestAndTypedRefusal(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	in := &pb.ForwardInput{HeaderJson: []byte(`{"call_id":"test-call"}`)}
-	out := &pb.ForwardOutput{ErrorJson: []byte(`{"code":"denied","message":"fixture refused"}`)}
+	out := &pb.ForwardOutput{ErrorJson: []byte(`{"code":"unmet","message":"fixture refused"}`)}
 	client := NewInProcClient(forwardTestServer{t: t, ctx: ctx, in: in, out: out})
 	got, err := client.Forward(ctx, in)
 	if err != nil || got != out {

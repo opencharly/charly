@@ -345,12 +345,12 @@ func TestManifestStatesModuleAndKeys(t *testing.T) {
 }
 
 // TestOnlyThePluginSpeaksForItself: what another node of its repository provides, needs or reads gives the plugin no
-// word and no permission (D-PROTO-5, D-ROLE-7).
+// word, no api and no secret (D-PROTO-5, D-CAP-5, D-CAP-10).
 func TestOnlyThePluginSpeaksForItself(t *testing.T) {
-	const helper = "%s:\n  provide: {type: {endpoint: {}}}\n  need: {api: {push: {}}, host: {build: {}}}\n  use: {secret: {token: {src: /run/token}}}\n"
+	const helper = "%s:\n  provide: {type: {endpoint: {}}}\n  need: {api: {push: {}}}\n  use: {secret: {token: {src: /run/token}}}\n"
 	doc, err := readRepoDocument(oneDocument(fmt.Sprintf(helper, "a-helper")+
-		"box:\n  module: example.com/box\n  provide: {subcommand: {box: {}}}\n  need: {api: {sign: {}}, host: {exec: {}}}\n"+fmt.Sprintf(helper, "z-helper")), "box")
-	want := pluginRepoDoc{Dir: ".", Module: "example.com/box", Keys: []spec.Key{"subcommand:box"}, APIs: []spec.Word{"sign"}, Rows: []spec.Word{"exec"}}
+		"box:\n  module: example.com/box\n  provide: {subcommand: {box: {}}}\n  need: {api: {sign: {}}}\n"+fmt.Sprintf(helper, "z-helper")), "box")
+	want := pluginRepoDoc{Dir: ".", Module: "example.com/box", Keys: []spec.Key{"subcommand:box"}, APIs: []spec.Word{"sign"}}
 	if err != nil || !reflect.DeepEqual(doc, want) {
 		t.Errorf("%+v, %v; want %+v", doc, err, want)
 	}
@@ -425,27 +425,5 @@ func TestABareWordNamesThePluginThatServesIt(t *testing.T) {
 	}
 	if _, err := resolveWord(wordScope{Reached: []servingPlugin{strata}}, nil, "verb:tatus"); err == nil || strings.Contains(err.Error(), "strata") {
 		t.Errorf("a word nothing serves: %v", err)
-	}
-}
-
-// TestOnlyFirstPartyListsTheHostsOwnStores (D-SEC-4, D-DOC-4, D-PROTO-25): a command that lists one of these rows
-// reaches every secret, the whole local document, or every command, so a plugin of another owner that lists one does not
-// load.
-func TestOnlyFirstPartyListsTheHostsOwnStores(t *testing.T) {
-	const doc = "ask:\n  module: m\n  provide: {subcommand: {ask: {}}}\n  use: {host: {%s: {}}}\n"
-	for _, row := range []string{"secret", "local_document", "run", "node", "exec"} {
-		files := map[string]string{"charly.yml": fmt.Sprintf(doc, row)}
-		src := wordSource(t, map[string]map[string]string{"github.com/acme/plugin-ask:v1": files, "github.com/opencharly/plugin-ask:v1": files})
-		for owner, refused := range map[string]bool{"acme": row == "secret" || row == "local_document" || row == "run", "opencharly": false} {
-			for form, project := range map[string]map[string]string{
-				"declared": {"charly.yml": "plugin: {ask: '@github.com/" + owner + "/plugin-ask:v1'}\n"},
-				"its own":  {"charly.yml": "repo: " + owner + "/plugin-ask\n" + files["charly.yml"]},
-			} {
-				_, err := openProject(writeTree(t, project), "", nil, src, nil)
-				if (err != nil) != refused || refused && (!strings.Contains(err.Error(), "ask") || !strings.Contains(err.Error(), row)) {
-					t.Errorf("%s of %s that lists %s, %s: %v", "plugin-ask", owner, row, form, err)
-				}
-			}
-		}
 	}
 }

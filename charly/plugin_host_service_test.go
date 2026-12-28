@@ -9,6 +9,7 @@ import (
 
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
@@ -57,7 +58,7 @@ func TestTheCallOfAnAPIGoesToItsOwner(t *testing.T) {
 	knowCaller(t, servingPlugin{Key: caller, Provide: []spec.Key{"subcommand:user"}, APIs: []spec.Word{"image_load"}})
 	served, end := context.WithTimeout(inTheProject(t), time.Minute)
 	defer end()
-	recordCoreCall("c1", hostCoreCall{Key: "subcommand:user", Method: opRun, Context: served})
+	recordCoreCall("c1", hostCoreCall{Key: "subcommand:user", Context: served})
 	t.Cleanup(func() { forgetCoreCall("c1") })
 	ctx, header := withHostCaller(t.Context(), caller), []byte(`{"call_id":"c1","key":"api:image_load"}`)
 
@@ -71,10 +72,10 @@ func TestTheCallOfAnAPIGoesToItsOwner(t *testing.T) {
 	if owner.call.Context.Err() == nil {
 		t.Error("core's record of the call lasts longer than the call")
 	}
-	if owner.call.Key != string(key) || owner.header.CallID == "c1" || owner.call.Serves == nil || owner.call.Serves.Key != "subcommand:user" {
-		t.Errorf("the owner serves %+v by the header %+v, want a call of its own for that of the command", owner.call, owner.header)
+	if owner.call.Key != string(key) || owner.header.CallID == "c1" || owner.call.Identity != "" {
+		t.Errorf("the owner serves %+v by the header %+v, want a call of its own", owner.call, owner.header)
 	}
-	if _, err := relayHostRow(ctx, opCall, "api:absent", []byte(`{"request":{"load":{}}}`), header); status.Code(callerror.Answer(err)) != codes.PermissionDenied {
+	if _, err := relayHostRow(ctx, opCall, "api:absent", []byte(`{"request":{"load":{}}}`), header); status.Code(callerror.Answer(err)) != codes.InvalidArgument {
 		t.Errorf("an api the caller does not list: %v", err)
 	}
 }
@@ -101,27 +102,23 @@ func TestARequestAboutANodeNeverGoesOn(t *testing.T) {
 		code              codes.Code
 		want              string
 	}{
-		"right":                           {opResolve, "kind:candy", `{"identity":"web"}`, codes.Unavailable, "no stage of core runs it"},
-		"with what core derives":          {opResolve, "kind:candy", `{"identity":"web","body":{}}`, codes.InvalidArgument, "callerRequest.resolve: body: field not allowed"},
-		"without a node":                  {opResolve, "kind:candy", `{}`, codes.InvalidArgument, "identity: field is required"},
-		"about no node":                   {opResolve, "kind:candy", `{"identity":"absent"}`, codes.PermissionDenied, "absent"},
-		"about a node of another kind":    {opResolve, "kind:pod", `{"identity":"web"}`, codes.PermissionDenied, "no node of the kind pod"},
-		"a row the command does not list": {opBuild, "kind:candy", `{"identity":"web","form":"image"}`, codes.PermissionDenied, "has no permission"},
-		"a row core alone calls":          {"bind", "kind:candy", `{"identity":"web"}`, codes.PermissionDenied, "core alone calls it"},
+		"right":                        {opResolve, "kind:candy", `{"identity":"web"}`, codes.Unavailable, "no stage of core runs it"},
+		"with what core derives":       {opResolve, "kind:candy", `{"identity":"web","body":{}}`, codes.InvalidArgument, "callerRequest.resolve: body: field not allowed"},
+		"without a node":               {opResolve, "kind:candy", `{}`, codes.InvalidArgument, "identity: field is required"},
+		"about no node":                {opResolve, "kind:candy", `{"identity":"absent"}`, codes.NotFound, "absent"},
+		"about a node of another kind": {opResolve, "kind:pod", `{"identity":"web"}`, codes.InvalidArgument, "is of the kind candy, not pod"},
+		"a build":                      {opBuild, "kind:candy", `{"identity":"web","form":"image"}`, codes.Unavailable, "no stage of core runs it"},
+		"a row core alone calls":       {"bind", "kind:candy", `{"identity":"web"}`, codes.InvalidArgument, "bind: core alone calls it"},
 	} {
 		if out, err := relayHostRow(ctx, c.row, c.key, []byte(c.request), header); status.Code(callerror.Answer(err)) != c.code || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %s, %v; want %s: %s", name, out, err, c.code, c.want)
 		}
 	}
-	builds, header := asking(t, servingPlugin{Key: "builds@v1", Provide: []spec.Key{"subcommand:builds"}, Rows: []spec.Word{opBuild}}, "subcommand:builds", "")
-	if out, err := relayHostRow(builds, opBuild, "kind:candy", []byte(`{"identity":"absent","form":"image"}`), header); status.Code(callerror.Answer(err)) != codes.PermissionDenied || !strings.Contains(err.Error(), `"absent" is no node of the kind candy`) {
-		t.Errorf("a command that may build, about no node: %s, %v", out, err)
-	}
 }
 
 // TestHostCallScopeOwnsDeploymentKind drives the real ScopeFor wiring over statestore: the plugin
 // that serves the deployment can get/put/commit its state, while another plugin is answered
-// PermissionDenied (D-PROTO-12).
+// `invalid` (D-ROLE-7).
 func TestHostCallScopeOwnsDeploymentKind(t *testing.T) {
 	t.Cleanup(func() {
 		hostAuthMu.Lock()
@@ -146,8 +143,8 @@ func TestHostCallScopeOwnsDeploymentKind(t *testing.T) {
 	newServer := func(caller string) *hostsvc.Server {
 		return &hostsvc.Server{
 			Store: func() (*statestore.Store, error) { return st, nil },
-			ScopeFor: func(ctx context.Context, row string, headerJSON []byte) *statestore.Scope {
-				return hostCallScope(withHostCaller(ctx, caller), row, headerJSON)
+			ScopeFor: func(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (*statestore.Scope, error) {
+				return hostCallScope(withHostCaller(ctx, caller), row, identity, headerJSON)
 			},
 		}
 	}
@@ -173,14 +170,14 @@ func TestHostCallScopeOwnsDeploymentKind(t *testing.T) {
 		t.Fatalf("owner commit: out=%+v err=%v", out, err)
 	}
 
-	// Another plugin with a `pod` of its own does not serve this deployment, and is denied on all three rows.
+	// Another plugin with a `pod` of its own does not serve this deployment, and is refused on all three rows.
 	other := newServer("plugin-other")
 	_, gerr := other.Get(context.Background(), &pb.GetInput{Get: getBody, HeaderJson: callHeader})
 	_, perr := other.Put(context.Background(), &pb.PutInput{Put: putBody, HeaderJson: callHeader})
 	_, cerr := other.Commit(context.Background(), &pb.CommitInput{Commit: commitBody, HeaderJson: callHeader})
 	for name, e := range map[string]error{"get": gerr, "put": perr, "commit": cerr} {
-		if status.Code(e) != codes.PermissionDenied {
-			t.Errorf("other %s: err=%v, want PermissionDenied", name, e)
+		if status.Code(e) != codes.InvalidArgument {
+			t.Errorf("other %s: err=%v, want InvalidArgument", name, e)
 		}
 	}
 }
@@ -194,15 +191,15 @@ func scopeHost(t *testing.T, st *statestore.Store, caller string) *sdk.Executor 
 	t.Helper()
 	return sdk.NewInProcExecutor(overSocket(t, &hostsvc.Server{
 		Store: func() (*statestore.Store, error) { return st, nil },
-		ScopeFor: func(ctx context.Context, row string, headerJSON []byte) *statestore.Scope {
-			return hostCallScope(withHostCaller(ctx, caller), row, headerJSON)
+		ScopeFor: func(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (*statestore.Scope, error) {
+			return hostCallScope(withHostCaller(ctx, caller), row, identity, headerJSON)
 		},
 	}), "app")
 }
 
 // TestHostStoreRowsOverHostSocketCarryCallHeader drives get, put and commit through gRPC over an in-memory
 // connection: the owner's HeaderJson authorizes its deployment state and another plugin
-// carrying the same header is denied (D-PROTO-12).
+// carrying the same header is refused (D-PROTO-12).
 func TestHostStoreRowsOverHostSocketCarryCallHeader(t *testing.T) {
 	t.Cleanup(func() {
 		hostAuthMu.Lock()
@@ -253,14 +250,14 @@ func TestHostStoreRowsOverHostSocketCarryCallHeader(t *testing.T) {
 	_, perr := other.Put(ctx, putIn)
 	cerr := other.Commit(ctx, spec.CommitInput{Identity: "app", Revision: rev, Record: []spec.StateRecord{}})
 	for name, e := range map[string]error{"get": gerr, "put": perr, "commit": cerr} {
-		if status.Code(e) != codes.PermissionDenied {
-			t.Errorf("other %s: err=%v, want PermissionDenied", name, e)
+		if status.Code(e) != codes.InvalidArgument {
+			t.Errorf("other %s: err=%v, want InvalidArgument", name, e)
 		}
 	}
 }
 
 // TestAReportedEventIsShown: an event a plugin reports says what it is about and how far it is, and one the
-// contract refuses is answered as an error (D-PROTO-6, D-PROTO-10).
+// contract refuses, or about no node of the call, is answered as an error (D-PROTO-6, D-PROTO-10, D-ROLE-7).
 func TestAReportedEventIsShown(t *testing.T) {
 	id := strings.Repeat("0", 32)
 	for payload, want := range map[string]string{
@@ -268,42 +265,44 @@ func TestAReportedEventIsShown(t *testing.T) {
 		`{"call_id":"` + id + `","activity":"build","message":"begun","progress":0}`:                            "build 0%: begun",
 		`{"call_id":"` + id + `","activity":"build","message":"begun"}`:                                         "build: begun",
 	} {
-		if got, err := reportLine([]byte(payload)); err != nil || got != want {
-			t.Errorf("%s: %q, %v; want %q", payload, got, err, want)
+		var e reportedEvent
+		if err := climodel.DecodeGeneratedJSON("#Event", []byte(payload), &e); err != nil || e.line() != want {
+			t.Errorf("%s: %q, %v; want %q", payload, e.line(), err, want)
 		}
 	}
-	for _, payload := range []string{`{}`, `{"call_id":"` + id + `","activity":"build","message":"m","progress":2}`} {
-		if _, err := reportLine([]byte(payload)); err == nil {
-			t.Errorf("%s is shown", payload)
+	servedProject(t)
+	ctx, header := asking(t, servingPlugin{Key: "reports@v1", Provide: []spec.Key{"kind:pod"}}, "kind:pod", "web")
+	for payload, want := range map[string]codes.Code{
+		`{}`: codes.InvalidArgument,
+		`{"call_id":"` + id + `","activity":"build","message":"m","progress":2}`:           codes.InvalidArgument,
+		`{"call_id":"` + id + `","activity":"build","message":"m","identity":"elsewhere"}`: codes.NotFound,
+		`{"call_id":"` + id + `","activity":"build","message":"m","identity":"web"}`:       codes.OK,
+	} {
+		if err := hostReportRow(ctx, []byte(payload), header); status.Code(err) != want {
+			t.Errorf("%s: %v, want %s", payload, err, want)
 		}
 	}
 }
 
-// TestAnAuditRecordNeedsTheCallItIsAbout (D-PROTO-12): a call id core did not issue, or one of a call that another
-// plugin serves, leaves no record.
-func TestAnAuditRecordNeedsTheCallItIsAbout(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	recordCoreCall("c-audit", hostCoreCall{Key: "kind:pod", Identity: "app", Context: inTheProject(t)})
-	t.Cleanup(func() { forgetCoreCall("c-audit") })
-	knowCaller(t, servingPlugin{Key: "audits@v1", Provide: []spec.Key{"kind:pod"}})
+// TestAReportNeedsTheCallItIsAbout (D-PROTO-12): a call id core did not issue, or one of a call that another plugin
+// serves, is reported nowhere.
+func TestAReportNeedsTheCallItIsAbout(t *testing.T) {
+	recordCoreCall("c-report", hostCoreCall{Key: "kind:pod", Identity: "app", Context: inTheProject(t)})
+	t.Cleanup(func() { forgetCoreCall("c-report") })
+	knowCaller(t, servingPlugin{Key: "reports@v1", Provide: []spec.Key{"kind:pod"}})
 	knowCaller(t, servingPlugin{Key: "other@v1", Provide: []spec.Key{"kind:vm"}})
-	event := []byte(`{"event":{"at":"2030-01-01T00:00:00Z","event":"mutation","outcome":"ok","identity":"app"}}`)
 	for name, tc := range map[string]struct {
 		caller, call string
-		denied       bool
+		code         codes.Code
 	}{
-		"its call":                {"audits@v1", "c-audit", false},
-		"an invented call":        {"audits@v1", "c-invented", true},
-		"another plugin's call":   {"other@v1", "c-audit", true},
-		"a caller core knows not": {"", "c-audit", true},
+		"its call":                {"reports@v1", "c-report", codes.OK},
+		"an invented call":        {"reports@v1", "c-invented", codes.InvalidArgument},
+		"another plugin's call":   {"other@v1", "c-report", codes.InvalidArgument},
+		"a caller core knows not": {"", "c-report", codes.InvalidArgument},
 	} {
-		err := hostAuditRow(withHostCaller(t.Context(), tc.caller), event, []byte(`{"call_id":"`+tc.call+`"}`))
-		if denied := status.Code(err) == codes.PermissionDenied; denied != tc.denied || !tc.denied && err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
 		report := []byte(`{"call_id":"` + strings.Repeat("0", 32) + `","activity":"build","message":"m"}`)
-		err = hostReportRow(withHostCaller(t.Context(), tc.caller), report, []byte(`{"call_id":"`+tc.call+`"}`))
-		if denied := status.Code(err) == codes.PermissionDenied; denied != tc.denied || !tc.denied && err != nil {
+		err := hostReportRow(withHostCaller(t.Context(), tc.caller), report, []byte(`{"call_id":"`+tc.call+`"}`))
+		if status.Code(err) != tc.code {
 			t.Errorf("a report about %s: %v", name, err)
 		}
 	}

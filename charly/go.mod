@@ -37,7 +37,6 @@ require (
 	github.com/opencharly/plugin-mount v0.2026361.921
 	github.com/opencharly/plugin-network v0.2026360.343
 	github.com/opencharly/plugin-os v0.2026357.411
-	github.com/opencharly/plugin-outbound v0.2026360.342
 	github.com/opencharly/plugin-package v0.2026361.923
 	github.com/opencharly/plugin-parameter v0.2026357.749
 	github.com/opencharly/plugin-pipeline v0.2026360.129
@@ -55,9 +54,9 @@ require (
 	github.com/opencharly/plugin-stop v0.2026362.1015
 	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-user v0.2026361.1357
-	github.com/opencharly/plugin-volume v0.2026362.818
-	github.com/opencharly/sdk v0.2026362.1250
-	github.com/opencharly/spec v0.2026362.1306
+	github.com/opencharly/plugin-volume v0.2026362.1614
+	github.com/opencharly/sdk v0.2026362.1725
+	github.com/opencharly/spec v0.2026362.1625
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0

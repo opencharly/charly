@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -22,16 +23,16 @@ import (
 // secretDriver is a secret driver that holds one secret.
 type secretDriver struct {
 	pb.CharlyClient
-	asked string
+	asked []string
 }
 
 func (d *secretDriver) Read(_ context.Context, in *pb.ReadInput, _ ...grpc.CallOption) (*pb.ReadOutput, error) {
-	d.asked = string(in.GetRead())
+	d.asked = append(d.asked, string(in.GetRead()))
 	return &pb.ReadOutput{Read: []byte(`{"value":"aGVsZA=="}`)}, nil
 }
 
 // TestAPluginReadsTheSecretsItsCandyLists (D-CAP-10, D-SEC-1): from the host file its `use:` entry names, or
-// else from the selected secret driver, and no other secret.
+// else from the selected secret driver, which has the last word on every other name.
 func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
 	config := t.TempDir()
 	t.Setenv("CHARLY_CONFIG_HOME", config)
@@ -82,7 +83,7 @@ func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
 		"lacking":  {"", codes.FailedPrecondition},
 		"folder":   {"", codes.Unavailable},
 		"homeless": {"", codes.Unavailable},
-		"other":    {"", codes.PermissionDenied},
+		"other":    {"held", codes.OK},
 	} {
 		value, err := hostSecretRow(ctx, name, header)
 		got, _ := base64.StdEncoding.DecodeString(string(value))
@@ -99,8 +100,9 @@ func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
 			t.Errorf("the caller reads %q, want %q", got, want)
 		}
 	}
-	if driver.asked != `{"name":"held"}` {
-		t.Errorf("the driver was asked %s", driver.asked)
+	slices.Sort(driver.asked)
+	if want := []string{`{"name":"held"}`, `{"name":"other"}`}; !slices.Equal(driver.asked, want) {
+		t.Errorf("the driver was asked %s, want %s", driver.asked, want)
 	}
 	over, endOver := context.WithCancel(inTheProject(t))
 	endOver()
@@ -112,9 +114,41 @@ func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
 	recordCoreCall("c-other", hostCoreCall{Key: "kind:pod", Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall("c-other") })
 	for _, call := range []string{"made-up", "c-other"} {
-		if _, err := hostSecretRow(ctx, "filed", []byte(`{"call_id":"`+call+`"}`)); status.Code(err) != codes.PermissionDenied {
+		if _, err := hostSecretRow(ctx, "filed", []byte(`{"call_id":"`+call+`"}`)); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("for the call %s, which it does not serve: %v", call, err)
 		}
+	}
+}
+
+// TestTheEntryOfTheDeploymentComesFirst (D-SEC-1): the host file that the deployment names for a secret counts before the
+// one the plugin's candy names, and only in a call that is for that deployment.
+func TestTheEntryOfTheDeploymentComesFirst(t *testing.T) {
+	config := t.TempDir()
+	documentHost(t, "")
+	t.Setenv("CHARLY_CONFIG_HOME", config)
+	for _, name := range []string{"candy", "app"} {
+		if err := os.WriteFile(filepath.Join(config, name), []byte("of the "+name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const ofCandy, ofApp = spec.HostPath("$CHARLY_CONFIG_HOME/candy"), "$CHARLY_CONFIG_HOME/app"
+	p, _ := loadOf(t, "web: {description: d, use: {secret: {token: {src: "+ofApp+"}}}}\napp: {pod: {description: d, from: lib.base, use: {secret: {token: {src: "+ofApp+"}}}}}\nbare: {pod: {description: d, from: lib.base}}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	theProject.outcome.Store(&loadOutcome{project: p})
+	t.Cleanup(func() { theProject.outcome.Store(nil) })
+	asks := servingPlugin{Key: "asks@v1", Provide: []spec.Key{"kind:pod"}, Secrets: map[spec.Name]spec.HostPath{"token": ofCandy}}
+	for about, want := range map[string]string{"app": "of the app", "bare": "of the candy", "web": "of the candy", "": "of the candy"} {
+		ctx, header := asking(t, asks, "kind:pod", about)
+		value, err := hostSecretRow(ctx, "token", header)
+		if got, _ := base64.StdEncoding.DecodeString(string(value)); err != nil || string(got) != want {
+			t.Errorf("for %q: %q, %v; want %q", about, got, err, want)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(config, spec.UnifiedFileName), []byte("mine: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, header := asking(t, asks, "kind:pod", "mine")
+	if value, err := hostSecretRow(ctx, "token", header); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
+		t.Errorf("for a deployment that may name another file: %q, %v", value, err)
 	}
 }
 

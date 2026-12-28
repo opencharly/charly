@@ -23,11 +23,11 @@ func (c secretCaller) row(t *testing.T, method, request string) (string, error) 
 	return "", err
 }
 
-// TestOnlyTheCommandListsTheSecrets (D-ROLE-7, D-PROTO-20): the names come in their order and without a value.
-func TestOnlyTheCommandListsTheSecrets(t *testing.T) {
+// TestTheNamesOfTheSecrets (D-PROTO-20): they come in their order and without a value, to whoever asks.
+func TestTheNamesOfTheSecrets(t *testing.T) {
 	k := &keyring{held: map[spec.Name]spec.Base64{}}
 	selectsKeyring(t, k)
-	vm, _, _, command, unlisted, _ := makesSecretCallers(t)
+	vm, _, _, command := makesSecretCallers(t)
 	const secrets = `{"store":"secret"}`
 	if names, err := command.row(t, "list", secrets); err != nil || names != `{"name":[]}` {
 		t.Errorf("a store without a secret answers %s, %v", names, err)
@@ -35,11 +35,8 @@ func TestOnlyTheCommandListsTheSecrets(t *testing.T) {
 	for _, name := range []spec.Name{"c", "a", "b"} {
 		k.held[name] = "eA=="
 	}
-	if names, err := command.row(t, "list", secrets); err != nil || names != `{"name":["a","b","c"]}` {
-		t.Errorf("the names are %s, %v", names, err)
-	}
-	for _, by := range []secretCaller{vm, unlisted} {
-		if names, err := by.row(t, "list", secrets); status.Code(err) != codes.PermissionDenied || names != "" {
+	for _, by := range []secretCaller{command, vm} {
+		if names, err := by.row(t, "list", secrets); err != nil || names != `{"name":["a","b","c"]}` {
 			t.Errorf("%s lists %s, %v", by.key, names, err)
 		}
 	}
@@ -47,30 +44,24 @@ func TestOnlyTheCommandListsTheSecrets(t *testing.T) {
 	if names, err := command.row(t, "list", secrets); status.Code(err) != codes.Unavailable || names != "" {
 		t.Errorf("a locked keyring answers %s, %v", names, err)
 	}
+	if names, err := (secretCaller{key: vm.key, call: command.call, serves: command.serves}).row(t, "list", secrets); status.Code(err) != codes.InvalidArgument || names != "" {
+		t.Errorf("a plugin that names the call of another one lists %s, %v", names, err)
+	}
 }
 
-// TestAPluginDeletesTheSecretItMade (D-ROLE-7, D-PROTO-20): and the command deletes any. Whoever stores a secret under
-// the name next is its maker.
-func TestAPluginDeletesTheSecretItMade(t *testing.T) {
+// TestASecretIsDeleted (D-PROTO-20): once, and no other.
+func TestASecretIsDeleted(t *testing.T) {
 	k := &keyring{held: map[spec.Name]spec.Base64{"by-hand": "aGFuZA==", "other": "eA=="}}
 	selectsKeyring(t, k)
-	vm, vmNext, pod, command, unlisted, _ := makesSecretCallers(t)
-	if err := vm.put(t, "guest-key", "one"); err != nil {
-		t.Fatal(err)
-	}
+	vm, _, _, command := makesSecretCallers(t)
 	for _, step := range []struct {
 		by   secretCaller
 		name string
 		code codes.Code
 	}{
-		{pod, "guest-key", codes.PermissionDenied},
-		{vm, "by-hand", codes.PermissionDenied},
-		{unlisted, "guest-key", codes.PermissionDenied},
-		{vmNext, "guest-key", codes.OK},
-		{vm, "guest-key", codes.NotFound},
-		{vm, "never", codes.NotFound},
-		{command, "by-hand", codes.OK},
+		{vm, "by-hand", codes.OK},
 		{command, "by-hand", codes.NotFound},
+		{command, "never", codes.NotFound},
 	} {
 		if _, err := step.by.row(t, "delete", `{"secret":"`+step.name+`"}`); status.Code(err) != step.code {
 			t.Errorf("%s deletes %s: %v, want %s", step.by.key, step.name, err, step.code)
@@ -79,16 +70,12 @@ func TestAPluginDeletesTheSecretItMade(t *testing.T) {
 	if _, left := k.held["other"]; len(k.held) != 1 || !left {
 		t.Errorf("the driver holds %v", k.held)
 	}
-	k.held["guest-key"] = "aGFuZA==" // by hand, with the program of the keyring
-	if err := vm.put(t, "guest-key", "taken"); status.Code(err) != codes.PermissionDenied {
-		t.Errorf("the plugin replaces what a person stored under the name it had: %v", err)
-	}
 }
 
 // TestAPluginListsAndDeletesItsOwnRecords (D-PROTO-14, D-PROTO-20).
 func TestAPluginListsAndDeletesItsOwnRecords(t *testing.T) {
 	selectsKeyring(t, &keyring{})
-	vm, vmNext, pod, _, _, _ := makesSecretCallers(t)
+	vm, vmNext, pod, _ := makesSecretCallers(t)
 	for _, name := range []string{"b", "a"} {
 		if _, err := coreHostServerFor(vm.key).Put(t.Context(), &pb.PutInput{Put: []byte(`{"record":{},"key":"` + name + `"}`), HeaderJson: vm.header()}); err != nil {
 			t.Fatal(err)

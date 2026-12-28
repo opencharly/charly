@@ -12,7 +12,7 @@ import (
 // hostPathRow answers `get host_path`: the place of a host path on the host core runs on. A plugin starts without an
 // environment, so it cannot find it by itself (D-PROTO-24).
 func hostPathRow(ctx context.Context, path spec.HostPath, headerJSON []byte) (spec.Directory, error) {
-	if _, err := permitStore(ctx, "host_path", headerJSON); err != nil {
+	if _, err := servedCall(ctx, "get host_path", headerJSON); err != nil {
 		return "", err
 	}
 	return onHost(path)
