@@ -29,7 +29,11 @@ func withTheVolumePlugin(t *testing.T, root string) (*loadedProject, []builtinPl
 	}}
 	list := []builtinPlugin{podman, volume}
 	for _, p := range schemaScope() {
-		if p.Label != "plugin-volume" {
+		switch p.Label {
+		case "plugin-volume":
+		case "plugin-pod": // a pod admits a volume written in it (D-VOL-2); the stand-in of the schema does not
+			list = append(list, builtinOf(schemaPlugin("pod", `#PodKind: {create: {schema.#MachineFields...}, top: ["create"], admit: ["pod", "local", "inlet", "volume"], beside: ["pod"]}`+"\n", "kind:pod")))
+		default:
 			list = append(list, builtinOf(p))
 		}
 	}
@@ -65,7 +69,7 @@ func TestTheVolumesOfADeploymentAreRealizedAndRemovedWithIt(t *testing.T) {
 	hostStateStore = statestore.OpenDefault
 	before := builtinPlugins
 	t.Cleanup(func() { builtinPlugins = before })
-	p, list, err := withTheVolumePlugin(t, "app: {pod: {description: d, from: web, mount: {data: {name: shared}, cache: {path: /cache}}}}\n"+
+	p, list, err := withTheVolumePlugin(t, "app: {pod: {description: d, from: web, mount: {data: {name: shared}, cache: {path: /cache}, site: {path: /srv, name: app.site}}, site: {volume: {description: d}}}}\n"+
 		"web: {description: d, from: lib.base}\nshared: {volume: {description: d}}\n")
 	if err != nil {
 		t.Fatal(err)
@@ -92,8 +96,9 @@ func TestTheVolumesOfADeploymentAreRealizedAndRemovedWithIt(t *testing.T) {
 	change(opRealize, `{"identity":"app"}`)
 	there("shared", true)
 	there("app--cache", true)
+	there("app--site", true)
 	in := deployment.realized[0]
-	if len(in.Volume) != 2 || string(in.Volume["cache"].Directory) != filepath.Join(data, "volume", "app--cache") || string(in.Volume["data"].Directory) != filepath.Join(data, "volume", "shared") {
+	if len(in.Volume) != 3 || string(in.Volume["cache"].Directory) != filepath.Join(data, "volume", "app--cache") || string(in.Volume["data"].Directory) != filepath.Join(data, "volume", "shared") {
 		t.Errorf("the driver was given the places %+v", in.Volume)
 	}
 	change(opTransition, `{"identity":"app","to":"running"}`)
@@ -102,6 +107,7 @@ func TestTheVolumesOfADeploymentAreRealizedAndRemovedWithIt(t *testing.T) {
 	change(opTransition, `{"identity":"app","to":"absent"}`)
 	there("shared", true)
 	there("app--cache", false)
+	there("app--site", false) // a volume written inside the deployment goes with it, though its mount names it
 }
 
 // TestTwoImplicitVolumesAtOnePlaceAreRefused (D-VOL-2, D-VAL-18): the implicit volume of a mount is a node, so the

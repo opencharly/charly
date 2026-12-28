@@ -141,7 +141,7 @@ func mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, body sp
 			return nil, err
 		}
 		out = append(out, stage.Mounted{
-			Mount: spec.Name(key), Identity: in.Identity, Body: in.Body, Inner: !named,
+			Mount: spec.Name(key), Identity: in.Identity, Body: in.Body, Inner: volume.Parent == n, // written in it, or the implicit one (D-VOL-5)
 			Reference: in.Reference, Driver: spec.SelectedDriver{"volume": word},
 		})
 	}
