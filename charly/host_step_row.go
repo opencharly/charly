@@ -32,14 +32,10 @@ func hostStepRow(ctx context.Context, payload, headerJSON []byte) ([]byte, error
 	if err := json.Unmarshal(payload, &in); err != nil {
 		return nil, callerror.Errorf("invalid", "step: %s", err)
 	}
-	if err := call.permit("step", spec.MethodPermits["step"], in.Node); err != nil {
-		return nil, err
-	}
-	project, err := projectOf(call.Context).valid("step")
+	project, node, err := call.node("step", in.Node)
 	if err != nil {
 		return nil, err
 	}
-	node := project.named[in.Node]
 	if err := call.runsStepsOf(node, in.Node); err != nil {
 		return nil, err
 	}
@@ -79,7 +75,7 @@ func hostStepRow(ctx context.Context, payload, headerJSON []byte) ([]byte, error
 func (c hostCoreCall) runsStepsOf(node *linkedNode, identity spec.Ref) error {
 	switch {
 	case node == nil:
-		return callerror.Errorf("denied", "step: %q is no node of the project of the call (D-ROLE-7)", identity)
+		return callerror.Errorf("not_found", "step: %q is no node of the call (D-ROLE-7)", identity)
 	case node.deployment():
 		return callerror.Errorf("unavailable", "step: core cannot reach the venue of the deployment %s", identity)
 	case node.Plugin.Key != c.Caller:

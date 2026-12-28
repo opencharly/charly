@@ -43,7 +43,6 @@ func steppingWith(t *testing.T, serving func(pb.CharlyServer) pb.CharlyServer) (
 
 	asker := p.named["web"].Plugin
 	asker.Provide = append(slices.Clone(asker.Provide), "subcommand:asker")
-	asker.Rows = []spec.Word{"step"}
 	knowCaller(t, asker)
 	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(askerCall) })
@@ -351,7 +350,7 @@ func TestAStepRequestIsRefusedBeforeAStepRuns(t *testing.T) {
 		last spec.Step
 		says []string
 	}{
-		"no node of the project":   {"elsewhere", aCheck("true"), []string{"denied", "elsewhere"}},
+		"no node of the call":      {"elsewhere", aCheck("true"), []string{"not_found", "elsewhere"}},
 		"a deployment":             {"app", aCheck("true"), []string{"unavailable", "the venue of the deployment app"}},
 		"a node of another kind":   {"lib.base", aCheck("true"), []string{"unavailable", "source"}},
 		"a harness step":           {"web", spec.Step{HarnessRun: "do it"}, []string{"unavailable", "step 2", "harness"}},
@@ -374,12 +373,9 @@ func TestAStepRequestIsRefusedBeforeAStepRuns(t *testing.T) {
 			t.Errorf("the variable %s of a request: %v", name, err)
 		}
 	}
-	recordCoreCall(otherCall, hostCoreCall{Key: "kind:candy", Method: "build", Context: inTheProject(t)})
-	t.Cleanup(func() { forgetCoreCall(otherCall) })
-	for name, call := range map[string]string{"a call that runs no command": otherCall, "a call core did not make": madeUpCall} {
-		if _, err := host.Step(inCall(call), spec.StepInput{Node: "web", Step: []spec.Step{aRun("touch " + file)}}); err == nil || !strings.Contains(err.Error(), "denied") {
-			t.Errorf("%s: %v", name, err)
-		}
+	asked := spec.StepInput{Node: "web", Step: []spec.Step{aRun("touch " + file)}}
+	if _, err := host.Step(inCall(madeUpCall), asked); err == nil || !strings.Contains(err.Error(), "denied") {
+		t.Errorf("a call core did not make: %v", err)
 	}
 	if _, err := os.Stat(file); err == nil {
 		t.Error("a request that was refused ran a step")
@@ -391,6 +387,17 @@ func TestAStepRequestIsRefusedBeforeAStepRuns(t *testing.T) {
 	by := withHostCaller(t.Context(), load.named["web"].Plugin.Key)
 	if _, err := hostStepRow(by, []byte(`{"node":"web","step":{}}`), fmt.Appendf(nil, `{"call_id":%q}`, askerCall)); err == nil || !strings.Contains(err.Error(), "invalid") {
 		t.Errorf("a request of another form: %v", err)
+	}
+}
+
+// TestTheStepsOfALocalNodeRun (D-ROLE-7): the nodes of a call are those of its project, then those of the local document.
+func TestTheStepsOfALocalNodeRun(t *testing.T) {
+	documentHost(t, "mine: {description: d}\n")
+	pickyCandies(t)
+	host, ctx := stepping(t)
+	out, err := host.Step(ctx, spec.StepInput{Node: "mine", Step: []spec.Step{aCheck("true")}})
+	if err != nil || outcomes(out) != "passed" {
+		t.Errorf("%+v, %v", out.Result, err)
 	}
 }
 
