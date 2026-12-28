@@ -2,11 +2,14 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/opencharly/charly/charly/internal/sweeptest"
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/spec"
 )
@@ -72,6 +75,33 @@ func TestASweepLeavesTheContentOfARunningCommand(t *testing.T) {
 			t.Errorf("%s: %v after a sweep", what, err)
 		}
 	}
+}
+
+// TestASweepNeverTakesWhatIsBeingStored (D-STORE-7): several requests store the same content while a sweep runs.
+func TestASweepNeverTakesWhatIsBeingStored(t *testing.T) {
+	store := storekit.OpenStoreDir(t.TempDir())
+	stop := sweeptest.Start(t, store)
+	var all sync.WaitGroup
+	for w := range 8 {
+		all.Go(func() {
+			for n := range 60 {
+				if _, err := store.PutBlob(fmt.Appendf(nil, "nobody uses %d of %d", n, w)); err != nil {
+					t.Error(err)
+				}
+				content := fmt.Sprintf("content %d", n)
+				dgst, err := (heldContent{store}).PutBlob([]byte(content))
+				if err != nil {
+					t.Errorf("%s: %v", content, err)
+					continue
+				}
+				if got, err := store.ReadBlob(dgst); err != nil || string(got) != content {
+					t.Errorf("%s: %q, %v", content, got, err)
+				}
+			}
+		})
+	}
+	all.Wait()
+	stop()
 }
 
 // TestAMendedContentIsHeldToo (D-STORE-7): storing a damaged blob again gives it a new file, which nobody held before.
