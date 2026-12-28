@@ -175,9 +175,9 @@ func TestNoKindIsAskedAboutAnImpossibleName(t *testing.T) {
 // TestAnInvalidProjectIsReportedWhole: the answer to a plugin has every fault of the load, also when a kind found one
 // of them, whose error would otherwise stand for all (D-PROTO-7).
 func TestAnInvalidProjectIsReportedWhole(t *testing.T) {
-	t.Cleanup(func() { outcome.Store(nil) })
-	outcome.Store(&loadOutcome{err: errors.Join(errors.New("charly.yml:3: a fault"), fmt.Errorf("web: %w", callerror.Errorf("invalid", "refused")))})
-	_, err := projectOfCall("project")
+	t.Cleanup(func() { theProject.outcome.Store(nil) })
+	theProject.outcome.Store(&loadOutcome{err: errors.Join(errors.New("charly.yml:3: a fault"), fmt.Errorf("web: %w", callerror.Errorf("invalid", "refused")))})
+	_, err := theProject.valid("project")
 	got := callerror.Received(callerror.Answer(err), nil)
 	if got == nil || !strings.HasPrefix(got.Error(), "unmet: ") || !strings.Contains(got.Error(), "charly.yml:3: a fault") || !strings.Contains(got.Error(), "web: invalid: refused") {
 		t.Errorf("the plugin reads: %v", got)

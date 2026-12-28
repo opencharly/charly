@@ -71,7 +71,7 @@ func TestTheMessagesOfAnAPIAreItsOwners(t *testing.T) {
 	} {
 		owner := &sayingAPI{says: c.said}
 		served := provider{&pluginInstance{
-			client: overSocket(t, owner), methods: map[spec.Key][]spec.Word{key: {opCall}}, api: apiMessagesOf(c.plugin, noProvider),
+			client: overSocket(t, owner), methods: map[spec.Key][]spec.Word{key: {opCall}}, api: always(apiMessagesOf(c.plugin, noProvider)),
 		}, c.plugin.Key, key}
 		var calls sync.WaitGroup
 		for range 4 { // several plugins call one api at once
@@ -200,7 +200,7 @@ func TestAStartedPluginHasItsMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := running.api.check("api:box_probe", apiRequest, []byte(`{"request":{"a":{}}}`)); err == nil || !strings.Contains(err.Error(), "#BoxProbeApi") {
+	if _, err := running.api(theProject).check("api:box_probe", apiRequest, []byte(`{"request":{"a":{}}}`)); err == nil || !strings.Contains(err.Error(), "#BoxProbeApi") {
 		t.Errorf("the module of box defines no such table: %v", err)
 	}
 }

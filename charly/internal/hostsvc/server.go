@@ -89,8 +89,11 @@ type Server struct {
 	OnDeleteSecret func(ctx context.Context, name spec.Name, headerJSON []byte) error
 	// OnConfig gives the section of the local document that is the caller's own (D-STORE-2); a nil callback gives none.
 	OnConfig func(ctx context.Context, headerJSON []byte) (spec.Opaque, error)
-	// OnDocument, OnNode and OnRelease answer the `document`, `node` and `release` stores of `get` (D-PROTO-17,
-	// D-PROTO-21, D-PROTO-18); without them Store refuses the row by its name.
+	// OnRun answers `run`: a plugin starts a command (D-PROTO-25). A nil callback answers it `unavailable`.
+	OnRun func(ctx context.Context, key string, payload, headerJSON []byte, term *Terminal) error
+	// OnCommand, OnDocument, OnNode and OnRelease answer the `command`, `document`, `node` and `release` stores of `get`
+	// (D-PROTO-25, D-PROTO-17, D-PROTO-21, D-PROTO-18); without them Store refuses the row by its name.
+	OnCommand  func(ctx context.Context, headerJSON []byte) ([]spec.CommandReport, error)
 	OnDocument func(ctx context.Context, headerJSON []byte) ([]spec.DocumentReport, error)
 	OnNode     func(ctx context.Context, key spec.NodeKey, headerJSON []byte) (spec.NodeSet, error)
 	OnRelease  func(ctx context.Context, repo spec.Repo, headerJSON []byte) (spec.Release, error)
@@ -321,6 +324,9 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	case key.Document != nil && s.OnDocument != nil:
 		documents, err := s.OnDocument(ctx, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{Document: &documents}, err)
+	case key.Command != nil && s.OnCommand != nil:
+		commands, err := s.OnCommand(ctx, in.GetHeaderJson())
+		return entry(spec.StoreValueWire{Command: &commands}, err)
 	case key.Node != nil && s.OnNode != nil:
 		nodes, err := s.OnNode(ctx, *key.Node, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{Node: &nodes}, err)

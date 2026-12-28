@@ -31,7 +31,8 @@ type pluginInstance struct {
 	methods map[spec.Key][]spec.Word
 	stop    func()          // of a process
 	host    pb.CharlyClient // of a built-in one
-	api     *apiMessages    // what its apis take and answer
+	// api is what its apis take and answer in a project.
+	api func(*callProject) *apiMessages
 }
 
 // callContext is what a call of this plugin runs in. A built-in plugin finds its host service there, the one

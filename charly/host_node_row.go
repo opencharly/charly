@@ -19,16 +19,17 @@ import (
 // hostNodeRow answers `get node`: every node of the asked kinds in the whole load, with the digests of the files it
 // names, whose contents it puts in the store (D-PROTO-21).
 func hostNodeRow(ctx context.Context, key spec.NodeKey, headerJSON []byte) (spec.NodeSet, error) {
-	if _, err := permitStore(ctx, "node", headerJSON); err != nil {
+	call, err := permitStore(ctx, "node", headerJSON)
+	if err != nil {
 		return nil, err
 	}
-	done := outcome.Load()
-	if done == nil { // no load was made: the call is outside a project (D-PROTO-21)
-		dir, err := os.Getwd()
-		if err != nil {
-			return nil, invalidLoad(fmt.Errorf("outside a project: %w", err))
-		}
-		return nil, invalidLoad(fmt.Errorf("outside a project: %w", inNoProject(dir)))
+	project := projectOf(call.Context)
+	if project.outside() {
+		return nil, invalidLoad(fmt.Errorf("outside a project: %w", noProjectError{project.dir}))
+	}
+	done := project.outcome.Load()
+	if done == nil {
+		return nil, callerror.Errorf("unmet", "node: the project is not validated yet")
 	}
 	if done.err != nil {
 		return nil, invalidLoad(done.err)

@@ -2701,20 +2701,14 @@ check-stage-race:
                     command: "echo marker-from-A > /home/fedora/stage-marker"
                   context: [runtime]
 
-# docs — the documentation-site node for this repo (the #Doc contract,
-# spec/schema/doc.cue): what `charly docs generate` reads from the repo's
-# charly.yml. The doc kind word routes on the generic #Node spine — a
-# non-directive top-level key, surfaced by the candywalk projection exactly like
-# skill:/hook:/marketplace: entities and decoded into the generated spec.Doc type.
-# Only the fields that differ from the schema's defaults are written.
+# What the documentation site takes from this repository (the kind `doc` of plugin-doc). Only the fields that differ
+# from the defaults are written.
 docs:
     doc:
         description: |-
             The generated half of the opencharly.ai documentation site, projected from this
             repository's skills, commands, reserved words, candies, boxes and plugins.
         projection: [recipe, cli, registry, candy, box, plugin, landing]
-        # Documented beside the product's own repositories, at its newest release.
-        extra_repo: [opencharly/pod-herdr, opencharly/pod-kde-vnc-cdp]
         hand_authored: [start, ideas, work, build]
 
 # =============================================================================

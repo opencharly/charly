@@ -21,7 +21,7 @@ import (
 )
 
 // apiMessages is what the apis of one plugin at one rev take and answer, as its own CUE module says (D-API-1). It is
-// composed for the first call and kept as long as the plugin runs.
+// composed for the first call in a project of a command, and ends with that command.
 type apiMessages struct {
 	composed func() (*schemacompose.Instance, error)
 }

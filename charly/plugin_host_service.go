@@ -87,6 +87,12 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnDocument: func(ctx context.Context, headerJSON []byte) ([]spec.DocumentReport, error) {
 			return hostDocumentRow(by(ctx), headerJSON)
 		},
+		OnRun: func(ctx context.Context, key string, payload, headerJSON []byte, term *hostsvc.Terminal) error {
+			return hostRunRow(by(ctx), key, payload, headerJSON, term)
+		},
+		OnCommand: func(ctx context.Context, headerJSON []byte) ([]spec.CommandReport, error) {
+			return hostCommandRow(by(ctx), headerJSON)
+		},
 		OnNode: func(ctx context.Context, key spec.NodeKey, headerJSON []byte) (spec.NodeSet, error) {
 			return hostNodeRow(by(ctx), key, headerJSON)
 		},
@@ -153,11 +159,7 @@ func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []by
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	project, err := thisProject()
-	if err != nil {
-		return nil, err
-	}
-	owner, err := project.serves(call.Caller, spec.Key(key))
+	owner, err := projectOf(ctx).serves(call.Caller, spec.Key(key))
 	if err != nil {
 		return nil, callerror.Errorf("unmet", "%s %s", key, err)
 	}
@@ -187,7 +189,7 @@ func callProviderRowSend(ctx context.Context, prov provider, row string, payload
 	method := "" // of the api a call is for
 	if row == opCall {
 		var err error
-		if method, err = prov.api.check(prov.key, apiRequest, payload); err != nil {
+		if method, err = prov.api(projectOf(ctx)).check(prov.key, apiRequest, payload); err != nil {
 			return nil, fmt.Errorf("%s: its request: %w", what, err)
 		}
 	}
@@ -213,7 +215,7 @@ func callProviderRowSend(ctx context.Context, prov provider, row string, payload
 		return nil, fmt.Errorf("%s: its answer: %w", what, err)
 	}
 	if row == opCall {
-		if err := prov.api.checkReply(prov.key, method, raw); err != nil {
+		if err := prov.api(projectOf(ctx)).checkReply(prov.key, method, raw); err != nil {
 			return nil, fmt.Errorf("%s: its answer: %w", what, err)
 		}
 	}

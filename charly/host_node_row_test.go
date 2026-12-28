@@ -47,8 +47,8 @@ func loadedWith(t *testing.T, local string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	outcome.Store(&loadOutcome{project: p})
-	t.Cleanup(func() { outcome.Store(nil) })
+	theProject.outcome.Store(&loadOutcome{project: p})
+	t.Cleanup(func() { theProject.outcome.Store(nil) })
 }
 
 const copies = "{description: d, file: {/etc/a: {copy: "
@@ -136,12 +136,15 @@ func TestTheNodesAreAllThereOrNone(t *testing.T) {
 			}
 		}
 	}
+	if _, err := host.Get(ctx, nodeKey("candy")); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "not validated yet") {
+		t.Errorf("before the project is validated: %v", err)
+	}
 	loadedHere(t)
 	refused("files", nodeKey("candy"), "s/references/up", "etc", "none.conf", "out.conf")
 	refused("no kind", nodeKey("box", "nope"), "box", "nope")
-	outcome.Store(&loadOutcome{err: errors.Join(errors.New("a fault"), errors.New("another"))})
+	theProject.outcome.Store(&loadOutcome{err: errors.Join(errors.New("a fault"), errors.New("another"))})
 	refused("a load with errors", nodeKey("candy"), "a fault", "another")
-	outcome.Store(nil)
+	theProject.outcome.Store(&loadOutcome{err: noProjectError{"/tmp"}})
 	refused("outside a project", nodeKey("candy"), "outside a project")
 }
 
@@ -158,14 +161,14 @@ func TestTheNodeStoreIsListedByItsStoreName(t *testing.T) {
 		"lists get":  {[]spec.Word{"get"}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Chdir(writeTree(t, map[string]string{"charly.yml": "repo: acme/shop\nweb: {description: d}\n"}))
+			at(t, writeTree(t, map[string]string{"charly.yml": "repo: acme/shop\nweb: {description: d}\n"}))
 			before := builtinPlugins
 			builtinPlugins = schemaBuiltins()
 			t.Cleanup(func() { builtinPlugins = before })
 			asker := servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: c.rows}
 			knowCaller(t, asker)
 			call := fmt.Sprintf("%032x", len(t.Name())+len(name)+len(c.rows))
-			recordCoreCall(call, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: t.Context()})
+			recordCoreCall(call, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: inTheProject(t)})
 			t.Cleanup(func() { forgetCoreCall(call) })
 			host := sdk.NewInProcExecutor(overSocket(t, coreHostServerFor(asker.Key)), "")
 			loadedHere(t)

@@ -108,8 +108,8 @@ func changeProject(t *testing.T, driver *changeDriver, methods ...spec.Word) (*l
 	running(t, pluginKey(podman.Repo, "b0"), driver, "driver:podman", methods...)
 
 	p, _ := loadOf(t, "app: {pod: {description: d, from: web}}\nweb: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
-	outcome.Store(&loadOutcome{project: p})
-	t.Cleanup(func() { outcome.Store(nil) })
+	theProject.outcome.Store(&loadOutcome{project: p})
+	t.Cleanup(func() { theProject.outcome.Store(nil) })
 	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:x"}, Rows: []spec.Word{opRealize, opTransition, opCapture, opRestore}}, "subcommand:x", "")
 	return p, ctx, header
 }
