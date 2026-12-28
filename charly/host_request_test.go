@@ -210,7 +210,7 @@ func TestWhatACandyListsReachesCore(t *testing.T) {
 	}
 }
 
-// TestWhatAPluginMayStart (D-ROLE-7): the methods of a node that core knows are those the contract has a request of a
+// TestWhatAPluginMayStart (D-ROLE-7, D-ROLE-10): the methods of a node that core knows are those the contract has a request of a
 // plugin for, and a plugin sends each under the key of a kind alone. Each method that core alone calls is answered
 // `invalid` over the socket, whatever its key. The two calls of the service that are no methods of the contract,
 // `describe` and `shutdown`, are not among them.

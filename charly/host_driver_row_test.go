@@ -216,7 +216,7 @@ func TestWhenNoDeploymentIsRead(t *testing.T) {
 	}
 }
 
-// TestAnAPIIsNoWayToADriver (D-ROLE-7): a method that reads a deployment is asked for under the key of the node's kind. A request under the key of an api the caller lists does not reach the driver.
+// TestAnAPIIsNoWayToADriver (D-ROLE-10): a method that reads a deployment is asked for under the key of the node's kind. A request under the key of an api the caller lists does not reach the driver.
 func TestAnAPIIsNoWayToADriver(t *testing.T) {
 	drivers := aHostWithDrivers(t, "", "podman")
 	ctx, header := aProjectToRead(t)

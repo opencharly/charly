@@ -15,14 +15,14 @@ import (
 // opExec is the row that runs a command in the venue of a deployment.
 const opExec = "exec"
 
-// kindMethods and driverMethods are the methods of a node that a plugin may start (D-ROLE-7): those of its kind, of
+// kindMethods and driverMethods are the methods of a node that a plugin may start (D-ROLE-10): those of its kind, of
 // which only a candy has `build`, and those of its driver, which only a deployment has.
 var (
 	kindMethods   = []string{opValidate, opResolve, opMigrate, opBuild}
 	driverMethods = []string{opRealize, opTransition, opStatus, opLog, opCopy, opConsole, opVenue, opCapture, opRestore}
 )
 
-// startsMethod judges a request that starts a method of a node, under the word of the node's kind (D-ROLE-7).
+// startsMethod judges a request that starts a method of a node, under the word of the node's kind (D-ROLE-10).
 func (c hostCoreCall) startsMethod(row, word string, request []byte) error {
 	if err := hostsvc.CheckCallerRequest(row, request); err != nil {
 		return err
