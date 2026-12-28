@@ -63,6 +63,7 @@ func (c *Command) realizeVolumes(ctx context.Context) (map[string]spec.VolumePla
 		}
 		raw, err := c.Host.Arms(ctx, VolumeKey, "realize", m.Identity, spec.RealizeInput{
 			Identity: m.Identity, Body: m.Body, Binding: []spec.Binding{}, Reference: m.reference(), Driver: m.Driver,
+			Parent: d.Parent, // it is realized where the deployment runs (D-VOL-8)
 		}, nil)
 		if err != nil {
 			return nil, fmt.Errorf("volume %s: %w", m.Identity, err)
