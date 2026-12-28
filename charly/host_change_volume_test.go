@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/opencharly/charly/charly/internal/stage"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,5 +149,52 @@ func TestTheVolumesOfANestedDeploymentAreRefused(t *testing.T) {
 	}
 	if _, err := mountedFor(t.Context(), load, n, in.Body); err == nil || !strings.Contains(err.Error(), "no volume of a nested one") {
 		t.Errorf("a nested deployment's volumes: %v", err)
+	}
+}
+
+// TestTheVolumesOfAMountCarryWhatTheyReference (D-DEF-3, D-DRV-1, D-VOL-7): a volume with a `from:` reaches its
+// driver with what that names and with the driver the host selects for volumes, a beside deployment is its own root
+// and has its volumes, and a mount named for a volume that no node is yet is refused (D-VOL-2).
+func TestTheVolumesOfAMountCarryWhatTheyReference(t *testing.T) {
+	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: ""}))
+	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	before := builtinPlugins
+	t.Cleanup(func() { builtinPlugins = before })
+	p, list, err := withTheVolumePlugin(t, "web: {description: d, from: lib.base}\n"+
+		"seed: {volume: {description: d, from: lib.base}}\n"+
+		"app: {pod: {description: d, from: web, mount: {data: {name: seed}}}, side: {pod: {description: d, from: web, mount: {own: {path: /o}}}}}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	builtinPlugins = list
+	of := func(name string) []stage.Mounted {
+		t.Helper()
+		n := p.named[spec.Ref(name)]
+		in, err := p.nodeInput(t.Context(), n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := mountedFor(t.Context(), p, n, in.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := of("app")
+	if len(got) != 1 || got[0].Identity != "seed" || got[0].Inner || got[0].Driver["volume"] != "volume" || got[0].Reference["lib.base"].Kind != "source" {
+		t.Errorf("the volume of a from: %+v", got)
+	}
+	if side := of("app.side"); len(side) != 1 || side[0].Identity != "app.side.own" || !side[0].Inner {
+		t.Errorf("the volume of a beside deployment: %+v", side)
+	}
+	n := p.named["app"]
+	in, err := p.nodeInput(t.Context(), n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Body["mount"] = map[string]any{"data": map[string]any{"name": "later"}}
+	if _, err := mountedFor(t.Context(), p, n, in.Body); err == nil || !strings.Contains(err.Error(), `the volume "later", which no node is yet`) {
+		t.Errorf("a name that is no node yet: %v", err)
 	}
 }

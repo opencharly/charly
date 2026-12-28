@@ -113,35 +113,62 @@ func deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (sta
 }
 
 // mountedFor is the volume behind each mount of the deployment n: the node its `name` references, or the implicit
-// inner volume of the mount, which the mount's `type` and `host` configure (D-VOL-2). A deployment written inside
-// another needs that one's venue for its volumes (D-VOL-8), which core does not derive yet.
+// inner volume of the mount (D-VOL-2), each with its references and the driver the host selects for volumes
+// (D-DEF-3, D-DRV-1). A deployment written inside another needs that one's venue for its volumes (D-VOL-8), which
+// core does not derive yet.
 func mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, body spec.Opaque) ([]stage.Mounted, error) {
 	mounts, _ := body["mount"].(map[string]any)
 	if len(mounts) == 0 {
 		return nil, nil
 	}
-	if n.Parent != nil && n.Parent.deployment() {
+	if n.inside() {
 		return nil, callerror.Errorf("unmet", "%s: core derives no venue of the deployment around it, so no volume of a nested one (D-VOL-8)", load.refs[n])
+	}
+	_, word, err := selectedPlugin(ctx, "volume")
+	if err != nil {
+		return nil, err
 	}
 	out := make([]stage.Mounted, 0, len(mounts))
 	for _, key := range slices.Sorted(maps.Keys(mounts)) {
 		mount, _ := mounts[key].(map[string]any)
 		name, named := mount["name"].(string)
-		if !named { // the load has an inner volume node for it (D-VOL-2)
-			volume, err := load.nodeInput(ctx, load.named[spec.Ref(string(load.refs[n])+"."+key)])
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, stage.Mounted{Mount: spec.Name(key), Identity: volume.Identity, Body: volume.Body, Inner: true})
-			continue
-		}
-		// The load links every `name` to its node, and refuses one that names none.
-		at := slices.IndexFunc(n.Refs, func(r nodeReference) bool { return r.Name == name })
-		volume, err := load.nodeInput(ctx, n.Refs[at].To)
+		volume, err := volumeNode(load, n, key, name, named)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, stage.Mounted{Mount: spec.Name(key), Identity: volume.Identity, Body: volume.Body})
+		in, err := load.nodeInput(ctx, volume)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, stage.Mounted{
+			Mount: spec.Name(key), Identity: in.Identity, Body: in.Body, Inner: !named,
+			Reference: in.Reference, Driver: spec.SelectedDriver{"volume": word},
+		})
 	}
 	return out, nil
+}
+
+// volumeNode is the node of the mount key of the deployment n: the one its `name` references, else the implicit
+// inner volume the load made for it (D-VOL-2). A name that is no node yet is the top-level volume `deploy add`
+// writes (D-DOC-4), and until it is written there is nothing to realize.
+func volumeNode(load *loadedProject, n *linkedNode, key, name string, named bool) (*linkedNode, error) {
+	if !named {
+		return load.named[spec.Ref(string(load.refs[n])+"."+key)], nil
+	}
+	at := slices.IndexFunc(n.Refs, func(r nodeReference) bool { return r.Name == name })
+	if at < 0 {
+		return nil, callerror.Errorf("unmet", "%s: the mount %s names the volume %q, which no node is yet; `charly deploy add` writes it (D-DOC-4)", load.refs[n], key, name)
+	}
+	return n.Refs[at].To, nil
+}
+
+// inside reports whether the deployment n is written inside another one. A node written beside is its own root
+// (D-NEST-5), so only what is written inside counts, at any level above.
+func (n *linkedNode) inside() bool {
+	for m := n; m.Parent != nil; m = m.Parent {
+		if !m.IsBeside && m.Parent.deployment() {
+			return true
+		}
+	}
+	return false
 }

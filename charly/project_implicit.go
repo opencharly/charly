@@ -25,7 +25,10 @@ func (l *projectLink) implicitVolumes() error {
 			if _, written := n.Placed[key.Value]; written {
 				return fmt.Errorf("%s:%d: %s: the mount %s and a node written in it have one name (D-NEST-4)", n.File, n.Line, n.Identity, key.Value)
 			}
-			body := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Line: mount.Line}
+			body := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Line: mount.Line, Content: []*yaml.Node{
+				{Kind: yaml.ScalarNode, Tag: "!!str", Value: "description", Line: mount.Line},
+				{Kind: yaml.ScalarNode, Tag: "!!str", Value: "The volume of the mount " + key.Value + " of " + n.Identity + ".", Line: mount.Line}, // D-KIND-3
+			}}
 			for k, v := range entries(mount) {
 				if k.Value == "type" || k.Value == "host" {
 					body.Content = append(body.Content, k, v)

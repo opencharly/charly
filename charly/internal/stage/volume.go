@@ -19,6 +19,18 @@ type Mounted struct {
 	Identity spec.Ref    `json:"identity"`
 	Body     spec.Opaque `json:"body"`
 	Inner    bool        `json:"inner,omitempty"` // it goes with the deployment (D-VOL-5)
+	// what the volume's `from:` and other references resolve to (D-DEF-3, D-VOL-7), and the driver the host
+	// selects for volumes (D-DRV-1)
+	Reference map[string]spec.Resolved `json:"reference,omitempty"`
+	Driver    spec.SelectedDriver      `json:"driver,omitempty"`
+}
+
+// reference is the volume's references; the method table takes an empty map, never none.
+func (m Mounted) reference() map[string]spec.Resolved {
+	if m.Reference == nil {
+		return map[string]spec.Resolved{}
+	}
+	return m.Reference
 }
 
 // volumes is the name under which the deployment's state keeps the volumes it mounts.
@@ -40,7 +52,9 @@ func (c *Command) realizeVolumes(ctx context.Context) (map[string]spec.VolumePla
 	}
 	places := make(map[string]spec.VolumePlace, len(d.Mounted))
 	for _, m := range d.Mounted {
-		raw, err := c.Host.Arms(ctx, VolumeKey, "realize", m.Identity, spec.RealizeInput{Identity: m.Identity, Body: m.Body, Binding: []spec.Binding{}, Reference: map[string]spec.Resolved{}}, nil)
+		raw, err := c.Host.Arms(ctx, VolumeKey, "realize", m.Identity, spec.RealizeInput{
+			Identity: m.Identity, Body: m.Body, Binding: []spec.Binding{}, Reference: m.reference(), Driver: m.Driver,
+		}, nil)
 		if err != nil {
 			return nil, fmt.Errorf("volume %s: %w", m.Identity, err)
 		}
@@ -60,7 +74,7 @@ func (c *Command) realizeVolumes(ctx context.Context) (map[string]spec.VolumePla
 }
 
 func (c *Command) move(ctx context.Context, m Mounted, to string) error {
-	in := spec.TransitionInput{Identity: m.Identity, Body: m.Body, Reference: map[string]spec.Resolved{}, To: to}
+	in := spec.TransitionInput{Identity: m.Identity, Body: m.Body, Reference: m.reference(), To: to}
 	if _, err := c.Host.Call(ctx, VolumeKey, "transition", m.Identity, in); err != nil {
 		return fmt.Errorf("volume %s: %w", m.Identity, err)
 	}
