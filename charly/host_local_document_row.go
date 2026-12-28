@@ -117,6 +117,10 @@ func replaceLocalDocument(ctx context.Context, file string, data []byte, read sp
 	if err != nil {
 		return "", callerror.Errorf("unavailable", "local_document: %s", err)
 	}
+	// The first write on a machine finds no config directory.
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return "", callerror.Errorf("unavailable", "local_document: %s", err)
+	}
 	if err := atomicfile.Write(target, data, mode); err != nil {
 		return "", callerror.Errorf("unavailable", "local_document: %s", err)
 	}

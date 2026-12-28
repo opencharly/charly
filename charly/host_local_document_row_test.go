@@ -148,6 +148,23 @@ func TestOnlyACommandThatListsItReachesTheLocalDocument(t *testing.T) {
 	}
 }
 
+// TestTheFirstPutMakesTheDirectoryOfTheLocalDocument: a machine that has no config directory yet can write its
+// local document (D-DOC-4).
+func TestTheFirstPutMakesTheDirectoryOfTheLocalDocument(t *testing.T) {
+	documentHost(t, "")
+	dir := filepath.Join(t.TempDir(), "config", "charly")
+	t.Setenv("CHARLY_CONFIG_HOME", dir)
+	c := aWriter(t)
+	_, read, err := c.get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.put("port_range: {from: 41000, to: 42000}\n", read); err != nil {
+		t.Fatal(err)
+	}
+	holds(t, filepath.Join(dir, "charly.yml"), "port_range: {from: 41000, to: 42000}\n")
+}
+
 // TestALocalDocumentIsReplacedWhole (D-PROTO-19): a put answers the digest its content has for the next put, one
 // made from an older document is a conflict, and one that does not load is refused whatever stands there.
 func TestALocalDocumentIsReplacedWhole(t *testing.T) {
@@ -380,15 +397,15 @@ func TestALocalDocumentThatCannotBeReadOrWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	running(t, builtinCandy(t).Key, meanwhile{do: func() { // the place of the document goes while the new one is judged
-		if err := os.RemoveAll(filepath.Dir(file)); err != nil {
+	running(t, builtinCandy(t).Key, meanwhile{do: func() { // a file takes the place of the directory while the new one is judged
+		if err := errors.Join(os.RemoveAll(filepath.Dir(file)), os.WriteFile(filepath.Dir(file), nil, 0o600)); err != nil {
 			t.Error(err)
 		}
 	}}, "kind:candy", "validate", "resolve")
 	if digest, err := c.put("mine: {description: d}\n", empty); digest != "" || status.Code(err) != codes.Unavailable {
 		t.Errorf("a put that cannot write: %q, %v", digest, err)
 	}
-	if err := os.MkdirAll(file, 0o700); err != nil { // a directory in its place
+	if err := errors.Join(os.Remove(filepath.Dir(file)), os.MkdirAll(file, 0o700)); err != nil { // a directory in its place
 		t.Fatal(err)
 	}
 	if _, _, err := c.get(); status.Code(err) != codes.Unavailable {
