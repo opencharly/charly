@@ -106,6 +106,9 @@ func TestACommandHasCoreRunItsSteps(t *testing.T) {
 	if got := printed(out.Result[1]); got != "made\n" {
 		t.Errorf("the check observed %q", got)
 	}
+	if last := out.Result[5].Observed; last != nil {
+		t.Errorf("a run step observes nothing, and says %+v", last)
+	}
 	for i, says := range map[int]string{2: "more", 4: "exit=3"} {
 		if message := string(out.Result[i].Message); !strings.Contains(message, says) {
 			t.Errorf("step %d failed with %q, want %q in it", i+1, message, says)
@@ -161,12 +164,12 @@ func TestAStepSaysTheErrorItsCallEndedIn(t *testing.T) {
 	slow := aCheck("sleep 30")
 	slow.Timeout = "200ms"
 	out, err := host.Step(ctx, spec.StepInput{Node: "web", Step: []spec.Step{
-		aCheck("end with unavailable"), aCheck("end with invalid"), aCheck("exit 3"), slow, aCheck("true"),
+		aCheck("end with unavailable"), aCheck("end with invalid"), aCheck("exit 3"), slow, aRun("exit 1"), aCheck("true"),
 	}})
-	if err != nil || outcomes(out) != "failed failed failed failed passed" {
+	if err != nil || outcomes(out) != "failed failed failed failed failed passed" {
 		t.Fatalf("%+v, %v", out.Result, err)
 	}
-	for i, want := range []string{"unavailable", "invalid", "", "deadline", ""} {
+	for i, want := range []string{"unavailable", "invalid", "", "deadline", "", ""} {
 		verdict, code := out.Result[i], ""
 		if verdict.Error != nil {
 			code = verdict.Error.Code
@@ -272,8 +275,9 @@ func TestOnlyTheVenueOfACallRunsItsCommands(t *testing.T) {
 	permitProject(t)
 	look := servingPlugin{Key: "look@v1", Provide: []spec.Key{"verb:look"}}
 	ctx, header := asking(t, look, "verb:look", "web")
-	recordCoreCall(t.Name()+"/look@v1/verb:look", hostCoreCall{Key: "verb:look", Method: opCheck, Identity: "web",
-		Context: inVenue(inTheProject(t), "web", specexec.ShellExecutor{MachineVenue: true})})
+	call := hostCoreCall{Key: "verb:look", Method: opCheck, Identity: "web",
+		Context: inVenue(inTheProject(t), "web", specexec.ShellExecutor{MachineVenue: true})}
+	recordCoreCall(t.Name()+"/look@v1/verb:look", call)
 	for _, identity := range []spec.Ref{"", "web"} {
 		if _, venue, err := hostVenue(ctx, identity, header); err != nil || venue != nil && venue.Kind() != "host" {
 			t.Errorf("%q: %v, %v", identity, venue, err)
@@ -281,5 +285,8 @@ func TestOnlyTheVenueOfACallRunsItsCommands(t *testing.T) {
 	}
 	if _, _, err := hostVenue(ctx, "host", header); err == nil {
 		t.Error("a check runs a command in a venue it does not observe")
+	}
+	if call.heldVenue("web") == nil || call.heldVenue("app") != nil {
+		t.Error("the venue of web is the one of another node, or of none")
 	}
 }

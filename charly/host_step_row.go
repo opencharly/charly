@@ -124,10 +124,7 @@ func (p *loadedProject) filled(node *linkedNode, definition string, value, out a
 	p.schema.Lock() // a CUE context serves one goroutine at a time
 	defer p.schema.Unlock()
 	shaped := table.schema.LookupPath(cue.ParsePath(definition)).Unify(table.ctx.CompileBytes(data))
-	if err := shaped.Validate(cue.Concrete(true)); err != nil {
-		return err
-	}
-	if data, err = shaped.MarshalJSON(); err != nil {
+	if data, err = shaped.MarshalJSON(); err != nil { // it refuses a value the definition refuses, or one that is not complete
 		return err
 	}
 	return json.Unmarshal(data, out)
