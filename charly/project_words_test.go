@@ -96,6 +96,31 @@ broken: {no_such_kind: {}}
 	}
 }
 
+// TestAWordIsServedByThePluginOfTheProjectThatWritesIt: an import that declares another release of a plugin than its
+// importer has its own words served by that release (D-REF-6).
+func TestAWordIsServedByThePluginOfTheProjectThatWritesIt(t *testing.T) {
+	src := wordSource(t, map[string]map[string]string{
+		"github.com/opencharly/plugin-port:v1": {"charly.yml": commandDoc("port")},
+		"github.com/opencharly/plugin-port:v2": {"charly.yml": commandDoc("port")},
+	})
+	dir := writeTree(t, map[string]string{
+		"charly.yml":     "repo: acme/shop\nimport: {lib: {path: lib}}\nplugin: {port: '@github.com/opencharly/plugin-port:v1'}\n",
+		"lib/charly.yml": "repo: acme/lib\nplugin: {port: '@github.com/opencharly/plugin-port:v2'}\n",
+	})
+	r, err := openProject(dir, filepath.Join(t.TempDir(), "charly.yml"), nil, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for at, want := range []string{"github.com/opencharly/plugin-port@v1", "github.com/opencharly/plugin-port@v2"} {
+		if got, err := r.servingIn(r.Scopes[at].Project, "subcommand:port"); err != nil || got.Key != want {
+			t.Errorf("project %d: %s, %v, want %s", at, got.Key, err, want)
+		}
+	}
+	if _, err := r.servingIn(r.Scopes[1].Project, "verb:absent"); err == nil {
+		t.Error("a word nothing serves resolved")
+	}
+}
+
 // TestAHostWithoutAProjectUsesItsLocalDocument (D-PLUG-5): its `plugin:` chooses, its imports are left
 // out, and without the document every built-in command is there.
 func TestAHostWithoutAProjectUsesItsLocalDocument(t *testing.T) {
