@@ -166,10 +166,8 @@ func TestTheCaptureRowAnswersTheArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The answer's artifact carries form and digest once opencharly/spec#1002 is fixed: the generated Go type of
-	// spec.CaptureOutput.Artifact is the install-step ArtifactRef today, so unmarshalling drops them.
-	var out map[string]any
-	if err := json.Unmarshal(reply, &out); err != nil || out["artifact"] == nil {
+	var out spec.CaptureOutput
+	if err := json.Unmarshal(reply, &out); err != nil || out.Artifact.Form != "image" || out.Artifact.Digest == "" {
 		t.Errorf("the answer %s: %v", reply, err)
 	}
 	if len(driver.captured) != 1 || driver.captured[0].Capture != "process" || driver.captured[0].Identity != "app" {
@@ -222,6 +220,13 @@ func TestTheChangeRowRefusesWhatItMayNotCall(t *testing.T) {
 	if _, err := hostChangeRow(withHostCaller(resolving, "user@v1"), opRealize, "kind:pod", []byte(`{"identity":"app"}`), []byte(`{"call_id":"resolving-call"}`), nil); status.Code(callerror.Answer(err)) != codes.FailedPrecondition || err == nil || !strings.Contains(err.Error(), "is being resolved") {
 		t.Errorf("while resolving: %v", err)
 	}
+	// a call made while nodes are validated: the recorded call's context carries the load being judged
+	validating := withProject(context.WithValue(t.Context(), validatingKey{}, []*loadedProject{{}}), theProject)
+	recordCoreCall("validating-call", hostCoreCall{Key: "subcommand:x", Method: opRun, Context: validating})
+	t.Cleanup(func() { forgetCoreCall("validating-call") })
+	if _, err := hostChangeRow(withHostCaller(validating, "user@v1"), opRealize, "kind:pod", []byte(`{"identity":"app"}`), []byte(`{"call_id":"validating-call"}`), nil); status.Code(callerror.Answer(err)) != codes.FailedPrecondition || err == nil || !strings.Contains(err.Error(), "while nodes are validated") {
+		t.Errorf("while validating: %v", err)
+	}
 	if len(driver.realized) != 0 || len(driver.moved) != 0 {
 		t.Errorf("the driver was asked realize %d, transition %d times", len(driver.realized), len(driver.moved))
 	}
@@ -239,5 +244,31 @@ func TestTheChangeRowNeedsTheRowTheCandyLists(t *testing.T) {
 	}
 	if len(driver.realized) != 0 {
 		t.Errorf("the driver was asked")
+	}
+}
+
+// TestTheCommandLockIsNotTakenTwiceByItsStages (D-DEP-4): a command holds the deployment's lock for the whole of its
+// mutating row; the stages of the row find the lock already held on the command's context and take none again, and
+// their release ends nothing of the command's lock.
+func TestTheCommandLockIsNotTakenTwiceByItsStages(t *testing.T) {
+	driver := &changeDriver{}
+	changeProject(t, driver, opRealize, opTransition, opCapture, opRestore)
+	caller := servingPlugin{Key: "user@v3", Provide: []spec.Key{"subcommand:z"}, Rows: []spec.Word{opRealize}}
+	knowCaller(t, caller)
+	held, release, err := holdDeployment(context.Background(), "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = release() }()
+	ctx := withProject(held, theProject)
+	const id = "command-holds-the-lock"
+	recordCoreCall(id, hostCoreCall{Key: "subcommand:z", Method: opRun, Context: ctx})
+	t.Cleanup(func() { forgetCoreCall(id) })
+	if _, err := hostChangeRow(withHostCaller(ctx, "user@v3"), opRealize, "kind:pod", []byte(`{"identity":"app"}`), []byte(`{"call_id":"`+id+`"}`), nil); err != nil {
+		t.Fatalf("realize under the command's lock: %v", err)
+	}
+	if again, err := lockDeployment("app"); err == nil {
+		_ = again()
+		t.Errorf("the stage's release ended the command's lock")
 	}
 }

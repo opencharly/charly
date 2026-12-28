@@ -1,6 +1,10 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -73,5 +77,60 @@ func TestAGrantWithoutALeaseNeedsNoClaim(t *testing.T) {
 	}
 	if err := s.End(t.Context(), "db", "success"); err != nil {
 		t.Errorf("a deployment with no lease record: %v", err)
+	}
+}
+
+// resolveWith answers every kind's resolve with value.
+func resolveWith(value spec.Opaque) kindCall {
+	return func(_ context.Context, _ servingPlugin, method, _ string, _ spec.Ref, _, out any) error {
+		o, ok := out.(*spec.ResolveOutput)
+		if !ok {
+			return errors.New("no method " + method)
+		}
+		*o = spec.ResolveOutput{Value: value, Digest: spec.Digest("sha256:" + strings.Repeat("0", 64))}
+		return nil
+	}
+}
+
+// TestReadyRefusesANodeWithAReadyCheckAndAcceptsOneWithout (D-DEP-10, §16.5): a node whose resolved value carries a
+// check of phase `ready` answers `unavailable` because core runs no check yet; one whose checks are of another phase
+// has none and is ready.
+func TestReadyRefusesANodeWithAReadyCheckAndAcceptsOneWithout(t *testing.T) {
+	p, _ := loadOf(t, "a: {description: d}\nb: {description: d}\n", "base: {description: d}\n")
+	step := func(phase string) spec.Opaque {
+		return spec.Opaque{"step": []any{map[string]any{"node": "x", "step": map[string]any{"check": "c", "phase": phase, "file": map[string]any{"content": "x"}}}}}
+	}
+	p.ask = resolveWith(step("ready"))
+	h := &stageHost{ctx: t.Context(), load: p, n: p.named["a"]}
+	err := h.Ready(t.Context(), "a", nil)
+	if status.Code(callerror.Answer(err)) != codes.Unavailable || err == nil || !strings.Contains(err.Error(), "has 1 ready check(s)") || !strings.Contains(err.Error(), "core runs no check yet") {
+		t.Errorf("a node with a ready check: %v", err)
+	}
+	p.ask = resolveWith(step("artifact"))
+	h2 := &stageHost{ctx: t.Context(), load: p, n: p.named["b"]}
+	if err := h2.Ready(t.Context(), "b", nil); err != nil {
+		t.Errorf("a node whose checks are of another phase: %v", err)
+	}
+}
+
+// TestEndRefusesADeploymentWithALeaseRecord (D-HW-13): a deployment with a lease record in the state root answers
+// `unavailable` naming opencharly/charly#1719's lease World leg; another deployment without one ends cleanly.
+func TestEndRefusesADeploymentWithALeaseRecord(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("CHARLY_STATE_HOME", state)
+	dir := filepath.Join(state, "leases")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "db.gpu0.json"), []byte(`{"claimant":"db","resource":"gpu0","mode":"exclusive","progress":"held"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &stageHost{}
+	err := s.End(t.Context(), "db", "success")
+	if status.Code(callerror.Answer(err)) != codes.Unavailable || err == nil || !strings.Contains(err.Error(), "opencharly/charly#1719") || !strings.Contains(err.Error(), "gpu0") {
+		t.Errorf("a deployment with a lease record: %v", err)
+	}
+	if err := s.End(t.Context(), "web", "success"); err != nil {
+		t.Errorf("another deployment: %v", err)
 	}
 }

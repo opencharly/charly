@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/opencharly/charly/charly/internal/hostsvc"
 	"github.com/opencharly/charly/charly/internal/stage"
@@ -29,9 +28,6 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 	call, err := authorizeHostRow(ctx, method, key, headerJSON, payload)
 	if err != nil {
 		return nil, err
-	}
-	if role, _, _ := strings.Cut(key, ":"); role != string(ClassKind) {
-		return nil, callerror.Errorf("denied", "%s: the request names the kind of the node, never its driver (D-ROLE-7)", method)
 	}
 	var req struct {
 		Identity spec.Ref `json:"identity"`
@@ -80,11 +76,11 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 			return nil, err
 		}
 		return json.Marshal(out)
-	default: // opRestore
-		// The caller's `from` names a capture of the deployment; core keeps no capture record or artifact yet, so
-		// the driver's #RestoreInput (its artifact and process) cannot be derived (D-CAPTURE-5).
-		return nil, callerror.Errorf("unmet", "restore: the capture %q has no recorded artifact in core yet", req.From)
 	}
+	// opRestore: the caller's `from` names a capture of the deployment; core keeps no capture record or artifact yet
+	// (opencharly/charly#1863), so the driver's #RestoreInput (its artifact and process) cannot be derived
+	// (D-CAPTURE-5) and Command.Restore is not called.
+	return nil, callerror.Errorf("unmet", "restore: the capture %q has no recorded artifact in core yet (opencharly/charly#1863)", req.From)
 }
 
 // deploymentFor is what core derives of the deployment node n from the load for the stage sequencer (D-ROLE-7): its

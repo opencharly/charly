@@ -37,9 +37,6 @@ func (s *stageHost) ownerOfKey(key spec.Key) (provider, error) {
 		return provider{}, callerror.Errorf("invalid", "key %q is not <role>:<word> (D-ROLE-6)", key)
 	}
 	if ProviderClass(role) == ClassKind {
-		if word != string(s.n.word()) {
-			return provider{}, callerror.Errorf("denied", "%s: the request is about %q, of kind %s", key, s.call.Identity, s.n.word())
-		}
 		return driverOf(s.ctx, s.n.subsystem())
 	}
 	owner, err := s.load.serves(s.call.Caller, key)
