@@ -18,9 +18,9 @@ import (
 // opLog is the row of a driver that streams the log output of the deployment it drives (D-PROTO-10).
 const opLog = "log"
 
-// hostLogRow answers a plugin's request for the driver method `log` (D-ROLE-7): core checks the #LogRequest against
-// its definition, judges it by D-ROLE-7, derives #LogInput from the load, calls the driver the load
-// selects and hands each #Stream arm on through send. Its answer is the row's output, #Done.
+// hostLogRow answers a plugin's request for the driver method `log` (D-ROLE-7, D-VENUE-5): core checks the #LogRequest
+// against its definition, judges it by D-ROLE-7, derives #LogInput from the load, calls the driver of the deployment and
+// hands each #Stream arm on through send. Its answer is the row's output, #Done.
 func hostLogRow(ctx context.Context, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
 	call, err := authorizeHostRow(ctx, opLog, key, headerJSON, payload)
 	if err != nil {
@@ -30,18 +30,12 @@ func hostLogRow(ctx context.Context, key string, payload, headerJSON []byte, sen
 	if err := json.Unmarshal(payload, &req); err != nil {
 		return nil, callerror.Errorf("invalid", "callerRequest.%s: %s", opLog, err)
 	}
-	project, n := call.found.load, call.found.n
-	in, err := project.deployedInput(ctx, n)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %s: %w", opLog, req.Identity, err)
-	}
-	// A deployment kind has the subsystem of its word (DESIGN's M3); the local document selects the driver (D-DRV-1).
-	driver, err := driverOf(ctx, string(n.word()))
+	ctx, end := call.within(ctx)
+	defer end()
+	driver, in, err := servingDriver(ctx, opLog, call, req.Identity)
 	if err != nil {
 		return nil, err
 	}
-	ctx, end := call.within(ctx)
-	defer end()
 	return callLogStream(ctx, driver, req.Identity, spec.LogInput{Identity: in.Identity, Body: in.Body, Reference: in.Reference, Follow: req.Follow}, send)
 }
 
@@ -50,9 +44,6 @@ func hostLogRow(ctx context.Context, key string, payload, headerJSON []byte, sen
 // (D-PROTO-1, D-PROTO-10).
 func callLogStream(ctx context.Context, prov provider, identity spec.Ref, in spec.LogInput, send func(arm []byte) error) ([]byte, error) {
 	what := opLog + " " + string(prov.key) + " of plugin " + prov.plugin
-	if !prov.serves(opLog) {
-		return nil, callerror.Errorf("unmet", "%s: the plugin serves no such method", what)
-	}
 	payload, err := json.Marshal(in)
 	if err != nil {
 		return nil, err

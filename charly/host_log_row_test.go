@@ -1,9 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -30,6 +32,11 @@ type logDriver struct {
 	reply   string
 	noReply bool // ends the stream without the row's output
 	err     error
+	venue   string // what it answers to `venue`: without one, a venue that serves the log
+}
+
+func (d *logDriver) Venue(context.Context, *pb.VenueInput, ...grpc.CallOption) (*pb.VenueOutput, error) {
+	return &pb.VenueOutput{Venue: []byte(cmp.Or(d.venue, aVenue("exec", "log")))}, nil
 }
 
 func (d *logDriver) Log(_ context.Context, in *pb.LogInput, _ ...grpc.CallOption) (pb.Charly_LogClient, error) {
@@ -102,7 +109,7 @@ func logProject(t *testing.T, driver *logDriver, methods ...spec.Word) (*loadedP
 // #LogInput from the load, calls the driver the local document selects, and relays its arms; #Done ends the stream.
 func TestTheLogRowCallsTheDriverTheLoadSelects(t *testing.T) {
 	driver := &logDriver{arms: []string{`{"chunk":{"stream":"stdout","data":"aGVsbG8K"}}`}, reply: `{}`}
-	p, ctx, header := logProject(t, driver, "log")
+	p, ctx, header := logProject(t, driver, "log", "venue")
 	var arms []string
 	reply, err := hostLogRow(ctx, "kind:pod", []byte(`{"identity":"app","follow":true}`), header, func(arm []byte) error {
 		arms = append(arms, string(arm))
@@ -132,7 +139,7 @@ func TestTheLogRowCallsTheDriverTheLoadSelects(t *testing.T) {
 // refused, and the driver is never called.
 func TestTheLogRowRefusesWhatItMayNotCall(t *testing.T) {
 	driver := &logDriver{reply: `{}`}
-	_, ctx, header := logProject(t, driver, "log")
+	_, ctx, header := logProject(t, driver, "log", "venue")
 	for name, c := range map[string]struct {
 		key, request string
 		code         codes.Code
@@ -154,6 +161,37 @@ func TestTheLogRowRefusesWhatItMayNotCall(t *testing.T) {
 	}
 }
 
+// TestTheLogOfAPodInAClusterComesFromTheDriverOfTheCluster (D-DRV-1): the driver of a cluster drives the pods written
+// inside it, and so it has their logs.
+func TestTheLogOfAPodInAClusterComesFromTheDriverOfTheCluster(t *testing.T) {
+	pods, cluster := &logDriver{reply: `{}`}, &logDriver{reply: `{}`}
+	logProject(t, pods, "log", "venue")
+	kind := builtinPlugin{Repo: "github.com/opencharly/plugin-kind", Rev: "b0", Tag: "v0", Tree: fstest.MapFS{
+		spec.UnifiedFileName: {Data: []byte("kind:\n  module: m\n  provide: {driver: {kind: {}}}\n")},
+	}}
+	builtinPlugins = append(builtinPlugins, kind)
+	running(t, pluginKey(kind.Repo, "b0"), cluster, "driver:kind", "log", "venue")
+	ctx, header := aProjectToRead(t)
+	for _, node := range []string{"web", "work.app"} {
+		if _, err := hostLogRow(ctx, "kind:pod", fmt.Appendf(nil, `{"identity":%q}`, node), header, func([]byte) error { return nil }); err != nil {
+			t.Errorf("%s: %v", node, err)
+		}
+	}
+	if len(pods.asked) != 1 || pods.asked[0].Identity != "web" || len(cluster.asked) != 1 || cluster.asked[0].Identity != "work.app" {
+		t.Errorf("the driver of the pods was asked %+v, that of the cluster %+v", pods.asked, cluster.asked)
+	}
+}
+
+// TestTheLogRowOfAVenueWithoutALog (D-VENUE-5): it is refused by the name of the venue, and the driver is not asked.
+func TestTheLogRowOfAVenueWithoutALog(t *testing.T) {
+	driver := &logDriver{reply: `{}`, venue: aVenue("exec")}
+	_, ctx, header := logProject(t, driver, "log", "venue")
+	_, err := hostLogRow(ctx, "kind:pod", []byte(`{"identity":"app"}`), header, func([]byte) error { return nil })
+	if status.Code(callerror.Answer(err)) != codes.InvalidArgument || err == nil || !strings.Contains(err.Error(), "the venue container does not serve log") || len(driver.asked) != 0 {
+		t.Errorf("%v, and the driver was asked %+v", err, driver.asked)
+	}
+}
+
 // TestTheLogRowReportsAFailedDriverStream (D-PROTO-7, D-PROTO-6): an arm that is no #Stream, a stream that ends
 // without the row's output, and an error of the driver each end the call with an error.
 func TestTheLogRowReportsAFailedDriverStream(t *testing.T) {
@@ -167,7 +205,7 @@ func TestTheLogRowReportsAFailedDriverStream(t *testing.T) {
 		"an answer that is no #Done": {&logDriver{reply: `[]`}, codes.InvalidArgument, "its answer"},
 		"the driver failed":          {&logDriver{err: status.Error(codes.Unavailable, "engine down")}, codes.Unavailable, "engine down"},
 	} {
-		_, ctx, header := logProject(t, c.driver, "log")
+		_, ctx, header := logProject(t, c.driver, "log", "venue")
 		_, err := hostLogRow(ctx, "kind:pod", []byte(`{"identity":"app"}`), header, func([]byte) error { return nil })
 		if status.Code(callerror.Answer(err)) != c.code || err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v; want %s: %s", name, err, c.code, c.want)
@@ -193,7 +231,7 @@ func TestTheLogRowCallsNoDriverForACallThatIsOver(t *testing.T) {
 // TestTheLogRowOfADriverThatServesItNot: a driver plugin the load selects that serves no `log` method is unmet.
 func TestTheLogRowOfADriverThatServesItNot(t *testing.T) {
 	driver := &logDriver{reply: `{}`}
-	_, ctx, header := logProject(t, driver, "status")
+	_, ctx, header := logProject(t, driver, "venue")
 	_, err := hostLogRow(ctx, "kind:pod", []byte(`{"identity":"app"}`), header, func([]byte) error { return nil })
 	if status.Code(callerror.Answer(err)) != codes.FailedPrecondition || err == nil || !strings.Contains(err.Error(), "serves no such method") {
 		t.Errorf("%v", err)
@@ -205,7 +243,7 @@ func TestTheLogRowOfADriverThatServesItNot(t *testing.T) {
 // a streaming call. A key no plugin may call is refused before any driver is asked.
 func TestTheLogRowOverTheHostSocket(t *testing.T) {
 	driver := &logDriver{arms: []string{`{"chunk":{"stream":"stdout","data":"aGVsbG8K"}}`, `{"chunk":{"stream":"stderr","data":"d2Fybgo="}}`}, reply: `{}`}
-	logProject(t, driver, "log")
+	logProject(t, driver, "log", "venue")
 	const caller, id = "user@v1", "0123456789abcdef0123456789abcdef"
 	recordCoreCall(id, hostCoreCall{Key: "subcommand:log", Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(id) })

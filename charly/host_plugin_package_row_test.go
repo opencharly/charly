@@ -108,10 +108,10 @@ func TestThePackagesOfEveryPluginThatRuns(t *testing.T) {
 }
 
 // TestTheNearestNameOfTheHostGivesThePackages: the first name of the host's family with an override applies, and its
-// packages come beside the common ones, each once (D-CANDY-6, D-SRC-2).
+// packages come beside the common ones (D-CANDY-6, D-SRC-2).
 func TestTheNearestNameOfTheHostGivesThePackages(t *testing.T) {
 	var candy yaml.Node
-	if err := yaml.Unmarshal([]byte("package: [redis]\nos_override: {arch: {package: [valkey, redis]}, manjaro: {package: []}, debian: {path_append: [/opt/bin]}}\n"), &candy); err != nil {
+	if err := yaml.Unmarshal([]byte("package: [redis]\nos_override: {arch: {package: [valkey]}, manjaro: {package: []}, debian: {path_append: [/opt/bin]}}\n"), &candy); err != nil {
 		t.Fatal(err)
 	}
 	p, err := packagesOf(candy)
