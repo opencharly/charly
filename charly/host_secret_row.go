@@ -36,37 +36,9 @@ func secretsOf(n yaml.Node) map[spec.Name]spec.HostPath {
 	return secrets
 }
 
-// unreadable refuses a secret the plugin caller neither lists nor made.
-func unreadable(name spec.Name, caller string) error {
-	return callerror.Errorf("denied", "get secret %q: plugin %s neither made it nor lists it under `need:` or `use:`, and it is of no display of a venue the call is given (D-ROLE-7)", name, caller)
-}
-
-// screensOf are the secrets of the displays of the venues that a request of core holds (D-ROLE-7): the one a check
-// observes, and the one a deployment is realized in. A request that is no message never reaches its plugin.
-func screensOf(request []byte) (secrets []spec.Name) {
-	type venue struct {
-		Display struct {
-			Secret spec.Name `json:"secret"`
-		} `json:"display"`
-	}
-	var in struct {
-		Venue  venue `json:"venue"`
-		Parent venue `json:"parent"`
-	}
-	if json.Unmarshal(request, &in) != nil {
-		return nil
-	}
-	for _, at := range []venue{in.Venue, in.Parent} {
-		if at.Display.Secret != "" {
-			secrets = append(secrets, at.Display.Secret)
-		}
-	}
-	return secrets
-}
-
-// hostSecretRow answers `get secret`: a plugin reads the secrets its own candy lists (D-CAP-10), each from the
-// host file its `use:` entry names, or else from the secret driver the local document selects (D-SEC-1), a call
-// that is given a venue the one of its display, and a call about a deployment of its own those its plugin made (D-ROLE-7).
+// hostSecretRow answers `get secret`: the value the selected secret driver has, or that of the host file which a `use:`
+// entry names in its place. The entry of the deployment the call is for counts before that of the plugin's candy
+// (D-SEC-1, D-CAP-10).
 func hostSecretRow(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error) {
 	call, err := servedCall(ctx, "get secret", headerJSON)
 	if err != nil {
@@ -74,30 +46,14 @@ func hostSecretRow(ctx context.Context, name spec.Name, headerJSON []byte) (spec
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	caller := hostCallerFrom(ctx)
-	hostAuthMu.RLock()
-	src, listed := hostCallerSecrets[caller][name]
-	hostAuthMu.RUnlock()
-	listed = listed || slices.Contains(call.authority().Screens, name)
+	src, err := call.secretFile(name)
+	if err != nil {
+		return "", err
+	}
 	if src == "" {
-		if !listed {
-			var refused *callerror.Error
-			if err := call.permitSecret(); errors.As(err, &refused) && refused.Said.Code == "denied" {
-				return "", unreadable(name, caller)
-			} else if err != nil {
-				return "", err
-			}
-		}
 		driver, err := driverOf(ctx, secretStore)
 		if err != nil {
 			return "", fmt.Errorf("secret %q: %w", name, err)
-		}
-		if !listed {
-			if maker, err := secretMaker(driver, name); err != nil {
-				return "", err
-			} else if maker != call.pluginRepo() {
-				return "", unreadable(name, caller)
-			}
 		}
 		return readSecretFrom(ctx, driver, name)
 	}
@@ -113,6 +69,39 @@ func hostSecretRow(ctx context.Context, name spec.Name, headerJSON []byte) (spec
 		return "", callerror.Errorf("unavailable", "secret %q: %s", name, err)
 	}
 	return spec.Base64(base64.StdEncoding.EncodeToString(value)), nil
+}
+
+// secretFile is the host file that holds a secret for the call, empty when the secret driver holds it.
+func (c hostCoreCall) secretFile(name spec.Name) (spec.HostPath, error) {
+	if c.Identity != "" {
+		load, n, err := c.node("get secret", spec.Ref(c.Identity))
+		if err != nil {
+			return "", err
+		}
+		if n != nil && n.deployment() {
+			if src := load.secretFile(n, name); src != "" {
+				return src, nil
+			}
+		}
+	}
+	hostAuthMu.RLock()
+	defer hostAuthMu.RUnlock()
+	return hostCallerSecrets[c.Caller][name], nil
+}
+
+// secretFile is the host file that a deployment names for a secret, in its own `use:` or in that of its box or of a
+// candy, which are its uses too (D-CAP-6). The entry nearest to the deployment counts, and the box is nearer than its
+// candies.
+func (l *projectLink) secretFile(n *linkedNode, name spec.Name) spec.HostPath {
+	if src := secretsOf(*n.Resolved)[name]; src != "" {
+		return src
+	}
+	for _, s := range slices.Backward(l.stacks[n]) {
+		if src := secretsOf(*s.Resolved)[name]; src != "" {
+			return src
+		}
+	}
+	return ""
 }
 
 // readSecretFrom reads a secret from the selected secret driver.

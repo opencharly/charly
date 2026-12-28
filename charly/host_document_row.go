@@ -13,32 +13,36 @@ import (
 // hostDocumentRow answers `get document`: where the documents of the call's project write their nodes and repository
 // references, whether or not the project loads (D-PROTO-17).
 func hostDocumentRow(ctx context.Context, headerJSON []byte) ([]spec.DocumentReport, error) {
-	call, err := permitStore(ctx, "document", headerJSON)
+	call, err := servedCall(ctx, "get document", headerJSON)
 	if err != nil {
 		return nil, err
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	documents, err := documentsOfProject(ctx, "document")
-	return documents.Report, err
+	dir := projectOf(ctx).dir
+	root, err := projectRoot(dir)
+	if err == nil && root == "" {
+		err = noProjectError{dir}
+	}
+	if err != nil {
+		return nil, callerror.Errorf("unmet", "document: %s", err)
+	}
+	documents, err := projectDocumentsIn(ctx, root, builtinPlugins, gitRepoSource(ctx), fetchProject(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("document: %w", err)
+	}
+	return documents, nil
 }
 
-// hostReleaseRow answers `get release`: the newest release of a repository that the call's project names, as its host
-// lists it at the time of the request (D-PROTO-18).
+// hostReleaseRow answers `get release`: the newest release of a repository, as its host lists it at the time of the
+// request (D-PROTO-18).
 func hostReleaseRow(ctx context.Context, repo spec.Repo, headerJSON []byte) (spec.Release, error) {
-	call, err := permitStore(ctx, "release", headerJSON)
+	call, err := servedCall(ctx, "get release", headerJSON)
 	if err != nil {
 		return "", err
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	documents, err := documentsOfProject(ctx, "release")
-	if err != nil {
-		return "", err
-	}
-	if !documents.Repos[repo] {
-		return "", callerror.Errorf("denied", "release: no document of the project that can be read names the repository %s (D-PROTO-18)", repo)
-	}
 	hosted, _ := spec.NormalizeRepoSpec(string(repo)) // a #Repo has no version, which is the second it returns
 	release, err := newestRelease(ctx, hosted)
 	if ended := ctx.Err(); ended != nil {
@@ -55,21 +59,3 @@ func hostReleaseRow(ctx context.Context, repo spec.Repo, headerJSON []byte) (spe
 
 // newestRelease asks the host of a repository for its newest release; a test answers in its place.
 var newestRelease = repository.NewestRelease
-
-// documentsOfProject reads the documents of the project of a call, as they stand: what they write
-// and what core can read of it may change between two requests.
-func documentsOfProject(ctx context.Context, store string) (projectDocuments, error) {
-	dir := projectOf(ctx).dir
-	root, err := projectRoot(dir)
-	if err == nil && root == "" {
-		err = noProjectError{dir}
-	}
-	if err != nil {
-		return projectDocuments{}, callerror.Errorf("unmet", "%s: %s", store, err)
-	}
-	documents, err := projectDocumentsIn(ctx, root, builtinPlugins, gitRepoSource(ctx), fetchProject(ctx))
-	if err != nil {
-		return documents, fmt.Errorf("%s: %w", store, err)
-	}
-	return documents, nil
-}

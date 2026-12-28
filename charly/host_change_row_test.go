@@ -110,7 +110,7 @@ func changeProject(t *testing.T, driver *changeDriver, methods ...spec.Word) (*l
 	p, _ := loadOf(t, "app: {pod: {description: d, from: web}}\nweb: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
 	theProject.outcome.Store(&loadOutcome{project: p})
 	t.Cleanup(func() { theProject.outcome.Store(nil) })
-	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:x"}, Rows: []spec.Word{opRealize, opTransition, opCapture, opRestore}}, "subcommand:x", "")
+	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:x"}, APIs: []spec.Word{"x"}}, "subcommand:x", "")
 	return p, ctx, header
 }
 
@@ -201,11 +201,11 @@ func TestTheChangeRowRefusesWhatItMayNotCall(t *testing.T) {
 		want                 string
 	}{
 		"a field the request does not name": {opRealize, "kind:pod", `{"identity":"app","body":{}}`, codes.InvalidArgument, "callerRequest.realize"},
-		"a node of another kind":            {opRealize, "kind:vm", `{"identity":"app"}`, codes.PermissionDenied, "no node of the kind vm"},
-		"a node that is no deployment":      {opRealize, "kind:candy", `{"identity":"web"}`, codes.PermissionDenied, "is no deployment of the call"},
-		"a node of no call's project":       {opRealize, "kind:pod", `{"identity":"absent"}`, codes.PermissionDenied, "absent"},
-		"a driver key":                      {opRealize, "driver:podman", `{"identity":"app"}`, codes.PermissionDenied, "may not call driver:podman"},
-		"an api key":                        {opRealize, "api:x", `{"identity":"app"}`, codes.PermissionDenied, "does not list api:x"},
+		"a node of another kind":            {opRealize, "kind:vm", `{"identity":"app"}`, codes.InvalidArgument, "is of the kind pod, not vm"},
+		"a node that is no deployment":      {opRealize, "kind:candy", `{"identity":"web"}`, codes.InvalidArgument, "which is no deployment"},
+		"a node of no call's project":       {opRealize, "kind:pod", `{"identity":"absent"}`, codes.NotFound, `"absent": it is no node of the call`},
+		"a driver key":                      {opRealize, "driver:podman", `{"identity":"app"}`, codes.InvalidArgument, "may not send realize to driver:podman"},
+		"an api the candy lists":            {opRealize, "api:x", `{"identity":"app"}`, codes.InvalidArgument, "may not send realize to api:x"},
 		"a row core runs no stage for":      {opStatus, "kind:pod", `{"identity":"app"}`, codes.Unavailable, "core runs no stage for it"},
 	} {
 		if _, err := hostChangeRow(ctx, c.method, c.key, []byte(c.request), header, nil); status.Code(callerror.Answer(err)) != c.code || err == nil || !strings.Contains(err.Error(), c.want) {
@@ -215,14 +215,14 @@ func TestTheChangeRowRefusesWhatItMayNotCall(t *testing.T) {
 	// a call made while a node is resolved: the recorded call's context carries it (whileResolving(call.Context))
 	resolving, end := context.WithCancel(withProject(context.WithValue(t.Context(), resolvingKey{}, true), theProject))
 	defer end()
-	recordCoreCall("resolving-call", hostCoreCall{Key: "subcommand:x", Method: opRun, Context: resolving})
+	recordCoreCall("resolving-call", hostCoreCall{Key: "subcommand:x", Context: resolving})
 	t.Cleanup(func() { forgetCoreCall("resolving-call") })
 	if _, err := hostChangeRow(withHostCaller(resolving, "user@v1"), opRealize, "kind:pod", []byte(`{"identity":"app"}`), []byte(`{"call_id":"resolving-call"}`), nil); status.Code(callerror.Answer(err)) != codes.FailedPrecondition || err == nil || !strings.Contains(err.Error(), "is being resolved") {
 		t.Errorf("while resolving: %v", err)
 	}
 	// a call made while nodes are validated: the recorded call's context carries the load being judged
 	validating := withProject(context.WithValue(t.Context(), validatingKey{}, []*loadedProject{{}}), theProject)
-	recordCoreCall("validating-call", hostCoreCall{Key: "subcommand:x", Method: opRun, Context: validating})
+	recordCoreCall("validating-call", hostCoreCall{Key: "subcommand:x", Context: validating})
 	t.Cleanup(func() { forgetCoreCall("validating-call") })
 	if _, err := hostChangeRow(withHostCaller(validating, "user@v1"), opRealize, "kind:pod", []byte(`{"identity":"app"}`), []byte(`{"call_id":"validating-call"}`), nil); status.Code(callerror.Answer(err)) != codes.FailedPrecondition || err == nil || !strings.Contains(err.Error(), "while nodes are validated") {
 		t.Errorf("while validating: %v", err)
@@ -232,28 +232,13 @@ func TestTheChangeRowRefusesWhatItMayNotCall(t *testing.T) {
 	}
 }
 
-// TestTheChangeRowNeedsTheRowTheCandyLists (D-ROLE-7): a command whose candy does not list the row is denied before
-// any driver is asked.
-func TestTheChangeRowNeedsTheRowTheCandyLists(t *testing.T) {
-	driver := &changeDriver{}
-	changeProject(t, driver, opRealize)
-	ctx, asked := asking(t, servingPlugin{Key: "user@v2", Provide: []spec.Key{"subcommand:y"}, Rows: []spec.Word{opTransition}}, "subcommand:y", "")
-	_, err := hostChangeRow(ctx, opRealize, "kind:pod", []byte(`{"identity":"app"}`), asked, nil)
-	if status.Code(callerror.Answer(err)) != codes.PermissionDenied || err == nil || !strings.Contains(err.Error(), "served_command") {
-		t.Errorf("%v", err)
-	}
-	if len(driver.realized) != 0 {
-		t.Errorf("the driver was asked")
-	}
-}
-
 // TestTheCommandLockIsNotTakenTwiceByItsStages (D-DEP-4): a command holds the deployment's lock for the whole of its
 // mutating row; the stages of the row find the lock already held on the command's context and take none again, and
 // their release ends nothing of the command's lock.
 func TestTheCommandLockIsNotTakenTwiceByItsStages(t *testing.T) {
 	driver := &changeDriver{}
 	changeProject(t, driver, opRealize, opTransition, opCapture, opRestore)
-	caller := servingPlugin{Key: "user@v3", Provide: []spec.Key{"subcommand:z"}, Rows: []spec.Word{opRealize}}
+	caller := servingPlugin{Key: "user@v3", Provide: []spec.Key{"subcommand:z"}}
 	knowCaller(t, caller)
 	held, release, err := holdDeployment(context.Background(), "app")
 	if err != nil {
@@ -262,7 +247,7 @@ func TestTheCommandLockIsNotTakenTwiceByItsStages(t *testing.T) {
 	defer func() { _ = release() }()
 	ctx := withProject(held, theProject)
 	const id = "command-holds-the-lock"
-	recordCoreCall(id, hostCoreCall{Key: "subcommand:z", Method: opRun, Context: ctx})
+	recordCoreCall(id, hostCoreCall{Key: "subcommand:z", Context: ctx})
 	t.Cleanup(func() { forgetCoreCall(id) })
 	if _, err := hostChangeRow(withHostCaller(ctx, "user@v3"), opRealize, "kind:pod", []byte(`{"identity":"app"}`), []byte(`{"call_id":"`+id+`"}`), nil); err != nil {
 		t.Fatalf("realize under the command's lock: %v", err)
@@ -279,7 +264,7 @@ func TestTheCommandLockIsNotTakenTwiceByItsStages(t *testing.T) {
 func TestAHostCallRunsOnTheContextOfItsRecordedCall(t *testing.T) {
 	driver := &changeDriver{}
 	changeProject(t, driver, opRealize, opTransition, opCapture, opRestore)
-	caller := servingPlugin{Key: "user@v4", Provide: []spec.Key{"subcommand:w"}, Rows: []spec.Word{opRealize}}
+	caller := servingPlugin{Key: "user@v4", Provide: []spec.Key{"subcommand:w"}}
 	knowCaller(t, caller)
 	held, release, err := holdDeployment(context.Background(), "app")
 	if err != nil {
@@ -287,7 +272,7 @@ func TestAHostCallRunsOnTheContextOfItsRecordedCall(t *testing.T) {
 	}
 	defer func() { _ = release() }()
 	const id = "command-context-comes-from-the-record"
-	recordCoreCall(id, hostCoreCall{Key: "subcommand:w", Method: opRun, Context: withProject(held, theProject)})
+	recordCoreCall(id, hostCoreCall{Key: "subcommand:w", Context: withProject(held, theProject)})
 	t.Cleanup(func() { forgetCoreCall(id) })
 	request := withHostCaller(context.Background(), "user@v4")
 	if _, err := hostChangeRow(request, opRealize, "kind:pod", []byte(`{"identity":"app"}`), []byte(`{"call_id":"`+id+`"}`), nil); err != nil {

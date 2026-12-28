@@ -32,10 +32,12 @@ func hostStepRow(ctx context.Context, payload, headerJSON []byte) ([]byte, error
 	if err := json.Unmarshal(payload, &in); err != nil {
 		return nil, callerror.Errorf("invalid", "step: %s", err)
 	}
-	project, node, err := call.node("step", in.Node)
+	call.found = &foundNode{}
+	node, err := call.askedNode("step", in.Node)
 	if err != nil {
 		return nil, err
 	}
+	project := call.found.load
 	if err := call.runsStepsOf(node, in.Node); err != nil {
 		return nil, err
 	}
@@ -74,8 +76,6 @@ func hostStepRow(ctx context.Context, payload, headerJSON []byte) ([]byte, error
 // its own, and only the plugin that serves its kind knows that its steps run on the host, as those of a stage do.
 func (c hostCoreCall) runsStepsOf(node *linkedNode, identity spec.Ref) error {
 	switch {
-	case node == nil:
-		return callerror.Errorf("not_found", "step: %q is no node of the call (D-ROLE-7)", identity)
 	case node.deployment():
 		return callerror.Errorf("unavailable", "step: core cannot reach the venue of the deployment %s", identity)
 	case node.Plugin.Key != c.Caller:
@@ -301,7 +301,7 @@ func inVenue(ctx context.Context, identity spec.Ref, executor spec.DeployExecuto
 
 // heldVenue is the venue core made the call in, when that is the one of identity.
 func (c hostCoreCall) heldVenue(identity spec.Ref) spec.DeployExecutor {
-	if venue, _ := c.authority().Context.Value(callVenueKey{}).(callVenue); venue.identity == identity {
+	if venue, _ := c.Context.Value(callVenueKey{}).(callVenue); venue.identity == identity {
 		return venue.executor
 	}
 	return nil

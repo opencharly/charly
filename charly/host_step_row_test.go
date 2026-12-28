@@ -44,7 +44,7 @@ func steppingWith(t *testing.T, serving func(pb.CharlyServer) pb.CharlyServer) (
 	asker := p.named["web"].Plugin
 	asker.Provide = append(slices.Clone(asker.Provide), "subcommand:asker")
 	knowCaller(t, asker)
-	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: inTheProject(t)})
+	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(askerCall) })
 
 	verb, err := p.servingIn(p.Scopes[0].Project, "verb:command")
@@ -317,7 +317,7 @@ func TestAStepThatDidNotRunSaysSo(t *testing.T) {
 	started := t.TempDir() + "/started"
 	call, end := context.WithCancel(inTheProject(t))
 	defer end()
-	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: call})
+	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Context: call})
 	go func() {
 		for call.Err() == nil {
 			if _, err := os.Stat(started); err == nil {
@@ -374,7 +374,7 @@ func TestAStepRequestIsRefusedBeforeAStepRuns(t *testing.T) {
 		}
 	}
 	asked := spec.StepInput{Node: "web", Step: []spec.Step{aRun("touch " + file)}}
-	if _, err := host.Step(inCall(madeUpCall), asked); err == nil || !strings.Contains(err.Error(), "denied") {
+	if _, err := host.Step(inCall(madeUpCall), asked); err == nil || !strings.Contains(err.Error(), "is not a core-issued call") {
 		t.Errorf("a call core did not make: %v", err)
 	}
 	if _, err := os.Stat(file); err == nil {
@@ -390,7 +390,7 @@ func TestAStepRequestIsRefusedBeforeAStepRuns(t *testing.T) {
 	}
 }
 
-// TestTheStepsOfALocalNodeRun (D-ROLE-7): the nodes of a call are those of its project, then those of the local document.
+// TestTheStepsOfALocalNodeRun (D-ROLE-9): the nodes of a call are those of its project, then those of the local document.
 func TestTheStepsOfALocalNodeRun(t *testing.T) {
 	file := documentHost(t, "mine: {description: d}\n")
 	pickyCandies(t)
@@ -423,21 +423,19 @@ func TestLanesRunTheirStepsAtOnce(t *testing.T) {
 	lanes.Wait()
 }
 
-// TestOnlyTheVenueOfACallRunsItsCommands (D-ROLE-7, D-VENUE-5): a check has the venue it observes, and no other.
-func TestOnlyTheVenueOfACallRunsItsCommands(t *testing.T) {
-	permitProject(t)
+// TestACheckRunsItsCommandsInItsVenue (D-VENUE-5): core holds the venue a check observes, and that of no other
+// node.
+func TestACheckRunsItsCommandsInItsVenue(t *testing.T) {
+	servedProject(t)
 	look := servingPlugin{Key: "look@v1", Provide: []spec.Key{"verb:look"}}
 	ctx, header := asking(t, look, "verb:look", "web")
-	call := hostCoreCall{Key: "verb:look", Method: opCheck, Identity: "web",
+	call := hostCoreCall{Key: "verb:look", Identity: "web",
 		Context: inVenue(inTheProject(t), "web", specexec.ShellExecutor{MachineVenue: true})}
 	recordCoreCall(t.Name()+"/look@v1/verb:look", call)
 	for _, identity := range []spec.Ref{"", "web"} {
 		if _, venue, err := hostVenue(ctx, identity, header); err != nil || venue != nil && venue.Kind() != "host" {
 			t.Errorf("%q: %v, %v", identity, venue, err)
 		}
-	}
-	if _, _, err := hostVenue(ctx, "host", header); err == nil {
-		t.Error("a check runs a command in a venue it does not observe")
 	}
 	if call.heldVenue("web") == nil || call.heldVenue("app") != nil {
 		t.Error("the venue of web is the one of another node, or of none")
