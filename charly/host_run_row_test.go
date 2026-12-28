@@ -186,17 +186,18 @@ func TestACommandThatCannotBeReadIsNamed(t *testing.T) {
 	}
 }
 
-// TestACommandThatNeedsTheLockOfADeploymentIsNotStarted (D-DEP-4): core holds no such lock, so neither row takes one.
-func TestACommandThatNeedsTheLockOfADeploymentIsNotStarted(t *testing.T) {
+// TestAMutatingCommandIsAcceptedAndNeedsItsProject (D-DEP-4): a command whose definition mutates a deployment named by
+// its first place reference is accepted — core holds that lock now (deployment_lock_test.go) — and started outside a
+// command it asks for its project, never for a lock it does not hold.
+func TestAMutatingCommandIsAcceptedAndNeedsItsProject(t *testing.T) {
 	served := commandServing{Plugin: servingPlugin{Key: "plugin-y", Tree: filesOf(withCommands(
 		"// Y.\n#YSubcommand: schema.#CommandRow & {deadline: \"1m\", mutates: true, place: [\"n\"], argument: close({\n// N.\nn!: schema.#Ref @ref(pod)})}\n", ""))}}
-	const want = "core holds no lock of a deployment for a command"
-	if _, err := commandReports(t.Context(), map[string]commandServing{"y": served}); err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("command: %v", err)
+	if _, err := commandReports(t.Context(), map[string]commandServing{"y": served}); err != nil {
+		t.Errorf("a mutating command: %v", err)
 	}
 	err := pluginCommand{commandServing: served, word: "y"}.start(t.Context(), spec.RunInput{Config: map[string]any{"n": "web"}, Directory: "/"})
-	if status.Code(callerror.Answer(err)) != codes.FailedPrecondition || !strings.Contains(err.Error(), want) {
-		t.Errorf("run: %v", err)
+	if err == nil || strings.Contains(err.Error(), "holds no lock") || !strings.Contains(err.Error(), "no command made this call") {
+		t.Errorf("run outside a command: %v", err)
 	}
 }
 
