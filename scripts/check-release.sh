@@ -92,6 +92,10 @@ tools:
       interface: {name: lo}
     - check: the server answers
       http: {endpoint: page, status: 200}
+    - check: the screen can be seen
+      display: {status: {}}
+    - check: the server offers a tool
+      mcp: {tool: {endpoint: page, name: stock}}
 web:
   description: A box with the tool.
   from: arch-image
@@ -191,6 +195,8 @@ refused 'the use of a harness that does not exist' 's/harness: {clerk: {}}/harne
 refused 'a device that does not exist' 's/device: {kvm: {}}/device: {kvn: {}}/' "$(line 'device: {kvm')"
 refused 'a bus check of an unknown bus' 's/{name: org.freedesktop.DBus}/{name: org.freedesktop.DBus, bus: sesion}/' "$(line 'dbus: {name')"
 refused 'a browser check without an endpoint' 's/{endpoint: page}/{}/' "$(line 'cdp: {status')"
+refused 'a click where a check only looks' 's/display: {status: {}}/display: {click: {x: 1, y: 1}}/' "$(line 'display: {status')"
+refused 'a server check without an endpoint' 's/{endpoint: page, name: stock}/{name: stock}/' "$(line 'mcp: {tool')"
 refused 'a volume of an unknown type' 's/{description: What outlives the shop.}/{description: What outlives the shop., type: bnd}/' "$(line 'volume: {description')"
 refused 'a harness without its command' 's/, argv: \[clerk\]//' "$(line 'harness: {description')"
 refused 'a hook on an event that does not exist' 's/pre_tool_use/PreToolUse/' "$(line 'pre_tool_use')"
