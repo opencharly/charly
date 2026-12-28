@@ -240,6 +240,7 @@ func TestAnErrorNamesTheDocumentThatWritesTheNeed(t *testing.T) {
 		{name: "a candy", root: "web: {description: d, from: src, require: [lib.a]}\nrun: {pod: {description: d, from: web}}\n",
 			lib: "a: {description: d,\n default: {" + need + "}}\n", want: "lib/charly.yml:2"},
 		{name: "the document", root: "run: {pod: {description: d, from: plain}}\ndefault: {" + need + "}\n", want: "charly.yml:5"},
+		{name: "the local document alone", root: "run: {pod: {description: d, from: plain}}\n", local: "\n\ndefault: {" + need + "}\n", want: "local.yml:3"},
 		{name: "the local document", root: "run: {pod: {description: d, from: plain}}\ndefault: {need: {device: {kvm: {}}}}\n", local: "\n\ndefault: {" + need + "}\n", want: "local.yml:3"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
