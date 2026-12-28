@@ -34,7 +34,7 @@ require (
 	github.com/opencharly/plugin-interface v0.2026361.1357
 	github.com/opencharly/plugin-isolation v0.2026360.342
 	github.com/opencharly/plugin-kernel-param v0.2026361.801
-	github.com/opencharly/plugin-mcp v0.2026361.1237
+	github.com/opencharly/plugin-mcp v0.2026362.1015
 	github.com/opencharly/plugin-memory v0.2026360.328
 	github.com/opencharly/plugin-mount v0.2026361.921
 	github.com/opencharly/plugin-network v0.2026360.343
@@ -46,16 +46,19 @@ require (
 	github.com/opencharly/plugin-port v0.2026361.1200
 	github.com/opencharly/plugin-privilege v0.2026360.329
 	github.com/opencharly/plugin-process v0.2026361.1218
+	github.com/opencharly/plugin-restart v0.2026362.911
 	github.com/opencharly/plugin-review v0.2026361.639
 	github.com/opencharly/plugin-secret v0.2026361.141
 	github.com/opencharly/plugin-secret-service v0.2026361.622
 	github.com/opencharly/plugin-service v0.2026361.1428
 	github.com/opencharly/plugin-skill v0.2026358.1520
 	github.com/opencharly/plugin-source v0.2026358.933
+	github.com/opencharly/plugin-start v0.2026362.1003
+	github.com/opencharly/plugin-stop v0.2026362.1015
 	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-user v0.2026361.1357
 	github.com/opencharly/plugin-volume v0.2026362.818
-	github.com/opencharly/sdk v0.2026362.742
+	github.com/opencharly/sdk v0.2026362.1032
 	github.com/opencharly/spec v0.2026362.600
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247
 	github.com/opencontainers/image-spec v1.1.1

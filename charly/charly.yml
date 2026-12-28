@@ -40,12 +40,15 @@ compiled_plugins:
   - plugin-port
   - plugin-privilege
   - plugin-process
+  - plugin-restart
   - plugin-review
   - plugin-secret
   - plugin-secret-service
   - plugin-service
   - plugin-skill
   - plugin-source
+  - plugin-start
+  - plugin-stop
   - plugin-storage
   - plugin-user
   - plugin-volume
