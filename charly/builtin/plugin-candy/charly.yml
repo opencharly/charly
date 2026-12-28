@@ -2,9 +2,15 @@ repo: opencharly/plugin-candy
 
 plugin-candy:
     description: |-
-        The kind `candy`, the unit that boxes and deployments are made of, and the command `charly candy`,
-        which changes a candy's document and generates a plugin's Go types.
+        The kind `candy`, the unit that boxes and deployments are made of, the build of a box's image, and the
+        command `charly candy`, which changes a candy's document and generates a plugin's Go types.
     module: github.com/opencharly/plugin-candy
+    package: [rootlesskit, runc]
+    os_override:
+        arch: {package: [buildkit]}
+        debian: {package: [uidmap]}
+        fedora: {package: [docker-buildkit, shadow-utils]}
+        suse: {package: [buildkit, shadow-pw-mgmt]}
     provide:
         kind: {candy: {}}
         subcommand: {candy: {}}
