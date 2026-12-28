@@ -55,7 +55,8 @@ type wantedCapability struct {
 
 // wanted are the needs and uses of a deployment: those it writes, those of its box and of all their candies, and the
 // needs that the nodes inside it add (D-CAP-6, D-NEST-7). What one of them needs, the deployment needs. Those of a
-// type that a node provides have the one entry the deployment sees (D-CAP-3). What an inner node adds holds as the
+// type that a node provides have the one entry the deployment sees, and in its own stack one node provides a capability,
+// asked for or not, for a provide is fixed (D-CAP-3). What an inner node adds holds as the
 // deployment writes it, where it does.
 func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 	table := n.Project.kinds
@@ -70,6 +71,12 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 	}
 	var out []wantedCapability
 	var errs []error
+	own := l.capabilities("provide", n)
+	for _, c := range slices.SortedFunc(maps.Keys(own), capability.compare) {
+		if by := own[c]; table.bound[c.Type] && len(by) > 1 {
+			errs = append(errs, fmt.Errorf("%s: %s: two nodes of its stack provide the %s %s: %s, and %s (D-CAP-3)", n.at(), n.Identity, c.Type, c.Name, by[0], by[1]))
+		}
+	}
 	for _, c := range slices.SortedFunc(maps.Keys(all), capability.compare) {
 		if c.Type == string(ClassHost) || table.provided[c.Type] && !table.bound[c.Type] {
 			continue // core, the registry or a build gives it, and the load has refused one that nothing gives
@@ -88,6 +95,7 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 				w.Provide = &seen[0]
 			}
 			switch {
+			case len(own[c]) > 1: // said above
 			case len(seen) > 1:
 				errs = append(errs, fmt.Errorf("%s: %s: two nodes it sees provide the %s %s: %s, and %s (D-CAP-3)", n.at(), n.Identity, c.Type, c.Name, seen[0], seen[1]))
 			case w.Needed && w.Provide == nil:
