@@ -36,9 +36,8 @@ type Host interface {
 	// End ends the claimed leases with outcome: "success" for a normal stop or removal, else "failure" (D-HW-13).
 	End(ctx context.Context, identity spec.Ref, outcome string) error
 	// Publish gives each endpoint the deployment publishes its host port, holds the ports in its state, and answers
-	// the body with every port as a number (D-PUB-3). settle says that the deployment stands with them, or that
-	// nothing uses them.
-	Publish(ctx context.Context, identity spec.Ref, body spec.Opaque) (published spec.Opaque, settle func(stands bool) error, err error)
+	// the body with every port as a number (D-PUB-3). The realization takes the steps of the choice.
+	Publish(ctx context.Context, identity spec.Ref, body spec.Opaque) (published spec.Opaque, ports publication.Choice, err error)
 	// Ready runs the node's ready checks in its venue (§16.5).
 	Ready(ctx context.Context, identity spec.Ref, venue spec.VenueOutput) error
 	// Record keeps a record of the deployment's state, and Recorded reads one; false when the state has none
@@ -120,7 +119,7 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 
 	// publish: whatever reads the body reads its ports (D-PUB-3). They are given up when the driver has not been
 	// asked to realize them, and held when that fails, because the driver may have bound them.
-	body, settlePorts, err := c.Host.Publish(ctx, d.Identity, d.Body)
+	body, ports, err := c.Host.Publish(ctx, d.Identity, d.Body)
 	if err != nil {
 		return out, "", err
 	}
@@ -128,7 +127,7 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	asked := false
 	defer func() {
 		if !asked {
-			err = errors.Join(err, settlePorts(false))
+			err = errors.Join(err, ports.GiveUp())
 		}
 	}()
 
@@ -197,7 +196,7 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return fail(fmt.Errorf("realize of %s: %w", d.Identity, err))
 	}
-	if err := settlePorts(true); err != nil {
+	if err := ports.Stand(); err != nil {
 		return fail(err)
 	}
 	if out.Venue != nil {
@@ -214,7 +213,7 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	if err := c.Host.Record(d.Identity, Moved, spec.StatusOutput{State: "running"}); err != nil {
 		return fail(err)
 	}
-	return out, revision, nil
+	return out, revision, ports.Done() // it runs, whatever becomes of this
 }
 
 // grant calls the driver's grant and answers the items it granted (D-HW-3, D-HW-8). A deployment with a need must

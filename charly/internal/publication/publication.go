@@ -46,9 +46,52 @@ func (s Set) And(chosen Set) Set {
 	return out
 }
 
+// Choice is what a realization has chosen for its deployment and holds for it. The zero Choice has nothing to hold.
+type Choice struct {
+	Ports, Before Set // what it has chosen, and what was held before
+	Write         func(name spec.Name, set Set) error
+}
+
+// GiveUp ends the hold on what nobody was asked to bind. What was held before stays.
+func (c Choice) GiveUp() error { return c.write(Chosen, c.Before) }
+
+// Stand says that the deployment stands with the ports. They stay held until Done, because its state may say that it is
+// stopped, and others get the ports of such a one.
+func (c Choice) Stand() error { return c.write(Record, c.Ports) }
+
+// Done ends the hold: the deployment runs, and has the ports it stands with.
+func (c Choice) Done() error { return c.write(Chosen, Set{}) }
+
+func (c Choice) write(name spec.Name, set Set) error {
+	if c.Write == nil {
+		return nil
+	}
+	return c.Write(name, set)
+}
+
 // Others are the ports of the other deployments, whatever address they are at: true is never chosen, and false only
 // when no other port is free.
 type Others map[int]bool
+
+// Of adds the ports of another deployment from its state, which a realization of it may change meanwhile. That gives up
+// its hold on them last (Choice), so the hold is read first: where there is none any more, the rest is written.
+func (o Others) Of(ports func(spec.Name) (Set, error), stopped func() (bool, error)) error {
+	chosen, err := ports(Chosen)
+	if err != nil {
+		return err
+	}
+	stands, err := ports(Record)
+	if err != nil {
+		return err
+	}
+	leaves, err := stopped()
+	if err != nil {
+		return err
+	}
+	o.Hold(chosen, false)
+	o.Hold(stands, leaves)
+	return nil
+}
 
 // Hold adds the ports of a set that another deployment has. A stopped one gets an `auto` port again when it is
 // realized, so its port is a free one (D-PUB-3).

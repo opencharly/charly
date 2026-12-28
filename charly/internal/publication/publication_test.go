@@ -2,6 +2,7 @@ package publication
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"reflect"
@@ -130,6 +131,73 @@ func TestAPortOfAnotherDeploymentIsNeverChosen(t *testing.T) {
 		if err != nil || (got["page"].Port == port) != c.stays {
 			t.Errorf("%q beside %v: %v, %v", c.written, c.stands, got, err)
 		}
+	}
+}
+
+// TestNoReadMissesAPortThatIsSettled (D-CONC-1): a realization of a stopped deployment ends while another reads its state,
+// in each order that the writes of the one and the reads of the other can have.
+func TestNoReadMissesAPortThatIsSettled(t *testing.T) {
+	const port = 41000
+	stopped := true
+	state := map[spec.Name]Set{}
+	choice := Choice{Ports: Set{"page": {Address: "127.0.0.1", Port: port, Mode: Auto}}, Write: func(name spec.Name, set Set) error {
+		state[name] = set
+		return nil
+	}}
+	writes := []func(){
+		func() { state, stopped = map[spec.Name]Set{Chosen: choice.Ports}, true },
+		func() { _ = choice.Stand() },
+		func() { stopped = false },
+		func() { _ = choice.Done() },
+	}
+	for first := 1; first <= len(writes); first++ {
+		for second := first; second <= len(writes); second++ {
+			for third := second; third <= len(writes); third++ {
+				done, reads, at := 0, 0, []int{first, second, third}
+				until := func() {
+					for ; done < at[reads]; done++ {
+						writes[done]()
+					}
+					reads++
+				}
+				others := Others{}
+				if err := others.Of(func(name spec.Name) (Set, error) { until(); return state[name], nil }, func() (bool, error) { until(); return stopped, nil }); err != nil {
+					t.Fatal(err)
+				}
+				if !others[port] {
+					t.Errorf("reads after %v of the writes: the port is there: %v", at, others)
+				}
+			}
+		}
+	}
+}
+
+// TestAStateThatCannotBeReadIsNoFreePort, whichever part of it.
+func TestAStateThatCannotBeReadIsNoFreePort(t *testing.T) {
+	broken := errors.New("broken")
+	for _, part := range []spec.Name{Chosen, Record, "stopped"} {
+		others := Others{}
+		err := others.Of(func(name spec.Name) (Set, error) {
+			if name == part {
+				return nil, broken
+			}
+			return nil, nil
+		}, func() (bool, error) {
+			if part == "stopped" {
+				return false, broken
+			}
+			return false, nil
+		})
+		if !errors.Is(err, broken) {
+			t.Errorf("%s: %v", part, err)
+		}
+	}
+}
+
+// TestAChoiceOfNoPortWritesNothing: a deployment without a published endpoint has no such record.
+func TestAChoiceOfNoPortWritesNothing(t *testing.T) {
+	if err := errors.Join(Choice{}.GiveUp(), Choice{}.Stand(), Choice{}.Done()); err != nil {
+		t.Error(err)
 	}
 }
 

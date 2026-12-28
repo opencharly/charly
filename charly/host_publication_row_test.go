@@ -255,7 +255,7 @@ func TestADeploymentKeepsOrGivesBackItsPorts(t *testing.T) {
 	}
 	// It is realized again and publishes nothing more. Until that has succeeded it is reached where it was.
 	host := receiptOf(t, "on.app")
-	_, settle, err := host.Publish(host.ctx, "on.app", spec.Opaque{})
+	_, choice, err := host.Publish(host.ctx, "on.app", spec.Opaque{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,14 +263,14 @@ func TestADeploymentKeepsOrGivesBackItsPorts(t *testing.T) {
 	if err := change(opRealize, "on.other", ""); err == nil || !strings.Contains(err.Error(), "no port from 40000 to 40001 is free") {
 		t.Errorf("another gets a port it may still need: %v", err)
 	}
-	if err := settle(false); err != nil {
+	if err := choice.GiveUp(); err != nil {
 		t.Fatal(err)
 	}
 	is("nothing changed", first)
-	if _, settle, err = host.Publish(host.ctx, "on.app", spec.Opaque{}); err != nil {
+	if _, choice, err = host.Publish(host.ctx, "on.app", spec.Opaque{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := settle(true); err != nil {
+	if err := errors.Join(choice.Stand(), choice.Done()); err != nil {
 		t.Fatal(err)
 	}
 	is("it stands without a port", "{}")
@@ -288,11 +288,11 @@ func TestADriverThatFailsMayHaveTheNewPort(t *testing.T) {
 	}
 	// The one port of the range is chosen for another deployment, which is then not realized.
 	other := receiptOf(t, "on.other")
-	_, settle, err := other.Publish(other.ctx, "on.other", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}})
+	_, choice, err := other.Publish(other.ctx, "on.other", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := settle(false); err != nil {
+	if err := choice.GiveUp(); err != nil {
 		t.Fatal(err)
 	}
 	load := theProject.outcome.Load().project
@@ -327,11 +327,11 @@ func TestAFailedChoiceIsHeldAndNeverPreferred(t *testing.T) {
 	if _, _, err := app.Publish(app.ctx, "app", body); err != nil { // its driver fails: nothing is settled
 		t.Fatal(err)
 	}
-	_, settle, err := app.Publish(app.ctx, "app", body)
+	_, choice, err := app.Publish(app.ctx, "app", body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := settle(false); err != nil { // it fails before the driver
+	if err := choice.GiveUp(); err != nil { // it fails before the driver
 		t.Fatal(err)
 	}
 	if _, _, err := other.Publish(other.ctx, "on.other", body); err == nil || !strings.Contains(err.Error(), "is free for the endpoint page") {
@@ -344,10 +344,10 @@ func TestAFailedChoiceIsHeldAndNeverPreferred(t *testing.T) {
 	if _, _, err := app.Publish(app.ctx, "app", body); err == nil || !strings.Contains(err.Error(), "is free for the endpoint page") {
 		t.Errorf("it is given the port of a program again: %v", err)
 	}
-	if _, settle, err = app.Publish(app.ctx, "app", spec.Opaque{}); err != nil { // it publishes nothing any more
+	if _, choice, err = app.Publish(app.ctx, "app", spec.Opaque{}); err != nil { // it publishes nothing any more
 		t.Fatal(err)
 	}
-	if err := settle(true); err != nil {
+	if err := errors.Join(choice.Stand(), choice.Done()); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := other.Publish(other.ctx, "on.other", body); err != nil {
@@ -366,7 +366,7 @@ func TestAnEarlierChoiceIsHeldWhileTheNextIsMade(t *testing.T) {
 	if _, _, err := app.Publish(app.ctx, "on.app", at(map[string]any{"port": "auto"})); err != nil { // its driver fails
 		t.Fatal(err)
 	}
-	_, settle, err := app.Publish(app.ctx, "on.app", at(map[string]any{"port": 45000}))
+	_, choice, err := app.Publish(app.ctx, "on.app", at(map[string]any{"port": 45000}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestAnEarlierChoiceIsHeldWhileTheNextIsMade(t *testing.T) {
 		}
 	}
 	refused("while the next choice is realized")
-	if err := settle(false); err != nil {
+	if err := choice.GiveUp(); err != nil {
 		t.Fatal(err)
 	}
 	refused("when the next choice is given up")

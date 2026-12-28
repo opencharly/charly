@@ -11,6 +11,15 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
+// The steps of a choice: only a deployment that is said to run gives up its hold on what it stands with.
+const (
+	givenUp = `publication-chosen has [old] after ""`
+	stands  = `publication has [new] after ""`
+	done    = `publication-chosen has [] after "{\"state\":\"running\"}"`
+)
+
+var errSettle = errors.New("the state is full")
+
 // TestThePortsComeBeforeWhatReadsTheBody (D-PUB-3): grant, admit and realize all get the body Publish answered.
 func TestThePortsComeBeforeWhatReadsTheBody(t *testing.T) {
 	host := newHost()
@@ -35,7 +44,7 @@ func TestThePortsComeBeforeWhatReadsTheBody(t *testing.T) {
 			t.Errorf("%s got %v", method, got[method])
 		}
 	}
-	if !reflect.DeepEqual(host.settled, []bool{true}) {
+	if !reflect.DeepEqual(host.settled, []string{stands, done}) {
 		t.Errorf("a deployment that stands: %v", host.settled)
 	}
 }
@@ -47,18 +56,18 @@ func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		fail func(*fakeHost)
-		want []bool
+		want []string
 	}{
-		{"grant", func(h *fakeHost) { h.fail["grant"] = broken }, []bool{false}},
-		{"claim", func(h *fakeHost) { h.failClaim = broken }, []bool{false}},
-		{"bind", func(h *fakeHost) { h.fail["bind"] = broken }, []bool{false}},
-		{"admit", func(h *fakeHost) { h.fail["admit"] = broken }, []bool{false}},
-		{"settling the bindings", func(h *fakeHost) { h.failRecord = broken }, []bool{false}},
+		{"grant", func(h *fakeHost) { h.fail["grant"] = broken }, []string{givenUp}},
+		{"claim", func(h *fakeHost) { h.failClaim = broken }, []string{givenUp}},
+		{"bind", func(h *fakeHost) { h.fail["bind"] = broken }, []string{givenUp}},
+		{"admit", func(h *fakeHost) { h.fail["admit"] = broken }, []string{givenUp}},
+		{"settling the bindings", func(h *fakeHost) { h.failRecord = broken }, []string{givenUp}},
 		{"realize", func(h *fakeHost) { h.fail["realize"] = broken }, nil},
-		{"settling", func(h *fakeHost) { h.failSettle = broken }, []bool{true}},
-		{"ready", func(h *fakeHost) { h.failReady = broken }, []bool{true}},
-		{"activate", func(h *fakeHost) { h.fail["activate"] = broken }, []bool{true}},
-		{"recording that it runs", func(h *fakeHost) { h.failRecord, h.failOnly = broken, Moved }, []bool{true}},
+		{"settling", func(h *fakeHost) { h.failSettle, h.fail["activate"] = publication.Record, errors.New("too late") }, []string{stands}},
+		{"ready", func(h *fakeHost) { h.failReady = broken }, []string{stands}},
+		{"activate", func(h *fakeHost) { h.fail["activate"] = broken }, []string{stands}},
+		{"recording that it runs", func(h *fakeHost) { h.failRecord, h.failOnly = broken, Moved }, []string{stands}},
 	} {
 		host := newHost()
 		grantWithLease(host)
@@ -67,7 +76,7 @@ func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
 		if !reflect.DeepEqual(host.ends, []string{"failure"}) && c.name != "grant" {
 			t.Errorf("%s: the leases ended with %v", c.name, host.ends)
 		}
-		if !errors.Is(err, broken) || !reflect.DeepEqual(host.settled, c.want) {
+		if !errors.Is(err, broken) && !errors.Is(err, errSettle) || !reflect.DeepEqual(host.settled, c.want) {
 			t.Errorf("%s: %v, settled with %v, want %v", c.name, err, host.settled, c.want)
 		}
 		if _, moved := host.records[Moved]; moved {
@@ -75,6 +84,12 @@ func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
 		}
 	}
 	host := newHost()
+	grantWithLease(host)
+	host.failSettle = publication.Chosen
+	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil); !errors.Is(err, errSettle) || len(host.ends) != 0 {
+		t.Errorf("one that runs, and its hold stays: %v, its leases ended with %v", err, host.ends)
+	}
+	host = newHost()
 	host.failPublish = broken
 	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil); !errors.Is(err, broken) || len(host.calls) != 0 || host.unlocked != 1 {
 		t.Errorf("no port: %v after %v", err, host.methods())

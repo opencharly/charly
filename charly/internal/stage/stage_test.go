@@ -4,11 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/opencharly/charly/charly/internal/publication"
 	"github.com/opencharly/spec/lock"
 	"github.com/opencharly/spec/spec"
 )
@@ -35,8 +39,8 @@ type fakeHost struct {
 	failEnd      error
 	failPublish  error
 	ports        spec.Opaque // the body Publish answers; nil: as it got it
-	settled      []bool      // what settle was told
-	failSettle   error
+	settled      []string    // the steps of the choice, and what the state had moved to
+	failSettle   spec.Name   // the step that fails with errSettle, by the record it writes
 	releaseErr   error
 	arms         map[string][][]byte // the arms a streaming method sends, as #Stream JSON
 	calls        []call
@@ -124,14 +128,22 @@ func (f *fakeHost) End(_ context.Context, _ spec.Ref, outcome string) error {
 	return nil
 }
 
-func (f *fakeHost) Publish(_ context.Context, _ spec.Ref, body spec.Opaque) (spec.Opaque, func(bool) error, error) {
+func (f *fakeHost) Publish(_ context.Context, _ spec.Ref, body spec.Opaque) (spec.Opaque, publication.Choice, error) {
 	if f.failPublish != nil {
-		return nil, nil, f.failPublish
+		return nil, publication.Choice{}, f.failPublish
 	}
 	if f.ports != nil {
 		body = f.ports
 	}
-	return body, func(stands bool) error { f.settled = append(f.settled, stands); return f.failSettle }, nil
+	choice := publication.Choice{Ports: publication.Set{"new": {}}, Before: publication.Set{"old": {}}}
+	choice.Write = func(name spec.Name, set publication.Set) error {
+		f.settled = append(f.settled, fmt.Sprintf("%s has %s after %q", name, slices.Collect(maps.Keys(set)), string(f.records[Moved])))
+		if name == f.failSettle {
+			return errSettle
+		}
+		return nil
+	}
+	return body, choice, nil
 }
 
 func (f *fakeHost) Ready(_ context.Context, _ spec.Ref, _ spec.VenueOutput) error {

@@ -45,23 +45,23 @@ func hostPublicationRow(ctx context.Context, identity spec.Ref, headerJSON []byt
 }
 
 // Publish chooses the host ports of the published endpoints of the deployment (D-PUB-3) and holds them beside those it
-// has, so that no other deployment is given one of either. One command chooses at a time. settle ends that: the
-// deployment stands with the new ports, or it keeps what it had. Without it both stay held.
-func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Opaque) (out spec.Opaque, settle func(stands bool) error, err error) {
+// has, so that no other deployment is given one of either. One command chooses at a time.
+func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Opaque) (out spec.Opaque, choice publication.Choice, err error) {
+	none := publication.Choice{}
 	endpoints, err := s.publishes(body)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s: publish: %w", identity, err)
+		return nil, none, fmt.Errorf("%s: publish: %w", identity, err)
 	}
 	stands, chosen, err := portsOf(identity)
 	if err != nil {
-		return nil, nil, err
+		return nil, none, err
 	}
 	if len(endpoints) == 0 && len(stands) == 0 && len(chosen) == 0 {
-		return body, func(bool) error { return nil }, nil
+		return body, none, nil
 	}
 	within, err := portRange(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, none, err
 	}
 	free := func(publication.Endpoint, int) bool { return true }
 	// Inside another deployment the names, addresses and programs are not those of this host.
@@ -69,40 +69,34 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 		free = publication.Free
 		for i := range endpoints {
 			if err := endpoints[i].Resolve(ctx, net.DefaultResolver); err != nil {
-				return nil, nil, fmt.Errorf("%s: publish: %w", identity, err)
+				return nil, none, fmt.Errorf("%s: publish: %w", identity, err)
 			}
 		}
 	}
 	others := publication.Others{}
 	loads, err := loadsOf(ctx, string(identity)+": publish")
 	if err != nil {
-		return nil, nil, err
+		return nil, none, err
 	}
 	pinned(loads, others)
 	release, err := lockHost(ctx, "ports")
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s: publish: %w", identity, err)
+		return nil, none, fmt.Errorf("%s: publish: %w", identity, err)
 	}
 	defer func() { err = errors.Join(err, release()) }()
 	if err := s.held(others); err != nil {
-		return nil, nil, err
+		return nil, none, err
 	}
 	ports, err := publication.Assign(identity, endpoints, stands, within, others, free)
 	if err != nil {
-		return nil, nil, err
+		return nil, none, err
 	}
 	if err := s.Record(identity, publication.Chosen, chosen.And(ports)); err != nil {
-		return nil, nil, err
+		return nil, none, err
 	}
-	return ports.In(body), func(stands bool) error {
-		if !stands {
-			return s.Record(identity, publication.Chosen, chosen)
-		}
-		if err := s.Record(identity, publication.Record, ports); err != nil {
-			return err
-		}
-		return s.Record(identity, publication.Chosen, publication.Set{})
-	}, nil
+	return ports.In(body), publication.Choice{Ports: ports, Before: chosen, Write: func(name spec.Name, set publication.Set) error {
+		return s.Record(identity, name, set)
+	}}, nil
 }
 
 // portsOf are the ports a deployment has: those it stands with, and those that realizations have chosen since.
@@ -152,16 +146,17 @@ func (s *stageHost) held(others publication.Others) error {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || e.Name() == string(s.load.refs[s.n]) {
 			continue
 		}
-		stands, chosen, err := portsOf(spec.Ref(e.Name()))
-		if err != nil {
+		other := spec.Ref(e.Name())
+		if err := others.Of(func(name spec.Name) (ports publication.Set, err error) {
+			_, err = recorded(other, name, &ports)
+			return ports, err
+		}, func() (bool, error) {
+			var moved spec.StatusOutput
+			_, err := recorded(other, stage.Moved, &moved)
+			return moved.State == "stopped", err
+		}); err != nil {
 			return err
 		}
-		var moved spec.StatusOutput
-		if _, err := recorded(spec.Ref(e.Name()), stage.Moved, &moved); err != nil {
-			return err
-		}
-		others.Hold(stands, moved.State == "stopped")
-		others.Hold(chosen, false)
 	}
 	return nil
 }
