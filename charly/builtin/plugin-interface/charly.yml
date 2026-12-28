@@ -1,0 +1,13 @@
+repo: opencharly/plugin-interface
+
+plugin-interface:
+    description: |-
+        The check verb `interface`: whether a network interface is up where the check
+        runs, its addresses and its MTU. It needs only a shell and `cat` there, and `ip`
+        when the check names an address.
+    module: github.com/opencharly/plugin-interface
+    provide:
+        verb: {interface: {}}
+    step:
+        - check: no interface has a name that nobody gave
+          interface: {name: charly-absent, present: false}

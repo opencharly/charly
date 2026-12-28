@@ -216,7 +216,7 @@ func TestARealizationRunsTheStagesInTheirOrder(t *testing.T) {
 func TestTheDerivedInputsAreTheLoads(t *testing.T) {
 	host := newHost()
 	d := deployment()
-	d.Artifact = spec.WireArtifactRef{Form: "image", Digest: "sha256:x"}
+	d.Artifact = spec.WireArtifactRef{Form: "image", Digest: "sha256:aa"}
 	d.Ir = []spec.Action{{"file": map[string]any{"/a": "b"}}}
 	d.Parent = spec.VenueOutput{"address": "10.0.0.1"}
 	d.Driver = spec.SelectedDriver{"driver": "podman"}
@@ -850,7 +850,7 @@ func TestRestoreReturnsToACaptureUnderTheLock(t *testing.T) {
 	host := newHost()
 	host.served["kind:pod"]["restore"] = true
 	cmd := &Command{Host: host, Deployment: deployment()}
-	artifact := spec.WireArtifactRef{Form: "filesystem", Digest: "sha256:cap"}
+	artifact := spec.WireArtifactRef{Form: "image", Digest: "sha256:cap"}
 	if err := cmd.Restore(context.Background(), artifact, "sha256:p", nil); err != nil {
 		t.Fatal(err)
 	}

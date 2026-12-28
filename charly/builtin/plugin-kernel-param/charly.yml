@@ -1,0 +1,12 @@
+repo: opencharly/plugin-kernel-param
+
+plugin-kernel-param:
+    description: |-
+        The check verb `kernel_param`: whether the kernel of the place the check runs in
+        has a parameter, and its value. It needs only a shell and `cat` there.
+    module: github.com/opencharly/plugin-kernel-param
+    provide:
+        verb: {kernel_param: {}}
+    step:
+        - check: the kernel is Linux
+          kernel_param: {name: kernel.ostype, value: {equals: Linux}}
