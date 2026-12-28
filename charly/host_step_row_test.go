@@ -171,6 +171,16 @@ func TestAStepHasTheVariablesOfItsStage(t *testing.T) {
 	}
 }
 
+// TestAParameterMayHaveTheNameOfAFactOfTheHost (D-FLOW-1, D-SCH-7): `$ARCH` is the parameter of the stage in the
+// environment, and `${ARCH}` is what charly writes into the text.
+func TestAParameterMayHaveTheNameOfAFactOfTheHost(t *testing.T) {
+	host, ctx := stepping(t)
+	out, err := host.Step(ctx, spec.StepInput{Node: "web", Env: map[string]spec.Text{"ARCH": "of the stage"}, Step: []spec.Step{aCheck(`printf '%s, %s' "$ARCH" "${ARCH}"`)}})
+	if want := "of the stage, " + runtime.GOARCH; err != nil || printed(out.Result[0]) != want {
+		t.Errorf("%+v, %v, want %q", out.Result, err, want)
+	}
+}
+
 // TestAVerbIsToldWhereItsStepRuns (D-VERB-9): the host venue and its system, the phase of a deployment check unless the
 // step writes another it may have, the account the step names, and its own input alone.
 func TestAVerbIsToldWhereItsStepRuns(t *testing.T) {
@@ -200,7 +210,7 @@ func TestAVerbIsToldWhereItsStepRuns(t *testing.T) {
 
 // TestCharlyKnowsItsHost (D-SCH-7): the names charly substitutes in a step are what the host itself says.
 func TestCharlyKnowsItsHost(t *testing.T) {
-	venue, err := machineVenue(t.Context(), nil)
+	venue, err := machineVenue(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +368,7 @@ func TestAStepRequestIsRefusedBeforeAStepRuns(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"CHARLY_BIN", "CHARLY_VERSION", "HOME"} {
+	for _, name := range []string{"CHARLY_BIN", "CHARLY_VERSION"} {
 		in := spec.StepInput{Node: "web", Step: []spec.Step{aRun("touch " + file)}, Env: map[string]spec.Text{name: "x"}}
 		if _, err := host.Step(ctx, in); err == nil || !strings.Contains(err.Error(), "invalid") || !strings.Contains(err.Error(), name) {
 			t.Errorf("the variable %s of a request: %v", name, err)

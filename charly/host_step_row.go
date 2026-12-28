@@ -10,6 +10,7 @@ import (
 	"os/user"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"cuelang.org/go/cue"
 	"github.com/opencharly/sdk/stepkit"
@@ -44,7 +45,7 @@ func hostStepRow(ctx context.Context, payload, headerJSON []byte) ([]byte, error
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	venue, err := machineVenue(ctx, in.Env)
+	venue, err := machineVenue(in.Env)
 	if err != nil {
 		return nil, err
 	}
@@ -149,8 +150,8 @@ type stepVenue struct {
 }
 
 // machineVenue is the host's own venue, whose commands have the variables of env, and those core gives every step. A
-// request that gives one of core's names is refused: a step would read two values under one name.
-func machineVenue(ctx context.Context, env map[string]spec.Text) (*stepVenue, error) {
+// request that gives the binary or the version of charly is refused: they say which charly runs the step.
+func machineVenue(env map[string]spec.Text) (*stepVenue, error) {
 	binary, err := activeCharlyBinary()
 	if err != nil {
 		return nil, err
@@ -167,15 +168,21 @@ func machineVenue(ctx context.Context, env map[string]spec.Text) (*stepVenue, er
 	if err != nil {
 		return nil, err
 	}
-	machine, _, _, err := specexec.ShellExecutor{}.RunCapture(ctx, "uname -m")
-	if err != nil {
+	var kernel syscall.Utsname
+	if err := syscall.Uname(&kernel); err != nil {
 		return nil, err
+	}
+	var machine []byte
+	for _, c := range kernel.Machine {
+		if c != 0 {
+			machine = append(machine, byte(c))
+		}
 	}
 	commands := map[string]string{"CHARLY_BIN": binary, "CHARLY_VERSION": CharlyVersion()}
 	variables := map[string]string{"HOME": home, "USER": me.Username, "UID": me.Uid, "GID": me.Gid,
-		"ARCH": runtime.GOARCH, "BUILD_ARCH": strings.TrimSpace(machine)}
+		"ARCH": runtime.GOARCH, "BUILD_ARCH": string(machine)}
 	for name, value := range env {
-		if commands[name] != "" || variables[name] != "" {
+		if commands[name] != "" {
 			return nil, callerror.Errorf("invalid", "#StepInput.env: %s is a name whose value charly gives every step", name)
 		}
 		commands[name] = string(value)
@@ -191,7 +198,7 @@ func machineVenue(ctx context.Context, env map[string]spec.Text) (*stepVenue, er
 }
 
 // stepRunner is the walk every runner of steps shares, with the variables of the venue. The command of a step is shell
-// text, so a name that is not one of them is left to the shell.
+// text, so a name in it that is not one of them is left to the shell.
 type stepRunner struct {
 	*stepkit.Runner
 	variables map[string]string
