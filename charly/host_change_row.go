@@ -15,7 +15,8 @@ import (
 // `transition`, `capture` and `restore` (D-ROLE-7). It checks the #CallerRequest against callerRequest.<method>,
 // permits it by the row's rule, refuses it while nodes are resolved or validated, derives the deployment from the
 // load and runs its stages through charly/internal/stage with the receipt stageHost (D-ROLE-1, D-DEP-4, D-DRV-1).
-// What it answers is the row's output: #RealizeOutput, #Done, #CaptureOutput or #Done.
+// `realize` answers #RealizeOutput, `transition` #Done and `capture` #CaptureOutput; `restore` answers `unmet`
+// naming the capture record core does not keep yet (opencharly/charly#1863, D-CAPTURE-5) and runs no stage.
 func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
 	switch method {
 	case opRealize, opTransition, opCapture, opRestore:
