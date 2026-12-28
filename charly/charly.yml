@@ -9,6 +9,7 @@ compiled_plugins:
   - plugin-command
   - plugin-cpu
   - plugin-dbus
+  - plugin-deploy
   - plugin-device
   - plugin-display
   - plugin-dns

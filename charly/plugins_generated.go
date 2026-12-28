@@ -16,6 +16,7 @@ import (
 	cp_plugin_command "github.com/opencharly/plugin-command"
 	cp_plugin_cpu "github.com/opencharly/plugin-cpu"
 	cp_plugin_dbus "github.com/opencharly/plugin-dbus"
+	cp_plugin_deploy "github.com/opencharly/plugin-deploy"
 	cp_plugin_device "github.com/opencharly/plugin-device"
 	cp_plugin_display "github.com/opencharly/plugin-display"
 	cp_plugin_dns "github.com/opencharly/plugin-dns"
@@ -66,6 +67,7 @@ func init() {
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-command", Rev: "37be3d3cd266966967de09f59ddd928599cbaa9f", Tag: "v2026.361.0821", Tree: builtinTree("plugin-command")}, cp_plugin_command.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-cpu", Rev: "0eeb90d22175976e058470c3c2d5c3dc4517c02d", Tag: "v2026.361.0227", Tree: builtinTree("plugin-cpu")}, cp_plugin_cpu.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-dbus", Rev: "514a2f6818f32cd24f5d5bafb36be7bd8dec26ba", Tag: "v2026.361.0725", Tree: builtinTree("plugin-dbus")}, cp_plugin_dbus.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-deploy", Rev: "9356eba6906b165f38932b2d6c9e28f480c32226", Tag: "v2026.362.0347", Tree: builtinTree("plugin-deploy")}, cp_plugin_deploy.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-device", Rev: "b933ff4c65da3c25a8bcbacf959b785e5bc7c800", Tag: "v2026.357.0751", Tree: builtinTree("plugin-device")}, cp_plugin_device.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-display", Rev: "480f8a2d8beb5b479e3e2c770d2a60c21f6b7e34", Tag: "v2026.361.0754", Tree: builtinTree("plugin-display")}, cp_plugin_display.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-dns", Rev: "31fec7e9f4aac4baa9ea3d228fac3e782365402e", Tag: "v2026.361.1218", Tree: builtinTree("plugin-dns")}, cp_plugin_dns.NewServer())
@@ -104,7 +106,7 @@ func init() {
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-source", Rev: "f0b6debeccefb137969089f3cdf447eb298d2d7b", Tag: "v2026.358.0933", Tree: builtinTree("plugin-source")}, cp_plugin_source.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-storage", Rev: "45e1c0411719b4bead8c6ae5cdbb955dc143e14f", Tag: "v2026.360.0328", Tree: builtinTree("plugin-storage")}, cp_plugin_storage.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-user", Rev: "aa51425c91dc4ea593c7d637ff321a77abca7d45", Tag: "v2026.361.1357", Tree: builtinTree("plugin-user")}, cp_plugin_user.NewServer())
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-volume", Rev: "f2ed809775c829c94f0a56d9d3db9a5a1b1a5ed4", Tag: "v2026.359.0921", Tree: builtinTree("plugin-volume")}, cp_plugin_volume.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-volume", Rev: "8f506b0c8152d61c55a8c51cfc630a1fcc1804de", Tag: "v2026.362.0818", Tree: builtinTree("plugin-volume")}, cp_plugin_volume.NewServer())
 }
 
 // builtinFiles holds the files of every built-in plugin.
