@@ -203,8 +203,8 @@ func portRange(ctx context.Context) (spec.PortRange, error) {
 
 // deployedInput is nodeInput for a method of a deployment's driver: the ports are those the deployment has, whatever its
 // document says now (D-DEF-3).
-func (p *loadedProject) deployedInput(ctx context.Context, n *linkedNode) (spec.NodeInput, error) {
-	in, err := p.nodeInput(ctx, n)
+func (c hostCoreCall) deployedInput(ctx context.Context, load *loadedProject, n *linkedNode) (spec.NodeInput, error) {
+	in, err := c.nodeInput(ctx, load, n)
 	if err != nil {
 		return spec.NodeInput{}, err
 	}

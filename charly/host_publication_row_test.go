@@ -524,7 +524,7 @@ func TestEveryMethodOfADriverGetsThePortsTheDeploymentHas(t *testing.T) {
 		t.Errorf("status: %v, asked %q", err, reads.asked)
 	}
 	brokenRecord(t, "app", publication.Record)
-	if _, err := p.deployedInput(ctx, p.named["app"]); err == nil || !strings.Contains(err.Error(), "record publication") {
+	if _, err := call.deployedInput(ctx, p, p.named["app"]); err == nil || !strings.Contains(err.Error(), "record publication") {
 		t.Errorf("without its state: %v", err)
 	}
 }

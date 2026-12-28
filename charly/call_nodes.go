@@ -87,6 +87,34 @@ func loadsOf(ctx context.Context, row string) ([]*loadedProject, error) {
 	return loads, nil
 }
 
+// nodeInput is what core derives of the node n of load for a plugin (D-ROLE-10). The volume that a mount names may stand
+// in the local document, which the load does not know (D-VOL-2): it is a reference of n too, once it is written.
+func (c hostCoreCall) nodeInput(ctx context.Context, load *loadedProject, n *linkedNode) (spec.NodeInput, error) {
+	in, err := load.nodeInput(ctx, n)
+	if err != nil {
+		return in, err
+	}
+	mounts, _ := in.Body["mount"].(map[string]any)
+	for _, mount := range mounts {
+		written, _ := mount.(map[string]any)
+		name, named := written["name"].(string)
+		if _, known := in.Reference[name]; known || !named {
+			continue
+		}
+		of, volume, err := c.node("mount", spec.Ref(name))
+		if err != nil {
+			return in, err
+		}
+		if volume == nil || volume.kind() != "volume" { // volumeNode refuses it where the volume is needed
+			continue
+		}
+		if in.Reference[name], err = of.resolveNode(ctx, volume); err != nil {
+			return in, err
+		}
+	}
+	return in, nil
+}
+
 // standingDocument is the local document in file as it stands, loaded. A host without one has an empty one.
 func standingDocument(ctx context.Context, file string) (*loadedProject, error) {
 	data, err := os.ReadFile(file)

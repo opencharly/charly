@@ -28,7 +28,7 @@ func askDriver(ctx context.Context, call hostCoreCall, row string) ([]byte, erro
 	if !driver.serves(row) { // an optional method, which core does not call then (D-ROLE-1)
 		return nil, callerror.Errorf("unmet", "%s of %q: the driver %s has no such method", row, asked, driver.key)
 	}
-	in, err := load.deployedInput(ctx, n)
+	in, err := call.deployedInput(ctx, load, n)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", row, err)
 	}
