@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -414,6 +415,103 @@ func TestAWordOfTheLocalDocumentIsTheHosts(t *testing.T) {
 	}
 	if err == nil || strings.Count(err.Error(), `driver word "containerd"`) != 1 {
 		t.Errorf("outside a project, where the local document is the project: want its error once in\n%v", err)
+	}
+}
+
+// TestAWordIsServedByTheProjectThatWritesIt: an instance of an imported deployment has nodes of that project and words of
+// its own. Each word has the row and the plugin of the project that writes it, whatever the others declare (D-REF-6).
+func TestAWordIsServedByTheProjectThatWritesIt(t *testing.T) {
+	plugin := func(word, provide, schema string) map[string]string {
+		return map[string]string{
+			"charly.yml":              "plugin-" + word + ":\n  module: example.com/" + word + "\n  provide: " + provide + "\n",
+			"cue.mod/module.cue":      "module: \"example.com/" + word + "@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
+			"schema/" + word + ".cue": "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n" + schema + "\n",
+		}
+	}
+	env := plugin("env", "{type: {env: {}}}", "#EnvType: {}\n_text: schema.#Text")
+	buzzer := func(more string) map[string]string {
+		return plugin("buzzer", "{type: {buzzer: {}}}", "#BuzzerType: {key: schema.#Name, need: {watt!: int}, use: {watt?: int}"+more+"}")
+	}
+	inlet := func(host string) map[string]string {
+		return plugin("inlet", "{kind: {inlet: {}}}", "#InletKind: {create: {}, admit: [], host: "+host+"}\n_text: schema.#Text")
+	}
+	src := wordSource(t, map[string]map[string]string{
+		"github.com/opencharly/plugin-env:v1": env, "github.com/opencharly/plugin-env:v2": env,
+		"github.com/opencharly/plugin-buzzer:v1": buzzer(""), "github.com/opencharly/plugin-buzzer:v2": buzzer(", provide: {}"),
+		"github.com/opencharly/plugin-inlet:v1": inlet("{}"), "github.com/opencharly/plugin-inlet:v2": inlet("device: kvm: {}"),
+		"github.com/opencharly/plugin-inlet:v3": inlet("device: kvm: exclusive: true"), "github.com/opencharly/plugin-inlet:v4": inlet("buzzer: desk: watt: 3"),
+		"github.com/opencharly/plugin-driver-api:v1": plugin("driver_api", "{type: {driver_api: {}}}", "#DriverApiType: {key: schema.#Name, need: {}}"),
+		"github.com/opencharly/plugin-torch:v1":      plugin("torch", "{driver: {torch: {}}}", "_text: schema.#Text"),
+		"github.com/opencharly/plugin-buzzer:v3":     plugin("buzzer", "{verb: {buzzer: {}}}", "#BuzzerCheck: {}\n_text: schema.#Text"), "github.com/opencharly/plugin-buzzer:v4": plugin("buzzer", "{type: {buzzer: {}}}", "_text: schema.#Text"),
+	})
+	declare := func(words ...string) string {
+		out := make([]string, 0, len(words))
+		for _, w := range words {
+			name, _, _ := strings.Cut(w, ":")
+			out = append(out, name+": '@github.com/opencharly/plugin-"+w+"'")
+		}
+		return "plugin: {" + strings.Join(out, ", ") + "}\n"
+	}
+	const (
+		wants = "{need: {buzzer: {desk: {watt: 3}}}, use: {env: {URL: {default: x}}}}"
+		lib   = "src: {source: {url: 'https://example.com/x'}}\nweb: {description: d, from: src}\n" +
+			"app: {pod: {description: d, from: web, in: {pod: {description: d, from: web}}, plug: {inlet: {description: d}}}}\n" +
+			"grid: {cluster: {description: d, in: {pod: {description: d, from: web}}}}\n"
+	)
+	byDefault := "default: " + wants + "\n"
+	const both = "import: {lib: {path: lib}, more: {path: more}}\n"
+	for _, c := range []struct{ name, root, lib, more, of, need, want string }{
+		{"a default of a document, whose words the import has not", declare("env:v1", "buzzer:v1") + "default: " + wants + "\none: {pod: {from: lib.app}}\n", lib, "", "one.in", "buzzer", "map[desk:map[watt:3]] one v1"},
+		{"one inside a deployment", declare("env:v1", "buzzer:v1") + "one: {cluster: {from: lib.grid, default: " + wants + "}}\n", lib, "", "one.in", "buzzer", "map[desk:map[watt:3]] one v1"},
+		{"a default, whose words the import has in another version", declare("env:v1", "buzzer:v1") + "default: " + wants + "\none: {pod: {from: lib.app}}\n", declare("env:v2", "buzzer:v2") + lib, "", "one.in", "buzzer", "map[desk:map[watt:3]] one v1"},
+		{"a node that the project writes into the instance", declare("env:v1") + "one: {pod: {from: lib.app, new: {pod: {description: d, from: lib.web, use: {env: {URL: {default: x}}}}}}}\n", declare("env:v2") + lib, "", "one.new", "buzzer", "<nil> one.new v1"},
+		{"a word of the import", declare("env:v1") + "one: {pod: {from: lib.app}}\n", declare("env:v2") + strings.Replace(lib, "in: {pod: {description: d,", "in: {pod: {description: d, use: {env: {URL: {default: x}}},", 1), "", "one.in", "buzzer", "<nil> lib.app.in v2"},
+		{"another import that has a version without the type", both + "one: {pod: {from: lib.app}}\n", declare("env:v1", "buzzer:v1") + byDefault + lib, declare("buzzer:v3"), "one.in", "buzzer", "<nil> <nil>"},
+		{"a default of two importers, each with its version", both + declare("env:v1", "buzzer:v1") + byDefault + "one: {pod: {from: lib.app}}\n", lib, "import: {lib: {path: ../lib}}\n" + declare("env:v2", "buzzer:v2") + byDefault, "one.in", "buzzer", "map[desk:map[watt:3]] one v1"},
+		{"an import that reaches two versions and names none", declare("env:v1", "buzzer:v1") + byDefault + "one: {pod: {from: lib.app}}\n", "import: {more: {path: ../more}, last: {path: ../last}}\n" + strings.Replace(lib, "in: {pod: {description: d,", "in: {pod: {description: d, use: {lamp: {l: {}}},", 1), declare("env:v2", "buzzer:v2"), "one.in", "buzzer", "map[desk:map[watt:3]] one v1"},
+		{"a driver that only the importer has", declare("torch:v1", "driver-api:v1") + "default: {need: {driver_api: {torch: {}}}}\none: {pod: {from: lib.app}}\n", lib, "", "one.in", "driver_api", "map[torch:map[]] <nil>"},
+		{"a schema that is none", declare("buzzer:v4") + "one: {pod: {from: lib.app}}\n", lib, "", "", "", ": github.com/opencharly/plugin-buzzer@v4: it serves type:buzzer, and its schema does not define #BuzzerType"},
+		{"a type that a node provides, needed by an inner node's kind", declare("env:v1") + "one: {pod: {from: lib.app}}\n", declare("buzzer:v2", "inlet:v4") + lib, "", "one", "buzzer", "<nil> <nil>"},
+		{"the host needs of an inner node's kind", declare("inlet:v1") + "one: {pod: {from: lib.app}}\n", declare("inlet:v2") + lib, "", "one", "device", "map[fuse:map[exclusive:false] kvm:map[exclusive:false] tun:map[exclusive:false]] <nil>"},
+		{"two inner nodes whose kinds need one thing in two ways", declare("inlet:v3") + "one: {pod: {from: lib.app, own: {inlet: {description: d}}}}\n", declare("inlet:v2") + lib, "", "one", "device", "one.own and one.plug say different things of the device kvm"},
+	} {
+		root := c.root
+		if !strings.HasPrefix(root, "import:") {
+			root = "import: {lib: {path: lib}}\n" + root
+		}
+		dir := writeTree(t, map[string]string{"charly.yml": root, "lib/charly.yml": c.lib, "more/charly.yml": c.more, "last/charly.yml": declare("env:v1", "buzzer:v1")})
+		r, err := openProject(dir, filepath.Join(dir, "none.yml"), schemaBuiltins(), src, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := r.load(filepath.Join(dir, "none.yml"), func(context.Context, servingPlugin, string, string, spec.Ref, any, any) error { return nil })
+		if err == nil {
+			err = p.validate(t.Context(), nil)
+		}
+		if err != nil {
+			if said := regexp.MustCompile(` \([^)]*\)( in one)?`).ReplaceAllString(err.Error(), ""); !strings.Contains(said, c.want) {
+				t.Errorf("%s: %s, want %s", c.name, said, c.want)
+			}
+			continue
+		}
+		var d stage.Deployment
+		if err := p.capabilitiesOf(p.named[spec.Ref(c.of)], &d); err != nil {
+			t.Fatal(err)
+		}
+		got := fmt.Sprint(d.Need[c.need], " ")
+		for _, b := range d.Bind {
+			owner, err := newStageHost(t.Context(), p, p.named[spec.Ref(c.of)]).typeOwner(b.Key, b.By)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got += fmt.Sprint(b.By, " ", owner.Key[strings.LastIndexByte(owner.Key, '@')+1:])
+		}
+		if len(d.Bind) == 0 {
+			got += "<nil>"
+		}
+		if got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
 	}
 }
 

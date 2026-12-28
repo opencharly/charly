@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"cuelang.org/go/cue"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -30,7 +31,7 @@ type projectScope struct {
 	Namespace []spec.Name
 	Project   *project
 	Words     wordScope
-	guests    []wordPlugin      // those of the local document's `default:`, whose words only the host serves
+	guests    []wordPlugin      // those that define a word which a `default:` written elsewhere gives its nodes
 	reaches   map[*project]bool // the project and every project it imports, directly or not
 }
 
@@ -180,18 +181,78 @@ func (r *projectRegistry) builtins() []servingPlugin {
 }
 
 // parse composes the document schema of each project from the plugins its words resolve to, and parses
-// the project's documents with it (D-SCH-8).
+// the project's documents with it (D-SCH-8). A `default:` reaches the nodes too that an instance takes from an imported
+// project, so what it writes and that project does not serve joins that project's schema (D-REF-6).
 func (r *projectRegistry) parse() error {
-	var errs []error
-	for _, s := range r.Scopes {
-		schema, err := composeDocumentSchema(append(s.Words.schemaPlugins(r.builtins()), s.guests...))
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", s.Project.Key, err))
-			continue
+	builtins := r.builtins()
+	parse := func(scopes []*projectScope) error {
+		var errs []error
+		for _, s := range scopes {
+			schema, err := composeDocumentSchema(append(s.Words.schemaPlugins(builtins), s.guests...))
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", s.Project.Key, err))
+				continue
+			}
+			errs = append(errs, s.Project.parse(schema))
 		}
-		errs = append(errs, s.Project.parse(schema))
+		return errors.Join(errs...)
 	}
-	return errors.Join(errs...)
+	if err := parse(r.Scopes); err != nil {
+		return err
+	}
+	borrowed := map[*projectScope]bool{}
+	for _, s := range r.Scopes {
+		words, plugins := s.Project.defaultWords(), s.Words.schemaPlugins(builtins)
+		for _, imported := range r.Scopes {
+			if s.reaches[imported.Project] && imported.borrow(builtins, plugins, words) {
+				borrowed[imported] = true
+			}
+		}
+	}
+	return parse(slices.DeleteFunc(slices.Clone(r.Scopes), func(s *projectScope) bool { return !borrowed[s] }))
+}
+
+// defaultWords are the words that a project writes in its `default:` and in those of its nodes.
+func (p *project) defaultWords() map[spec.Key]bool {
+	var written wordUses
+	walk := schemaWalk{table: p.kinds, word: written.add}
+	for _, doc := range p.Docs {
+		if at := doc.Directives["default"]; at != nil {
+			walk.value(at, shapesOf(fieldsOf([]cue.Value{p.kinds.document}, "default")))
+		}
+		for _, top := range doc.Nodes {
+			for n := range top.all() {
+				if at := field(n.Body, "default"); at != nil {
+					walk.value(at, shapesOf(fieldsOf(n.forms, "default")))
+				}
+			}
+		}
+	}
+	words := map[spec.Key]bool{}
+	for _, w := range written {
+		words[wordKey(w)] = true
+	}
+	return words
+}
+
+// borrow gives the schema of a scope those of words that nothing in it serves, each with the plugin among from that
+// defines it, and says whether there was one.
+func (s *projectScope) borrow(builtin []servingPlugin, from []wordPlugin, words map[spec.Key]bool) bool {
+	more := false
+	for _, p := range from {
+		for _, word := range p.Keys {
+			_, err := resolveWord(s.Words, builtin, word)
+			if !words[word] || err == nil || slices.ContainsFunc(s.guests, func(g wordPlugin) bool { return slices.Contains(g.Keys, word) }) {
+				continue
+			}
+			at := slices.IndexFunc(s.guests, func(g wordPlugin) bool { return g.Label == p.Label })
+			if at < 0 {
+				at, s.guests = len(s.guests), append(s.guests, wordPlugin{Label: p.Label, Tree: p.Tree})
+			}
+			s.guests[at].Keys, more = append(s.guests[at].Keys, word), true
+		}
+	}
+	return more
 }
 
 // schemaPlugins are the plugins that define the words of a scope, each with the words that resolve to it.

@@ -122,21 +122,9 @@ func (r *projectRegistry) hostDefault(file string) (step *yaml.Node, kinds kindT
 		}
 	}
 	for _, s := range r.Scopes {
-		s.guests = s.Words.guests(r.builtins(), plugins, words)
+		s.borrow(r.builtins(), plugins, words)
 	}
 	return step, schema.Kinds, serve, lost, nil
-}
-
-// guests are the plugins of the host that define those of words which nothing in the scope s serves.
-func (s wordScope) guests(builtin []servingPlugin, host []wordPlugin, words map[spec.Key]bool) []wordPlugin {
-	guests := slices.Clone(host)
-	for i, p := range host {
-		guests[i].Keys = slices.DeleteFunc(slices.Clone(p.Keys), func(word spec.Key) bool {
-			_, err := resolveWord(s, builtin, word)
-			return !words[word] || !errors.Is(err, errUnserved)
-		})
-	}
-	return guests
 }
 
 // localDefault is the `default:` of the local document as it is written, nil when the host has none.

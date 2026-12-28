@@ -239,8 +239,9 @@ func (l *projectLink) writtenWithoutName(n *linkedNode, under, word string) *yam
 }
 
 // writerOf is the node that writes a key of a node's body, or the value of one, and its document: the node itself, or
-// what it takes the key from. A `default:` of a project's document is written for the node, that of the local document by
-// no node: the host writes it (D-PLUG-5).
+// what it takes the key from. A `default:` of a project's document counts as written by the node, or by the nearest one
+// around it that this project writes, for an instance takes nodes from other projects too. That of the local document is
+// written by no node: the host writes it (D-PLUG-5).
 func (l *projectLink) writerOf(n *linkedNode, key *yaml.Node) (*linkedNode, string) {
 	for at := n; at != nil; at = at.Parent {
 		for _, m := range at.made() {
@@ -256,9 +257,13 @@ func (l *projectLink) writerOf(n *linkedNode, key *yaml.Node) (*linkedNode, stri
 			}
 		}
 	}
-	for _, doc := range n.home().Docs {
+	home := n
+	for home.Project != n.home() {
+		home = home.Parent
+	}
+	for _, doc := range home.Project.Docs {
 		if at := doc.Directives["default"]; at != nil && writes(at, key) {
-			return n, doc.File
+			return home, doc.File
 		}
 	}
 	return nil, l.localFile
@@ -278,18 +283,19 @@ func writes(value, sought *yaml.Node) bool {
 // one's kind (D-NEST-7). A node that the machine's own driver drives needs nothing of it.
 func (n *linkedNode) innerNeeds() map[capability][]capabilityEntry {
 	out := map[capability][]capabilityEntry{}
-	kinds := n.Project.kinds.Kinds
-	if kinds[n.Kind].host == nil {
+	machine := n.Project.kinds.Kinds[n.Kind]
+	if machine.host == nil {
 		return out
 	}
 	for _, name := range slices.Sorted(maps.Keys(n.Placed)) {
 		inner := n.Placed[name]
-		if inner.IsBeside || slices.Contains(kinds[n.Kind].Drive, inner.Kind) {
+		if inner.IsBeside || slices.Contains(machine.Drive, inner.Kind) {
 			continue
 		}
-		for word, names := range kinds[inner.Kind].host {
+		for word, names := range inner.Project.kinds.Kinds[inner.Kind].host { // of the project that writes the inner node (D-REF-6)
 			for name, derived := range names {
-				out[capability{Type: word, Name: name}] = []capabilityEntry{{Of: n, By: inner, Writer: inner, File: inner.File, Line: inner.Line, Derived: derived}}
+				c := capability{Type: word, Name: name}
+				out[c] = append(out[c], capabilityEntry{Of: n, By: inner, Writer: inner, File: inner.File, Line: inner.Line, Derived: derived})
 			}
 		}
 	}
@@ -326,13 +332,13 @@ func (p *loadedProject) capabilitiesOf(n *linkedNode, d *stage.Deployment) error
 	if err != nil {
 		return err
 	}
-	table := n.Project.kinds
 	need, use := map[string]any{}, map[string]any{}
 	for _, w := range wanted {
 		config, err := w.Entry.resolved(w.Type)
 		if err != nil {
 			return err
 		}
+		table := p.kindsOf(w.Entry)
 		if !table.bound[w.Type] {
 			granted := use
 			if w.Needed {
