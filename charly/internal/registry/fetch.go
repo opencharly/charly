@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,12 +41,41 @@ type Images struct {
 	Registry func(host string) (ociregistry.Interface, error)
 }
 
-// Anonymous is the registry at a host, for somebody it does not know.
-func Anonymous(host string) (ociregistry.Interface, error) {
-	if host == "docker.io" { // it answers under another name
-		host = "registry-1.docker.io"
+// dockerHub is the host that answers for docker.io.
+const dockerHub = "registry-1.docker.io"
+
+// At is the registry at a host, asked with the access the user's own container logins give (D-REF-11).
+func At(host string) (ociregistry.Interface, error) { return client(host, nil) }
+
+func client(host string, transport http.RoundTripper) (ociregistry.Interface, error) {
+	logins, err := loginsOfUser()
+	if err != nil {
+		return nil, err
 	}
-	return ociclient.New(host, &ociclient.Options{Transport: ociauth.NewStdTransport(ociauth.StdTransportParams{})})
+	if host == "docker.io" {
+		host = dockerHub
+	}
+	return ociclient.New(host, &ociclient.Options{Transport: ociauth.NewStdTransport(ociauth.StdTransportParams{Config: logins, Transport: transport})})
+}
+
+// userLogins are the logins that Docker and Podman keep for the user.
+type userLogins struct{ *ociauth.ConfigFile }
+
+func loginsOfUser() (userLogins, error) {
+	file, err := ociauth.Load(nil)
+	return userLogins{file}, err
+}
+
+// EntryForRegistry is the login at a host. The one at docker.io has the name Docker gives it, or that of Podman.
+func (l userLogins) EntryForRegistry(host string) (ociauth.ConfigEntry, error) {
+	if host != dockerHub {
+		return l.ConfigFile.EntryForRegistry(host)
+	}
+	entry, err := l.ConfigFile.EntryForRegistry("https://index.docker.io/v1/")
+	if err != nil || entry != (ociauth.ConfigEntry{}) {
+		return entry, err
+	}
+	return l.ConfigFile.EntryForRegistry("docker.io")
 }
 
 // Fetch has the image of a reference in the store, for one platform, and answers the digest it was fetched by, which is

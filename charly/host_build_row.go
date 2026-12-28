@@ -160,7 +160,7 @@ func (p *loadedProject) fetched(ctx context.Context, store *storekit.Store, sour
 }
 
 // registryAt is the registry at a host. A test has its own.
-var registryAt = registry.Anonymous
+var registryAt = registry.At
 
 // hasWord says whether a value of a document has a word.
 func hasWord(n *yaml.Node, word string) bool {
