@@ -66,6 +66,19 @@ func Compile(s Stack) ([]spec.Action, error) {
 	return c.out, errors.Join(errs...)
 }
 
+// ArtifactCheck is the first check of the phase `artifact` of the part of the stack the start artifact does not have, or
+// "" when there is none. The checks of the other part ran when that artifact was built.
+func (s Stack) ArtifactCheck() string {
+	for _, one := range s.Candy[min(s.Has, len(s.Candy)):] {
+		for _, step := range list(one.Body["step"]) {
+			if of := object(step); text(of["check"]) != "" && text(of["phase"]) == "artifact" {
+				return text(of["check"])
+			}
+		}
+	}
+	return ""
+}
+
 type compiler struct {
 	stack Stack
 	out   []spec.Action

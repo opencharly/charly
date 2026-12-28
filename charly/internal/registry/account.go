@@ -12,12 +12,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/opencontainers/go-digest"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
+
+	"github.com/opencharly/spec/callerror"
 )
 
 // Account is an account of an image, as its /etc/passwd has it.
@@ -37,20 +38,14 @@ func AccountOf(dir, name string) (Account, bool, error) {
 	if err := readJSON(blob(dir, index.Manifests[0].Digest), &manifest); err != nil {
 		return Account{}, false, err
 	}
-	for _, layer := range slices.Backward(manifest.Layers) { // the last one that has the file has it as it is
-		data, there, err := fileOf(dir, layer.Digest, "etc/passwd")
-		if err != nil {
-			return Account{}, false, fmt.Errorf("the layer %s: %w", layer.Digest, err)
+	data, there, err := image{dir, manifest.Layers}.file("/etc/passwd", len(manifest.Layers), 0)
+	if err != nil || !there {
+		return Account{}, false, err
+	}
+	for line := range strings.Lines(string(data)) {
+		if field := strings.Split(strings.TrimSpace(line), ":"); len(field) == 7 && field[0] == name {
+			return Account{UID: field[2], GID: field[3], Home: field[5]}, true, nil
 		}
-		if !there {
-			continue
-		}
-		for line := range strings.Lines(string(data)) {
-			if field := strings.Split(strings.TrimSpace(line), ":"); len(field) == 7 && field[0] == name {
-				return Account{UID: field[2], GID: field[3], Home: field[5]}, true, nil
-			}
-		}
-		return Account{}, false, nil
 	}
 	return Account{}, false, nil
 }
@@ -63,31 +58,101 @@ func readJSON(at string, into any) error {
 	return json.Unmarshal(data, into)
 }
 
-// fileOf is a file of a layer.
-func fileOf(dir string, layer digest.Digest, name string) (data []byte, there bool, err error) {
-	file, err := os.Open(blob(dir, layer))
+// image is the layers of an image in an OCI Image Layout.
+type image struct {
+	dir   string
+	layer []v1.Descriptor
+}
+
+// maxLinks is how many links lead to a file at most, as in Linux.
+const maxLinks = 40
+
+// file is the file at a path of the first upTo layers: that of the last layer that has it, unless a later one deletes it.
+func (i image) file(at string, upTo, links int) ([]byte, bool, error) {
+	if links > maxLinks {
+		return nil, false, callerror.Errorf("invalid", "%s of the image is a link that leads nowhere", at)
+	}
+	for n := upTo - 1; n >= 0; n-- {
+		found, err := i.lookup(i.layer[n].Digest, at)
+		switch {
+		case err != nil:
+			return nil, false, fmt.Errorf("the layer %s: %w", i.layer[n].Digest, err)
+		case found.symlink != "":
+			return i.file(found.symlink, len(i.layer), links+1)
+		case found.hardlink != "": // it is the file of that name as this layer knows it
+			return i.file(found.hardlink, n+1, links+1)
+		case found.file:
+			return found.data, true, nil
+		case found.deleted:
+			return nil, false, nil
+		}
+	}
+	return nil, false, nil
+}
+
+// inLayer is what a layer says about a path.
+type inLayer struct {
+	data              []byte
+	file, deleted     bool
+	symlink, hardlink string // the path to look at in its place
+}
+
+const (
+	whiteout = ".wh."         // before the name of what a layer deletes
+	opaque   = ".wh..wh..opq" // in a directory that has nothing of the layers below
+)
+
+func (i image) lookup(layer digest.Digest, at string) (found inLayer, err error) {
+	file, err := os.Open(blob(i.dir, layer))
 	if err != nil {
-		return nil, false, err
+		return found, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	unpacked, end, err := unpack(file)
 	if err != nil {
-		return nil, false, err
+		return found, err
 	}
 	defer end()
 	for files := tar.NewReader(unpacked); ; {
 		header, err := files.Next()
 		if errors.Is(err, io.EOF) {
-			return nil, false, nil
+			return found, nil
 		}
 		if err != nil {
-			return nil, false, err
+			return found, err
 		}
-		if path.Clean("/"+header.Name) == "/"+name && header.Typeflag == tar.TypeReg {
+		name := path.Clean("/" + header.Name)
+		dir, base := path.Split(name)
+		if deleted, ok := strings.CutPrefix(base, whiteout); ok {
+			// What a layer deletes is of the layers below, so an entry of its own still counts.
+			found.deleted = found.deleted || base == opaque && below(at, path.Clean(dir)) || base != opaque && below(at, dir+deleted)
+			continue
+		}
+		if !below(at, name) {
+			continue
+		}
+		rest := strings.TrimPrefix(at, name)
+		switch {
+		case header.Typeflag == tar.TypeSymlink:
+			to := header.Linkname
+			if !path.IsAbs(to) {
+				to = path.Join(dir, to)
+			}
+			return inLayer{symlink: path.Join(to, rest)}, nil
+		case header.Typeflag == tar.TypeLink && rest == "":
+			return inLayer{hardlink: path.Clean("/" + header.Linkname)}, nil
+		case header.Typeflag == tar.TypeReg && rest == "":
 			data, err := io.ReadAll(files)
-			return data, true, err
+			return inLayer{data: data, file: true}, err
+		case header.Typeflag != tar.TypeDir || rest == "": // in the place of what the layers below have
+			found.deleted = true
 		}
 	}
+}
+
+// below says whether a path is dir or in it.
+func below(at, dir string) bool {
+	return at == dir || strings.HasPrefix(at, strings.TrimSuffix(dir, "/")+"/")
 }
 
 // unpack reads a layer whatever it is packed with: its first bytes say it.

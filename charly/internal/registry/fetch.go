@@ -7,14 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"cuelabs.dev/go/oci/ociregistry"
-	"cuelabs.dev/go/oci/ociregistry/ociauth"
-	"cuelabs.dev/go/oci/ociregistry/ociclient"
 	"cuelabs.dev/go/oci/ociregistry/ociref"
 	"github.com/opencontainers/go-digest"
 	"github.com/opencontainers/image-spec/specs-go"
@@ -37,45 +34,8 @@ const (
 type Images struct {
 	Store   *storekit.Store
 	Refresh bool // asks again what a tag is (D-STORE-5)
-	// Registry is the registry at a host.
-	Registry func(host string) (ociregistry.Interface, error)
-}
-
-// dockerHub is the host that answers for docker.io.
-const dockerHub = "registry-1.docker.io"
-
-// At is the registry at a host, asked with the access the user's own container logins give (D-REF-11).
-func At(host string) (ociregistry.Interface, error) { return client(host, nil) }
-
-func client(host string, transport http.RoundTripper) (ociregistry.Interface, error) {
-	logins, err := loginsOfUser()
-	if err != nil {
-		return nil, err
-	}
-	if host == "docker.io" {
-		host = dockerHub
-	}
-	return ociclient.New(host, &ociclient.Options{Transport: ociauth.NewStdTransport(ociauth.StdTransportParams{Config: logins, Transport: transport})})
-}
-
-// userLogins are the logins that Docker and Podman keep for the user.
-type userLogins struct{ *ociauth.ConfigFile }
-
-func loginsOfUser() (userLogins, error) {
-	file, err := ociauth.Load(nil)
-	return userLogins{file}, err
-}
-
-// EntryForRegistry is the login at a host. The one at docker.io has the name Docker gives it, or that of Podman.
-func (l userLogins) EntryForRegistry(host string) (ociauth.ConfigEntry, error) {
-	if host != dockerHub {
-		return l.ConfigFile.EntryForRegistry(host)
-	}
-	entry, err := l.ConfigFile.EntryForRegistry("https://index.docker.io/v1/")
-	if err != nil || entry != (ociauth.ConfigEntry{}) {
-		return entry, err
-	}
-	return l.ConfigFile.EntryForRegistry("docker.io")
+	// Registry is the registry at a host, for one repository of it.
+	Registry func(host, repository string) (ociregistry.Interface, error)
 }
 
 // Fetch has the image of a reference in the store, for one platform, and answers the digest it was fetched by, which is
@@ -88,7 +48,7 @@ func (i Images) Fetch(ctx context.Context, name string, platform v1.Platform) (s
 	if ref.Tag == "" && ref.Digest == "" {
 		ref.Tag = "latest"
 	}
-	registry, err := i.Registry(ref.Host)
+	registry, err := i.Registry(ref.Host, ref.Repository)
 	if err != nil {
 		return "", callerror.Errorf("unavailable", "%s: %s", name, err)
 	}
@@ -151,7 +111,7 @@ func (s source) manifestFor(ctx context.Context, platform v1.Platform) (string, 
 		return "", err
 	}
 	if of.MediaType != v1.MediaTypeImageIndex && of.MediaType != dockerList {
-		return string(digest.FromBytes(data)), nil
+		return string(digest.FromBytes(data)), s.isFor(ctx, data, platform)
 	}
 	var index v1.Index
 	if err := json.Unmarshal(data, &index); err != nil {
@@ -162,12 +122,50 @@ func (s source) manifestFor(ctx context.Context, platform v1.Platform) (string, 
 		if one.Platform == nil {
 			continue
 		}
-		if one.Platform.OS == platform.OS && one.Platform.Architecture == platform.Architecture && (platform.Variant == "" || one.Platform.Variant == platform.Variant) {
+		if isPlatform(*one.Platform, platform) {
 			return string(one.Digest), nil
 		}
 		has = append(has, platformName(*one.Platform))
 	}
 	return "", callerror.Errorf("invalid", "it has no image for %s, only for %s", platformName(platform), strings.Join(has, ", "))
+}
+
+// isFor says whether the one image of a reference is for a platform. Its configuration says for which it is.
+func (s source) isFor(ctx context.Context, manifest []byte, platform v1.Platform) error {
+	var of v1.Manifest
+	if err := json.Unmarshal(manifest, &of); err != nil {
+		return callerror.Errorf("invalid", "its manifest: %s", err)
+	}
+	from, err := s.GetBlob(ctx, s.ref.Repository, of.Config.Digest)
+	if err != nil {
+		return unavailable(err)
+	}
+	data, _, err := read(from)
+	if err != nil {
+		return err
+	}
+	var is v1.Platform
+	if err := json.Unmarshal(data, &is); err != nil {
+		return callerror.Errorf("invalid", "its configuration: %s", err)
+	}
+	if !isPlatform(is, platform) {
+		return callerror.Errorf("invalid", "it is an image for %s, and not for %s", platformName(is), platformName(platform))
+	}
+	return nil
+}
+
+func isPlatform(has, want v1.Platform) bool {
+	return has.OS == want.OS && has.Architecture == want.Architecture && (want.Variant == "" || has.Variant == want.Variant)
+}
+
+// layerType is the type OCI gives a layer that has one of Docker.
+var layerType = map[string]string{
+	"application/vnd.docker.image.rootfs.diff.tar":      v1.MediaTypeImageLayer,
+	"application/vnd.docker.image.rootfs.diff.tar.gzip": v1.MediaTypeImageLayerGzip,
+	"application/vnd.docker.image.rootfs.diff.tar.zstd": v1.MediaTypeImageLayerZstd,
+	v1.MediaTypeImageLayer:                              v1.MediaTypeImageLayer,
+	v1.MediaTypeImageLayerGzip:                          v1.MediaTypeImageLayerGzip,
+	v1.MediaTypeImageLayerZstd:                          v1.MediaTypeImageLayerZstd,
 }
 
 // copyTo writes the image into dir, as the one image of an OCI Image Layout.
@@ -191,7 +189,11 @@ func (s source) copyTo(ctx context.Context, dir string, at digest.Digest) error 
 		manifest.MediaType = v1.MediaTypeImageManifest
 		manifest.Config.MediaType = v1.MediaTypeImageConfig
 		for i := range manifest.Layers {
-			manifest.Layers[i].MediaType = v1.MediaTypeImageLayerGzip
+			known, ok := layerType[manifest.Layers[i].MediaType]
+			if !ok {
+				return callerror.Errorf("invalid", "its layer %s is a %s, which no image of OCI has", manifest.Layers[i].Digest, manifest.Layers[i].MediaType)
+			}
+			manifest.Layers[i].MediaType = known
 		}
 		if data, err = json.Marshal(manifest); err != nil {
 			return err

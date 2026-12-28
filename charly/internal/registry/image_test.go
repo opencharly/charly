@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -98,7 +99,7 @@ func (s *server) image(tag string, layers ...[]byte) digest.Digest {
 }
 
 func (s *server) images(refresh bool, store *storekit.Store) Images {
-	return Images{Store: store, Refresh: refresh, Registry: func(host string) (ociregistry.Interface, error) {
+	return Images{Store: store, Refresh: refresh, Registry: func(host, _ string) (ociregistry.Interface, error) {
 		if host != "example.org" {
 			return nil, errors.New("nobody is there")
 		}
@@ -183,7 +184,7 @@ func TestAnImageIsFetchedOnce(t *testing.T) {
 		t.Errorf("a refresh gives %s, want %s", got, second)
 	}
 	asked = s.asked
-	if got := s.images(true, store).mustFetch(t, "example.org/"+repo+":v1"); got != string(second) || s.asked != asked+1 {
+	if got := s.images(true, store).mustFetch(t, "example.org/"+repo+":v1"); got != string(second) || s.asked != asked+2 { // the tag, and for which platform it is
 		t.Errorf("a refresh of the same image makes %d requests", s.asked-asked)
 	}
 	if got := s.images(true, store).mustFetch(t, "example.org/"+repo+"@"+string(first)); got != string(first) {
@@ -206,8 +207,12 @@ func TestAnImageIsFetchedOnce(t *testing.T) {
 func TestAnImageInTheFormOfDocker(t *testing.T) {
 	s := newServer(t)
 	data := layer(t, "gzip", "etc/passwd", passwd)
-	m := v1.Manifest{MediaType: dockerManifest, Config: s.blob("application/vnd.docker.container.image.v1+json", []byte(`{}`)),
-		Layers: []v1.Descriptor{s.blob("application/vnd.docker.image.rootfs.diff.tar.gzip", data)}}
+	m := v1.Manifest{MediaType: dockerManifest, Config: s.blob("application/vnd.docker.container.image.v1+json", []byte(`{"architecture":"amd64","os":"linux"}`)),
+		Layers: []v1.Descriptor{
+			s.blob("application/vnd.docker.image.rootfs.diff.tar.gzip", data),
+			s.blob("application/vnd.docker.image.rootfs.diff.tar", layer(t, "", "a", "a")),
+			s.blob("application/vnd.docker.image.rootfs.diff.tar.zstd", layer(t, "zstd", "b", "b")),
+		}}
 	m.SchemaVersion = 2
 	want, store := s.manifest("v1", dockerManifest, m), newStore(t)
 	if got := s.images(false, store).mustFetch(t, "example.org/"+repo+":v1"); got != string(want) {
@@ -222,6 +227,35 @@ func TestAnImageInTheFormOfDocker(t *testing.T) {
 	}
 	if _, there, err := AccountOf(dir, "ada"); err != nil || !there {
 		t.Errorf("no account of it: %t, %v", there, err)
+	}
+	var index v1.Index
+	var kept v1.Manifest
+	if err := errors.Join(readJSON(filepath.Join(dir, "index.json"), &index), readJSON(blob(dir, index.Manifests[0].Digest), &kept)); err != nil {
+		t.Fatal(err)
+	}
+	types := make([]string, 0, len(kept.Layers))
+	for _, one := range kept.Layers {
+		types = append(types, one.MediaType)
+	}
+	if want := []string{v1.MediaTypeImageLayerGzip, v1.MediaTypeImageLayer, v1.MediaTypeImageLayerZstd}; !slices.Equal(types, want) {
+		t.Errorf("its layers are %q, want %q", types, want)
+	}
+	m.Layers[1].MediaType = "application/vnd.docker.image.rootfs.foreign.diff.tar.gzip"
+	s.manifest("foreign", dockerManifest, m)
+	if got, err := s.images(false, store).Fetch(t.Context(), "example.org/"+repo+":foreign", amd64); err == nil || !strings.Contains(err.Error(), "foreign.diff.tar.gzip, which no image of OCI has") {
+		t.Errorf("a layer that is elsewhere: %q, %v", got, err)
+	}
+}
+
+// TestTheOneImageOfAReferenceIsForThePlatform: without an index, only its configuration says for which it is.
+func TestTheOneImageOfAReferenceIsForThePlatform(t *testing.T) {
+	s, store := newServer(t), newStore(t)
+	at := s.image("v1", layer(t, "", "a", "a"))
+	for _, name := range []string{"example.org/" + repo + ":v1", "example.org/" + repo + "@" + string(at)} {
+		got, err := s.images(false, store).Fetch(t.Context(), name, v1.Platform{OS: "linux", Architecture: "arm64"})
+		if want := name + ": invalid: it is an image for linux/amd64, and not for linux/arm64"; err == nil || err.Error() != want {
+			t.Errorf("got %q, %v, want %s", got, err, want)
+		}
 	}
 }
 
@@ -301,7 +335,7 @@ func TestABlobIsNamedByADigest(t *testing.T) {
 
 // of pushes an image whose manifest says this of its layer.
 func (s *server) of(d v1.Descriptor) {
-	m := v1.Manifest{MediaType: v1.MediaTypeImageManifest, Config: s.blob(v1.MediaTypeImageConfig, []byte(`{}`)), Layers: []v1.Descriptor{d}}
+	m := v1.Manifest{MediaType: v1.MediaTypeImageManifest, Config: s.blob(v1.MediaTypeImageConfig, []byte(`{"architecture":"amd64","os":"linux"}`)), Layers: []v1.Descriptor{d}}
 	m.SchemaVersion = 2
 	s.manifest("v1", v1.MediaTypeImageManifest, m)
 }
@@ -340,6 +374,66 @@ func TestAnAccountIsThatOfTheLastLayerThatHasTheFile(t *testing.T) {
 	}
 	if _, _, err := AccountOf(t.TempDir(), "ada"); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a directory without an image: got %v", err)
+	}
+}
+
+// entries is an archive of these headers, each with the content ada's passwd where it is a file.
+func entries(t *testing.T, headers ...tar.Header) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	files := tar.NewWriter(&out)
+	for _, header := range headers {
+		var content string
+		if header.Typeflag == tar.TypeReg {
+			content = passwd
+		}
+		header.Size = int64(len(content))
+		if err := files.WriteHeader(&header); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := files.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := files.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+// TestAnAccountFollowsWhatTheLayersDeleteAndLink, as the file system of a container does.
+func TestAnAccountFollowsWhatTheLayersDeleteAndLink(t *testing.T) {
+	has := layer(t, "", "etc/passwd", passwd)
+	link := func(name, to string) tar.Header {
+		return tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: to}
+	}
+	file := func(name string) tar.Header { return tar.Header{Typeflag: tar.TypeReg, Name: name} }
+	for what, c := range map[string]struct {
+		layers [][]byte
+		there  bool
+	}{
+		"the file is deleted":              {[][]byte{has, layer(t, "", "etc/.wh.passwd", "")}, false},
+		"the directory is deleted":         {[][]byte{has, layer(t, "", ".wh.etc", "")}, false},
+		"the directory is new":             {[][]byte{has, layer(t, "", "etc/.wh..wh..opq", "")}, false},
+		"the root is new":                  {[][]byte{has, layer(t, "", ".wh..wh..opq", "")}, false},
+		"deleted and written again":        {[][]byte{layer(t, "", "etc/passwd", "x"), layer(t, "", "etc/.wh.passwd", "", "etc/passwd", passwd)}, true},
+		"deleted, and written by the next": {[][]byte{layer(t, "", ".wh.etc", ""), has}, true},
+		"another file is deleted":          {[][]byte{has, layer(t, "", "etc/.wh.passwd-", "", "etcetera/.wh..wh..opq", "")}, true},
+		"a directory is in its place":      {[][]byte{has, entries(t, tar.Header{Typeflag: tar.TypeDir, Name: "etc/passwd/"})}, false},
+		"a file is where /etc was":         {[][]byte{has, entries(t, file("etc"))}, false},
+		"the directory is only named":      {[][]byte{has, entries(t, tar.Header{Typeflag: tar.TypeDir, Name: "etc/"})}, true},
+		"a relative link":                  {[][]byte{entries(t, link("etc/passwd", "../usr/lib/passwd")), entries(t, file("usr/lib/passwd"))}, true},
+		"an absolute link":                 {[][]byte{layer(t, "", "etc/passwd", "x"), entries(t, link("etc/passwd", "/own"), file("own"))}, true},
+		"a link to nothing":                {[][]byte{has, entries(t, link("etc/passwd", "/own"))}, false},
+		"/etc is a link":                   {[][]byte{entries(t, link("etc", "usr/etc")), entries(t, file("usr/etc/passwd"))}, true},
+		"a hard link":                      {[][]byte{entries(t, file("one"), tar.Header{Typeflag: tar.TypeLink, Name: "etc/passwd", Linkname: "one"}), layer(t, "", ".wh.one", "")}, true},
+	} {
+		if got, there, err := AccountOf(layout(t, c.layers...), "ada"); err != nil || there != c.there || there && got.Home != "/home/ada" {
+			t.Errorf("%s: got %+v, %t, %v", what, got, there, err)
+		}
+	}
+	if _, _, err := AccountOf(layout(t, entries(t, link("etc/passwd", "passwd"))), "ada"); err == nil || !strings.Contains(err.Error(), "a link that leads nowhere") {
+		t.Errorf("a link to itself: %v", err)
 	}
 }
 

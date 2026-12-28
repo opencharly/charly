@@ -92,7 +92,7 @@ func debianIn(t *testing.T) {
 	if err := errors.Join(err, written, files.Close()); err != nil {
 		t.Fatal(err)
 	}
-	manifest := v1.Manifest{MediaType: v1.MediaTypeImageManifest, Config: blob(v1.MediaTypeImageConfig, []byte("{}")), Layers: []v1.Descriptor{blob(v1.MediaTypeImageLayer, layer.Bytes())}}
+	manifest := v1.Manifest{MediaType: v1.MediaTypeImageManifest, Config: blob(v1.MediaTypeImageConfig, []byte(`{"os":"linux","architecture":"`+runtime.GOARCH+`"}`)), Layers: []v1.Descriptor{blob(v1.MediaTypeImageLayer, layer.Bytes())}}
 	manifest.SchemaVersion = 2
 	data, err := json.Marshal(manifest)
 	if err != nil {
@@ -103,7 +103,7 @@ func debianIn(t *testing.T) {
 	}
 	before := registryAt
 	t.Cleanup(func() { registryAt = before })
-	registryAt = func(host string) (ociregistry.Interface, error) {
+	registryAt = func(host, _ string) (ociregistry.Interface, error) {
 		if host != "docker.io" {
 			return nil, fmt.Errorf("nobody answers at %s", host)
 		}
@@ -132,6 +132,9 @@ here: {description: d, from: src, platform: [amd64, arm64]}
 nowhere: {description: d, from: gone}
 gone: {source: {description: d, oci: 'example.org/a:b', os: deb}}
 unmade: {description: d, from: src, file: {/a: {copy: files/none}, /b: {copy: files/nor}}}
+checked: {description: d, from: src, step: [{check: it is there, file: {path: /a}}]}
+oncheck: {description: d, from: checked}
+living: {description: d, from: src, step: [{check: it lives, phase: deployment, file: {path: /a}}]}
 disk: {source: {description: d, disk: {url: 'https://example.org/a.img'}, os: deb}}
 ofdisk: {description: d, from: disk}
 `
@@ -289,23 +292,39 @@ func TestABoxThatCannotBeBuilt(t *testing.T) {
 			t.Errorf("%s: %v, %v, want %s", request, out, err, want)
 		}
 	}
+	for _, box := range []string{"checked", "oncheck"} {
+		want := `checked: unavailable: the check "it is there" looks at the artifact` // D-PROTO-22, and D-VERB-7: it writes no phase
+		if _, err := build(`{"identity":"` + box + `","form":"image"}`); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("%s: %v, want %s", box, err, want)
+		}
+	}
 	if len(b.built) != 0 {
 		t.Errorf("it built %+v", b.built)
 	}
 	if _, err := build(`{"identity":"here","form":"image"}`); err != nil {
 		t.Errorf("a box for the platform of this host: %v", err)
 	}
+	if _, err := build(`{"identity":"living","form":"image"}`); err != nil {
+		t.Errorf("a box whose check looks at a deployment: %v", err)
+	}
 }
 
-// TestABoxIsBuiltAfterTheProjectIsResolved: a plugin that resolves a node cannot have a box built for it.
-func TestABoxIsBuiltAfterTheProjectIsResolved(t *testing.T) {
-	bakery(t, boxes)
-	call := hostCoreCall{Key: "subcommand:box", Method: opRun, Context: context.WithValue(inTheProject(t), resolvingKey{}, true)}
-	recordCoreCall(t.Name(), call)
-	t.Cleanup(func() { forgetCoreCall(t.Name()) })
-	header := fmt.Appendf(nil, `{"call_id":%q}`, t.Name())
-	if _, err := relayHostRow(withHostCaller(t.Context(), "box@v1"), opBuild, "kind:candy", []byte(`{"identity":"web","form":"image"}`), header); err == nil || !strings.Contains(err.Error(), "not validated yet") {
-		t.Errorf("got %v", err)
+// TestABoxIsBuiltAfterTheProjectIsValid: a plugin that resolves or validates a node cannot have a box built for it.
+func TestABoxIsBuiltAfterTheProjectIsValid(t *testing.T) {
+	_, load, _ := bakery(t, boxes)
+	project := inTheProject(t)
+	for what, ctx := range map[string]context.Context{
+		"resolves":  context.WithValue(project, resolvingKey{}, true),
+		"validates": context.WithValue(project, validatingKey{}, []*loadedProject{load}),
+	} {
+		id := t.Name() + what
+		recordCoreCall(id, hostCoreCall{Key: "subcommand:box", Method: opRun, Context: ctx})
+		t.Cleanup(func() { forgetCoreCall(id) })
+		header := fmt.Appendf(nil, `{"call_id":%q}`, id)
+		_, err := relayHostRow(withHostCaller(t.Context(), "box@v1"), opBuild, "kind:candy", []byte(`{"identity":"web","form":"image"}`), header)
+		if err == nil || !strings.Contains(err.Error(), "not validated yet") {
+			t.Errorf("a plugin that %s: %v", what, err)
+		}
 	}
 }
 
