@@ -170,6 +170,30 @@ web:
 	t.Fatal("no node app")
 }
 
+// TestANullClearsWhatStandsBelowItsStep (D-DEF-5): what a step clears does not come back when a more specific step writes
+// the same field, and what that step writes stays.
+func TestANullClearsWhatStandsBelowItsStep(t *testing.T) {
+	const base = "a: {pod: {description: d, from: web, mount: {data: {writable: false}}, placement: {priority: low, namespace: apps}}}\n" +
+		"web: {description: d, from: lib.base, mount: {data: {path: /data}, cache: {path: /cache}}, default: {placement: {pull_secret: [s]}}}\n"
+	for _, c := range []struct{ name, middle, own, field, want string }{
+		{"a map", "placement: null", "placement: {priority: high}", "placement", `{"priority":"high"}`},
+		{"a map that is not written again", "placement: null", "", "placement", ``},
+		{"a field of a map", "placement: {namespace: null}", "placement: {priority: high}", "placement", `{"priority":"high","pull_secret":["s"]}`},
+		{"an entry", "mount: {data: null}", "mount: {data: {type: bind}}", "mount", `{"cache":{},"data":{"type":"bind"}}`},
+		{"a map, and the schema's own default of it", "mount: null", "mount: {data: {writable: true}}", "mount", `{"data":{"writable":true}}`},
+		{"nothing", "", "placement: {priority: high}", "placement", `{"namespace":"apps","priority":"high","pull_secret":["s"]}`},
+	} {
+		root := base + "b: {pod: {description: d, from: a, " + c.middle + "}}\nrun: {pod: {description: d, from: b, " + c.own + "}}\n"
+		l, _, err := linkedWith(t, root, defaultsLib, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := resolvedField(t, l, "run", c.field); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
 // TestANullClearsTheSchemasDefault (D-DEF-5, D-DEF-3): a null the node writes takes away the value a less specific
 // step supplied, the schema's own default included, and a field nobody writes keeps it.
 func TestANullClearsTheSchemasDefault(t *testing.T) {
@@ -356,6 +380,40 @@ web: {description: d, from: lib.base, mount: {data: {path: /data}, cache: {path:
 		}
 		if got := resolvedField(t, l, "app", c.field); c.refusal == "" && got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// TestAStepOfAnotherFormGivesNothing: a step whose value has another form is left out alone. A step between it and the
+// node still gives what it has, and a null below a value ends it (D-DEF-5).
+func TestAStepOfAnotherFormGivesNothing(t *testing.T) {
+	form := cuecontext.New().CompileString(`#Pull: {source!: string, to?: string, note?: string} | {command!: string, guard!: string}
+#Body: {pull?: #Pull}`).LookupPath(cue.ParsePath("#Body"))
+	for _, c := range []struct {
+		name  string
+		steps []string // most specific first
+		want  string
+	}{
+		{"another form comes last", []string{"{source: a}", "{to: b}", "{command: c, guard: d}"}, `{"source":"a","to":"b"}`},
+		{"another form stands between", []string{"{source: a}", "{command: c, guard: d}", "{to: b}"}, `{"source":"a","to":"b"}`},
+		{"a null stands between", []string{"{source: a}", "null", "{to: b}"}, `{"source":"a"}`},
+		{"a null of a field stands between", []string{"{source: a}", "{to: null}", "{to: b, note: n}"}, `{"note":"n","source":"a"}`},
+	} {
+		var nodes []*linkedNode
+		for _, step := range c.steps {
+			var body yaml.Node
+			if err := yaml.Unmarshal([]byte("pull: "+step), &body); err != nil {
+				t.Fatal(err)
+			}
+			nodes = append(nodes, &linkedNode{Project: &project{}, documentNode: &documentNode{Body: body.Content[0], forms: []cue.Value{form}}})
+		}
+		nodes[0].Source = nodes[1:]
+		var got any
+		if err := field((&projectLink{}).withDefaults(nodes[0]), "pull").Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		if raw, err := json.Marshal(got); err != nil || string(raw) != c.want {
+			t.Errorf("%s: %s, %v; want %s", c.name, raw, err, c.want)
 		}
 	}
 }

@@ -19,10 +19,11 @@ func (l *projectLink) withDefaults(n *linkedNode) *yaml.Node {
 	n.cleared = nil
 	// What the author wrote stays whole. A default that would make a second form of it is left out.
 	out := without(n.Body, func(key string) bool { return len(fieldsOf(forms, key)) == 0 })
+	ended := map[*yaml.Node]bool{}
 	for _, step := range append(l.defaultSteps(n), schemaDefault(forms)) {
 		for key, value := range entries(step) {
 			if len(fieldsOf(forms, key.Value)) > 0 {
-				out = mergeValue(out, mapping(key, value), forms)
+				out = mergeValue(out, mapping(key, value), forms, ended)
 			}
 		}
 	}
@@ -161,10 +162,18 @@ func without(n *yaml.Node, drop func(key string) bool) *yaml.Node {
 }
 
 // mergeValue gives more, which is the more specific, what less has and more does not: a map per key, a list of
-// named entries per name, any other value not at all. A null in more stays, because it clears (D-DEF-5).
-func mergeValue(more, less *yaml.Node, forms []cue.Value) *yaml.Node {
+// named entries per name, any other value not at all. A null in more stays, because it clears (D-DEF-5). A null in
+// less ends the value: no step after it gives the value anything. ended holds the values that have ended.
+func mergeValue(more, less *yaml.Node, forms []cue.Value, ended map[*yaml.Node]bool) *yaml.Node {
 	more, less = resolved(more), resolved(less)
 	switch {
+	case ended[more]:
+		return more
+	case less.Tag == "!!null":
+		// A copy, because the document's own node is part of other values too.
+		own := *more
+		ended[&own] = true
+		return &own
 	case more.Kind == yaml.MappingNode && less.Kind == yaml.MappingNode:
 		out := &yaml.Node{Kind: yaml.MappingNode, Line: more.Line, Content: slices.Clone(more.Content)}
 		for key, value := range entries(less) {
@@ -176,7 +185,7 @@ func mergeValue(more, less *yaml.Node, forms []cue.Value) *yaml.Node {
 				out.Content = append(out.Content, key, value)
 				continue
 			}
-			out.Content[at+1] = mergeValue(more.Content[at+1], value, shapesOf(fieldsOf(forms, key.Value)))
+			out.Content[at+1] = mergeValue(more.Content[at+1], value, shapesOf(fieldsOf(forms, key.Value)), ended)
 		}
 		if !oneForm(forms, out) {
 			return more
@@ -197,7 +206,7 @@ func mergeValue(more, less *yaml.Node, forms []cue.Value) *yaml.Node {
 			if at < 0 {
 				out.Content = append(out.Content, theirs)
 			} else {
-				out.Content[at] = mergeValue(more.Content[at], theirs, elements)
+				out.Content[at] = mergeValue(more.Content[at], theirs, elements, ended)
 			}
 		}
 		return out
@@ -266,7 +275,7 @@ func (l *projectLink) eachEntry(n *linkedNode, value, entry *yaml.Node, shapes [
 	written := map[string]bool{}
 	for name, own := range entries(value) {
 		if written[name.Value] = true; name.Value != "default" {
-			out.Content = append(out.Content, name, mergeValue(own, entry, shapesOf(fieldsOf(shapes, name.Value))))
+			out.Content = append(out.Content, name, mergeValue(own, entry, shapesOf(fieldsOf(shapes, name.Value)), map[*yaml.Node]bool{}))
 		}
 	}
 	for _, name := range l.declared(n, covered) {
