@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -73,15 +72,11 @@ func hostPluginPackageRow(ctx context.Context, headerJSON []byte) (spec.PluginPa
 	if err != nil {
 		return nil, callerror.Errorf("unavailable", "%s: %s", store, err)
 	}
-	dir, err := os.Getwd()
-	if err != nil {
-		return nil, err
-	}
 	local, err := localDocument()
 	if err != nil {
 		return nil, err
 	}
-	root, err := projectRoot(dir)
+	root, err := projectRoot(projectOf(ctx).dir)
 	if err != nil {
 		return nil, callerror.Errorf("invalid", "%s: %s", store, err)
 	}

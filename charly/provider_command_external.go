@@ -29,8 +29,7 @@ func typedName(word string) string { return strings.ReplaceAll(word, "_", "-") }
 // pluginCommands is the grammar of every command a user can type in the project, and each command by its
 // typed name. What follows the word is read by the definition of the command (call), and by the plugin itself where that
 // is a list `args`. No plugin is started for the grammar.
-func pluginCommands(project *projectRegistry) (kong.Plugins, map[string]pluginCommand) {
-	served := project.commands()
+func pluginCommands(served map[string]commandServing) (kong.Plugins, map[string]pluginCommand) {
 	grammar, commands := make(kong.Plugins, 0, len(served)), map[string]pluginCommand{}
 	for _, word := range slices.Sorted(maps.Keys(served)) {
 		c := pluginCommand{commandServing: served[word], word: word, holder: commandHolder(word)}
@@ -47,9 +46,12 @@ func commandHolder(word string) any {
 	}})
 	return reflect.New(reflect.StructOf([]reflect.StructField{{
 		Name: exportedCommandField(word), Type: reflect.PointerTo(arguments),
-		Tag: reflect.StructTag(fmt.Sprintf(`cmd:"" passthrough:"" name:%q help:%q`, typedName(word), typedName(word)+", a command of a plugin")),
+		Tag: reflect.StructTag(fmt.Sprintf(`cmd:"" passthrough:"" name:%q help:%q`, typedName(word), undescribed(word))),
 	}})).Interface()
 }
+
+// undescribed says what a command is whose definition does not.
+func undescribed(word string) string { return typedName(word) + ", a command of a plugin" }
 
 // args are the arguments the command line gave the command.
 func (c pluginCommand) args() []string {
@@ -67,11 +69,8 @@ func typedCommand(parsed string, commands map[string]pluginCommand) (pluginComma
 	return c, ok
 }
 
-// dispatchCommand runs a command on the plugin that serves it, which reaches core through its host service
-// wherever it runs. The project is loaded before the plugin starts, because the call names it. A project that does not load
-// does not stop the command: the rows that need the project say why it did not load, and a command that
-// repairs a project has to run in it.
-func dispatchCommand(c pluginCommand, format string) error {
+// dispatchCommand runs a command on the plugin that serves it, in the project of ctx.
+func dispatchCommand(ctx context.Context, c pluginCommand, format string) error {
 	if c.Err != nil {
 		return fmt.Errorf("command %q %w", typedName(c.word), c.Err)
 	}
@@ -83,17 +82,29 @@ func dispatchCommand(c pluginCommand, format string) error {
 		_, err := fmt.Fprint(os.Stdout, call.Help)
 		return err
 	}
-	_, _ = thisLoad()
-	prov, err := providerIn(context.Background(), c.Plugin, ClassCommand, c.word)
+	return c.run(ctx, call)
+}
+
+// run calls the plugin of the command, in the project of ctx and in a call that ends with ctx, and at the command's own
+// deadline. The plugin reaches core through its host service wherever it runs. The project is loaded before the plugin
+// starts, because the call names it. A project that does not load does not stop the command: the rows that need the
+// project say why it did not load, and a command that repairs a project has to run in it.
+func (c pluginCommand) run(ctx context.Context, call commandCall) error {
+	project := projectOf(ctx)
+	if project.dir == "" {
+		return fmt.Errorf("command %q: %w", typedName(c.word), project.unread)
+	}
+	project.load(ctx)
+	prov, err := providerIn(ctx, c.Plugin, ClassCommand, c.word)
 	if err != nil {
 		return fmt.Errorf("command %q: %w", typedName(c.word), err)
 	}
-	params, err := commandRunParams(c.word, call)
+	params, err := commandRunParams(c.word, call, project.dir)
 	if err != nil {
 		return err
 	}
 	// The deadline is that of the call: building and starting the plugin is no part of it (D-PROTO-8).
-	ctx, cancel := context.WithTimeout(context.Background(), call.Row.Deadline)
+	ctx, cancel := context.WithTimeout(ctx, call.Row.Deadline)
 	defer cancel()
 	if _, err := callProvider(ctx, prov, opRun, "", params); err != nil {
 		return fmt.Errorf("command %q: %w", typedName(c.word), err)
@@ -109,7 +120,7 @@ func (c pluginCommand) call(format string) (commandCall, error) {
 	if err != nil {
 		return commandCall{}, err
 	}
-	call := commandCall{Config: spec.Opaque{"args": append([]string{}, c.args()...)}, Row: &commandRow{Deadline: definition.Open}} // without arguments an empty list, never null
+	call := commandCall{Config: spec.Opaque{"args": append([]string{}, c.args()...)}, Row: &definition.Open} // without arguments an empty list, never null
 	if len(definition.Rows) > 0 {
 		if call, err = definition.read(c.args()); err != nil {
 			return call, fmt.Errorf("command %q: %w (`charly %s --help` says what it takes)", name, err, name)
@@ -152,11 +163,7 @@ func commandHelp(commands map[string]pluginCommand) kong.HelpPrinter {
 
 // commandRunParams is the #RunInput of a command: its arguments, the directory it runs in and the root of the
 // project that is in. The plugin runs elsewhere, so it knows neither by itself (D-PROTO-16).
-func commandRunParams(word string, call commandCall) ([]byte, error) {
-	directory, err := os.Getwd()
-	if err != nil {
-		return nil, fmt.Errorf("command %q: %w", typedName(word), err)
-	}
+func commandRunParams(word string, call commandCall, directory string) ([]byte, error) {
 	root, err := projectRoot(directory)
 	if err != nil {
 		return nil, fmt.Errorf("command %q: %w", typedName(word), err)

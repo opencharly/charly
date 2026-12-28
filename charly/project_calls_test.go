@@ -101,18 +101,20 @@ func runs(t *testing.T, plugin string, p *pluginInstance) {
 	t.Helper()
 	started := &sharedResult[*pluginInstance]{done: make(chan struct{}), value: p, end: func() {}}
 	close(started.done)
-	all := &plugins.instances
-	all.mu.Lock()
-	defer all.mu.Unlock()
-	if all.byKey == nil {
-		all.byKey = map[string]*sharedResult[*pluginInstance]{}
+	set := func(started *sharedResult[*pluginInstance]) {
+		for of, result := range map[*sharedWork[string, *pluginInstance]]*sharedResult[*pluginInstance]{&plugins.instances: started, &theProject.work.starts: nil} {
+			of.mu.Lock()
+			if of.byKey == nil {
+				of.byKey = map[string]*sharedResult[*pluginInstance]{}
+			}
+			if of.byKey[plugin] = result; result == nil {
+				delete(of.byKey, plugin)
+			}
+			of.mu.Unlock()
+		}
 	}
-	all.byKey[plugin] = started
-	t.Cleanup(func() {
-		all.mu.Lock()
-		defer all.mu.Unlock()
-		delete(all.byKey, plugin)
-	})
+	set(started)
+	t.Cleanup(func() { set(nil) })
 }
 
 // overSocket is the client of a plugin behind a real gRPC connection, as one of its own process is.
@@ -137,7 +139,7 @@ func overSocket(t *testing.T, server pb.CharlyServer) pb.CharlyClient {
 func parsedCommand(t *testing.T, r *projectRegistry, line ...string) (pluginCommand, bool) {
 	t.Helper()
 	var cli struct{ kong.Plugins }
-	grammar, commands := pluginCommands(r)
+	grammar, commands := pluginCommands(r.commands())
 	cli.Plugins = grammar
 	parser, err := kong.New(&cli, kong.Name("charly"))
 	if err != nil {
@@ -168,7 +170,7 @@ func TestACommandRunsOnThePluginThatServesIt(t *testing.T) {
 	if !ok {
 		t.Fatal("the command is not in the grammar")
 	}
-	if err := dispatchCommand(c, "text"); err != nil {
+	if err := dispatchCommand(typedHere(t), c, "text"); err != nil {
 		t.Fatal(err)
 	}
 	if got := plugin.runs.Load(); got != 1 {
@@ -208,7 +210,7 @@ func TestACommandOfTwoWordsIsTypedWithAHyphen(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s is not in the grammar", typed)
 		}
-		if err := dispatchCommand(c, "text"); err != nil {
+		if err := dispatchCommand(typedHere(t), c, "text"); err != nil {
 			t.Fatal(err)
 		}
 		var header spec.CallHeader
@@ -216,12 +218,12 @@ func TestACommandOfTwoWordsIsTypedWithAHyphen(t *testing.T) {
 			t.Errorf("%s: header %s, %v", typed, plugin.first.Load().GetHeaderJson(), err)
 		}
 		c.Err = errors.New("resolves to a@1 and a@2")
-		if err := dispatchCommand(c, "text"); err == nil || !strings.Contains(err.Error(), `command "`+typed+`" resolves`) {
+		if err := dispatchCommand(typedHere(t), c, "text"); err == nil || !strings.Contains(err.Error(), `command "`+typed+`" resolves`) {
 			t.Errorf("a failure of %s: %v", typed, err)
 		}
 
 		var cli struct{ kong.Plugins }
-		cli.Plugins, _ = pluginCommands(r)
+		cli.Plugins, _ = pluginCommands(r.commands())
 		parser, err := kong.New(&cli, kong.Name("charly"))
 		if err != nil {
 			t.Fatal(err)
@@ -270,8 +272,7 @@ func TestACommandLearnsItsDirectoryAndProject(t *testing.T) {
 	}
 	command := commandCall{Config: spec.Opaque{"args": []string{}}, Format: "text"}
 	for dir, root := range map[string]string{"shop": "shop", "shop/candy/web": "shop", "shop/lib": "shop/lib", "outside": ""} {
-		t.Chdir(filepath.Join(top, dir))
-		raw, err := commandRunParams("where", command)
+		raw, err := commandRunParams("where", command, filepath.Join(top, dir))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -283,15 +284,14 @@ func TestACommandLearnsItsDirectoryAndProject(t *testing.T) {
 			t.Errorf("in %s the command gets %s, want %s}", dir, raw, want)
 		}
 	}
-	t.Chdir(filepath.Join(top, "broken"))
-	if _, err := commandRunParams("where", command); err == nil || !strings.Contains(err.Error(), filepath.Join("broken", "charly.yml")) {
+	if _, err := commandRunParams("where", command, filepath.Join(top, "broken")); err == nil || !strings.Contains(err.Error(), filepath.Join("broken", "charly.yml")) {
 		t.Errorf("a document that cannot be read: %v, want an error naming it", err)
 	}
 }
 
 // TestACommandNoPluginServesSaysWhy: a command two revs serve stays in the grammar, and running it names both.
 func TestACommandNoPluginServesSaysWhy(t *testing.T) {
-	err := dispatchCommand(pluginCommand{word: "port", commandServing: commandServing{Err: errors.New("resolves to a@1 and a@2")}}, "text")
+	err := dispatchCommand(t.Context(), pluginCommand{word: "port", commandServing: commandServing{Err: errors.New("resolves to a@1 and a@2")}}, "text")
 	if err == nil || !strings.Contains(err.Error(), `command "port" resolves to a@1 and a@2`) {
 		t.Fatal(err)
 	}

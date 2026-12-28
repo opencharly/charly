@@ -18,9 +18,9 @@ import (
 // every other key that is no kind, such as a direct verb check, is denied.
 func TestAuthorizeHostRow(t *testing.T) {
 	nodePayload, _ := json.Marshal(spec.NodeInput{Identity: "web", Body: spec.Opaque{}, Reference: map[string]spec.Resolved{}})
-	recordCoreCall("c-verb", hostCoreCall{Key: "verb:kube", Identity: "web", Context: t.Context()})
-	recordCoreCall("c-host", hostCoreCall{Key: "host:core", Identity: "web", Context: t.Context()})
-	recordCoreCall("c-api", hostCoreCall{Key: "api:build", Identity: "web", Context: t.Context()})
+	recordCoreCall("c-verb", hostCoreCall{Key: "verb:kube", Identity: "web", Context: inTheProject(t)})
+	recordCoreCall("c-host", hostCoreCall{Key: "host:core", Identity: "web", Context: inTheProject(t)})
+	recordCoreCall("c-api", hostCoreCall{Key: "api:build", Identity: "web", Context: inTheProject(t)})
 	check := servingPlugin{Key: "plugin-check", Provide: []spec.Key{"verb:kube", "host:core", "api:build", "kind:vm"}}
 	knowCaller(t, check)
 	knowCaller(t, servingPlugin{Key: "other", Provide: []spec.Key{"api:build"}})
@@ -54,7 +54,7 @@ func TestAuthorizeHostRow(t *testing.T) {
 	if _, err := authorizeHostRow(withHostCaller(t.Context(), "other"), "call", "api:build", apiHdr, nil); err == nil {
 		t.Errorf("an api key must be permitted only for the caller that lists it")
 	}
-	recordCoreCall("c-plain", hostCoreCall{Key: "verb:kube", Identity: "web", Context: t.Context()})
+	recordCoreCall("c-plain", hostCoreCall{Key: "verb:kube", Identity: "web", Context: inTheProject(t)})
 	defer forgetCoreCall("c-plain")
 	if _, err := authorizeHostRow(withHostCaller(t.Context(), "plugin-check"), "call", "api:build", []byte(`{"call_id":"c-plain","key":"api:build"}`), nil); err != nil {
 		t.Errorf("a listed api needs no project (D-PLUG-5): %v", err)
@@ -84,15 +84,15 @@ func inUse(t *testing.T) *loadedProject {
 	t.Helper()
 	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
 	p, _ := loadOf(t, "web: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
-	outcome.Store(&loadOutcome{project: p})
-	t.Cleanup(func() { outcome.Store(nil) })
+	theProject.outcome.Store(&loadOutcome{project: p})
+	t.Cleanup(func() { theProject.outcome.Store(nil) })
 	return p
 }
 
 // TestTheProjectRowAnswersANode (D-PROTO-2, DESIGN's heading "Resolution"): a node of the project comes back as its kind
 // resolved it, one that is none of its nodes is refused, and so is every node until the project is valid.
 func TestTheProjectRowAnswersANode(t *testing.T) {
-	recordCoreCall("c-proj", hostCoreCall{Key: "kind:pod", Identity: "app", Context: t.Context()})
+	recordCoreCall("c-proj", hostCoreCall{Key: "kind:pod", Identity: "app", Context: inTheProject(t)})
 	knowCaller(t, servingPlugin{Key: "demo@v1", Provide: []spec.Key{"kind:pod"}})
 	t.Cleanup(func() {
 		hostAuthMu.Lock()
@@ -126,7 +126,7 @@ func TestAResolveGetsNoOtherValue(t *testing.T) {
 		_, err := hostProjectRow(withHostCaller(t.Context(), "demo@v1"), []byte(`{"identity":"web"}`), []byte(`{"call_id":"c-resolve"}`))
 		return err
 	}
-	bounded, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	bounded, cancel := context.WithTimeout(inTheProject(t), 10*time.Second)
 	defer cancel()
 	if _, err := p.value(bounded, "web"); err == nil || !strings.Contains(err.Error(), "a node is being resolved") {
 		t.Errorf("%v", err)
@@ -141,7 +141,7 @@ func TestWhatAPluginAsksForEndsWithItsCall(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	call, end := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	call, end := context.WithTimeout(inTheProject(t), 20*time.Millisecond)
 	defer end()
 	recordCoreCall("c-short", hostCoreCall{Key: "kind:candy", Identity: "web", Context: call})
 	t.Cleanup(func() { forgetCoreCall("c-short") })
@@ -180,7 +180,7 @@ func TestWhatCoreDoesForARequestHasTheTimeOfBoth(t *testing.T) {
 		{time.Hour, time.Second, time.Second}, {time.Second, time.Hour, time.Second},
 	} {
 		synctest.Test(t, func(t *testing.T) {
-			call, endCall := context.WithTimeout(t.Context(), c.call)
+			call, endCall := context.WithTimeout(inTheProject(t), c.call)
 			defer endCall()
 			request, endRequest := context.WithTimeout(withHostCaller(t.Context(), "demo@v1"), c.request)
 			defer endRequest()
@@ -197,8 +197,8 @@ func TestWhatCoreDoesForARequestHasTheTimeOfBoth(t *testing.T) {
 			}
 		})
 	}
-	request, cancel := context.WithCancel(t.Context())
-	ctx, end := hostCoreCall{Context: t.Context()}.within(request)
+	request, cancel := context.WithCancel(inTheProject(t))
+	ctx, end := hostCoreCall{Context: inTheProject(t)}.within(request)
 	defer end()
 	cancel()
 	<-ctx.Done()

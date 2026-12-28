@@ -45,7 +45,7 @@ var noProjectDigest = fmt.Sprintf("sha256:%x", sha256.Sum256(nil))
 
 // callHeader is the header of a call core makes, checked against its definition before it is sent (D-PROTO-6,
 // D-PROTO-12).
-func callHeader(key spec.Key, deadline time.Time) (spec.CallHeader, error) {
+func callHeader(ctx context.Context, key spec.Key, deadline time.Time) (spec.CallHeader, error) {
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		return spec.CallHeader{}, fmt.Errorf("call id: %w", err)
@@ -53,7 +53,7 @@ func callHeader(key spec.Key, deadline time.Time) (spec.CallHeader, error) {
 	h := spec.CallHeader{
 		CallID:   spec.CallId(hex.EncodeToString(id[:])),
 		Key:      key,
-		Project:  spec.Digest(cmp.Or(currentProjectDigest(), noProjectDigest)),
+		Project:  spec.Digest(cmp.Or(string(projectOf(ctx).digest), noProjectDigest)),
 		Deadline: spec.CallDuration(fmt.Sprintf("%dms", max(time.Until(deadline).Milliseconds(), 0))),
 		Grace:    spec.CallDuration(callGrace.String()),
 	}
@@ -75,7 +75,7 @@ func callServing(ctx context.Context, serves *hostCoreCall, prov provider, metho
 	if !bounded {
 		deadline = time.Now().Add(openDeadline)
 	}
-	header, err := callHeader(prov.key, deadline)
+	header, err := callHeader(ctx, prov.key, deadline)
 	if err != nil {
 		return nil, fmt.Errorf("call header of %s: %w", prov.key, err)
 	}
@@ -175,7 +175,7 @@ func invokeRowRaw(ctx context.Context, client pb.CharlyClient, row string, paylo
 			return client.Unbind(ctx, &pb.UnbindInput{Unbind: payload, HeaderJson: hdr})
 		}, (*pb.UnbindOutput).GetErrorJson, (*pb.UnbindOutput).GetUnbind)
 	case opRun:
-		return nil, runTerminalRow(ctx, client, hdr, payload, hostTerminal())
+		return nil, runTerminalRow(ctx, client, hdr, payload, terminalOf(ctx))
 	}
 	return nil, errors.New("it is no method core sends")
 }

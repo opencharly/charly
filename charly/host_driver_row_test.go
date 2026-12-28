@@ -82,8 +82,8 @@ work:
     description: d
     app: {pod: {description: d, from: base}}
 `, "image: {source: {url: 'https://example.com/x'}}\n")
-	outcome.Store(&loadOutcome{project: p})
-	t.Cleanup(func() { outcome.Store(nil) })
+	theProject.outcome.Store(&loadOutcome{project: p})
+	t.Cleanup(func() { theProject.outcome.Store(nil) })
 	return asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:user"}}, "subcommand:user", "")
 }
 
@@ -197,14 +197,14 @@ func TestADriverWithoutTheMethodIsNotCalled(t *testing.T) {
 func TestWhenNoDeploymentIsRead(t *testing.T) {
 	drivers := aHostWithDrivers(t, "", "podman")
 	ctx, _ := aProjectToRead(t)
-	over, end := context.WithCancel(t.Context())
+	over, end := context.WithCancel(inTheProject(t))
 	end()
 	for id, c := range map[string]struct {
 		context context.Context
 		want    string
 	}{
-		"resolving":  {context.WithValue(t.Context(), resolvingKey{}, true), "being resolved"},
-		"validating": {context.WithValue(t.Context(), validatingKey{}, []*loadedProject{{}}), "while nodes are validated"},
+		"resolving":  {context.WithValue(inTheProject(t), resolvingKey{}, true), "being resolved"},
+		"validating": {context.WithValue(inTheProject(t), validatingKey{}, []*loadedProject{{}}), "while nodes are validated"},
 		"over":       {over, "canceled"},
 	} {
 		recordCoreCall(id, hostCoreCall{Key: "subcommand:user", Method: opRun, Context: c.context})
@@ -221,6 +221,8 @@ func TestWhenNoDeploymentIsRead(t *testing.T) {
 func TestAnAPIIsNoWayToADriver(t *testing.T) {
 	drivers := aHostWithDrivers(t, "", "podman")
 	ctx, header := aProjectToRead(t)
+	theProject.registered = theProject.outcome.Load().project.projectRegistry
+	t.Cleanup(func() { theProject.registered = nil })
 	hostAuthMu.Lock()
 	hostCallerAPIs["user@v1"] = map[string]bool{"image": true}
 	hostAuthMu.Unlock()

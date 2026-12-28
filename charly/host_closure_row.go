@@ -23,8 +23,8 @@ import (
 )
 
 // hostClosureRow answers the host `closure` row: the plugin closure of the call's project as core
-// resolved it, one entry per plugin (#ClosureOutput, D-PLUG-6). The project is the one this process
-// loaded, never one the plugin names; a project that declares no plugin answers an empty list.
+// resolved it, one entry per plugin (#ClosureOutput, D-PLUG-6). The project is that of the
+// call, never one the plugin names; a project that declares no plugin answers an empty list.
 func hostClosureRow(ctx context.Context, _ []byte, headerJSON []byte) ([]byte, error) {
 	call, err := servedCall(ctx, "closure", headerJSON)
 	if err != nil {
@@ -33,7 +33,7 @@ func hostClosureRow(ctx context.Context, _ []byte, headerJSON []byte) ([]byte, e
 	if err := call.permit("closure", spec.MethodPermits["closure"], ""); err != nil {
 		return nil, err
 	}
-	project, err := projectOfCall("closure")
+	project, err := projectOf(call.Context).valid("closure")
 	if err != nil {
 		return nil, err
 	}

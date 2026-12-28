@@ -13,7 +13,7 @@ import (
 	"google.golang.org/grpc"
 )
 
-// terminalStream is a terminal row's server side on the host service (Copy, Console): Send queues a frame for the
+// terminalStream is a terminal row's server side on the host service (Copy, Console, Run): Send queues a frame for the
 // plugin, Recv reads what the plugin sent (D-PROTO-10).
 type terminalStream interface {
 	grpc.ServerStream
@@ -127,7 +127,14 @@ func (s *Server) Console(stream pb.Charly_ConsoleServer) error {
 	return callerror.Answer(s.terminal("console", s.OnConsole, stream))
 }
 
+// Run answers the `run` row: a plugin starts a command of charly and is its terminal (D-PROTO-25). The first frame carries
+// the #RunInput and the call header, and the end of the call is its answer (D-PROTO-1).
+func (s *Server) Run(stream pb.Charly_RunServer) error {
+	return callerror.Answer(s.terminal("run", s.OnRun, stream))
+}
+
 var (
 	_ terminalStream = (pb.Charly_CopyServer)(nil)
 	_ terminalStream = (pb.Charly_ConsoleServer)(nil)
+	_ terminalStream = (pb.Charly_RunServer)(nil)
 )
