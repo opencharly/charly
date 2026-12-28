@@ -147,9 +147,10 @@ func (r *projectReader) imports(p *project, fetched bool) error {
 		}
 	})
 	for _, namespace := range slices.Sorted(maps.Keys(p.Head.Import)) {
-		imported, err := r.importOf(p, p.Head.Import[namespace], fetched)
+		entry := p.Head.Import[namespace]
+		imported, err := r.importOf(p, entry, fetched)
 		of := func(err error) error {
-			return fmt.Errorf("%s: import %q: %w", filepath.Join(p.Dir, spec.UnifiedFileName), namespace, err)
+			return fmt.Errorf("%s:%d: import %q: %w", filepath.Join(p.Dir, spec.UnifiedFileName), entry.Line, namespace, err)
 		}
 		if err != nil {
 			errs = append(errs, of(err))
@@ -172,7 +173,7 @@ func (r *projectReader) importOf(p *project, e importEntry, fetched bool) (*proj
 	if e.Path == "" {
 		repo, at, err := parseReference(e.Ref)
 		if err != nil {
-			return nil, otherForm("import", fmt.Errorf("line %d: %w", e.Line, err))
+			return nil, otherForm("import", err)
 		}
 		dir, key, err := r.fetch(repo, at)
 		if err != nil {
