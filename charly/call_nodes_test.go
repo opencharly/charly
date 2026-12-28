@@ -39,6 +39,7 @@ func TestTheNodesOfACall(t *testing.T) {
 		{name: "one name in both", in: inside, ref: "web", want: found, inIt: true},
 		{name: "a node of the local document", in: inside, ref: "mine", want: found},
 		{name: "a node of neither", in: inside, ref: "nowhere", want: none, inIt: true},
+		{name: "a project that is not validated yet", ref: "mine", want: "not validated yet"},
 		{name: "outside a project", in: outside, ref: "web", want: found},
 		{name: "a node of neither, outside", in: outside, ref: "lib.base", want: none},
 		{name: "a project that is not valid", in: &loadOutcome{err: errors.New("no")}, ref: "mine", want: "the project is not valid"},
@@ -55,7 +56,7 @@ func TestTheNodesOfACall(t *testing.T) {
 		theProject.outcome.Store(c.in)
 		load, n, err := hostCoreCall{Context: inTheProject(t)}.node("project", c.ref)
 		if c.want != found && c.want != none {
-			if status.Code(callerror.Answer(err)) != codes.FailedPrecondition || !strings.Contains(err.Error(), c.want) {
+			if c.in != nil && status.Code(callerror.Answer(err)) != codes.FailedPrecondition || err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("%s: %v, want unmet: %s", c.name, err, c.want)
 			}
 			continue

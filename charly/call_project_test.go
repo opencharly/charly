@@ -210,6 +210,59 @@ func TestTheLocalDocumentIsJudgedForEachCommand(t *testing.T) {
 	}
 }
 
+// TestACallProjectThatCannotBeReadSaysWhy, and charly has the commands of the built-in plugins then.
+func TestACallProjectThatCannotBeReadSaysWhy(t *testing.T) {
+	documentHost(t, "") // it puts the built-in plugins back
+	builtinPlugins = nil
+	dir := writeTree(t, map[string]string{"charly.yml": "repo: acme/shop\n"})
+	gone := t.TempDir()
+	t.Chdir(gone)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	here := projectHere(t.Context())
+	unset := func(t *testing.T) {
+		for _, name := range []string{"CHARLY_CONFIG_HOME", "XDG_CONFIG_HOME", "HOME"} {
+			t.Setenv(name, "")
+		}
+	}
+	for want, p := range map[string]func(*testing.T) *callProject{
+		"no such file":         func(*testing.T) *callProject { return here },
+		"no command made this": func(t *testing.T) *callProject { return projectOf(t.Context()) },
+		"HOME":                 func(t *testing.T) *callProject { unset(t); return projectIn(t.Context(), dir, false) },
+		"yaml": func(t *testing.T) *callProject {
+			return projectIn(t.Context(), writeTree(t, map[string]string{"charly.yml": "a: [\n"}), false)
+		},
+	} {
+		t.Run(want, func(t *testing.T) {
+			read := p(t)
+			if read.unread == nil || !strings.Contains(read.unread.Error(), want) {
+				t.Errorf("unread: %v", read.unread)
+			}
+			if _, err := read.serves("", "api:push"); !errors.Is(err, read.unread) {
+				t.Errorf("an api: %v", err)
+			}
+			if commands, err := read.commands(); err != nil || len(commands) != 0 {
+				t.Errorf("%v, %v", commands, err)
+			}
+			if _, err := read.work.starts.get(t.Context(), "k", func(context.Context) (*pluginInstance, error) { return nil, nil }); err != nil {
+				t.Errorf("work in it: %v", err)
+			}
+		})
+	}
+	t.Run("since it was read", func(t *testing.T) {
+		p := projectIn(t.Context(), dir, false)
+		unset(t)
+		if _, err := p.loaded(t.Context()); p.unread != nil || err == nil || !strings.Contains(err.Error(), "HOME") {
+			t.Errorf("%v, %v", p.unread, err)
+		}
+	})
+	none := t.TempDir()
+	if _, err := projectIn(t.Context(), none, false).loaded(t.Context()); err == nil || !strings.Contains(err.Error(), none) {
+		t.Errorf("%v, want the directory %s in it", err, none)
+	}
+}
+
 // TestThePackagesAreThoseOfTheProjectOfTheCall (D-PROTO-23, D-PROTO-25), and not of the directory charly was started in.
 func TestThePackagesAreThoseOfTheProjectOfTheCall(t *testing.T) {
 	candy := builtInCandy(t)
@@ -263,6 +316,7 @@ func TestTheMessagesOfAnAPIAreMadeInTheProjectOfTheCall(t *testing.T) {
 			t.Errorf("%s, %v, want %q", answer, err, want)
 		}
 		first := p.messagesOf(owner)
+		p.messagesOf(servingPlugin{Key: "another"})
 		if again := p.messagesOf(owner); again != first {
 			t.Error("they are made again for each call")
 		}

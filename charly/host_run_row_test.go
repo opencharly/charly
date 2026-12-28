@@ -573,13 +573,13 @@ func TestACommandIsStartedByNameAndPath(t *testing.T) {
 		{made: made, key: "subcommand:x", request: `{}`, code: codes.InvalidArgument, err: "it needs <what>"},
 		{made: made, key: "subcommand:x", request: `{"what":"web","far":1}`, code: codes.InvalidArgument, err: "it has no argument far"},
 		{made: made, key: "subcommand:x", request: `{"what":"web","near":"by"}`, code: codes.InvalidArgument, err: "near"},
-		{made: made, key: "subcommand:y", request: `{}`, code: codes.NotFound, err: `no plugin serves the command "y"`},
+		{made: made, key: "subcommand:y", request: `{}`, code: codes.NotFound, err: `no plugin serves the command "y"$`},
 		{made: made, key: "verb:x", request: `{}`, code: codes.InvalidArgument, err: "verb:x is the key of no command"},
 		{made: other, key: "subcommand:x.part", request: `{"list":{}}`, code: codes.PermissionDenied, err: "does not serve"},
 	} {
 		before := plugin.runs.Load()
 		out, err := started(t, client, c.made, c.key, `{"config":`+c.request+`,"directory":"`+dir+`"}`)
-		if status.Code(err) != c.code || c.err != "" && !strings.Contains(err.Error(), c.err) {
+		if status.Code(err) != c.code || c.err != "" && !strings.Contains(err.Error()+"$", c.err) {
 			t.Errorf("%s %s: %v, want %s %q", c.key, c.request, err, c.code, c.err)
 		}
 		if ran := plugin.runs.Load() - before; (ran == 1) != (c.code == codes.OK) {

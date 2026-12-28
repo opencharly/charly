@@ -136,6 +136,9 @@ func TestTheNodesAreAllThereOrNone(t *testing.T) {
 			}
 		}
 	}
+	if _, err := host.Get(ctx, nodeKey("candy")); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "not validated yet") {
+		t.Errorf("before the project is validated: %v", err)
+	}
 	loadedHere(t)
 	refused("files", nodeKey("candy"), "s/references/up", "etc", "none.conf", "out.conf")
 	refused("no kind", nodeKey("box", "nope"), "box", "nope")

@@ -120,6 +120,45 @@ func TestAnErrorIsAResult(t *testing.T) {
 	}
 }
 
+// TestOnlyAnErrorIsForgotten: work that forgets errors keeps a result as any other does.
+func TestOnlyAnErrorIsForgotten(t *testing.T) {
+	w := sharedWork[string, int]{forgetful: true}
+	made := 0
+	for i, want := range []int{0, 2, 2} {
+		n, err := w.get(t.Context(), "k", func(context.Context) (int, error) {
+			if made++; made == 1 {
+				return 0, errors.New("broken")
+			}
+			return made, nil
+		})
+		if n != want || (err != nil) != (i == 0) {
+			t.Errorf("call %d: %d, %v, want %d", i, n, err, want)
+		}
+	}
+}
+
+// TestAResultThatComesAfterItsLastCallIsKept: a plugin that is ready then runs, so it must be there to be stopped.
+func TestAResultThatComesAfterItsLastCallIsKept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var w sharedWork[string, int]
+		only, end := context.WithCancel(t.Context())
+		go func() {
+			if _, err := w.get(only, "k", func(ctx context.Context) (int, error) { <-ctx.Done(); return 1, nil }); !errors.Is(err, context.Canceled) {
+				t.Errorf("the call that left: %v", err)
+			}
+		}()
+		synctest.Wait()
+		end()
+		synctest.Wait()
+		if n, err := w.get(t.Context(), "k", func(context.Context) (int, error) { return 2, nil }); n != 1 || err != nil {
+			t.Errorf("%d, %v, want the result there is", n, err)
+		}
+		if all := w.close(); len(all) != 1 || all[0] != 1 {
+			t.Errorf("the end has the results %v", all)
+		}
+	})
+}
+
 // TestSharedWorkHasTheTimeOfTheCallThatBeganIt (D-PROTO-8). One that has more time begins it again.
 func TestSharedWorkHasTheTimeOfTheCallThatBeganIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
