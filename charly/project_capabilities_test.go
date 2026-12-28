@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -19,18 +20,18 @@ const capabilitySource = "src: {source: {url: 'https://example.com/x'}}\nplain: 
 func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 	const needs = "web: {description: d, from: src, need: {env: {DB: {}}}}\n"
 	const gives = "db: {description: d, from: src, provide: {env: {DB: {value: x}}}}\n"
-	const bound = `{"need":{"type":"env","name":"DB","config":{}},"provide":{"node":"db","config":{"value":"x"}},"deployment":"%s"}`
+	const bound = `{"need":{"type":"env","name":"DB","config":{}},"provide":{"node":"%p","config":{"value":"x"}},"deployment":"%s"}`
 	const engine = `"device":{"fuse":{"exclusive":false},"tun":{"exclusive":false}},"isolation":{"userns":{}}`
-	for _, c := range []struct{ name, doc, lib, of, bind, need, use, without string }{
-		{name: "a candy of the box provides it", of: "run",
+	for _, c := range []struct{ name, doc, lib, of, by, bind, need, use, without string }{
+		{name: "a candy of the box provides it", of: "run", by: "run",
 			doc:  "db: {description: d, provide: {env: {DB: {value: x}}}}\nweb: {description: d, from: src, require: [db], need: {env: {DB: {}}}}\nrun: {pod: {description: d, from: web}}\n",
 			bind: bound},
-		{name: "a deployment around it provides it", of: "run.in", doc: needs + gives + "run: {pod: {description: d, from: db, in: {pod: {description: d, from: web}}}}\n", bind: bound},
-		{name: "two deployments out", of: "run.mid.in", doc: needs + gives + "run: {pod: {description: d, from: db, mid: {pod: {description: d, from: plain, in: {pod: {description: d, from: web}}}}}}\n", bind: bound},
-		{name: "the node it stands beside provides it", of: "run.side", doc: needs + gives + "run: {pod: {description: d, from: db}, side: {pod: {description: d, from: web}}}\n", bind: bound},
-		{name: "another one beside the same node", of: "run.side", doc: needs + gives + "run: {pod: {description: d, from: plain}, side: {pod: {description: d, from: web}}, other: {pod: {description: d, from: db}}}\n", bind: bound},
-		{name: "a node beside it provides it", of: "run", doc: needs + gives + "run: {pod: {description: d, from: web}, side: {pod: {description: d, from: db}}}\n", bind: bound},
-		{name: "one that stands beside another provides its own", of: "run.side", doc: gives + "run: {pod: {description: d, from: plain}, side: {pod: {description: d, from: db, need: {env: {DB: {}}}}}}\n", bind: bound},
+		{name: "a deployment around it provides it", of: "run.in", by: "run", doc: needs + gives + "run: {pod: {description: d, from: db, in: {pod: {description: d, from: web}}}}\n", bind: bound},
+		{name: "two deployments out", of: "run.mid.in", by: "run", doc: needs + gives + "run: {pod: {description: d, from: db, mid: {pod: {description: d, from: plain, in: {pod: {description: d, from: web}}}}}}\n", bind: bound},
+		{name: "the node it stands beside provides it", of: "run.side", by: "run", doc: needs + gives + "run: {pod: {description: d, from: db}, side: {pod: {description: d, from: web}}}\n", bind: bound},
+		{name: "another one beside the same node", of: "run.side", by: "run.other", doc: needs + gives + "run: {pod: {description: d, from: plain}, side: {pod: {description: d, from: web}}, other: {pod: {description: d, from: db}}}\n", bind: bound},
+		{name: "a node beside it provides it", of: "run", by: "run.side", doc: needs + gives + "run: {pod: {description: d, from: web}, side: {pod: {description: d, from: db}}}\n", bind: bound},
+		{name: "one that stands beside another provides its own", of: "run.side", by: "run.side", doc: gives + "run: {pod: {description: d, from: plain}, side: {pod: {description: d, from: db, need: {env: {DB: {}}}}}}\n", bind: bound},
 		{name: "one inside a node beside does not see past that", of: "run.side.in", without: "env DB of run.side.in",
 			doc: gives + "run: {pod: {description: d, from: db}, side: {pod: {description: d, from: plain, in: {pod: {description: d, from: plain, use: {env: {DB: {}}}}}}}}\n"},
 		{name: "a use without a provide takes its default", of: "run", doc: "run: {pod: {description: d, from: plain, use: {env: {DB: {default: y}}}}}\n",
@@ -42,7 +43,7 @@ func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 		{name: "two provides that nothing asks for", of: "run", doc: gives + "run: {pod: {description: d, from: db, provide: {env: {DB: {value: y}}}}}\n"},
 		{name: "two defaults, and a provide", of: "run",
 			doc:  "a: {description: d, use: {env: {DB: {default: z}}}}\ndb: {description: d, from: src, require: [a], provide: {env: {DB: {value: x}}}}\nrun: {pod: {description: d, from: db, use: {env: {DB: {default: y}}}, in: {pod: {description: d, from: plain}}}}\n",
-			bind: `{"need":{"type":"env","name":"DB","config":{"default":"z"}},"provide":{"node":"db","config":{"value":"x"}},"deployment":"run"}`,
+			bind: `{"need":{"type":"env","name":"DB","config":{"default":"z"}},"provide":{"node":"run","config":{"value":"x"}},"deployment":"run"}`,
 			need: `{` + engine + `}`},
 		{name: "a secret is its driver's", of: "run", doc: "run: {pod: {description: d, from: plain, need: {secret: {token: {}}}}}\n",
 			bind: `{"need":{"type":"secret","name":"token","config":{}},"deployment":"run"}`},
@@ -63,12 +64,27 @@ func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 		{name: "a default that one writes and one does not", of: "run", doc: "a: {description: d, from: src, need: {device: {kvm: {}}}}\nrun: {pod: {description: d, from: a, need: {device: {kvm: {exclusive: false}}}}}\n",
 			need: `{"device":{"kvm":{"exclusive":false}}}`},
 		{name: "an endpoint has the defaults of the schema", of: "run", doc: "a: {description: d, from: src, provide: {endpoint: {q: {port: 1, protocol: http}}}}\nrun: {pod: {description: d, from: a, need: {endpoint: {q: {protocol: http}}}}}\n",
-			bind: `{"need":{"type":"endpoint","name":"q","config":{"protocol":"http"}},"provide":{"node":"a","config":{"port":1,"protocol":"http","transport":"tcp"}},"deployment":"run"}`},
+			bind: `{"need":{"type":"endpoint","name":"q","config":{"protocol":"http"}},"provide":{"node":"run","config":{"port":1,"protocol":"http","transport":"tcp"}},"deployment":"run"}`},
 		{name: "a parameter is chosen at build", of: "run", doc: "a: {description: d, from: src, need: {parameter: {size: {description: d, one_of: [s, l]}}}}\nrun: {pod: {description: d, from: a}}\n"},
 		{name: "core answers for its own rows", of: "run", doc: "a: {description: d, from: src, need: {host: {transition: {}}}}\nrun: {pod: {description: d, from: a}}\n"},
 		{name: "a pod inside", of: "run", doc: "run: {pod: {description: d, from: plain, in: {pod: {description: d, from: plain}}}}\n", need: `{` + engine + `}`},
 		{name: "a pod inside, and what it needs written", of: "run", doc: "run: {pod: {description: d, from: plain, need: {device: {fuse: {exclusive: true}}}, in: {pod: {description: d, from: plain}}}}\n",
 			need: `{"device":{"fuse":{"exclusive":true},"tun":{"exclusive":false}},"isolation":{"userns":{}}}`},
+		{name: "a pod inside, and a use of what it needs", of: "run", doc: "run: {pod: {description: d, from: plain, use: {device: {fuse: {exclusive: true}}}, in: {pod: {description: d, from: plain}}}}\n",
+			need: `{"device":{"fuse":{"exclusive":true},"tun":{"exclusive":false}},"isolation":{"userns":{}}}`},
+		{name: "a default that one use has", of: "run", doc: "a: {description: d, use: {env: {DB: {}}}}\nweb: {description: d, from: src, require: [a]}\nrun: {pod: {description: d, from: web, use: {env: {DB: {default: y}}}}}\n",
+			bind: `{"need":{"type":"env","name":"DB","config":{"default":"y"}},"deployment":"run"}`},
+		{name: "the one name of a type taken back", of: "run", doc: "a: {pod: {description: d, from: plain, need: {gpu: {nvidia: {}}, device: {kvm: {}}}}}\nrun: {pod: {description: d, from: a, need: {gpu: {nvidia: null}, device: null}}}\n"},
+		{name: "a name taken back where any was written", of: "run", doc: "a: {pod: {description: d, from: plain, need: {gpu: {}}}}\nrun: {pod: {description: d, from: a, need: {gpu: {nvidia: null}}}}\n", need: `{"gpu":{}}`},
+		{name: "all needs taken back", of: "run", doc: "a: {pod: {description: d, from: plain, need: {gpu: {}}}}\nb: {pod: {description: d, from: a, need: null}}\nrun: {pod: {description: d, from: b, need: {gpu: {nvidia: null}}}}\n"},
+		{name: "the candies of a host", of: "run", by: "run",
+			doc:  "a: {description: d, need: {env: {DB: {}}, device: {kvm: {}}}}\nrun: {local: {description: d, connect: {shell: {}}, require: [a], b: {description: d, provide: {env: {DB: {value: x}}}}}}\n",
+			bind: bound, need: `{"device":{"kvm":{"exclusive":false}}}`},
+		{name: "the candies of a host that an instance takes", of: "run.in", by: "run.in",
+			doc:  "a: {description: d, need: {env: {DB: {}}}}\nhost: {pod: {description: d, from: plain, in: {local: {description: d, require: [a], b: {description: d, provide: {env: {DB: {value: x}}}}}}}}\nrun: {pod: {description: d, from: host}}\n",
+			bind: bound},
+		{name: "a harness named by an alias", of: "run", doc: "codex: {harness: {}}\na: {description: &h codex}\nrun: {pod: {description: d, from: plain, need: {harness: {*h : {}}}}}\n",
+			bind: `{"need":{"type":"harness","name":"codex","config":{}},"provide":{"node":"codex","config":{}},"deployment":"run"}`},
 		{name: "a pod beside", of: "run", doc: "run: {pod: {description: d, from: plain}, side: {pod: {description: d, from: plain}}}\n"},
 		{name: "a cluster on a host", of: "run", doc: "run: {local: {description: d, connect: {shell: {}}, in: {kubernetes: {description: d}}}}\n"},
 		{name: "a pod in a cluster, which its driver drives", of: "run", doc: "run: {kubernetes: {description: d, in: {pod: {description: d, from: plain}}}}\n"},
@@ -92,7 +108,7 @@ func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 				left = append(left, w.Type+" "+w.Name+" of "+w.Entry.By.Identity)
 			}
 			for _, got := range [][3]string{
-				{"bind", strings.Join(bind, "\n"), strings.ReplaceAll(c.bind, "%s", c.of)},
+				{"bind", strings.Join(bind, "\n"), strings.NewReplacer("%s", c.of, "%p", c.by).Replace(c.bind)},
 				{"need", jsonOf(t, d.Need), orEmpty(c.need)}, {"use", jsonOf(t, d.Use), orEmpty(c.use)},
 				{"without", strings.Join(left, "\n"), c.without},
 			} {
@@ -112,7 +128,7 @@ func TestAnInnerNodesNeedNamesThatNode(t *testing.T) {
 		t.Errorf("%d needs, want 3: %v", len(needs), needs)
 	}
 	for c, e := range needs {
-		if got := e.String(); !strings.HasPrefix(got, "run.in (") || !strings.HasSuffix(got, "charly.yml:4) in run") {
+		if got := e[0].String(); !strings.HasPrefix(got, "run.in (") || !strings.HasSuffix(got, "charly.yml:4) in run") {
 			t.Errorf("the need %s %s is of %s", c.Type, c.Name, got)
 		}
 	}
@@ -178,6 +194,12 @@ func TestTheLoadRefusesACapabilityNoOneProvideBinds(t *testing.T) {
 			[]string{"run: no node provides the env DB, which web (", "run: a (", " and b (", " say different things of the env DB"}},
 		{"two protocols, one provided", "a: {description: d, provide: {endpoint: {q: {port: 1, protocol: http}}}, use: {endpoint: {q: {protocol: http}}}}\nweb: {description: d, from: src, require: [a], use: {endpoint: {q: {protocol: mcp}}}}\nrun: {pod: {description: d, from: web}}\n",
 			[]string{"run: a (", " and web (", " say different things of the endpoint q"}},
+		{"a need and a use of two protocols", "a: {description: d, provide: {endpoint: {q: {port: 1, protocol: http}}}, use: {endpoint: {q: {protocol: mcp}}}}\nweb: {description: d, from: src, require: [a], need: {endpoint: {q: {protocol: http}}}}\nrun: {pod: {description: d, from: web}}\n",
+			[]string{"run: web (", " and a (", " say different things of the endpoint q"}},
+		{"a need to share, and a use of its own", "a: {description: d, need: {device: {kvm: {}}}}\nweb: {description: d, from: src, require: [a]}\nrun: {pod: {description: d, from: web, use: {device: {kvm: {exclusive: true}}}}}\n",
+			[]string{"run: a (", " and run (", " say different things of the device kvm"}},
+		{"a candy of a host", "a: {description: d, need: {env: {DB: {}}}}\nrun: {local: {description: d, connect: {shell: {}}, require: [a]}}\n",
+			[]string{"run: no node provides the env DB, which a ("}},
 		{"two sizes", "web: {description: d, from: src, need: {memory: {ram: {size: 2G}}}}\nrun: {pod: {description: d, from: web, need: {memory: {ram: {size: 4G}}}}}\n",
 			[]string{"run: web (", ":3) in run and run (", ":4) say different things of the memory ram"}},
 	} {
@@ -195,6 +217,36 @@ func TestTheLoadRefusesACapabilityNoOneProvideBinds(t *testing.T) {
 			}
 			if n, want := strings.Count(said, "D-CAP-3"), strings.Count(strings.Join(c.want, ""), "run: "); n != want {
 				t.Errorf("%d errors, want %d: %s", n, want, said)
+			}
+		})
+	}
+}
+
+// TestAnErrorNamesTheDocumentThatWritesTheNeed: a deployment takes needs from its source, from the `default:` of a
+// candy and from that of a document, and its author looks for each where it stands.
+func TestAnErrorNamesTheDocumentThatWritesTheNeed(t *testing.T) {
+	const need = "need: {env: {DB: {}}}"
+	for _, c := range []struct{ name, root, lib, local, want string }{
+		{name: "its own", root: "run: {pod: {description: d, from: plain,\n " + need + "}}\n", want: "charly.yml:5"},
+		{name: "its source", root: "run: {pod: {description: d, from: lib.run}}\n",
+			lib: "s: {source: {url: 'https://example.com/x'}}\nb: {description: d, from: s}\nrun: {pod: {description: d, from: b,\n " + need + "}}\n", want: "lib/charly.yml:4"},
+		{name: "a candy", root: "web: {description: d, from: src, require: [lib.a]}\nrun: {pod: {description: d, from: web}}\n",
+			lib: "a: {description: d,\n default: {" + need + "}}\n", want: "lib/charly.yml:2"},
+		{name: "the document", root: "run: {pod: {description: d, from: plain}}\ndefault: {" + need + "}\n", want: "charly.yml:5"},
+		{name: "the local document", root: "run: {pod: {description: d, from: plain}}\n", local: "\n\ndefault: {" + need + "}\n", want: "local.yml:3"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + capabilitySource + c.root, "lib/charly.yml": c.lib + "z: {description: d}\n", "local.yml": c.local})
+			r, err := openProject(dir, filepath.Join(dir, "local.yml"), schemaBuiltins(), repoSource{}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := r.load(filepath.Join(dir, "local.yml"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.wanted(p.named["run"]); err == nil || !strings.Contains(err.Error(), "run ("+filepath.Join(dir, c.want)+") needs") && !strings.Contains(err.Error(), "run ("+c.want+") needs") {
+				t.Errorf("it says %v, want run (%s)", err, c.want)
 			}
 		})
 	}

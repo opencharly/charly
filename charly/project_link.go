@@ -71,6 +71,8 @@ type projectLink struct {
 	open    map[*linkedNode]bool // the nodes whose source has no answer, and those that take from one
 	stacks  map[*linkedNode][]*stackedNode
 	local   *yaml.Node // the `default:` of the local document
+
+	localFile string
 }
 
 // link connects every reference of the parsed projects to the node it names, and refuses one that names

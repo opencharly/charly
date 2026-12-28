@@ -147,8 +147,22 @@ func readYAML(file string, data []byte) (yaml.Node, error) {
 		if err := tree.Load(&all, yaml.WithUniqueKeys(false)); err != nil {
 			return tree, fmt.Errorf("%s: %w", file, err)
 		}
+		placeKeys(&tree)
 	}
 	return tree, nil
+}
+
+// placeKeys writes each key that is an alias as what it names, where the alias stands. So a key is one node to
+// everybody who reads the document.
+func placeKeys(n *yaml.Node) {
+	for i, at := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 && at.Kind == yaml.AliasNode {
+			placed := *resolved(at)
+			placed.Line, placed.Column, placed.Anchor, placed.Style = at.Line, at.Column, "", 0
+			n.Content[i] = &placed
+		}
+		placeKeys(n.Content[i])
+	}
 }
 
 func hasAlias(n *yaml.Node) bool {
@@ -290,18 +304,11 @@ func (p *documentParser) pairs(m *yaml.Node) iter.Seq2[*yaml.Node, *yaml.Node] {
 	}
 }
 
-// entries yields each key of a mapping with its value, as they are written. A key that is an alias stands where the
-// alias does.
+// entries yields each key of a mapping with its value, as they are written.
 func entries(m *yaml.Node) iter.Seq2[*yaml.Node, *yaml.Node] {
 	return func(yield func(key, value *yaml.Node) bool) {
 		for i := 0; m.Kind == yaml.MappingNode && i+1 < len(m.Content); i += 2 {
-			key := resolved(m.Content[i])
-			if at := m.Content[i]; at != key {
-				placed := *key
-				placed.Line, placed.Column, placed.Anchor, placed.Style = at.Line, at.Column, "", 0
-				key = &placed
-			}
-			if !yield(key, resolved(m.Content[i+1])) {
+			if !yield(m.Content[i], resolved(m.Content[i+1])) {
 				return
 			}
 		}

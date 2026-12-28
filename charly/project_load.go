@@ -54,6 +54,7 @@ func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, erro
 	if err != nil {
 		return nil, err
 	}
+	l.localFile = local
 	p := &loadedProject{
 		projectRegistry: r, projectLink: l, ask: ask,
 		refs: map[*linkedNode]spec.Ref{}, named: map[spec.Ref]*linkedNode{},

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
@@ -18,6 +19,8 @@ func (l *projectLink) rules() []error {
 		stack := []*stackedNode{{linkedNode: n}}
 		if n.kind() == "box" {
 			stack = l.stacks[n]
+		} else if n.deployment() {
+			stack = append(slices.Clone(l.stacks[n]), stack...)
 		}
 		errs = append(errs, distinctAddresses(n, stack, reported)...)
 		errs = append(errs, l.published(n)...)
