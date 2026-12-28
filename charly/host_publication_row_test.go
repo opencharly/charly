@@ -632,9 +632,11 @@ func TestOnlyADeploymentOfThisHostAvoidsItsPrograms(t *testing.T) {
 		}
 	}
 	inner := receiptOf(t, "outer.inner")
-	body["publish"].(map[string]any)["page"].(map[string]any)["address"] = "db.outer.invalid" // a name of the outer deployment
-	if out, _, err := inner.Publish(inner.ctx, "outer.inner", body); err != nil || !strings.Contains(fmt.Sprint(out), "address:db.outer.invalid") {
-		t.Errorf("inside another deployment: %v, %v", out, err)
+	for _, address := range []string{"127.0.0.1", "db.outer.invalid"} { // the second is a name of the outer deployment
+		body["publish"].(map[string]any)["page"].(map[string]any)["address"] = address
+		if out, _, err := inner.Publish(inner.ctx, "outer.inner", body); err != nil || !strings.Contains(fmt.Sprint(out), fmt.Sprintf("address:%s port:%d", address, port)) {
+			t.Errorf("inside another deployment, at %s: %v, %v", address, out, err)
+		}
 	}
 	two := receiptOf(t, "two")
 	endpoints, err := two.publishes(spec.Opaque{"publish": map[string]any{"page": map[string]any{}, "voice": map[string]any{}}})
