@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/opencharly/sdk/storekit"
@@ -33,6 +34,7 @@ type loadedProject struct {
 	unknown map[any][]error // by node and by document, the words it writes that no plugin serves
 
 	values sharedWork[*linkedNode, spec.Resolved]
+	schema sync.Mutex // over what is judged by a schema once the load is done
 }
 
 // kindCall sends the method of a kind to the plugin that serves it, and reads its answer into out.

@@ -52,12 +52,13 @@ var allowedOpencharlyPrefixes = []string{
 const allowedSDKStorePrefix = "github.com/opencharly/sdk/storekit"
 
 // allowedSDKHostPackages are the exact sdk packages the host may use: the root package's in-proc executor
-// for a built-in plugin (D-PROTO-3, D-CORE-4), and
-// auditkit, the one audit writer the `audit` host row appends through (D-AUDIT-1). Exact paths,
+// for a built-in plugin (D-PROTO-3, D-CORE-4), auditkit, the one audit writer the `audit` host row appends through
+// (D-AUDIT-1), and stepkit, the one walk that applies what a step says around its verb (D-ROLE-5). Exact paths,
 // never a prefix: a new sdk import in core is a reviewed decision.
 var allowedSDKHostPackages = []string{
 	"github.com/opencharly/sdk",
 	"github.com/opencharly/sdk/auditkit",
+	"github.com/opencharly/sdk/stepkit",
 }
 
 // residualSDKImportSites names each file of core, by its path below charly/, that imports another sdk package: the

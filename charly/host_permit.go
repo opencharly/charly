@@ -222,12 +222,15 @@ func permittedVenue(ctx context.Context, identity spec.Ref, headerJSON []byte) (
 	return call, identity, call.permitVenue(opExec, identity)
 }
 
-// hostVenue is the context of the call that a host `exec` is made for, and the venue of the deployment as its driver
-// gives it (D-VENUE-5).
+// hostVenue is the context of the call that a host `exec` is made for, and the venue it runs in: the one core made the
+// call in, and otherwise the one the driver of the deployment gives (D-VENUE-5).
 func hostVenue(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error) {
 	call, identity, err := permittedVenue(ctx, identity, headerJSON)
 	if err != nil {
 		return nil, nil, err
+	}
+	if ex := call.heldVenue(identity); ex != nil {
+		return call.Context, ex, nil
 	}
 	ctx, end := call.within(ctx)
 	defer end()

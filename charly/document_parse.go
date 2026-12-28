@@ -73,6 +73,7 @@ func fillWritten(form *cue.Value, body *yaml.Node) (*yaml.Node, error) {
 // schema, so core holds no kind word and no nesting table.
 type kindTable struct {
 	ctx         *cue.Context // of the schema
+	schema      cue.Value    // the whole of it
 	Kinds       map[string]kindRow
 	Directives  map[string]bool
 	checkField  map[string]cue.Value // the fields every check has
@@ -357,7 +358,7 @@ func editDistance(a, b string) int {
 // kindTableOf reads the table from the composed document schema: the directives of #Document, the kinds
 // of #NodeAlt and of the inner nodes, and what each deployment kind's row admits.
 func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, error) {
-	t := kindTable{ctx: ctx, Kinds: map[string]kindRow{}, Directives: map[string]bool{}}
+	t := kindTable{ctx: ctx, schema: document, Kinds: map[string]kindRow{}, Directives: map[string]bool{}}
 	read := func(p cue.Path) (map[string]cue.Value, error) {
 		table := document.LookupPath(p)
 		if !table.Exists() {

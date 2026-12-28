@@ -108,6 +108,9 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnClosure: func(ctx context.Context, payload, headerJSON []byte) ([]byte, error) {
 			return hostClosureRow(by(ctx), payload, headerJSON)
 		},
+		OnStep: func(ctx context.Context, payload, headerJSON []byte) ([]byte, error) {
+			return hostStepRow(by(ctx), payload, headerJSON)
+		},
 		OnReport: func(ctx context.Context, payload, headerJSON []byte) error {
 			return hostReportRow(by(ctx), payload, headerJSON)
 		},
