@@ -74,6 +74,10 @@ func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 			need: `{"device":{"fuse":{"exclusive":true},"tun":{"exclusive":false}},"isolation":{"userns":{}}}`},
 		{name: "a default that one use has", of: "run", doc: "a: {description: d, use: {env: {DB: {}}}}\nweb: {description: d, from: src, require: [a]}\nrun: {pod: {description: d, from: web, use: {env: {DB: {default: y}}}}}\n",
 			bind: `{"need":{"type":"env","name":"DB","config":{"default":"y"}},"deployment":"run"}`},
+		{name: "one default that two uses have", of: "run", doc: "a: {description: d, use: {env: {DB: {default: y}}}}\nweb: {description: d, from: src, require: [a]}\nrun: {pod: {description: d, from: web, use: {env: {DB: {default: y}}}}}\n",
+			bind: `{"need":{"type":"env","name":"DB","config":{"default":"y"}},"deployment":"run"}`},
+		{name: "any GPU, and only a less general step names the type", of: "run", doc: "a: {pod: {description: d, from: plain, need: {gpu: {}}}}\nb: {pod: {description: d, from: a, need: {device: {kvm: {}}}}}\nrun: {pod: {description: d, from: b}}\n",
+			need: `{"device":{"kvm":{"exclusive":false}},"gpu":{}}`},
 		{name: "the one name of a type taken back", of: "run", doc: "a: {pod: {description: d, from: plain, need: {gpu: {nvidia: {}}, device: {kvm: {}}}}}\nrun: {pod: {description: d, from: a, need: {gpu: {nvidia: null}, device: null}}}\n"},
 		{name: "a name taken back where any was written", of: "run", doc: "a: {pod: {description: d, from: plain, need: {gpu: {}}}}\nrun: {pod: {description: d, from: a, need: {gpu: {nvidia: null}}}}\n", need: `{"gpu":{}}`},
 		{name: "all needs taken back", of: "run", doc: "a: {pod: {description: d, from: plain, need: {gpu: {}}}}\nb: {pod: {description: d, from: a, need: null}}\nrun: {pod: {description: d, from: b, need: {gpu: {nvidia: null}}}}\n"},
@@ -236,7 +240,7 @@ func TestAnErrorNamesTheDocumentThatWritesTheNeed(t *testing.T) {
 		{name: "a candy", root: "web: {description: d, from: src, require: [lib.a]}\nrun: {pod: {description: d, from: web}}\n",
 			lib: "a: {description: d,\n default: {" + need + "}}\n", want: "lib/charly.yml:2"},
 		{name: "the document", root: "run: {pod: {description: d, from: plain}}\ndefault: {" + need + "}\n", want: "charly.yml:5"},
-		{name: "the local document", root: "run: {pod: {description: d, from: plain}}\n", local: "\n\ndefault: {" + need + "}\n", want: "local.yml:3"},
+		{name: "the local document", root: "run: {pod: {description: d, from: plain}}\ndefault: {need: {device: {kvm: {}}}}\n", local: "\n\ndefault: {" + need + "}\n", want: "local.yml:3"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + capabilitySource + c.root, "lib/charly.yml": c.lib + "z: {description: d}\n", "local.yml": c.local})

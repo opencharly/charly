@@ -116,7 +116,6 @@ func (w *wantedCapability) differ(entries []capabilityEntry) (one, other *capabi
 		if err != nil {
 			return nil, nil, err
 		}
-		said = maps.Clone(said)
 		value := said["default"]
 		delete(said, "default")
 		if i == 0 {
@@ -133,7 +132,7 @@ func (w *wantedCapability) differ(entries []capabilityEntry) (one, other *capabi
 			return one, &e, nil
 		}
 	}
-	if one != nil && !w.Needed {
+	if one != nil {
 		w.Entry = *one
 	}
 	return nil, nil, nil
@@ -206,10 +205,7 @@ func (l *projectLink) fileOf(n *linkedNode, key *yaml.Node) string {
 			return doc.File
 		}
 	}
-	if l.local != nil && writes(l.local, key) {
-		return l.localFile
-	}
-	return n.File
+	return l.localFile
 }
 
 // writes says whether a key stands somewhere in a value.

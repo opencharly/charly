@@ -16,11 +16,9 @@ func (l *projectLink) rules() []error {
 	for _, n := range l.Order {
 		errs = append(errs, n.oneStrength()...)
 		errs = append(errs, n.oneAccount()...)
-		stack := []*stackedNode{{linkedNode: n}}
-		if n.kind() == "box" {
-			stack = l.stacks[n]
-		} else if n.deployment() {
-			stack = append(slices.Clone(l.stacks[n]), stack...)
+		stack := l.stacks[n]
+		if n.kind() != "box" { // a box is on its own stack
+			stack = append(slices.Clone(stack), &stackedNode{linkedNode: n})
 		}
 		errs = append(errs, distinctAddresses(n, stack, reported)...)
 		errs = append(errs, l.published(n)...)
