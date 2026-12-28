@@ -392,12 +392,18 @@ func TestAStepRequestIsRefusedBeforeAStepRuns(t *testing.T) {
 
 // TestTheStepsOfALocalNodeRun (D-ROLE-7): the nodes of a call are those of its project, then those of the local document.
 func TestTheStepsOfALocalNodeRun(t *testing.T) {
-	documentHost(t, "mine: {description: d}\n")
+	file := documentHost(t, "mine: {description: d}\n")
 	pickyCandies(t)
 	host, ctx := stepping(t)
-	out, err := host.Step(ctx, spec.StepInput{Node: "mine", Step: []spec.Step{aCheck("true")}})
-	if err != nil || outcomes(out) != "passed" {
+	asked := spec.StepInput{Node: "mine", Step: []spec.Step{aCheck("true")}}
+	if out, err := host.Step(ctx, asked); err != nil || outcomes(out) != "passed" {
 		t.Errorf("%+v, %v", out.Result, err)
+	}
+	if err := os.WriteFile(file, []byte("mine: {desc: d}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.Step(ctx, asked); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
+		t.Errorf("a local document that does not load: %v", err)
 	}
 }
 
