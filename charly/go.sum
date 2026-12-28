@@ -162,10 +162,10 @@ github.com/opencharly/plugin-skill v0.2026358.1520 h1:ubIdKTs3TLpeur/LZrufe0ZGRX
 github.com/opencharly/plugin-skill v0.2026358.1520/go.mod h1:60uOmFBUXxq+BT+ch6+7RlTHU+2zqxuB/KGMfGlQ4MA=
 github.com/opencharly/plugin-source v0.2026358.933 h1:Wa5nt5/QE0BRI6I6b5kgzL/IGxhSpDm/eBDmj4RN/88=
 github.com/opencharly/plugin-source v0.2026358.933/go.mod h1:bwq/W4XZPllP3lZBZkTJ2y7uWsGB6oskCmmvvgA+YBo=
-github.com/opencharly/plugin-start v0.2026362.1003 h1:oFT28zYAwban05amyrFs9+yCIJQWksNwtaY6o3KudGw=
-github.com/opencharly/plugin-start v0.2026362.1003/go.mod h1:Ui2rt5jJeEC0qxjLVC9yTeOBpKHhP9aIW6AkTKJpj+g=
-github.com/opencharly/plugin-stop v0.2026362.1015 h1:hjbA9mUngmh+7NupzM+5uAjQV1AddtWL0l5u734EnW4=
-github.com/opencharly/plugin-stop v0.2026362.1015/go.mod h1:q3rpXYxHYef5jsZ+bsxwn9l10G24EJCsAk30dIg7sIA=
+github.com/opencharly/plugin-start v0.2026362.2105 h1:n6EQABgfTkq1hnThVgtmMxtfGCIJVUVELBn5T8BcgfY=
+github.com/opencharly/plugin-start v0.2026362.2105/go.mod h1:fsdHju7S2Xof+2UP+FRQY6ACbaUfUVm4mwCXZAtItHU=
+github.com/opencharly/plugin-stop v0.2026362.2105 h1:D/CAgdFbuS/ZRAtWG355h2eRON9hv5KC2so80lkDDmQ=
+github.com/opencharly/plugin-stop v0.2026362.2105/go.mod h1:fCmQTWQHQW6Xc7Om7MBAN9U/RhDvgxpKVCi+4lv+QcI=
 github.com/opencharly/plugin-storage v0.2026360.328 h1:9GlKV/E/dIHW4Di/kdYIFm9NC6P8QxCNy4rgpo+oYGY=
 github.com/opencharly/plugin-storage v0.2026360.328/go.mod h1:VavVFMOofDwoqE3T9Xbcdc2SI1CbFbz5FCk9Ku/9yq4=
 github.com/opencharly/plugin-user v0.2026361.1357 h1:ZGvw2Mm9TQ5E7TwAEnetTMvyQHuFZprB/LkbZUQzFQo=

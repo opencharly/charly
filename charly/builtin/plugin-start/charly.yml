@@ -6,5 +6,3 @@ plugin-start:
     module: github.com/opencharly/plugin-start
     provide:
         subcommand: {start: {}}
-    need:
-        host: {transition: {}}
