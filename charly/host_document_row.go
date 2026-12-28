@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
 	"github.com/opencharly/charly/charly/internal/repository"
 	"github.com/opencharly/spec/callerror"
@@ -20,7 +19,7 @@ func hostDocumentRow(ctx context.Context, headerJSON []byte) ([]spec.DocumentRep
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	documents, err := documentsOfThisProject(ctx, "document")
+	documents, err := documentsOfProject(ctx, "document")
 	return documents.Report, err
 }
 
@@ -33,7 +32,7 @@ func hostReleaseRow(ctx context.Context, repo spec.Repo, headerJSON []byte) (spe
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	documents, err := documentsOfThisProject(ctx, "release")
+	documents, err := documentsOfProject(ctx, "release")
 	if err != nil {
 		return "", err
 	}
@@ -57,16 +56,13 @@ func hostReleaseRow(ctx context.Context, repo spec.Repo, headerJSON []byte) (spe
 // newestRelease asks the host of a repository for its newest release; a test answers in its place.
 var newestRelease = repository.NewestRelease
 
-// documentsOfThisProject reads the documents of the project this process was started in, as they stand: what they write
+// documentsOfProject reads the documents of the project of a call, as they stand: what they write
 // and what core can read of it may change between two requests.
-func documentsOfThisProject(ctx context.Context, store string) (projectDocuments, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return projectDocuments{}, err
-	}
+func documentsOfProject(ctx context.Context, store string) (projectDocuments, error) {
+	dir := projectOf(ctx).dir
 	root, err := projectRoot(dir)
 	if err == nil && root == "" {
-		err = inNoProject(dir)
+		err = noProjectError{dir}
 	}
 	if err != nil {
 		return projectDocuments{}, callerror.Errorf("unmet", "%s: %s", store, err)

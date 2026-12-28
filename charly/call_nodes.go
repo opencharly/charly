@@ -15,8 +15,8 @@ import (
 // that none of them has gives no node. A call made for the validation of a load finds the nodes of that load too.
 func (c hostCoreCall) node(row string, ref spec.Ref) (*loadedProject, *linkedNode, error) {
 	loads := loadsInValidation(c.Context)
-	if !outsideProject() && (len(loads) == 0 || outcome.Load() != nil) {
-		project, err := projectOfCall(row)
+	if of := projectOf(c.Context); !of.outside() && (len(loads) == 0 || of.outcome.Load() != nil) {
+		project, err := of.valid(row)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -44,10 +44,6 @@ func (c hostCoreCall) node(row string, ref spec.Ref) (*loadedProject, *linkedNod
 	return loads[0], nil, nil
 }
 
-// localLoads are the local documents this process loaded, each under the digest of all that its load is made of
-// (D-LOAD-4).
-var localLoads sharedWork[spec.Digest, *loadedProject]
-
 // standingDocument is the local document in file as it stands, loaded. A host without one has an empty one.
 func standingDocument(ctx context.Context, file string) (*loadedProject, error) {
 	data, err := os.ReadFile(file)
@@ -58,7 +54,7 @@ func standingDocument(ctx context.Context, file string) (*loadedProject, error) 
 	if err != nil {
 		return nil, err
 	}
-	return localLoads.get(ctx, loaded.Digest, func(ctx context.Context) (*loadedProject, error) {
+	return projectOf(ctx).work.locals.get(ctx, loaded.Digest, func(ctx context.Context) (*loadedProject, error) {
 		return loaded, loaded.validateKept(ctx)
 	})
 }

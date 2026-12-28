@@ -18,7 +18,7 @@ func TestAPluginKeepsItsRecordsWhenItMovesToAnotherRelease(t *testing.T) {
 	}
 	const repo = "github.com/acme/plugin-ask"
 	header := []byte(`{"call_id":"c-record"}`)
-	recordCoreCall("c-record", hostCoreCall{Key: "kind:ask", Context: t.Context()})
+	recordCoreCall("c-record", hostCoreCall{Key: "kind:ask", Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall("c-record") })
 	as := func(key string) *statestore.Scope {
 		knowCaller(t, servingPlugin{Key: key, Provide: []spec.Key{"kind:ask"}})

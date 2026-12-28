@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +22,7 @@ func withCommands(definitions, document string) map[string]string {
 	return map[string]string{
 		"charly.yml":         document,
 		"cue.mod/module.cue": "module: \"example.com/commands@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
-		"schema/command.cue": "package schema\n\nimport (\n\t\"list\"\n\t\"github.com/opencharly/spec/schema\"\n)\n\n_name: schema.#Name\n_max: list.MaxItems(9)\n" + definitions,
+		"schema/command.cue": "package schema\n\nimport (\n\t\"list\"\n\t\"net\"\n\t\"strings\"\n\t\"github.com/opencharly/spec/schema\"\n)\n\n_used: [schema.#Name, list.MaxItems(9), net.IPv4, strings.MinRunes(1)]\n" + definitions,
 	}
 }
 
@@ -322,7 +324,7 @@ func TestWhatIsWrongIsSaidInTheWordsTyped(t *testing.T) {
 // TestAListOfWordsMayHaveARule: a definition that is a list `args` is one with a rule on it too (D-PLUG-9).
 func TestAListOfWordsMayHaveARule(t *testing.T) {
 	definition, err := defined(t, "// It.\n#XSubcommand: {args!: [...string] & list.MinItems(1)}\n")
-	if err != nil || definition.Open != openDeadline || len(definition.Rows) > 0 {
+	if err != nil || definition.Open.Deadline != openDeadline || len(definition.Rows) > 0 {
 		t.Errorf("%+v, %v", definition, err)
 	}
 }
@@ -372,6 +374,7 @@ func TestADefinitionThatBreaksARuleIsALoadError(t *testing.T) {
 		row("argument: close({\n// S.\ns?: [...bool]})"):                                                                          "the argument s is a bool, which no word can be",
 		row("argument: close({\n// S.\ns?: bool | \"auto\"})"):                                                                    "the argument s is a bool or something else",
 		row("argument: close({\n// B.\nb!: string\n// S.\ns: b})"):                                                                "the argument s has no type until something else is typed",
+		row("argument: close({\n// S.\ns?: 3 & !=3})"):                                                                            "argument.s: invalid value 3 (out of bound !=3)",
 		row("argument: close({\n// S.\ns!: bool})"):                                                                               "the argument s is a bool that has to be typed",
 		row("mutates: true, argument: close({\n// N.\nn!: schema.#Ref @ref(pod, vm)\n// F.\nf?: string}), place: [\"n\", \"f\"]"): "the argument n of `place` names the deployment the command mutates",
 		row("mutates: true, argument: close({\n// N.\nn!: [...schema.#Ref] @ref(pod)}), place: [\"n\"]"):                          "the argument n of `place` names the deployment the command mutates",
@@ -399,7 +402,16 @@ func TestADefinitionThatBreaksARuleIsALoadError(t *testing.T) {
 		row("argument: close({\n// S.\ns?: [...bool] & list.MinItems(1)})"):                                                       "the argument s is a bool, which no word can be",
 		row("argument: close({a!: string}) | close({b!: string})"):                                                                "is not one closed struct",
 		row("argument: {#A, l?: string}}\n#A: {a?: string"):                                                                       "the argument l has no type: field not allowed",
+		row("argument: close({\n// A.\na?: *\"x\" | string\nif a == \"x\" {\n// C.\nc?: string}})"):                               "the argument c stands only under a condition",
+		row("argument: close({\n// N.\nn?: string\n// A.\na?: *\"x\" | string\nif a == \"x\" {\n// C.\nc?: string}})"):            "the argument c stands only under a condition",
+		"// It.\n#XSubcommand: {args: [...k], k?: string}\n":                                                                      "reference #XSubcommand.k not found",
 		row("argument: close({\n// A.\na?: bool\nif a != _|_ {\n// B.\nb!: string}})"):                                            "the argument b stands only under a condition",
+		"// It.\n#XSubcommand: {args!: [...string], deadline: \"-5s\"}\n":                                                         "its `deadline` is -5s, and has to be whole milliseconds above zero",
+		"// It.\n#XSubcommand: {args!: [...string], deadline: \"0s\"}\n":                                                          "its `deadline` is 0s, and has to be",
+		"// It.\n#XSubcommand: {args!: [...string], deadline: \"1500us\"}\n":                                                      "its `deadline` is 1500us, and has to be",
+		"// It.\n#XSubcommand: {args!: [...string], deadline: \"soon\"}\n":                                                        "invalid duration",
+		row("argument: close({\n// N.\nn?: <1e400})"):                                                                             "the JSON Schema of its arguments: json: cannot unmarshal number 1E+400",
+		"// It.\n#XSubcommand: {args!: [...string], deadline: *\"1m\" | \"2m\"}\n":                                                "its `deadline` has a default",
 		"// It.\n#XSubcommand: {args!: [...string], schema.#CommandDeadline}\n":                                                   "plugin x: its schema: ",
 		"#YSubcommand: {}\n": "plugin x: its schema: it does not define #XSubcommand",
 		"// It.\n#XSubcommand: schema.#CommandRow & {deadline: *\"1m\" | \"2m\", argument: close({})}\n": "its `deadline` has a default",
@@ -525,7 +537,7 @@ func TestCharlysHelpIsThatOfTheDefinitions(t *testing.T) {
 		var cli CLI
 		var commands map[string]pluginCommand
 		var out strings.Builder
-		cli.Plugins, commands = pluginCommands(r)
+		cli.Plugins, commands = pluginCommands(r.commands())
 		parser, err := kong.New(&cli, kong.Name("charly"), kong.Writers(&out, &out), kong.Exit(func(int) {}), kong.Help(commandHelp(commands)))
 		if err != nil {
 			t.Fatal(err)
@@ -564,7 +576,7 @@ func TestTheDeadlineOfACommandIsThatOfItsCall(t *testing.T) {
 		<-there
 		time.AfterFunc(1500*time.Millisecond, func() { close(starting) })
 		command, _ := parsedCommand(t, r, "x")
-		if err := dispatchCommand(command, "text"); err != nil || plugin.runs.Load() != 1 {
+		if err := dispatchCommand(typedHere(t), command, "text"); err != nil || plugin.runs.Load() != 1 {
 			t.Errorf("%v, after %d runs", err, plugin.runs.Load())
 		}
 	})
@@ -604,7 +616,7 @@ func TestACommandStartsWithWhatItsDefinitionSays(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s is not in the grammar", c.word)
 		}
-		err := dispatchCommand(command, c.format)
+		err := dispatchCommand(typedHere(t), command, c.format)
 		if c.err != "" && (err == nil || err.Error() != c.err) || c.err == "" && err != nil {
 			t.Errorf("%q: %v, want %q", c.line, err, c.err)
 		}
@@ -630,5 +642,22 @@ func TestACommandStartsWithWhatItsDefinitionSays(t *testing.T) {
 		if string(in.Config) != c.config || in.Format != c.sent || !strings.HasPrefix(string(header.Deadline), c.deadline) {
 			t.Errorf("%q: the plugin gets %s, deadline %s", c.line, first.GetInputJson(), header.Deadline)
 		}
+	}
+}
+
+// TestACommandNeedsADirectory: one is typed in a directory that somebody has removed, and its plugin is not started.
+func TestACommandNeedsADirectory(t *testing.T) {
+	gone, err := os.MkdirTemp(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(gone)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	command := pluginCommand{word: "x", commandServing: commandServing{Plugin: servingPlugin{Key: "plugin-x", Tree: filesOf(withCommands("#XSubcommand: {args!: [...string]}\n", ""))}}, holder: commandHolder("x")}
+	reflect.ValueOf(command.holder).Elem().Field(0).Set(reflect.New(reflect.TypeOf(command.holder).Elem().Field(0).Type.Elem()))
+	if err := dispatchCommand(withProject(t.Context(), projectHere(t.Context())), command, "text"); err == nil || !strings.HasPrefix(err.Error(), `command "x": getwd: `) {
+		t.Errorf("%v", err)
 	}
 }

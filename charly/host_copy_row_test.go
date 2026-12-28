@@ -167,13 +167,13 @@ func terminalProject(t *testing.T, driver *terminalDriver, rows []spec.Word, met
 	running(t, pluginKey(podman.Repo, "b0"), overSocket(t, driver), "driver:podman", methods...)
 
 	p, _ := loadOf(t, "app: {pod: {description: d, from: web}}\nweb: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
-	outcome.Store(&loadOutcome{project: p})
-	t.Cleanup(func() { outcome.Store(nil) })
+	theProject.outcome.Store(&loadOutcome{project: p})
+	t.Cleanup(func() { theProject.outcome.Store(nil) })
 
 	caller := servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:cp"}, Rows: rows}
 	knowCaller(t, caller)
 	id := fmt.Sprintf("%032x", len(t.Name()))
-	recordCoreCall(id, hostCoreCall{Key: "subcommand:cp", Method: opRun, Context: t.Context()})
+	recordCoreCall(id, hostCoreCall{Key: "subcommand:cp", Method: opRun, Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(id) })
 	header, err := json.Marshal(spec.CallHeader{
 		CallID: spec.CallId(id), Key: "kind:pod", Project: spec.Digest("sha256:" + strings.Repeat("0", 64)), Deadline: "60s", Grace: "10s",
@@ -421,7 +421,7 @@ func TestTheCopyRowRefusesARowTheDriverDoesNotServe(t *testing.T) {
 func TestTheConsoleRowPassesTheCallersCancelToTheDriver(t *testing.T) {
 	driver := &terminalDriver{venue: aVenue("console"), started: make(chan struct{}), ended: make(chan error, 1)}
 	_, host, header, id := terminalProject(t, driver, []spec.Word{"console"}, "venue", "console")
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(inTheProject(t))
 	defer cancel()
 	stream := openConsole(t, ctx, host, header, id, `{"identity":"app"}`)
 	select {
@@ -482,8 +482,8 @@ func TestTheCopyRowRefusesWhileResolvingOrValidating(t *testing.T) {
 		context context.Context
 		want    string
 	}{
-		"resolving":  {context.WithValue(t.Context(), resolvingKey{}, true), "being resolved"},
-		"validating": {context.WithValue(t.Context(), validatingKey{}, []*loadedProject{{}}), "nothing runs in a venue while nodes are validated"},
+		"resolving":  {context.WithValue(inTheProject(t), resolvingKey{}, true), "being resolved"},
+		"validating": {context.WithValue(inTheProject(t), validatingKey{}, []*loadedProject{{}}), "nothing runs in a venue while nodes are validated"},
 	} {
 		recordCoreCall(id, hostCoreCall{Key: "subcommand:cp", Method: opRun, Context: c.context})
 		err := endOf(openCopy(t, host, header, id, `{"identity":"app","from":"/etc/hosts"}`))
@@ -555,7 +555,7 @@ func TestOpenTerminalRowHoldsTheDerivedInputToItsDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	over, end := context.WithCancel(t.Context())
+	over, end := context.WithCancel(inTheProject(t))
 	end()
 	if _, _, err := openTerminalRow(over, prov, opCopy, "web", valid, open); !errors.Is(err, context.Canceled) || opened {
 		t.Errorf("a call that is over: got %v (opened: %t), want canceled", err, opened)

@@ -131,7 +131,7 @@ func makesSecretCallers(t *testing.T) (vm, vmNext, pod, command, unlisted, stray
 	serve := func(repo, rev, key, identity, method string, rows ...spec.Word) secretCaller {
 		c := secretCaller{key: pluginKey(repo, rev), call: contentDigest([]byte(repo + rev))[7:39], serves: key}
 		knowCaller(t, servingPlugin{Key: c.key, Provide: []spec.Key{spec.Key(key)}, Rows: rows})
-		recordCoreCall(c.call, hostCoreCall{Key: key, Method: method, Identity: identity, Context: t.Context()})
+		recordCoreCall(c.call, hostCoreCall{Key: key, Method: method, Identity: identity, Context: inTheProject(t)})
 		t.Cleanup(func() { forgetCoreCall(c.call) })
 		return c
 	}
@@ -198,7 +198,7 @@ func TestAPluginStoresASecretOfALocalDeployment(t *testing.T) {
 		c := secretCaller{key: p.Key, call: contentDigest([]byte(key + identity))[7:39], serves: key}
 		p.Provide = []spec.Key{spec.Key(key)}
 		knowCaller(t, p)
-		recordCoreCall(c.call, hostCoreCall{Key: key, Method: "realize", Identity: identity, Context: t.Context()})
+		recordCoreCall(c.call, hostCoreCall{Key: key, Method: "realize", Identity: identity, Context: inTheProject(t)})
 		t.Cleanup(func() { forgetCoreCall(c.call) })
 		return c
 	}
@@ -320,7 +320,7 @@ func (s *screen) Call(_ context.Context, in *pb.CallInput, _ ...grpc.CallOption)
 // display of its venue names. A call without that venue does not.
 func TestACheckReadsTheSecretOfItsScreen(t *testing.T) {
 	serving := func(client pb.CharlyClient, key spec.Key) provider {
-		api := apiMessagesOf(apiPlugin("frames@v1", "frames", "#FramesApi: show: {request: {}, reply: {}}", "api:frames"), noProvider)
+		api := always(apiMessagesOf(apiPlugin("frames@v1", "frames", "#FramesApi: show: {request: {}, reply: {}}", "api:frames"), noProvider))
 		return provider{pluginInstance: &pluginInstance{client: client, methods: map[spec.Key][]spec.Word{key: {opCheck, opCall}}, api: api}, key: key}
 	}
 	selectsKeyring(t, &keyring{held: map[spec.Name]spec.Base64{"ticket": "b25l", "outer": "b25l", "other": "b25l"}})
@@ -351,7 +351,7 @@ func TestACheckReadsTheSecretOfItsScreen(t *testing.T) {
 					api := serving(reads, "api:frames")
 					verb.asks = &api
 				}
-				if _, err := callProvider(t.Context(), serving(verb, "verb:look"), opCheck, "web", []byte(c.payload)); err != nil {
+				if _, err := callProvider(inTheProject(t), serving(verb, "verb:look"), opCheck, "web", []byte(c.payload)); err != nil {
 					t.Fatal(err)
 				}
 				if status.Code(reads.err) != c.code || (reads.got == "b25l") != (c.code == codes.OK) {
@@ -361,7 +361,7 @@ func TestACheckReadsTheSecretOfItsScreen(t *testing.T) {
 		}
 	}
 	frames := &screen{t: t, key: pluginKey("github.com/acme/plugin-frames", "v1"), secret: "ticket"}
-	if _, err := callProvider(t.Context(), serving(frames, "api:frames"), opCall, "web", []byte(asksFrames)); err != nil || status.Code(frames.err) != codes.PermissionDenied {
+	if _, err := callProvider(inTheProject(t), serving(frames, "api:frames"), opCall, "web", []byte(asksFrames)); err != nil || status.Code(frames.err) != codes.PermissionDenied {
 		t.Errorf("a call for no check: %v; it reads %q, %v", err, frames.got, frames.err)
 	}
 	for request, want := range map[string][]spec.Name{
@@ -382,7 +382,7 @@ func TestThePutRowReachesTheSecretDriver(t *testing.T) {
 	vm, _, _, _, _, _ := makesSecretCallers(t)
 	client := overSocket(t, coreHostServerFor(vm.key))
 	header := []byte(`{"call_id":"` + "11111111111111111111111111111111" + `","key":"kind:vm","project":"` + aProject + `","deadline":"60s","grace":"10s"}`)
-	recordCoreCall("11111111111111111111111111111111", hostCoreCall{Key: "kind:vm", Identity: "guest", Context: t.Context()})
+	recordCoreCall("11111111111111111111111111111111", hostCoreCall{Key: "kind:vm", Identity: "guest", Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall("11111111111111111111111111111111") })
 	out, err := client.Put(t.Context(), &pb.PutInput{Put: []byte(`{"secret":"b25l","key":"wire"}`), HeaderJson: header})
 	if err := callerror.Received(err, out.GetErrorJson()); err != nil {
@@ -403,7 +403,7 @@ func TestACallerOfNoRepositoryIsRefused(t *testing.T) {
 	p := servingPlugin{Key: nobody.key, Provide: []spec.Key{"kind:vm"}}
 	recordHostCaller(p) // knowCaller would fill in a repository
 	t.Cleanup(func() { forgetCaller(p) })
-	recordCoreCall(nobody.call, hostCoreCall{Key: "kind:vm", Method: "realize", Identity: "guest", Context: t.Context()})
+	recordCoreCall(nobody.call, hostCoreCall{Key: "kind:vm", Method: "realize", Identity: "guest", Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(nobody.call) })
 	deployed(t, map[spec.Ref]string{"guest": nobody.key})
 	ctx, header := nobody.ctx(t)
