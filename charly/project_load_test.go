@@ -307,11 +307,14 @@ func TestAProjectIsNamedByTheShortestWay(t *testing.T) {
 	}
 }
 
+// anImplicitVolume is a project that uses the kind volume and does not write it: its mount names no volume (D-VOL-2).
+const anImplicitVolume = "app: {pod: {description: d, from: web, mount: {data: {path: /d}}}}\n" + aBox
+const aBox = "web: {description: d, from: base}\nbase: {source: {url: 'https://example.com/x'}}\n"
+
 // TestALoadIsNamedByTheRevsOfItsPlugins: the same documents and schemas with another rev of a plugin they use
 // are another load, and one of a plugin they do not use is none (D-LOAD-4).
 func TestALoadIsNamedByTheRevsOfItsPlugins(t *testing.T) {
-	dir := writeTree(t, map[string]string{"charly.yml": "web: {description: d}\n"})
-	digest := func(moved string) spec.Digest {
+	digest := func(dir, moved string) spec.Digest {
 		plugins := schemaBuiltins()
 		for i := range plugins {
 			if strings.HasSuffix(plugins[i].Repo, "/"+moved) {
@@ -331,12 +334,35 @@ func TestALoadIsNamedByTheRevsOfItsPlugins(t *testing.T) {
 		}
 		return p.Digest
 	}
-	same := digest("")
-	if digest("plugin-candy") == same {
-		t.Error("another rev of the candy plugin gives the same digest")
+	const candy = "web: {description: d}\n"
+	for _, c := range []struct {
+		document, moved string
+		another         bool
+	}{
+		{candy, "plugin-candy", true},
+		{candy, "plugin-pod", false},
+		{anImplicitVolume, "plugin-volume", true},
+		{anImplicitVolume, "plugin-inlet", false},
+	} {
+		dir := writeTree(t, map[string]string{"charly.yml": c.document})
+		if got := digest(dir, c.moved) != digest(dir, ""); got != c.another {
+			t.Errorf("%s: another rev of %s is another load: %v, want %v", c.document, c.moved, got, c.another)
+		}
 	}
-	if digest("plugin-pod") != same {
-		t.Error("a rev of a plugin the project does not use changes the digest")
+}
+
+// TestThePluginOfAnImplicitVolumeIsReported (D-PLUG-6): the closure has the plugin that serves the volume of a mount
+// that names none, and has none that serves volumes for a pod without a mount.
+func TestThePluginOfAnImplicitVolumeIsReported(t *testing.T) {
+	for document, want := range map[string]bool{anImplicitVolume: true, "app: {pod: {description: d, from: web}}\n" + aBox: false} {
+		p, _ := loadOf(t, document, "base: {description: d}\n")
+		out, err := p.closure()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.ContainsFunc(out.Plugin, func(e spec.ClosurePlugin) bool { return e.Word == "volume" && e.Used }); got != want {
+			t.Errorf("%s: the volume plugin is used: %v, want %v", document, got, want)
+		}
 	}
 }
 
