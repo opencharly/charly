@@ -167,7 +167,8 @@ func without(n *yaml.Node, drop func(key string) bool) *yaml.Node {
 func mergeValue(more, less *yaml.Node, forms []cue.Value, ended map[*yaml.Node]bool) *yaml.Node {
 	more, less = resolved(more), resolved(less)
 	switch {
-	case ended[more]:
+	// A scalar takes nothing from another value, and a reference is known by the node it is written with.
+	case more.Kind == yaml.ScalarNode, ended[more]:
 		return more
 	case less.Tag == "!!null":
 		// A copy, because the document's own node is part of other values too.

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -191,6 +192,34 @@ func TestANullClearsWhatStandsBelowItsStep(t *testing.T) {
 		}
 		if got := resolvedField(t, l, "run", c.field); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// TestAReferenceOverANullStaysOne (D-ROLE-8, D-DEF-5): what clears a name in a less specific step leaves the reference
+// that the node writes there.
+func TestAReferenceOverANullStaysOne(t *testing.T) {
+	const web = "shared: {volume: {description: d}}\nweb: {description: d, from: lib.base, mount: {data: {path: /data}}}\n"
+	const own = "mount: {data: {name: shared}}"
+	for name, c := range map[string]struct{ source, own, local string }{
+		"in the source":           {"mount: {data: {name: null}}", own, "{}"},
+		"in the local document":   {"", own, "{mount: {data: {name: null}}}"},
+		"in the entry default":    {"", "mount: {default: {name: null}, data: {name: shared}}", "{}"},
+		"of the map that has it":  {"mount: null", own, "{}"},
+		"nowhere, for comparison": {"", own, "{}"},
+	} {
+		root := web + "b: {pod: {description: d, from: web, " + c.source + "}}\nrun: {pod: {description: d, from: b, " + c.own + "}}\n"
+		var local yaml.Node
+		if err := yaml.Unmarshal([]byte(c.local), &local); err != nil {
+			t.Fatal(err)
+		}
+		l, _, err := linkedWith(t, root, defaultsLib, local.Content[0])
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		at := slices.IndexFunc(l.Order, func(n *linkedNode) bool { return n.Identity == "run" })
+		if !slices.ContainsFunc(l.Order[at].Refs, func(ref nodeReference) bool { return ref.To.Identity == "shared" }) {
+			t.Errorf("a null %s: run has the references %v, and none to shared", name, l.Order[at].Refs)
 		}
 	}
 }
