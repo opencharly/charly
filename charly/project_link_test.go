@@ -20,7 +20,7 @@ func linked(t *testing.T, root, lib string) (*projectLink, *project, error) {
 // linkedWith gives the chain the `default:` of a local document as well.
 func linkedWith(t *testing.T, root, lib string, local *yaml.Node) (*projectLink, *project, error) {
 	t.Helper()
-	dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + root, "lib/charly.yml": lib})
+	dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + root, "lib/charly.yml": lib + "\nrepo: acme/lib\n"})
 	r, err := parsedFrom(dir, nil)
 	if err != nil {
 		return nil, nil, err

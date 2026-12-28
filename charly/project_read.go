@@ -178,7 +178,7 @@ func (r *projectReader) importOf(p *project, e importEntry, fetched bool) (*proj
 		if err != nil {
 			return nil, err
 		}
-		return r.read(dir, key, true)
+		return r.imported(dir, key, true, string(e.Ref))
 	}
 	if fetched {
 		return nil, fmt.Errorf("{path: %s} names a directory, and a project reached at a tag or a rev imports repositories only", e.Path)
@@ -191,7 +191,17 @@ func (r *projectReader) importOf(p *project, e importEntry, fetched bool) (*proj
 	if err != nil {
 		return nil, err
 	}
-	return r.read(dir, dir, false)
+	return r.imported(dir, dir, false, e.Path)
+}
+
+// imported reads a project that an entry names as written. A directory whose root document has no `repo:` is no project;
+// of a document that cannot be read nobody knows.
+func (r *projectReader) imported(dir, key string, fetched bool, written string) (*project, error) {
+	p, err := r.read(dir, key, fetched)
+	if len(p.Unread) == 0 && !p.Head.Root {
+		err = errors.Join(err, fmt.Errorf("the %s of %s has no `repo:`, so it is no project", spec.UnifiedFileName, written))
+	}
+	return p, err
 }
 
 // realDir is the one name of a directory, so that two paths to it are one project.
