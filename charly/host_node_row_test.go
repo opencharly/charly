@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -69,7 +70,7 @@ func TestACommandReadsTheNodesOfTheLoad(t *testing.T) {
 		"etc/a.conf":               "root a",
 		"etc/references/deep/b.md": "beside a",
 		"in/i.conf":                "inner",
-		"lib/charly.yml":           "base: " + copies + "etc/a.conf}}}\n",
+		"lib/charly.yml":           "repo: acme/lib\nbase: " + copies + "etc/a.conf}}}\n",
 		"lib/etc/a.conf":           "lib a",
 	})
 	loadedWith(t, local)
@@ -111,6 +112,44 @@ func TestACommandReadsTheNodesOfTheLoad(t *testing.T) {
 	}
 }
 
+// TestAnEntryNamesItsRepositoryAndRev (D-PROTO-21): a rev only where the project was reached at one.
+func TestAnEntryNamesItsRepositoryAndRev(t *testing.T) {
+	rev := strings.Repeat("a", 40)
+	const node = "\nn: {description: d}\n"
+	trees := map[string]string{
+		"github.com/acme/lib": "repo: acme/lib" + node, "example.org/acme/lib": "repo: example.org/acme/lib" + node,
+		"github.com/acme/open": "repo: acme/open" + node}
+	dir := writeTree(t, map[string]string{
+		"charly.yml":         "repo: acme/shop\nimport: {lib: '@github.com/acme/lib:v1', far: '@example.org/acme/lib:v1', open: '@github.com/acme/open:v1', near: {path: at@home}}" + node,
+		"at@home/charly.yml": "repo: acme/near" + node})
+	r, err := parsedFrom(dir, func(repo, _ string) (string, string, error) {
+		at := rev
+		if repo == "github.com/acme/open" {
+			at = overrideKey
+		}
+		return writeTree(t, map[string]string{"charly.yml": trees[repo]}), pluginKey(repo, at), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.load(filepath.Join(dir, "none.yml"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := p.nodesOf([]spec.Word{"candy"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for name, n := range nodes {
+		got[name] = string(n.Repo) + "@" + string(n.Rev)
+	}
+	want := map[string]string{"n": "acme/shop@", "near.n": "acme/near@", "lib.n": "acme/lib@" + rev, "far.n": "example.org/acme/lib@" + rev, "open.n": "acme/open@"}
+	if !maps.Equal(got, want) {
+		t.Errorf("%v\nwant %v", got, want)
+	}
+}
+
 // TestTheNodesAreAllThereOrNone (D-PROTO-21): a word that is no kind, a file that cannot be read and a load with errors
 // are each the error `invalid`, which says all that is wrong.
 func TestTheNodesAreAllThereOrNone(t *testing.T) {
@@ -144,6 +183,11 @@ func TestTheNodesAreAllThereOrNone(t *testing.T) {
 	refused("no kind", nodeKey("box", "nope"), "box", "nope")
 	theProject.outcome.Store(&loadOutcome{err: errors.Join(errors.New("a fault"), errors.New("another"))})
 	refused("a load with errors", nodeKey("candy"), "a fault", "another")
+	if err := os.WriteFile("charly.yml", []byte("web: {description: d}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loadedHere(t)
+	refused("a project without a name", nodeKey("candy"), "its project states no `repo:`")
 	theProject.outcome.Store(&loadOutcome{err: noProjectError{"/tmp"}})
 	refused("outside a project", nodeKey("candy"), "outside a project")
 }

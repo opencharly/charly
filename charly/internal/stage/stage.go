@@ -51,13 +51,13 @@ type Bind struct {
 
 // Deployment is what core derived from the load for one deployment. No plugin's request reaches the sequencer.
 type Deployment struct {
-	Key       spec.Key            // the registry key of the node's kind
-	Identity  spec.Ref            // the deployment
-	Body      spec.Opaque         // the node as the load holds it
-	Artifact  spec.ArtifactRef    // the artifact it runs, or
-	Ir        []spec.Action       // the IR it applies
-	Parent    spec.VenueOutput    // the parent's venue, for a nested deployment
-	Driver    spec.SelectedDriver // the driver the load selects for its subsystem
+	Key       spec.Key             // the registry key of the node's kind
+	Identity  spec.Ref             // the deployment
+	Body      spec.Opaque          // the node as the load holds it
+	Artifact  spec.WireArtifactRef // the artifact it runs, or
+	Ir        []spec.Action        // the IR it applies
+	Parent    spec.VenueOutput     // the parent's venue, for a nested deployment
+	Driver    spec.SelectedDriver  // the driver the load selects for its subsystem
 	Reference map[string]spec.Resolved
 	Volume    map[string]spec.VolumePlace
 	Bind      []Bind    // the bindings its needs and uses make (D-CAP-4)
@@ -359,7 +359,7 @@ func (c *Command) Capture(ctx context.Context, capture string, send func(arm []b
 // Restore returns a realized deployment to a capture it took, under its lock (D-CAPTURE-5). artifact and process are
 // the capture's, derived by the host row from the caller's `from`; send receives each arm of the driver's stream as
 // JSON and may be nil.
-func (c *Command) Restore(ctx context.Context, artifact spec.ArtifactRef, process spec.Digest, send func(arm []byte) error) (err error) {
+func (c *Command) Restore(ctx context.Context, artifact spec.WireArtifactRef, process spec.Digest, send func(arm []byte) error) (err error) {
 	d := c.Deployment
 	end, err := c.Host.Lock(d.Identity)
 	if err != nil {
