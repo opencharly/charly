@@ -28,14 +28,12 @@ func packagesOf(candy yaml.Node) (p candyPackages, err error) {
 }
 
 // on are the names of the packages on a host of the given family, nearest name first: the first name with an override
-// applies, and its packages stand in the place of the candy's own.
+// applies, and its packages come beside the candy's own (D-CANDY-6, D-SRC-2).
 func (p candyPackages) on(family []string) ([]spec.OsPackage, error) {
 	entries := p.Package
 	for _, name := range family {
 		if override, ok := p.Override[name]; ok {
-			if override.Package != nil {
-				entries = override.Package
-			}
+			entries = slices.Concat(entries, override.Package)
 			break
 		}
 	}
@@ -44,7 +42,9 @@ func (p candyPackages) on(family []string) ([]spec.OsPackage, error) {
 		if strings.Contains(e.Name(), ":") {
 			return nil, fmt.Errorf("its candy names %s, which is no package of an operating system (D-CANDY-6)", e.Name())
 		}
-		names = append(names, spec.OsPackage(e.Name()))
+		if name := spec.OsPackage(e.Name()); !slices.Contains(names, name) {
+			names = append(names, name)
+		}
 	}
 	return names, nil
 }
