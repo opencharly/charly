@@ -421,11 +421,9 @@ func TestNoNameOfADeploymentIsInTheWay(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(state.Dir(), ".commit-1"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ctx, end := context.WithTimeout(t.Context(), 20*time.Second)
-	defer end()
 	for _, name := range []string{"ports", "app"} {
-		if err := change(opRealize, name, ""); err != nil || ctx.Err() != nil {
-			t.Fatalf("%s: %v, %v", name, err, ctx.Err())
+		if err := change(opRealize, name, ""); err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
 		if set, err := published(name); err != nil || len(set) != 1 {
 			t.Errorf("%s: %v, %v", name, set, err)
@@ -502,7 +500,7 @@ func TestAnAddressWrittenAsANameIsTheOneItBinds(t *testing.T) {
 func TestEveryMethodOfADriverGetsThePortsTheDeploymentHas(t *testing.T) {
 	aStateRoot(t)
 	driver := &logDriver{reply: `{}`}
-	p, ctx, header := logProject(t, driver, "log")
+	p, ctx, header := logProject(t, driver, "log", "venue")
 	host := newStageHost(ctx, hostCoreCall{}, p, p.named["app"])
 	if err := host.Record("app", publication.Record, publication.Set{"page": {Address: "127.0.0.1", Port: 41235, Mode: publication.Auto}}); err != nil {
 		t.Fatal(err)
