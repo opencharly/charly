@@ -329,9 +329,11 @@ func TestAListOfWordsMayHaveARule(t *testing.T) {
 	}
 }
 
-// TestALongListIsReadOnce: a shell writes every file of a directory for a `*`, and one of them may not fit.
+// TestALongListIsReadOnce: a shell writes every file of a directory for a `*`, and one of them may not fit. What reading
+// a list allocates grows with its length, and with the square of it when the list is read again for each word. A time
+// would say how busy the host is.
 func TestALongListIsReadOnce(t *testing.T) {
-	const many = 1000
+	const few, many = 250, 1000
 	for _, c := range []struct{ element, word, last, err string }{
 		{element: "string", word: "file", last: "README.md"},
 		{element: "int", word: "7", last: "8"},
@@ -341,12 +343,19 @@ func TestALongListIsReadOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		begun := time.Now()
-		call, err := definition.read(append(slices.Repeat([]string{c.word}, many), c.last))
-		took := time.Since(begun)
-		list, _ := call.Config["l"].([]any)
-		if c.err == "" && (err != nil || len(list) != many+1) || c.err != "" && (err == nil || !strings.HasPrefix("command line: "+err.Error(), c.err) || len(err.Error()) > 200) || took > 20*time.Second {
-			t.Errorf("%s: %d of %d words, %v, in %s", c.element, len(list), many+1, err, took)
+		allocated := func(length int) float64 {
+			return testing.AllocsPerRun(1, func() {
+				call, err := definition.read(append(slices.Repeat([]string{c.word}, length), c.last))
+				list, _ := call.Config["l"].([]any)
+				if c.err == "" && (err != nil || len(list) != length+1) || c.err != "" && (err == nil || !strings.HasPrefix("command line: "+err.Error(), c.err) || len(err.Error()) > 200) {
+					t.Errorf("%s: %d of %d words, %v", c.element, len(list), length+1, err)
+				}
+			})
+		}
+		if less, more := allocated(few), allocated(many); more > 2*many/few*less {
+			t.Errorf("%s: %d words make %.0f allocations, and %d make %.0f", c.element, few, less, many, more)
+		} else {
+			t.Logf("%s: %.0f and %.0f allocations", c.element, less, more)
 		}
 	}
 }

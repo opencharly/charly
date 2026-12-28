@@ -52,7 +52,7 @@ func TestAnAgentDefinitionIsAFileOfItsName(t *testing.T) {
 	if _, err := build(`{"identity":"web","form":"image"}`); err != nil {
 		t.Fatal(err)
 	}
-	if got := actions(t, b.built[1].Ir); !strings.Contains(got, `"path":"/home/of-ada/skills/use-tool.md"`) || strings.Contains(got, "more") {
+	if got := actions(t, b.built[1].Ir); !strings.Contains(got, `"path":"/home/of-ada/skills/use-tool.md"`) || strings.Contains(got, "references") {
 		t.Errorf("got %s", got)
 	}
 }
