@@ -9,24 +9,36 @@ compiled_plugins:
   - plugin-cpu
   - plugin-dbus
   - plugin-device
+  - plugin-dns
   - plugin-doc
   - plugin-driver-api
   - plugin-endpoint
   - plugin-env
+  - plugin-file
   - plugin-gpu
+  - plugin-group
   - plugin-harness
   - plugin-hook
+  - plugin-http
   - plugin-init
+  - plugin-interface
   - plugin-isolation
+  - plugin-kernel-param
   - plugin-memory
+  - plugin-mount
   - plugin-network
   - plugin-os
   - plugin-outbound
+  - plugin-package
   - plugin-parameter
   - plugin-pipeline
+  - plugin-port
   - plugin-privilege
+  - plugin-process
   - plugin-secret
+  - plugin-service
   - plugin-skill
   - plugin-source
   - plugin-storage
+  - plugin-user
   - plugin-volume

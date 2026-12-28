@@ -1,0 +1,13 @@
+repo: opencharly/plugin-service
+
+plugin-service:
+    description: |-
+        The check verb `service`: whether a service runs where the check runs, whether it
+        starts by itself, and whether any service failed. It asks systemd, or supervisord
+        in a container.
+    module: github.com/opencharly/plugin-service
+    provide:
+        verb: {service: {}}
+    step:
+        - check: no service has a name that nobody gave
+          service: {name: charly-absent, present: false}
