@@ -42,9 +42,7 @@ func (p candyPackages) on(family []string) ([]spec.OsPackage, error) {
 		if strings.Contains(e.Name(), ":") {
 			return nil, fmt.Errorf("its candy names %s, which is no package of an operating system (D-CANDY-6)", e.Name())
 		}
-		if name := spec.OsPackage(e.Name()); !slices.Contains(names, name) {
-			names = append(names, name)
-		}
+		names = append(names, spec.OsPackage(e.Name()))
 	}
 	return names, nil
 }

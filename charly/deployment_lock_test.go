@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/opencharly/spec/lock"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -32,7 +33,7 @@ func (p *lockingCommand) Run(stream pb.Charly_RunServer) error {
 	} else {
 		text := err.Error()
 		p.refusal.Store(&text)
-		p.held.Store(strings.Contains(text, "still held by"))
+		p.held.Store(strings.Contains(text, "held by"))
 	}
 	p.asked.Store(true)
 	return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":0}}`)})
@@ -90,7 +91,7 @@ func TestTheDeploymentLockFailsAtOnceNamingTheHolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	again, err := lockDeployment("db")
-	if again != nil || err == nil || !strings.Contains(err.Error(), "db") || !strings.Contains(err.Error(), "still held by") || !strings.Contains(err.Error(), "pid ") {
+	if again != nil || err == nil || !strings.Contains(err.Error(), "db") || !strings.Contains(err.Error(), "held by") || !strings.Contains(err.Error(), "pid ") {
 		t.Errorf("a second lock of db: %v; want it naming the holder", err)
 	}
 	other, err := lockDeployment("web")
@@ -107,6 +108,30 @@ func TestTheDeploymentLockFailsAtOnceNamingTheHolder(t *testing.T) {
 		t.Fatalf("after the release: %v", err)
 	}
 	_ = third()
+}
+
+// TestARefusedDeploymentLockLeavesNoWaiter (D-DEP-4): a try that was refused never takes the lock afterwards, so the
+// next command gets it as soon as its holder lets go.
+func TestARefusedDeploymentLockLeavesNoWaiter(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("CHARLY_STATE_HOME", state)
+	for n := range 100 {
+		release, err := lockDeployment("web")
+		if err != nil {
+			t.Fatalf("round %d: the lock nobody holds: %v", n, err)
+		}
+		if _, err := lockDeployment("web"); err == nil {
+			t.Fatal("a second holder")
+		}
+		if err := release(); err != nil {
+			t.Fatal(err)
+		}
+		next, err := lock.AcquireFileLock(filepath.Join(state, "deployments", "web.lock"), false)
+		if err != nil {
+			t.Fatalf("round %d: the refused one took the lock: %v", n, err)
+		}
+		_ = next()
+	}
 }
 
 // TestTheDeploymentLockIsOneForTheWholeCommand (D-DEP-4): a command that already holds the lock takes no second
