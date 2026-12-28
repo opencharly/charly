@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -47,15 +48,24 @@ func (f *fakeVenue) GetFile(_ context.Context, remotePath string, _ bool, _ spec
 	}
 	return []byte(v), nil
 }
-func (f *fakeVenue) RunCapture(ctx context.Context, _ string) (string, string, int, error) {
+func (f *fakeVenue) RunCapture(context.Context, string) (string, string, int, error) {
+	return "", "", -1, errors.New("not used")
+}
+func (f *fakeVenue) RunWith(ctx context.Context, _ string, stdio spec.Stdio) (int, error) {
 	if f.waits {
 		<-ctx.Done()
-		return "", "", 0, ctx.Err()
+		return -1, ctx.Err()
 	}
-	return f.stdout, f.stderr, f.exit, f.err
+	for text, w := range map[string]io.Writer{f.stdout: stdio.Out, f.stderr: stdio.Err} {
+		if text == "" {
+			continue
+		}
+		if _, err := io.WriteString(w, text); err != nil {
+			return -1, err
+		}
+	}
+	return f.exit, f.err
 }
-func (f *fakeVenue) RunInteractive(context.Context, string) (int, error) { return 0, nil }
-func (f *fakeVenue) RunStream(context.Context, string) (int, error)      { return 0, nil }
 func (f *fakeVenue) ResolveHome(_ context.Context, _ string) (string, error) {
 	return "/home/test", nil
 }

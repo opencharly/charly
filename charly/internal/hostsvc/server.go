@@ -14,6 +14,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
@@ -100,6 +101,33 @@ func chunkFrame(streamName string, data []byte) (*pb.TerminalFrame, error) {
 	return &pb.TerminalFrame{StreamJson: arm}, nil
 }
 
+// output sends what a command writes to the plugin when it is written. The two streams of a command are written at the
+// same time, and a call's stream takes one message at a time.
+type output struct {
+	mu     sync.Mutex
+	stream pb.Charly_ExecServer
+}
+
+type outputStream struct {
+	*output
+	name string
+}
+
+func (o *output) of(name string) io.Writer { return outputStream{o, name} }
+
+func (s outputStream) Write(p []byte) (int, error) {
+	frame, err := chunkFrame(s.name, p)
+	if err != nil {
+		return 0, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.stream.Send(frame); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
 func exitFrame(code int) (*pb.TerminalFrame, error) {
 	arm, err := json.Marshal(map[string]any{"exit": map[string]any{"exit_status": code}})
 	if err != nil {
@@ -160,30 +188,13 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 		defer func() { _ = input.Close() }()
 	}
 
-	stdout, stderr, exit, err := specexec.RunCaptureInputAs(ctx, ex, script, in.Run_as, input)
+	out := &output{stream: stream}
+	exit, err := specexec.RunAs(ctx, ex, script, in.Run_as, spec.Stdio{In: input, Out: out.of("stdout"), Err: out.of("stderr")})
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
 	if err != nil {
 		return callerror.Errorf("unavailable", "exec: the command did not run in the venue %q: %s", in.Identity, err)
-	}
-	if stdout != "" {
-		f, ferr := chunkFrame("stdout", []byte(stdout))
-		if ferr != nil {
-			return ferr
-		}
-		if serr := stream.Send(f); serr != nil {
-			return serr
-		}
-	}
-	if stderr != "" {
-		f, ferr := chunkFrame("stderr", []byte(stderr))
-		if ferr != nil {
-			return ferr
-		}
-		if serr := stream.Send(f); serr != nil {
-			return serr
-		}
 	}
 	ef, eerr := exitFrame(exit)
 	if eerr != nil {
