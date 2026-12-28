@@ -102,10 +102,10 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 	if out.Artifact != made {
 		return none, callerror.Errorf("internal", "plugin %s answers the %s %s, and not the one core asked it to make", n.Plugin.Key, out.Artifact.Form, out.Artifact.Digest)
 	}
-	if _, there, err := artifactIn(store, key); err != nil || !there {
-		return none, fmt.Errorf("plugin %s put no artifact into the store: %w", n.Plugin.Key, err)
+	if _, there, err = artifactIn(store, key); err == nil && !there {
+		err = callerror.Errorf("internal", "plugin %s answers an artifact it did not put into the store", n.Plugin.Key)
 	}
-	return made, nil
+	return made, err
 }
 
 // artifactKey is the digest of the inputs of a build: its start artifact, its IR and its form (D-FORM-2).

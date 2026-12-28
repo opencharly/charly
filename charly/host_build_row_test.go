@@ -43,7 +43,7 @@ func (b *baker) Build(ctx context.Context, in *pb.BuildInput, _ ...grpc.CallOpti
 	}
 	b.built = append(b.built, asked)
 	ctx = withHostCaller(ctx, b.key)
-	made := asked.Start.Digest
+	var made spec.Digest
 	if !b.keeps {
 		start, err := hostArtifactRow(ctx, asked.Start.Digest, in.GetHeaderJson())
 		if err != nil {
@@ -56,6 +56,13 @@ func (b *baker) Build(ctx context.Context, in *pb.BuildInput, _ ...grpc.CallOpti
 		if made, err = hostPutArtifact(ctx, spec.Directory(dir), in.GetHeaderJson()); err != nil {
 			return nil, err
 		}
+	}
+	if b.keeps {
+		key, err := artifactKey(asked)
+		if err != nil {
+			return nil, err
+		}
+		made = key
 	}
 	if b.answer != "" {
 		made = b.answer
@@ -119,6 +126,7 @@ web:
   file: {/b: {content: '${HOME}'}}
   service: {pi: {exec: pi, skill_dir: '${HOME}/skills'}}
 other: {description: d, from: src, platform: [OTHER]}
+here: {description: d, from: src, platform: [amd64, arm64]}
 nowhere: {description: d, from: gone}
 gone: {source: {description: d, oci: 'example.org/a:b', os: deb}}
 disk: {source: {description: d, disk: {url: 'https://example.org/a.img'}, os: deb}}
@@ -232,6 +240,21 @@ func TestABoxThatCannotBeBuilt(t *testing.T) {
 	if len(b.built) != 0 {
 		t.Errorf("it built %+v", b.built)
 	}
+	if _, err := build(`{"identity":"here","form":"image"}`); err != nil {
+		t.Errorf("a box for the platform of this host: %v", err)
+	}
+}
+
+// TestABoxIsBuiltAfterTheProjectIsResolved: a plugin that resolves a node cannot have a box built for it.
+func TestABoxIsBuiltAfterTheProjectIsResolved(t *testing.T) {
+	bakery(t, boxes)
+	call := hostCoreCall{Key: "subcommand:box", Method: opRun, Context: context.WithValue(inTheProject(t), resolvingKey{}, true)}
+	recordCoreCall(t.Name(), call)
+	t.Cleanup(func() { forgetCoreCall(t.Name()) })
+	header := fmt.Appendf(nil, `{"call_id":%q}`, t.Name())
+	if _, err := relayHostRow(withHostCaller(t.Context(), "box@v1"), opBuild, "kind:candy", []byte(`{"identity":"web","form":"image"}`), header); err == nil || !strings.Contains(err.Error(), "not validated yet") {
+		t.Errorf("got %v", err)
+	}
 }
 
 // TestAKindThatMakesAnotherArtifact is not believed.
@@ -243,8 +266,8 @@ func TestAKindThatMakesAnotherArtifact(t *testing.T) {
 	}
 	b, _, build = bakery(t, boxes)
 	b.keeps = true
-	if _, err := build(`{"identity":"base","form":"image"}`); err == nil {
-		t.Error("an artifact that is not in the store is one")
+	if _, err := build(`{"identity":"base","form":"image"}`); err == nil || !strings.Contains(err.Error(), "did not put into the store") {
+		t.Errorf("got %v", err)
 	}
 }
 
