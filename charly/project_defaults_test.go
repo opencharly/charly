@@ -390,7 +390,7 @@ web: {description: d, from: lib.base, mount: {data: {path: /data}, cache: {path:
 func TestAStepGivesOnlyWhatTheValueStillTakes(t *testing.T) {
 	form := cuecontext.New().CompileString(`#Pull: {source!: string, to?: string, note?: string} | {command!: string, guard!: string}
 #At: {x?: int, y?: int}
-#Body: {pull?: #Pull, list?: [...{name!: string, at?: #At}], map?: [string]: #At}`).LookupPath(cue.ParsePath("#Body"))
+#Body: {pull?: #Pull, list?: [...{name!: string, at?: #At, note?: string}], map?: [string]: #At}`).LookupPath(cue.ParsePath("#Body"))
 	for _, c := range []struct {
 		name  string
 		steps []string // most specific first
@@ -400,7 +400,7 @@ func TestAStepGivesOnlyWhatTheValueStillTakes(t *testing.T) {
 		{"another form stands between", []string{"pull: {source: a}", "pull: {command: c, guard: d}", "pull: {to: b}"}, `{"pull":{"source":"a","to":"b"}}`},
 		{"a null stands between", []string{"pull: {source: a}", "pull: null", "pull: {to: b}"}, `{"pull":{"source":"a"}}`},
 		{"a null of a field stands between", []string{"pull: {source: a}", "pull: {to: null}", "pull: {to: b, note: n}"}, `{"pull":{"note":"n","source":"a"}}`},
-		{"a null stands in an element of a list", []string{"list: [{name: n, at: {x: 1}}]", "list: [{name: n, at: null}]", "list: [{name: n, at: {y: 2}}]"}, `{"list":[{"at":{"x":1},"name":"n"}]}`},
+		{"a null stands in an element of a list", []string{"list: [{name: n, at: {x: 1}}]", "list: [{name: n, at: null}]", "list: [{name: n, at: {y: 2}, note: a}]"}, `{"list":[{"at":{"x":1},"name":"n","note":"a"}]}`},
 		{"a null of one entry, and both are one alias", []string{"map: {ka: &v {x: 1}, kb: *v}", "map: {ka: null}", "map: {ka: {y: 2}, kb: {y: 2}}"}, `{"map":{"ka":{"x":1},"kb":{"x":1,"y":2}}}`},
 	} {
 		var nodes []*linkedNode
