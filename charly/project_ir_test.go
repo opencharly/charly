@@ -1,15 +1,19 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/opencharly/charly/charly/internal/ir"
 	"github.com/opencharly/spec/spec"
+	"go.yaml.in/yaml/v4"
 )
 
 // TestTheKeysOfAnOperatingSystem (D-SRC-2): its name, its family, the words it inherits, each followed by those the
@@ -32,6 +36,31 @@ func TestTheKeysOfAnOperatingSystem(t *testing.T) {
 	got, err := load.overridesOf(load.named["mine"])
 	if want := []spec.Name{"mine", "cachy", "arch", "of-lib", "linux", "extra", "tool", "other"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("got %v, %v, want %v", got, err, want)
+	}
+}
+
+// TestTheNearestNodeSaysWhatANodeRefersTo: a field that the node itself does not write is that of the node it is made of.
+func TestTheNearestNodeSaysWhatANodeRefersTo(t *testing.T) {
+	written := func(text string) *yaml.Node {
+		var document yaml.Node
+		if err := yaml.Unmarshal([]byte(text), &document); err != nil {
+			t.Fatal(err)
+		}
+		return document.Content[0]
+	}
+	far, near, other := &linkedNode{documentNode: &documentNode{Body: written("{from: a, os: a}")}}, &linkedNode{documentNode: &documentNode{Body: written("{from: b}")}}, &linkedNode{}
+	n := &linkedNode{documentNode: &documentNode{Body: written("{description: d}")}, Same: []*linkedNode{near}, Source: []*linkedNode{far}}
+	l := &projectLink{targets: map[*yaml.Node]*linkedNode{field(near.Body, "from"): near, field(far.Body, "from"): far, field(far.Body, "os"): other}}
+	if l.refersTo(n, "from") != near || l.refersTo(n, "os") != other || l.refersTo(n, "owner") != nil {
+		t.Errorf("got %p, %p and %p, want %p, %p and none", l.refersTo(n, "from"), l.refersTo(n, "os"), l.refersTo(n, "owner"), near, other)
+	}
+}
+
+// TestAStartImageThatCannotBeReadHasNoAccount: the account the stack makes does not stand in for an error.
+func TestAStartImageThatCannotBeReadHasNoAccount(t *testing.T) {
+	stack := []ir.Candy{{Body: map[string]any{"user": map[string]any{"ada": map[string]any{}}}}}
+	if got, err := (&loadedProject{}).nameOf("ada", stack, t.TempDir())("HOME"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("got %q, %v", got, err)
 	}
 }
 
