@@ -57,7 +57,7 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 	default:
 		return none, callerror.Errorf("unavailable", "%s is a %s, and core keeps no capture of one yet", n.Identity, n.kind())
 	}
-	if of := field(n.Resolved, "platform"); of != nil && !writes(of, runtime.GOARCH) {
+	if of := field(n.Resolved, "platform"); of != nil && !hasWord(of, runtime.GOARCH) {
 		return none, callerror.Errorf("unavailable", "%s: %s is not for %s, the platform of this host", n.at(), n.Identity, runtime.GOARCH)
 	}
 	start, err := p.imageOf(ctx, store, p.refersTo(n, "from"))
@@ -162,8 +162,8 @@ func (p *loadedProject) fetched(ctx context.Context, store *storekit.Store, sour
 // registryAt is the registry at a host. A test has its own.
 var registryAt = registry.Anonymous
 
-// writes says whether a value of a document has a word.
-func writes(n *yaml.Node, word string) bool {
+// hasWord says whether a value of a document has a word.
+func hasWord(n *yaml.Node, word string) bool {
 	for scalar := range scalars(n) {
 		if scalar.Value == word {
 			return true
