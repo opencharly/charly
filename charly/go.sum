@@ -140,8 +140,8 @@ github.com/opencharly/plugin-user v0.2026361.1357 h1:ZGvw2Mm9TQ5E7TwAEnetTMvyQHu
 github.com/opencharly/plugin-user v0.2026361.1357/go.mod h1:j3EiGkrhPAdLNvDhCQMxzVs7BLa6ZD85JkGp15fmJmo=
 github.com/opencharly/plugin-volume v0.2026359.921 h1:6NmtNaMO26OnT5S3DDdIzvnyFpvgOw0dC4zuZRJo140=
 github.com/opencharly/plugin-volume v0.2026359.921/go.mod h1:fQRqwuv6buXxnENU3Ry52wfM/Ua3xztRGDFZhau0fPo=
-github.com/opencharly/sdk v0.2026362.141 h1:ABsPDVc4/LpSXE9BbLn+3j7JMIS6ETUdZbDFvXeiNDc=
-github.com/opencharly/sdk v0.2026362.141/go.mod h1:VKVk6TNZs26L56E9bEZi4VTlt7JNzDZIURZTQXzDF5E=
+github.com/opencharly/sdk v0.2026362.606 h1:mVyXIsfWQwDSW9rOsDIhO5LQwhMn0Pw70V2+U/yfCMg=
+github.com/opencharly/sdk v0.2026362.606/go.mod h1:VKVk6TNZs26L56E9bEZi4VTlt7JNzDZIURZTQXzDF5E=
 github.com/opencharly/spec v0.2026362.600 h1:Qp8piW8nyJlJHNjWtJa31RvWF9JIhKdv3Kr91q15jBQ=
 github.com/opencharly/spec v0.2026362.600/go.mod h1:ylg/mla9EKTJ9yCD+Acgoab7o84o7f8XJiQQFwOG0e0=
 github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 h1:c50vdnxjrjIROnn9BNSSyW0Ip/yb7QTOSB9DCCtfP4s=
