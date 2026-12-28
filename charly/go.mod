@@ -59,7 +59,7 @@ require (
 	github.com/opencharly/plugin-user v0.2026361.1357
 	github.com/opencharly/plugin-volume v0.2026362.818
 	github.com/opencharly/sdk v0.2026362.1032
-	github.com/opencharly/spec v0.2026362.600
+	github.com/opencharly/spec v0.2026362.1129
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247
 	github.com/opencontainers/image-spec v1.1.1
 	go.yaml.in/yaml/v4 v4.0.0
