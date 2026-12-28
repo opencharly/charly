@@ -3,6 +3,7 @@ package stage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -61,25 +62,38 @@ func (c *Command) realizeVolumes(ctx context.Context) (map[string]spec.VolumePla
 			places[string(m.Mount)] = *m.Place
 			continue
 		}
-		raw, err := c.Host.Arms(ctx, VolumeKey, "realize", m.Identity, spec.RealizeInput{
-			Identity: m.Identity, Body: m.Body, Binding: []spec.Binding{}, Reference: m.reference(), Driver: m.Driver,
-		}, nil)
+		place, err := c.realizeVolume(ctx, m)
 		if err != nil {
-			return nil, fmt.Errorf("volume %s: %w", m.Identity, err)
-		}
-		var out spec.RealizeOutput
-		if err := json.Unmarshal(raw, &out); err != nil {
-			return nil, fmt.Errorf("volume %s: %w", m.Identity, err)
-		}
-		if out.Volume == nil {
-			return nil, callerror.Errorf("internal", "volume %s: the driver answered no place", m.Identity)
-		}
-		places[string(m.Mount)] = *out.Volume
-		if err := c.move(ctx, m, "running"); err != nil {
 			return nil, err
 		}
+		places[string(m.Mount)] = place
 	}
 	return places, nil
+}
+
+// realizeVolume makes one volume and sets it running under that volume's own lock: of two deployments that mount
+// one volume, the second waits until the first has made and filled it (D-VOL-4, D-LAW-5).
+func (c *Command) realizeVolume(ctx context.Context, m Mounted) (place spec.VolumePlace, err error) {
+	end, err := c.Host.Await(m.Identity)
+	if err != nil {
+		return place, fmt.Errorf("volume %s: %w", m.Identity, err)
+	}
+	defer func() { err = errors.Join(err, end()) }()
+
+	raw, err := c.Host.Arms(ctx, VolumeKey, "realize", m.Identity, spec.RealizeInput{
+		Identity: m.Identity, Body: m.Body, Binding: []spec.Binding{}, Reference: m.reference(), Driver: m.Driver,
+	}, nil)
+	if err != nil {
+		return place, fmt.Errorf("volume %s: %w", m.Identity, err)
+	}
+	var out spec.RealizeOutput
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return place, fmt.Errorf("volume %s: %w", m.Identity, err)
+	}
+	if out.Volume == nil {
+		return place, callerror.Errorf("internal", "volume %s: the driver answered no place", m.Identity)
+	}
+	return *out.Volume, c.move(ctx, m, "running")
 }
 
 func (c *Command) move(ctx context.Context, m Mounted, to string) error {
