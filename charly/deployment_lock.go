@@ -44,6 +44,19 @@ const deploymentLockWait = 100 * time.Millisecond
 // (D-LAW-6), keyed by the deployment's identity; a second mutator fails almost at once, naming the process that
 // holds it.
 func lockDeployment(identity spec.Ref) (release func() error, err error) {
+	return lockNode(identity, func(path string) (func() error, error) {
+		return lock.AcquireFileLockWithin(path, true, deploymentLockWait)
+	})
+}
+
+// awaitNode holds the lock of a node until release, and waits for a command that holds it: whoever fills a volume
+// holds its lock, and every other mount waits until it is ready (D-VOL-4, D-LAW-5).
+func awaitNode(identity spec.Ref) (release func() error, err error) {
+	return lockNode(identity, func(path string) (func() error, error) { return lock.AcquireFileLock(path, true) })
+}
+
+// lockNode takes the one lock file of a node with acquire.
+func lockNode(identity spec.Ref, acquire func(path string) (func() error, error)) (release func() error, err error) {
 	if identity == "" || identity == "." || identity == ".." || strings.ContainsAny(string(identity), "/\\") {
 		return nil, callerror.Errorf("invalid", "the deployment name %q is not a name", identity)
 	}
@@ -52,7 +65,7 @@ func lockDeployment(identity spec.Ref) (release func() error, err error) {
 		return nil, err
 	}
 	path := filepath.Join(state, "deployments", string(identity)+".lock")
-	release, err = lock.AcquireFileLockWithin(path, true, deploymentLockWait)
+	release, err = acquire(path)
 	if err != nil {
 		return nil, callerror.Errorf("unavailable", "deployment %s: %s", identity, err)
 	}
@@ -63,6 +76,11 @@ func lockDeployment(identity spec.Ref) (release func() error, err error) {
 // and answers ctx carrying the command's locks (D-DEP-4). The release it answers ends the lock once; for a lock
 // the command already held it does nothing, and the call that took the lock ends it.
 func holdDeployment(ctx context.Context, identity spec.Ref) (context.Context, func() error, error) {
+	return holdNode(ctx, identity, lockDeployment)
+}
+
+// holdNode is holdDeployment with the take of the lock it uses.
+func holdNode(ctx context.Context, identity spec.Ref, take func(spec.Ref) (func() error, error)) (context.Context, func() error, error) {
 	ctx = withDeploymentLocks(ctx)
 	held, _ := ctx.Value(deploymentLocksKey{}).(*deploymentLocks)
 	held.mu.Lock()
@@ -70,7 +88,7 @@ func holdDeployment(ctx context.Context, identity spec.Ref) (context.Context, fu
 	if _, ok := held.held[identity]; ok {
 		return ctx, func() error { return nil }, nil
 	}
-	release, err := lockDeployment(identity)
+	release, err := take(identity)
 	if err != nil {
 		return ctx, nil, err
 	}

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
@@ -230,5 +231,39 @@ func TestAMutatingCommandLocksTheDeploymentItsFirstPlaceArgumentNames(t *testing
 	sub := "// It.\n#XSubcommand: schema.#CommandTable & {\n// S.\nset: {deadline: \"1m\", mutates: true, argument: close({\n// N.\nn!: schema.#Ref @ref(pod)}), place: [\"n\"]}}\n"
 	if got, ok := callTo(t, sub, "set", "web"); !ok || got != "web" {
 		t.Errorf("the subcommand's config: %q, %v; want web", got, ok)
+	}
+}
+
+// TestAVolumeLockIsWaitedFor (D-VOL-4, D-LAW-5): while one command holds the lock of a volume, another one that
+// mounts it waits and then has it; a command that mutates the volume fails at once.
+func TestAVolumeLockIsWaitedFor(t *testing.T) {
+	t.Setenv("CHARLY_STATE_HOME", "")
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	first, err := awaitNode("shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lockDeployment("shared"); err == nil {
+		t.Fatal("a command that mutates the volume got the lock that another one holds")
+	}
+	host := &stageHost{ctx: withDeploymentLocks(t.Context())}
+	got := make(chan error, 1)
+	go func() {
+		release, err := host.Await("shared")
+		if err == nil {
+			err = release()
+		}
+		got <- err
+	}()
+	select {
+	case err := <-got:
+		t.Fatalf("the second mount did not wait: %v", err)
+	case <-time.After(5 * deploymentLockWait): // longer than a command that does not wait takes to fail
+	}
+	if err := first(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-got; err != nil {
+		t.Fatal(err)
 	}
 }

@@ -102,6 +102,15 @@ func (s *stageHost) Lock(identity spec.Ref) (func() error, error) {
 	return release, nil
 }
 
+// Await takes the lock of a node and waits for it, unless the command holds it already (D-VOL-4).
+func (s *stageHost) Await(identity spec.Ref) (func() error, error) {
+	_, release, err := holdNode(s.ctx, identity, awaitNode)
+	if err != nil {
+		return nil, err
+	}
+	return release, nil
+}
+
 // Claim claims the lease of each granted item, right after grant and before admit (D-HW-12). The one lease.World of
 // core — the deployment's state, its preemptible and resume policy and needs from the load, and the transition
 // through its kind — is the next leg of opencharly/charly#1719; until it lands a grant that carries no lease needs
