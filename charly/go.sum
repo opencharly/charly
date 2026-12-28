@@ -126,8 +126,8 @@ github.com/opencharly/plugin-isolation v0.2026360.342 h1:JK1KKvid+sjrlJLoI4aUJTY
 github.com/opencharly/plugin-isolation v0.2026360.342/go.mod h1:dOdzaqfvz5JcoifCb/Ykwg2nBfoXSX0mAWpvfk5Lv+M=
 github.com/opencharly/plugin-kernel-param v0.2026361.801 h1:2ayu4Y3v5fjfZITQ1o02dUNnAm3mQott+CDo8b34+ew=
 github.com/opencharly/plugin-kernel-param v0.2026361.801/go.mod h1:u1ZbelNn2HnhRpVjPtqpBiPEr5+jQphpLUCLkQWnrtw=
-github.com/opencharly/plugin-mcp v0.2026362.1015 h1:316cKis0R2GyxHYUdG9e2VIICx2YrqgZegBQX/cG2fg=
-github.com/opencharly/plugin-mcp v0.2026362.1015/go.mod h1:pAz1goz2CG1ZetD+PPEQ8ZjzxLxhhh6D7LWi7Dpys+w=
+github.com/opencharly/plugin-mcp v0.2026362.2222 h1:oiRc4KYxn8IoPJrapDnSuKqK210WQrAPhybZl3LKAHY=
+github.com/opencharly/plugin-mcp v0.2026362.2222/go.mod h1:/pu32arWfwwoPxbE9NgtVPrilq9BXvwYq53DQjyFzsg=
 github.com/opencharly/plugin-memory v0.2026360.328 h1:1h2gUDrDdF9Y2jpiyVjuOMFPAnxsARg/2UBxyB2/RPs=
 github.com/opencharly/plugin-memory v0.2026360.328/go.mod h1:rzwn5ad5FrUAW3f+FULmBvNF8iAyQzIe3a9xbcRKq7Q=
 github.com/opencharly/plugin-mount v0.2026361.921 h1:PnH0IDeIzScrber/kcb3PV3ramJ6mqD5ueHwF1W27sM=
@@ -148,8 +148,8 @@ github.com/opencharly/plugin-privilege v0.2026360.329 h1:5Cq/02myVq7qfT/eIxzACzn
 github.com/opencharly/plugin-privilege v0.2026360.329/go.mod h1:F+evCywcwHyr0Fqv5N1xrD7NTL0+pt9NrnnSz7ZaN8o=
 github.com/opencharly/plugin-process v0.2026361.1218 h1:teoDrjiflDIlA+Z215Cf3peP0O9HEVI3ddO98Ma1XHY=
 github.com/opencharly/plugin-process v0.2026361.1218/go.mod h1:uJVvxwHzNFj4MDylT5Vmb+r+9Bqx3TzEpAYFTZX366E=
-github.com/opencharly/plugin-restart v0.2026362.911 h1:AJEPGhO03LwBuoh0T5ntKCkMiCsbnp865s7LLqulzhI=
-github.com/opencharly/plugin-restart v0.2026362.911/go.mod h1:1PhDPyZt4/aXOWFZqv7hHjULR1Om4+rb7xVJQMN7uhI=
+github.com/opencharly/plugin-restart v0.2026362.2233 h1:+7RPz2VFIpTnM7vLezgrhcg+qSbWzdUGey9/unB/Ac8=
+github.com/opencharly/plugin-restart v0.2026362.2233/go.mod h1:dqiqFBKiPUY4vgYp7R4VUyqF6szJELU4rHBz7I2Qddc=
 github.com/opencharly/plugin-review v0.2026361.639 h1:95b8kXxrJJQpSv2pmAxq+21Z+S4V7ORZXG8fQLr4vVk=
 github.com/opencharly/plugin-review v0.2026361.639/go.mod h1:ICxjNDBM3aI7/e4pSrrmK7Qqob/a6N+l91Q9no2a+cc=
 github.com/opencharly/plugin-secret v0.2026361.141 h1:oNTzFIKLuC3y1rHSX2rWmUJDhzI3z++AMKuVUXFbk4g=

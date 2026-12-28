@@ -33,10 +33,15 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// prepareTests puts the config, data and state roots below home, so no test reads or writes those of the user who
-// runs it. The cache stays that of the user, because all it holds can be fetched or built again. The variables of charly for a root come before those of XDG (D-STORE-1), so an inherited one is cleared.
+// prepareTests puts the roots below home, so no test reads or writes those of the user who runs it. The cache is one of
+// them: its store has one index, which each project of a test would make longer for every charly of the user. The
+// variables of charly for a root come before those of XDG (D-STORE-1), so an inherited one is cleared.
 func prepareTests(home string) error {
-	for _, root := range []string{"CONFIG", "DATA", "STATE"} {
+	// Go's build cache follows XDG_CACHE_HOME, and a build in an empty one compiles every dependency again.
+	if err := pinGoBuildCache(); err != nil {
+		return err
+	}
+	for _, root := range []string{"CONFIG", "DATA", "STATE", "CACHE"} {
 		if err := os.Setenv("XDG_"+root+"_HOME", filepath.Join(home, strings.ToLower(root))); err != nil {
 			return err
 		}
@@ -44,9 +49,7 @@ func prepareTests(home string) error {
 			return err
 		}
 	}
-	// Go's build cache follows XDG_CACHE_HOME, which some tests move, and a build in an empty one compiles every
-	// dependency again.
-	if err := pinGoBuildCache(); err != nil {
+	if err := os.Unsetenv("CHARLY_CACHE_DIR"); err != nil { // the other variable for the cache
 		return err
 	}
 	// The tests ask Go about this module. In the workspace the same question, `go list -m all`, writes a
@@ -56,7 +59,7 @@ func prepareTests(home string) error {
 
 // TestTheRootsAreTheTestsOwn: what a test writes below a root of charly does not reach the user who runs it.
 func TestTheRootsAreTheTestsOwn(t *testing.T) {
-	for _, root := range []storeroot.Root{storeroot.RootConfig, storeroot.RootData, storeroot.RootState} {
+	for _, root := range []storeroot.Root{storeroot.RootConfig, storeroot.RootData, storeroot.RootState, storeroot.RootCache} {
 		dir, err := storeroot.Dir(root)
 		if err != nil {
 			t.Fatal(err)
