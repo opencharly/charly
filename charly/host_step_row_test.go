@@ -2,9 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	osexec "os/exec"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +19,8 @@ import (
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/spec/callerror"
 	specexec "github.com/opencharly/spec/exec"
+	"github.com/opencharly/spec/hostenv"
+	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -24,6 +31,11 @@ var commandSchema = fstest.MapFS{"schema/command.cue": {Data: []byte("package sc
 // in the project of web, a pod `app` and an import. The verb `command` is served by a plugin that runs its input in
 // the venue core gives its check.
 func stepping(t *testing.T) (*sdk.Executor, context.Context) {
+	t.Helper()
+	return steppingWith(t, func(verb pb.CharlyServer) pb.CharlyServer { return verb })
+}
+
+func steppingWith(t *testing.T, serving func(pb.CharlyServer) pb.CharlyServer) (*sdk.Executor, context.Context) {
 	t.Helper()
 	p, _ := loadOf(t, "web: {description: d, from: lib.base}\napp: {pod: {description: d, from: web}}\n", "base: {source: {url: 'https://example.com/x'}}\n")
 	was := theProject.outcome.Swap(&loadOutcome{project: p})
@@ -42,13 +54,13 @@ func stepping(t *testing.T) (*sdk.Executor, context.Context) {
 	}
 	knowCaller(t, verb)
 	verb.Module, verb.Provide = "example.com/command", []spec.Key{"verb:command"}
-	instance, err := startBuiltin(t.Context(), verb, sdk.NewVerbServer(verb.Module, commandSchema, "schema", "command", func(ctx context.Context, check *sdk.VerbCheck, script string) (spec.CheckOutput, error) {
+	instance, err := startBuiltin(t.Context(), verb, serving(sdk.NewVerbServer(verb.Module, commandSchema, "schema", "command", func(ctx context.Context, check *sdk.VerbCheck, script string) (spec.CheckOutput, error) {
 		if code, ok := strings.CutPrefix(script, "end with "); ok {
 			return spec.CheckOutput{}, callerror.Errorf(code, "the screen is off")
 		}
 		stdout, stderr, exit, err := check.Run(ctx, script)
 		return spec.CheckOutput{ExitStatus: exit, Stdout: stdout, Stderr: stderr}, err
-	}))
+	})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +72,21 @@ func stepping(t *testing.T) (*sdk.Executor, context.Context) {
 func inCall(id string) context.Context {
 	return sdk.ContextWithCallHeader(context.Background(), fmt.Appendf(nil,
 		`{"call_id":%q,"key":"subcommand:asker","project":"sha256:%064d","deadline":"60s","grace":"10s"}`, id, 0))
+}
+
+// toldVerb is the verb of these tests, and keeps what core tells it.
+type toldVerb struct {
+	pb.CharlyServer
+	told *[]spec.CheckInput
+}
+
+func (v toldVerb) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutput, error) {
+	var told spec.CheckInput
+	if err := json.Unmarshal(in.GetCheck(), &told); err != nil {
+		return nil, err
+	}
+	*v.told = append(*v.told, told)
+	return v.CharlyServer.Check(ctx, in)
 }
 
 func aCheck(command string) spec.Step { return spec.Step{Check: "c", Verb: "command", Input: command} }
@@ -94,13 +121,15 @@ func TestACommandHasCoreRunItsSteps(t *testing.T) {
 	file, three := t.TempDir()+"/made", 3
 	left, more, code, wrong := aCheck("cat "+file), aCheck("cat "+file), aCheck("exit 3"), aCheck("exit 3")
 	left.Stdout, more.Stdout, code.ExitStatus = &spec.Matcher{Op: "contains", Text: "made"}, &spec.Matcher{Op: "contains", Text: "more"}, &three
+	unfit := aCheck("exit 3")
+	unfit.SkipExit = &three
 	guarded := aRun("exit 1")
 	guarded.Guard = &spec.Guard{Creates: file}
-	out, err := host.Step(ctx, spec.StepInput{Node: "web", Step: []spec.Step{aRun("echo made > " + file), left, more, code, wrong, guarded}})
+	out, err := host.Step(ctx, spec.StepInput{Node: "web", Step: []spec.Step{aRun("echo made > " + file), left, more, code, wrong, guarded, unfit}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := outcomes(out), "passed passed failed passed failed passed"; got != want {
+	if got, want := outcomes(out), "passed passed failed passed failed passed skipped"; got != want {
 		t.Fatalf("%s, want %s: %+v", got, want, out.Result)
 	}
 	if got := printed(out.Result[1]); got != "made\n" {
@@ -141,6 +170,56 @@ func TestAStepHasTheVariablesOfItsStage(t *testing.T) {
 	}
 }
 
+// TestAVerbIsToldWhereItsStepRuns (D-VERB-9): the host venue and its system, the phase of a deployment check unless the
+// step writes another it may have, the account the step names, and its own input alone.
+func TestAVerbIsToldWhereItsStepRuns(t *testing.T) {
+	var told []spec.CheckInput
+	host, ctx := steppingWith(t, func(verb pb.CharlyServer) pb.CharlyServer { return toldVerb{verb, &told} })
+	ready, as := aCheck("true"), aCheck("true")
+	ready.Phase, as.RunAs = "ready", "somebody"
+	if _, err := host.Step(ctx, spec.StepInput{Node: "web", Step: []spec.Step{aCheck("true"), ready, as}}); err != nil {
+		t.Fatal(err)
+	}
+	system, err := hostenv.DetectHostDistro()
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := append(make([]spec.Name, 0, 1+len(system.IDLike)), spec.Name(system.ID))
+	for _, word := range system.IDLike {
+		words = append(words, spec.Name(word))
+	}
+	want := spec.CheckInput{Config: spec.Opaque{"command": "true"}, Phase: "deployment", Os: words, Dial_timeout: "3s",
+		Venue: spec.VenueOutput{"shell": map[string]any{}, "access": []any{"exec", "copy", "log", "forward"}}}
+	second, third := want, want
+	second.Phase, third.Run_as = "ready", "somebody"
+	if all := []spec.CheckInput{want, second, third}; !reflect.DeepEqual(told, all) {
+		t.Errorf("told %+v\nwant %+v", told, all)
+	}
+}
+
+// TestCharlyKnowsItsHost (D-SCH-7): the names charly substitutes in a step are what the host itself says.
+func TestCharlyKnowsItsHost(t *testing.T) {
+	venue, err := machineVenue(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"HOME": home, "ARCH": runtime.GOARCH}
+	for name, command := range map[string][]string{"USER": {"id", "-un"}, "UID": {"id", "-u"}, "GID": {"id", "-g"}, "BUILD_ARCH": {"uname", "-m"}} {
+		said, err := osexec.Command(command[0], command[1:]...).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[name] = strings.TrimSpace(string(said))
+	}
+	if !maps.Equal(venue.variables, want) {
+		t.Errorf("%v, want %v", venue.variables, want)
+	}
+}
+
 // TestAStepEndsAloneAtItsTimeout: the steps after it run (D-PROTO-8).
 func TestAStepEndsAloneAtItsTimeout(t *testing.T) {
 	host, ctx := stepping(t)
@@ -177,6 +256,9 @@ func TestAStepSaysTheErrorItsCallEndedIn(t *testing.T) {
 		if code != want {
 			t.Errorf("step %d: %+v, want the code %q", i+1, verdict.Error, want)
 		}
+	}
+	if seen := out.Result[0].Observed; seen != nil {
+		t.Errorf("a call that ended in an error observed %+v", seen)
 	}
 	if said := out.Result[0].Error; said != nil && said.Message != "the screen is off" {
 		t.Errorf("the message of the plugin: %+v", said)
@@ -231,6 +313,7 @@ func TestAStepRequestIsRefusedBeforeAStepRuns(t *testing.T) {
 		"a deployment":             {"app", aCheck("true"), []string{"unavailable", "app"}},
 		"a node of another kind":   {"lib.base", aCheck("true"), []string{"denied", "source"}},
 		"a harness step":           {"web", spec.Step{HarnessRun: "do it"}, []string{"unavailable", "step 2", "harness"}},
+		"a render":                 {"web", spec.Step{Run: "r", Render: &spec.Render{Schema: "s", RenderFields: spec.RenderFields{Config: spec.Opaque{}, Out: "/x"}}, Guard: &spec.Guard{Unless: "false"}}, []string{"unavailable", "step 2", "`render:`"}},
 		"a check on another node":  {"web", with(func(s *spec.Step) { s.On = &spec.CheckOn{Node: "app"} }), []string{"unavailable", "step 2", "another node"}},
 		"an input of another form": {"web", with(func(s *spec.Step) { s.Input = 7 }), []string{"invalid", "step 2"}},
 		"a verb nobody serves":     {"web", with(func(s *spec.Step) { s.Verb = "comand" }), []string{"invalid", "step 2"}},
@@ -251,6 +334,21 @@ func TestAStepRequestIsRefusedBeforeAStepRuns(t *testing.T) {
 	}
 	if _, err := os.Stat(file); err == nil {
 		t.Error("a request that was refused ran a step")
+	}
+	load, err := theProject.valid("step")
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := withHostCaller(t.Context(), load.named["web"].Plugin.Key)
+	if _, err := hostStepRow(by, []byte(`{"node":"web","step":{}}`), fmt.Appendf(nil, `{"call_id":%q}`, askerCall)); err == nil || !strings.Contains(err.Error(), "invalid") {
+		t.Errorf("a request of another form: %v", err)
+	}
+	command, nobody, elsewhere := spec.WordUse{Class: "verb", Word: "command"}, spec.WordUse{Class: "verb", Word: "nobody"}, new(project)
+	if _, err := load.servingIn(elsewhere, command); err == nil {
+		t.Error("a project that is not in the load has a plugin")
+	}
+	if _, err := load.servingIn(load.Scopes[0].Project, nobody); err == nil || !strings.Contains(err.Error(), "verb nobody") {
+		t.Errorf("a word nobody serves: %v", err)
 	}
 }
 

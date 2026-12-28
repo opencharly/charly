@@ -246,7 +246,7 @@ func (v *stepVerbs) observe(ctx context.Context, step *spec.Step) (out spec.Chec
 	written := spec.Opaque{
 		"config": spec.Opaque{step.Verb[strings.LastIndexByte(step.Verb, '.')+1:]: step.Input}, // D-VERB-9
 		"venue":  v.venue.output, "os": v.venue.os,
-		"phase": cmp.Or(step.Phase, "deployment"), // the steps of a stage are deployment checks (D-FLOW-1)
+		"phase": step.Phase, // #DeploymentStep gives it, for the steps of a stage are deployment checks (D-FLOW-1)
 	}
 	if step.RunAs != "" {
 		written["run_as"] = step.RunAs
