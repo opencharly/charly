@@ -171,6 +171,7 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 	host := sdk.NewInProcExecutor(overSocket(t, server), "")
 	empty := &struct{}{}
 	keys := map[string]spec.StoreKeyWire{
+		"artifact":       {Artifact: spec.Digest("sha256:" + strings.Repeat("0", 64))},
 		"command":        {Command: empty},
 		"config":         {Config: empty},
 		"content":        {Content: spec.Digest("sha256:" + strings.Repeat("0", 64))},
@@ -202,7 +203,7 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 			t.Errorf("the packages in the call %s: %v", call, err)
 		}
 	}
-	if want := []string{"grant", "publication"}; !slices.Equal(unanswered, want) {
+	if want := []string{"artifact", "grant", "publication"}; !slices.Equal(unanswered, want) {
 		t.Errorf("core does not answer %v, want %v", unanswered, want)
 	}
 }

@@ -129,6 +129,9 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnLog: func(ctx context.Context, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
 			return hostLogRow(by(ctx), key, payload, headerJSON, send)
 		},
+		OnChange: func(ctx context.Context, method, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
+			return hostChangeRow(by(ctx), method, key, payload, headerJSON, send)
+		},
 		OnCopy: func(ctx context.Context, key string, payload, headerJSON []byte, term *hostsvc.Terminal) error {
 			return hostCopyRow(by(ctx), key, payload, headerJSON, term)
 		},
@@ -170,6 +173,12 @@ func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []by
 // callProviderRow sends one row to the plugin that serves its key, with the header as it is. The request and the
 // answer are what the method table says, and those of an api what its owner's module says, whoever wrote them (D-PROTO-6).
 func callProviderRow(ctx context.Context, prov provider, row string, payload, headerJSON []byte) ([]byte, error) {
+	return callProviderRowSend(ctx, prov, row, payload, headerJSON, nil)
+}
+
+// callProviderRowSend is callProviderRow with send: the arms of a streaming row (`realize`, `capture`, `restore`) go
+// to send as they come (D-PROTO-10); send may be nil.
+func callProviderRowSend(ctx context.Context, prov provider, row string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
 	what := row + " " + string(prov.key) + " of plugin " + prov.plugin
 	if !prov.serves(row) {
 		return nil, fmt.Errorf("%s: the plugin serves no such method", what)
@@ -188,7 +197,14 @@ func callProviderRow(ctx context.Context, prov provider, row string, payload, he
 		Identity spec.Ref `json:"identity"`
 	}
 	_ = json.Unmarshal(payload, &node) // the payload of most rows names no node
-	raw, err := invokeRowRaw(prov.callContext(ctx, node.Identity), prov.client, row, payload, headerJSON)
+	var raw json.RawMessage
+	var err error
+	switch row {
+	case opRealize, opCapture, opRestore:
+		raw, err = invokeRowStream(prov.callContext(ctx, node.Identity), prov.client, row, payload, headerJSON, send)
+	default:
+		raw, err = invokeRowRaw(prov.callContext(ctx, node.Identity), prov.client, row, payload, headerJSON)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}

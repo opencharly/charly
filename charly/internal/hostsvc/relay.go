@@ -69,15 +69,6 @@ func (s *Server) Build(ctx context.Context, in *pb.BuildInput) (*pb.BuildOutput,
 	return &pb.BuildOutput{Build: out}, nil
 }
 
-// Transition is the `transition` row, answered through Relay.
-func (s *Server) Transition(ctx context.Context, in *pb.TransitionInput) (*pb.TransitionOutput, error) {
-	out, err := s.relay(ctx, "transition", in.GetHeaderJson(), in.GetTransition())
-	if err != nil {
-		return nil, err
-	}
-	return &pb.TransitionOutput{Transition: out}, nil
-}
-
 // Status is the `status` row, answered through Relay.
 func (s *Server) Status(ctx context.Context, in *pb.StatusInput) (*pb.StatusOutput, error) {
 	out, err := s.relay(ctx, "status", in.GetHeaderJson(), in.GetStatus())
