@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/opencharly/charly/charly/internal/hostsvc"
 	"github.com/opencharly/charly/charly/internal/stage"
@@ -85,8 +87,8 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 }
 
 // deploymentFor is what core derives of the deployment node n from the load for the stage sequencer (D-ROLE-7): its
-// kind key, identity, body, resolved references and the driver its subsystem selects (D-DRV-1). The load gives no
-// artifact, IR, bindings, volume places or parent venue yet — core has no producer for them.
+// kind key, identity, body, resolved references, the volumes its mounts name and the driver its subsystem selects
+// (D-DRV-1). The load gives no artifact, IR, bindings or parent venue yet — core has no producer for them.
 func deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (stage.Deployment, error) {
 	in, err := load.nodeInput(ctx, n)
 	if err != nil {
@@ -96,11 +98,52 @@ func deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (sta
 	if err != nil {
 		return stage.Deployment{}, err
 	}
+	mounted, err := mountedFor(ctx, load, n, in.Body)
+	if err != nil {
+		return stage.Deployment{}, err
+	}
 	return stage.Deployment{
+		Mounted:   mounted,
 		Key:       spec.Key(string(ClassKind) + ":" + string(n.word())),
 		Identity:  load.refs[n],
 		Body:      in.Body,
 		Reference: in.Reference,
 		Driver:    spec.SelectedDriver{n.subsystem(): word},
 	}, nil
+}
+
+// mountedFor is the volume behind each mount of the deployment n: the node its `name` references, or the implicit
+// inner volume of the mount, which the mount's `type` and `host` configure (D-VOL-2). A deployment written inside
+// another needs that one's venue for its volumes (D-VOL-8), which core does not derive yet.
+func mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, body spec.Opaque) ([]stage.Mounted, error) {
+	mounts, _ := body["mount"].(map[string]any)
+	if len(mounts) == 0 {
+		return nil, nil
+	}
+	if n.Parent != nil && n.Parent.deployment() {
+		return nil, callerror.Errorf("unmet", "%s: core derives no venue of the deployment around it, so no volume of a nested one (D-VOL-8)", load.refs[n])
+	}
+	out := make([]stage.Mounted, 0, len(mounts))
+	for _, key := range slices.Sorted(maps.Keys(mounts)) {
+		mount, _ := mounts[key].(map[string]any)
+		name, named := mount["name"].(string)
+		if !named {
+			inner := spec.Opaque{}
+			for _, field := range []string{"type", "host"} {
+				if v, ok := mount[field]; ok {
+					inner[field] = v
+				}
+			}
+			out = append(out, stage.Mounted{Mount: spec.Name(key), Identity: spec.Ref(string(load.refs[n]) + "." + key), Body: inner, Inner: true})
+			continue
+		}
+		// The load links every `name` to its node, and refuses one that names none.
+		at := slices.IndexFunc(n.Refs, func(r nodeReference) bool { return r.Name == name })
+		volume, err := load.nodeInput(ctx, n.Refs[at].To)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, stage.Mounted{Mount: spec.Name(key), Identity: volume.Identity, Body: volume.Body})
+	}
+	return out, nil
 }

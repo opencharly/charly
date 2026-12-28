@@ -1,0 +1,114 @@
+package stage
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/opencharly/spec/spec"
+)
+
+// volumeHost answers the volume driver's methods and keeps the state, and fails where a test says so.
+type volumeHost struct {
+	Host
+	place  string // the #RealizeOutput of a volume
+	fail   string // the call that fails: "realize", "transition", "record" or "recorded"
+	state  map[spec.Name]json.RawMessage
+	called []string
+}
+
+var errVolume = errors.New("the driver failed")
+
+func (h *volumeHost) Arms(_ context.Context, _ spec.Key, method string, id spec.Ref, _ any, _ func([]byte) error) (json.RawMessage, error) {
+	h.called = append(h.called, method+" "+string(id))
+	if h.fail == method {
+		return nil, errVolume
+	}
+	return json.RawMessage(h.place), nil
+}
+
+func (h *volumeHost) Call(_ context.Context, _ spec.Key, method string, id spec.Ref, input any) (json.RawMessage, error) {
+	to := ""
+	if in, ok := input.(spec.TransitionInput); ok {
+		to = " " + in.To
+	}
+	h.called = append(h.called, method+" "+string(id)+to)
+	if h.fail == method {
+		return nil, errVolume
+	}
+	return json.RawMessage(`{}`), nil
+}
+
+func (h *volumeHost) Record(_ spec.Ref, name spec.Name, value any) error {
+	if h.fail == "record" {
+		return errVolume
+	}
+	raw, err := json.Marshal(value)
+	if h.state == nil {
+		h.state = map[spec.Name]json.RawMessage{}
+	}
+	h.state[name] = raw
+	return err
+}
+
+func (h *volumeHost) Recorded(_ spec.Ref, name spec.Name, into any) (bool, error) {
+	if h.fail == "recorded" {
+		return false, errVolume
+	}
+	raw, ok := h.state[name]
+	if !ok {
+		return false, nil
+	}
+	return true, json.Unmarshal(raw, into)
+}
+
+func TestTheVolumesOfADeploymentFailWhereTheDriverOrTheStateDoes(t *testing.T) {
+	mounted := []Mounted{{Mount: "data", Identity: "web.data", Inner: true}}
+	for _, c := range []struct{ fail, place, want string }{
+		{"record", `{"volume":{"directory":"/v"}}`, "the driver failed"},
+		{"realize", ``, "volume web.data: the driver failed"},
+		{"", `not json`, "volume web.data: invalid character"},
+		{"", `{}`, "the driver answered no place"},
+		{"transition", `{"volume":{"directory":"/v"}}`, "volume web.data: the driver failed"},
+	} {
+		h := &volumeHost{fail: c.fail, place: c.place}
+		cmd := &Command{Host: h, Deployment: Deployment{Identity: "web", Mounted: mounted}}
+		if _, err := cmd.realizeVolumes(t.Context()); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s %q: %v, want %q", c.fail, c.place, err, c.want)
+		}
+	}
+	h := &volumeHost{}
+	cmd := &Command{Host: h, Deployment: Deployment{Identity: "web"}}
+	if places, err := cmd.realizeVolumes(t.Context()); err != nil || places != nil || h.state != nil || h.called != nil {
+		t.Errorf("no mount: %v, %v, %q", places, err, h.called)
+	}
+}
+
+func TestATransitionFailsWhereAVolumeOrTheStateDoes(t *testing.T) {
+	recorded := map[spec.Name]json.RawMessage{volumes: json.RawMessage(`{"item":[{"mount":"data","identity":"web.data","inner":true}]}`)}
+	for _, c := range []struct{ fail, to, want string }{
+		{"recorded", "running", "the driver failed"},
+		{"transition", "running", "volume web.data: the driver failed"},
+		{"transition", "absent", "the driver failed"},
+	} {
+		h := &volumeHost{fail: c.fail, state: recorded}
+		h.Host = servingHost{}
+		cmd := &Command{Host: h, Deployment: Deployment{Key: "kind:pod", Identity: "web"}}
+		if err := cmd.Transition(t.Context(), c.to); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s to %s: %v, want %q", c.fail, c.to, err, c.want)
+		}
+		if c.to == "running" && c.fail == "transition" && slices.Contains(h.called, "transition web running") {
+			t.Error("the deployment was started although its volume was not")
+		}
+	}
+}
+
+// servingHost answers the parts of the Host a transition asks before it reaches the volumes.
+type servingHost struct{ Host }
+
+func (servingHost) Serves(spec.Key, string) bool                { return true }
+func (servingHost) Lock(spec.Ref) (func() error, error)         { return func() error { return nil }, nil }
+func (servingHost) End(context.Context, spec.Ref, string) error { return nil }
