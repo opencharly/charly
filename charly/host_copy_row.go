@@ -42,7 +42,7 @@ func hostCopyRow(ctx context.Context, key string, payload, headerJSON []byte, te
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	driver, in, err := deploymentDriver(ctx, opCopy, call, req.Identity)
+	driver, in, err := servingDriver(ctx, opCopy, call, req.Identity)
 	if err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func hostConsoleRow(ctx context.Context, key string, payload, headerJSON []byte,
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	driver, in, err := deploymentDriver(ctx, opConsole, call, req.Identity)
+	driver, in, err := servingDriver(ctx, opConsole, call, req.Identity)
 	if err != nil {
 		return err
 	}
@@ -81,10 +81,23 @@ func hostConsoleRow(ctx context.Context, key string, payload, headerJSON []byte,
 	return callDriverConsole(ctx, driver, req.Identity, body, term)
 }
 
+// servingDriver is deploymentDriver for a row that the driver itself serves. The row is refused for a driver that does
+// not (D-ROLE-1), and for a venue that does not declare the row's access (D-VENUE-2, D-VENUE-5).
+func servingDriver(ctx context.Context, row string, call hostCoreCall, identity spec.Ref) (provider, spec.NodeInput, error) {
+	driver, in, err := deploymentDriver(ctx, row, call, identity)
+	if err != nil {
+		return provider{}, spec.NodeInput{}, err
+	}
+	if !driver.serves(row) {
+		return provider{}, spec.NodeInput{}, callerror.Errorf("unmet", "%s of %q: the driver %s serves no such method (D-ROLE-1)", row, identity, driver.key)
+	}
+	_, err = venueOf(ctx, driver, row, identity, in)
+	return driver, in, err
+}
+
 // deploymentDriver is the driver a request for row about the deployment identity of the call's project goes to
 // (D-DRV-1), and the #NodeInput core derives for it (D-ROLE-7). The row is refused while nodes are resolved or
-// validated (D-ROLE-8), for a node that is no deployment, for a driver that does not serve the row (D-ROLE-1), and
-// for a venue that does not declare the row's access (D-VENUE-2, D-VENUE-5).
+// validated (D-ROLE-8), and for a node that is no deployment.
 func deploymentDriver(ctx context.Context, row string, call hostCoreCall, identity spec.Ref) (provider, spec.NodeInput, error) {
 	if whileResolving(call.Context) {
 		return provider{}, spec.NodeInput{}, callerror.Errorf("unmet", "%s: a node is being resolved, and the venue is reached after that", row)
@@ -101,43 +114,33 @@ func deploymentDriver(ctx context.Context, row string, call hostCoreCall, identi
 		return provider{}, spec.NodeInput{}, fmt.Errorf("%s: %s: %w", row, identity, err)
 	}
 	driver, err := driverOf(ctx, n.subsystem())
-	if err != nil {
-		return provider{}, spec.NodeInput{}, err
-	}
-	if !driver.serves(row) {
-		return provider{}, spec.NodeInput{}, callerror.Errorf("unmet", "%s of %q: the driver %s serves no such method (D-ROLE-1)", row, identity, driver.key)
-	}
-	if err := venueAllows(ctx, driver, row, identity, in); err != nil {
-		return provider{}, spec.NodeInput{}, err
-	}
-	return driver, in, nil
+	return driver, in, err
 }
 
-// venueAllows refuses a row the venue the driver resolves for the node does not declare (D-VENUE-2, D-VENUE-5). The
-// driver's `venue` row gives the resolved venue output, whose `access` list says what its venue serves; the refusal
-// names the venue.
-func venueAllows(ctx context.Context, driver provider, row string, identity spec.Ref, in spec.NodeInput) error {
+// venueOf is the venue the driver resolves for the node (D-VENUE-5). A row that its `access` list lacks is refused, and
+// the refusal names the venue (D-VENUE-2).
+func venueOf(ctx context.Context, driver provider, row string, identity spec.Ref, in spec.NodeInput) (spec.VenueOutput, error) {
 	what := row + " of " + string(identity)
 	if !driver.serves(opVenue) {
-		return callerror.Errorf("unmet", "%s: the driver %s serves no venue row, which declares the accesses of its venue (D-VENUE-2)", what, driver.key)
+		return nil, callerror.Errorf("unmet", "%s: the driver %s serves no venue row, which declares the accesses of its venue (D-VENUE-2)", what, driver.key)
 	}
 	payload, err := json.Marshal(in)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	reply, err := callProvider(ctx, driver, opVenue, identity, payload)
 	if err != nil {
-		return fmt.Errorf("%s: %w", what, err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	var venue spec.VenueOutput
 	if err := json.Unmarshal(reply, &venue); err != nil {
-		return callerror.Errorf("invalid", "venue of %q: %s", identity, err)
+		return nil, callerror.Errorf("invalid", "venue of %q: %s", identity, err)
 	}
 	arm, accesses := venueAccess(venue)
 	if !slices.Contains(accesses, row) {
-		return callerror.Errorf("denied", "%s: the venue %s does not serve %s; it serves %s (D-VENUE-2)", what, arm, row, strings.Join(accesses, ", "))
+		return nil, callerror.Errorf("denied", "%s: the venue %s does not serve %s; it serves %s (D-VENUE-2)", what, arm, row, strings.Join(accesses, ", "))
 	}
-	return nil
+	return venue, nil
 }
 
 // venueAccess is the venue and the accesses a resolved venue output declares (#VenueOutput, D-VENUE-2). The call
