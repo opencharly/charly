@@ -1,0 +1,22 @@
+repo: opencharly/plugin-deploy
+
+plugin-deploy:
+    description: |-
+        The command `charly deploy`, which puts a box or a set of candies to work on this machine and
+        removes it again.
+    module: github.com/opencharly/plugin-deploy
+    need:
+        host: {local_document: {}, transition: {}}
+    provide:
+        subcommand: {deploy: {}}
+    step:
+        - check: the deploy command names the subcommands it serves
+          command: charly deploy --help
+          stdout: {contains: charly deploy del}
+
+deploy-skill:
+    skill:
+        description: Starting a deployment on this machine with `charly deploy add`, and removing it with `charly deploy del`.
+        location: .agents/skills/deploy/SKILL.md
+        family: core
+        owner: plugin-deploy

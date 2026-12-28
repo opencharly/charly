@@ -9,6 +9,7 @@ compiled_plugins:
   - plugin-command
   - plugin-cpu
   - plugin-dbus
+  - plugin-deploy
   - plugin-device
   - plugin-display
   - plugin-dns
@@ -39,6 +40,7 @@ compiled_plugins:
   - plugin-port
   - plugin-privilege
   - plugin-process
+  - plugin-restart
   - plugin-review
   - plugin-secret
   - plugin-secret-service
