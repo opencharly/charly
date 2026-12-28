@@ -1,0 +1,12 @@
+repo: opencharly/plugin-process
+
+plugin-process:
+    description: |-
+        The check verb `process`: whether a process with the given name runs where the
+        check runs. It needs only a shell and `cat` there.
+    module: github.com/opencharly/plugin-process
+    provide:
+        verb: {process: {}}
+    step:
+        - check: a process that nobody started does not run
+          process: {name: charly-absent, present: false}

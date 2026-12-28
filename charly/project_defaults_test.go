@@ -94,6 +94,8 @@ func TestAFieldTakesTheMostSpecificStep(t *testing.T) {
 // entry default reaches the written and the covered entries (D-DEF-3, D-DEF-5, D-DEF-6).
 func TestDefaultsMergeByShape(t *testing.T) {
 	const box = `
+shared:
+  volume: {description: d}
 web:
   description: d
   from: lib.base
@@ -220,6 +222,7 @@ copy:
 again: {pod: {description: d, from: copy}}
 web: {description: d, from: lib.base}
 tool: {description: d}
+shared: {volume: {description: d}}
 check: {description: d, step: [{check: c, command: x, on: {node: again.guest}}]}
 `
 	l, _, err := linkedWith(t, root, defaultsLib, nil)

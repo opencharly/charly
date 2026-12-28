@@ -1,0 +1,13 @@
+repo: opencharly/plugin-user
+
+plugin-user:
+    description: |-
+        The check verb `user`: whether an account exists where the check runs, its
+        numbers, groups, home and shell, and whether it lingers. It needs a shell,
+        `getent` and `id` there.
+    module: github.com/opencharly/plugin-user
+    provide:
+        verb: {user: {}}
+    step:
+        - check: there is a root account with a home of its own
+          user: {name: root, home: /root}
