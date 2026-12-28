@@ -123,6 +123,7 @@ func TestACommandHasCoreRunItsSteps(t *testing.T) {
 	left.Stdout, more.Stdout, code.ExitStatus = &spec.Matcher{Op: "contains", Text: "made"}, &spec.Matcher{Op: "contains", Text: "more"}, &three
 	unfit := aCheck("exit 3")
 	unfit.SkipExit = &three
+	unfit.On = &spec.CheckOn{Host: &struct{}{}} // where every step of a stage runs
 	guarded := aRun("exit 1")
 	guarded.Guard = &spec.Guard{Creates: file}
 	out, err := host.Step(ctx, spec.StepInput{Node: "web", Step: []spec.Step{aRun("echo made > " + file), left, more, code, wrong, guarded, unfit}})

@@ -54,7 +54,7 @@ func hostStepRow(ctx context.Context, payload, headerJSON []byte) ([]byte, error
 	ctx, end := call.within(ctx)
 	defer end()
 	verbs := &stepVerbs{project: project, node: node, identity: in.Node, venue: venue}
-	runner := stepRunner{stepkit.NewRunner(stepkit.RunnerConfig{Exec: venue.executor, Mode: spec.CheckModeLive, Verbs: verbs}), venue.variables}
+	runner := stepRunner{stepkit.NewRunner(stepkit.RunnerConfig{Exec: venue.executor, Verbs: verbs}), venue.variables}
 	out := spec.StepOutput{Result: make([]spec.StepVerdict, len(steps))}
 	for i, step := range steps {
 		verdict := spec.StepVerdict{Outcome: "skipped"}
@@ -64,7 +64,7 @@ func hostStepRow(ctx context.Context, payload, headerJSON []byte) ([]byte, error
 			verbs.observed, verbs.failed = nil, nil
 			verdict = runner.run(ctx, step)
 			verdict.Observed = verbs.observed
-			if verbs.failed != nil && verdict.Outcome == "failed" {
+			if verbs.failed != nil {
 				verdict.Error = errorOf(verbs.failed)
 			}
 		}
