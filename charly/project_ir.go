@@ -99,21 +99,21 @@ func (p *loadedProject) osNamed(n *linkedNode, name spec.Name) *linkedNode {
 // buildArch is what `uname -m` prints on a processor (D-SCH-7).
 var buildArch = map[string]string{"amd64": "x86_64", "arm64": "aarch64", "arm": "armv7l"}
 
-// irOf is the IR of a box: what its stack installs on its start artifact, which stands in the directory start.
-func (p *loadedProject) irOf(ctx context.Context, box *linkedNode, store *storekit.Store, start string) ([]spec.Action, error) {
+// stackFor is what a box is compiled from, its start artifact in the directory start.
+func (p *loadedProject) stackFor(ctx context.Context, box *linkedNode, store *storekit.Store, start string) (ir.Stack, error) {
 	system := p.systemOf(box)
-	body, err := osBody(system)
-	if err != nil {
-		return nil, err
-	}
 	s := ir.Stack{
 		Resolve: func(address string) (string, error) {
 			digest, err := download.Get(ctx, store, download.Request{URL: address, Refresh: refreshTags})
 			return strings.TrimPrefix(digest, "sha256:"), err
 		},
 	}
+	body, err := osBody(system)
+	if err != nil {
+		return s, err
+	}
 	if s.Override, err = p.overridesOf(system); err != nil {
-		return nil, err
+		return s, err
 	}
 	for _, name := range body.Inherit_package {
 		s.Package = append(s.Package, name)
@@ -122,22 +122,20 @@ func (p *loadedProject) irOf(ctx context.Context, box *linkedNode, store *storek
 		s.Has = len(p.stacks[base])
 	}
 	put := heldContent{store}.PutBlob
-	in := map[spec.Ref]bool{}
 	for _, one := range p.stacks[box] {
 		body, err := one.body()
 		if err != nil {
-			return nil, err
+			return s, err
 		}
-		in[p.refs[one.linkedNode]] = true
 		s.Candy = append(s.Candy, ir.Candy{Identity: p.refs[one.linkedNode], Body: body.Value, Copy: func(name string) (spec.Digest, error) {
 			return one.copied(name, put)
 		}})
 	}
-	if s.Skill, err = p.skillsOf(in, put); err != nil {
-		return nil, err
+	if s.Skill, err = p.skillFiles(box, put); err != nil {
+		return s, err
 	}
 	s.Name = p.nameOf(string(body.Base_user), s.Candy, start)
-	return ir.Compile(s)
+	return s, nil
 }
 
 // copied puts a file of the node's repository into the store and answers its digest (D-IR-9).
@@ -155,25 +153,33 @@ func (n *linkedNode) copied(name string, put func([]byte) (string, error)) (spec
 	return spec.Digest(digest), err
 }
 
-// skillsOf are the skills and the agent definitions of the candies in a stack, by the names their harness knows them by
-// (the heading *Kinds and directives*). The directory of a skill, and the file of an agent definition, has that name (D-VAL-27).
-func (p *loadedProject) skillsOf(in map[spec.Ref]bool, put func([]byte) (string, error)) ([]ir.Skill, error) {
-	var skills []ir.Skill
+// skillsOf are the skills and the agent definitions whose owner is a candy of the stack of a box, by their names.
+func (p *loadedProject) skillsOf(box *linkedNode) []*linkedNode {
+	var skills []*linkedNode
 	for _, name := range slices.Sorted(maps.Keys(p.named)) {
 		n := p.named[name]
 		if n.kind() != "skill" {
 			continue
 		}
 		owner := p.refersTo(n, "owner")
-		if owner == nil || !in[p.refs[owner]] {
-			continue
+		if slices.ContainsFunc(p.stacks[box], func(s *stackedNode) bool { return s.linkedNode == owner }) {
+			skills = append(skills, n)
 		}
+	}
+	return skills
+}
+
+// skillFiles are the files of the skills of a box, by the names their harness knows them by (the heading *Kinds and
+// directives*). The directory of a skill, and the file of an agent definition, has that name (D-VAL-27).
+func (p *loadedProject) skillFiles(box *linkedNode, put func([]byte) (string, error)) ([]ir.Skill, error) {
+	var skills []ir.Skill
+	for _, n := range p.skillsOf(box) {
 		files, err := n.files(put)
 		if err != nil {
-			return nil, callerror.Errorf("invalid", "%s: %s: %s", n.at(), name, err)
+			return nil, callerror.Errorf("invalid", "%s: %s: %s", n.at(), p.refs[n], err)
 		}
 		location := path.Clean(field(n.Resolved, "location").Value)
-		skill := ir.Skill{Owner: p.refs[owner], Agent: field(n.Resolved, "agent") != nil, File: map[string]spec.Digest{}}
+		skill := ir.Skill{Owner: p.refs[p.refersTo(n, "owner")], Agent: field(n.Resolved, "agent") != nil, File: map[string]spec.Digest{}}
 		if skill.Agent {
 			skill.File[path.Base(location)] = files[location]
 		} else {

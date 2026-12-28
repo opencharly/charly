@@ -232,6 +232,27 @@ func askHost(ctx context.Context, url, tag string) (string, error) {
 	return "", errors.New("the repository has no such tag")
 }
 
+// RevOf is the commit of the checkout a directory stands in. A checkout with changes has none, and neither has a
+// directory outside one (D-REF-11).
+func RevOf(ctx context.Context, dir string) (string, error) {
+	for at := dir; ; at = filepath.Dir(at) {
+		if _, err := os.Lstat(filepath.Join(at, ".git")); err == nil {
+			break
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		if at == filepath.Dir(at) {
+			return "", nil
+		}
+	}
+	changes, err := git(ctx, dir, "status", "--porcelain")
+	if err != nil || changes != "" {
+		return "", err
+	}
+	rev, err := git(ctx, dir, "rev-parse", "HEAD")
+	return strings.TrimSpace(rev), err
+}
+
 // listed is the commit of each name a host has of those that are asked for.
 func listed(ctx context.Context, url string, names ...string) (map[string]string, error) {
 	args := append(make([]string, 0, 2+2*len(names)), "ls-remote", url)

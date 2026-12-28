@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/opencharly/spec/spec"
 	"go.yaml.in/yaml/v4"
@@ -62,6 +63,7 @@ type projectFile struct {
 type project struct {
 	Key     string // `repo@rev`, or the directory it is read from
 	Dir     string
+	Tag     spec.RepositoryTag // that it was first reached by
 	Head    projectHead
 	Files   []projectFile
 	Imports map[string]*project // by namespace
@@ -178,7 +180,11 @@ func (r *projectReader) importOf(p *project, e importEntry, fetched bool) (*proj
 		if err != nil {
 			return nil, err
 		}
-		return r.read(dir, key, true)
+		read, err := r.read(dir, key, true)
+		if read != nil && read.Tag == "" && atRev.MatchString(key) && !strings.HasSuffix(key, "@"+at) {
+			read.Tag = spec.RepositoryTag(at)
+		}
+		return read, err
 	}
 	if fetched {
 		return nil, fmt.Errorf("{path: %s} names a directory, and a project reached at a tag or a rev imports repositories only", e.Path)

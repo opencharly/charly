@@ -187,25 +187,27 @@ func (c *compiler) candy(one candy) error {
 	for _, step := range list(one.body["step"]) {
 		errs = append(errs, c.step(one, object(step)))
 	}
-	errs = append(errs, c.named("service", "name", one.body["service"], func(service map[string]any) error {
-		env := maps.Clone(object(service["env"]))
-		if env != nil {
-			service["env"] = env
-		}
-		dirs := []string{"working_dir", "skill_dir", "agent_dir"}
-		errs := make([]error, 0, len(dirs)+len(env))
-		for _, dir := range dirs {
-			errs = append(errs, c.place(one, service, dir))
-		}
-		for name := range env {
-			errs = append(errs, c.replace(one, env, name))
-		}
-		return errors.Join(errs...)
-	}))
+	errs = append(errs, c.named("service", "name", one.body["service"], func(service map[string]any) error { return c.service(one, service) }))
 	for i, err := range errs {
 		if err != nil {
 			errs[i] = fmt.Errorf("%s: %w", one.Identity, err)
 		}
+	}
+	return errors.Join(errs...)
+}
+
+func (c *compiler) service(one candy, service map[string]any) error {
+	env := maps.Clone(object(service["env"]))
+	if env != nil {
+		service["env"] = env
+	}
+	dirs := []string{"working_dir", "skill_dir", "agent_dir"}
+	errs := make([]error, 0, len(dirs)+len(env))
+	for _, dir := range dirs {
+		errs = append(errs, c.place(one, service, dir))
+	}
+	for name := range env {
+		errs = append(errs, c.replace(one, env, name))
 	}
 	return errors.Join(errs...)
 }

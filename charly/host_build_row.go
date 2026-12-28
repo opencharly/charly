@@ -9,6 +9,7 @@ import (
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"go.yaml.in/yaml/v4"
 
+	"github.com/opencharly/charly/charly/internal/ir"
 	"github.com/opencharly/charly/charly/internal/registry"
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
@@ -70,11 +71,10 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 	if !there {
 		return none, callerror.Errorf("not_found", "the start image %s of %s has left the store", start.Digest, n.Identity)
 	}
-	actions, err := p.irOf(ctx, n, store, dir)
+	in, err := p.buildInput(ctx, n, store, start, dir)
 	if err != nil {
 		return none, err
 	}
-	in := spec.BuildInput{Identity: p.refs[n], Start: start, Ir: actions, Form: formImage}
 	key, err := artifactKey(in)
 	if err != nil {
 		return none, err
@@ -108,9 +108,43 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 	return made, err
 }
 
-// artifactKey is the digest of the inputs of a build: its start artifact, its IR and its form (D-FORM-2).
+// buildInput is everything the image of a box is made of (D-FORM-2). Its start artifact stands in the directory dir.
+func (p *loadedProject) buildInput(ctx context.Context, box *linkedNode, store *storekit.Store, start spec.WireArtifactRef, dir string) (spec.BuildInput, error) {
+	in := spec.BuildInput{Identity: p.refs[box], Start: start, Form: formImage}
+	stack, err := p.stackFor(ctx, box, store, dir)
+	if err != nil {
+		return in, err
+	}
+	if in.Ir, err = ir.Compile(stack); err != nil {
+		return in, err
+	}
+	if in.Label, err = p.labelsOf(ctx, box, stack); err != nil {
+		return in, err
+	}
+	system := p.systemOf(box)
+	os, err := system.body()
+	if err != nil {
+		return in, err
+	}
+	init, err := p.targets[field(field(system.Resolved, "init"), osInitFor[formImage])].body()
+	if err != nil {
+		return in, err
+	}
+	in.Os, in.Init = os.Value, init.Value
+	if of := field(box.Resolved, "entrypoint"); of != nil {
+		for one := range scalars(of) {
+			in.Entrypoint = append(in.Entrypoint, spec.Text(one.Value))
+		}
+	}
+	return in, nil
+}
+
+// osInitFor is the field of an `os` that names its init for a form.
+var osInitFor = map[string]string{formImage: "container"}
+
+// artifactKey is the digest of the input of a build, which holds everything the artifact is made of (D-FORM-2).
 func artifactKey(in spec.BuildInput) (spec.Digest, error) {
-	data, err := json.Marshal([]any{in.Start.Digest, in.Ir, in.Form})
+	data, err := json.Marshal(in)
 	return spec.Digest(contentDigest(data)), err
 }
 

@@ -70,7 +70,7 @@ func lines(t *testing.T, ir []spec.Action) string {
 		t.Fatal(err)
 	}
 	var in spec.BuildInput
-	request := fmt.Sprintf(`{"identity":"box","start":{"form":"image","digest":"sha256:%064d"},"form":"image","ir":%s}`, 1, data)
+	request := fmt.Sprintf(`{"identity":"box","start":{"form":"image","digest":"sha256:%064d"},"form":"image","os":{},"init":{},"label":{"box":"box","os":"deb"},"ir":%s}`, 1, data)
 	if err := climodel.DecodeReceivedJSON("#BuildInput", []byte(request), &in); err != nil {
 		t.Errorf("the contract refuses the IR: %v", err)
 	}
@@ -221,5 +221,61 @@ func TestOneServiceHasOneExec(t *testing.T) {
 	_, err := Compile(s)
 	if err == nil || err.Error() != "invalid: candy0 and candy1 both give the service web an `exec` (D-CANDY-3)" {
 		t.Errorf("got %v", err)
+	}
+}
+
+// TestTheLabelsOfAStack: they have what the whole stack says, each name charly supplies with its value (D-CANDY-8,
+// D-CANDY-9, D-CAP-6).
+func TestTheLabelsOfAStack(t *testing.T) {
+	s := stack(t, `{package: [curl], provide: {env: {A: {value: '${HOME}/a'}, B: {value: b}}}, use: {gpu: {}, outbound: {}, env: {X: {}, Y: {}}},
+  service: {web: {exec: 'run ${HOME}', env: {A: '${HOME}'}, working_dir: '${HOME}/w'}}, alias: {a: {command: one}},
+  step: [{run: r, command: a, guard: {creates: /a}}, {check: c, phase: artifact, file: {path: '${TOP}/a', content: ['${HOME}', '${SHELL_ONE}']}}], var: {TOP: /top}}`,
+		`{need: {gpu: {}, env: {X: {}}}, provide: {env: {B: {value: later}}}, service: {web: {env: {B: b}}, db: {}}, alias: {b: {command: two}},
+  mount: {z: {path: '~/z', lease: shared, writable: true, pull: [{url: x}]}, a: {path: /a, lease: exclusive}},
+  step: [{harness_check: h, phase: deployment}], os_override: {debian: {service: {db: {exec: debian}}}}}`)
+	s.Has = 1
+	before := fmt.Sprint(s.Candy)
+	label, err := Label(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after := fmt.Sprint(s.Candy); after != before {
+		t.Errorf("the bodies were\n%s\nand are\n%s", before, after)
+	}
+	data, err := json.Marshal(label)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	delete(got, "box")
+	delete(got, "os")
+	for field, want := range map[string]string{
+		"service": `{"db":{"exec":"debian"},"web":{"exec":"run ${HOME}","env":{"A":"/home/ada","B":"b"},"working_dir":"/home/ada/w"}}`,
+		"need":    `{"env":{"X":{}},"gpu":{}}`,
+		"use":     `{"env":{"Y":{}},"outbound":{}}`,
+		"provide": `{"env":{"A":{"value":"/home/ada/a"},"B":{"value":"later"}}}`,
+		"alias":   `{"a":{"command":"one"},"b":{"command":"two"}}`,
+		"step":    `[{"check":"c","phase":"artifact","file":{"content":["/home/ada","${SHELL_ONE}"],"path":"/top/a"}},{"harness_check":"h","phase":"deployment"}]`,
+		"mount":   `[{"name":"a","path":"/a","lease":"exclusive"},{"name":"z","path":"~/z","lease":"shared","writable":true}]`,
+	} {
+		if string(got[field]) != want {
+			t.Errorf("%s is\n%s\nwant\n%s", field, got[field], want)
+		}
+		delete(got, field)
+	}
+	if len(got) != 0 {
+		t.Errorf("and it has %v", got)
+	}
+	for text, want := range map[string]string{
+		`{provide: {env: {A: {value: '${UID}'}}}}`:         "candy0: A: ${UID}: the image does not say it",
+		`{service: {a: {working_dir: '${NOPE}'}}}`:         "candy0: a: invalid: working_dir: ${NOPE}",
+		`{step: [{check: c, file: {path: ['${UID}/a']}}]}`: "candy0: step: ${UID}: the image",
+	} {
+		if _, err := Label(stack(t, text)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %s", text, err, want)
+		}
 	}
 }

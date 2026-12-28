@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -123,6 +124,7 @@ base: {description: d, from: src, require: [tool], file: {'${HOME}/a': {copy: fi
 web:
   description: d
   from: base
+  entrypoint: [/run, '${HOME}']
   file: {/b: {content: '${HOME}'}}
   service: {pi: {exec: pi, skill_dir: '${HOME}/skills'}}
 other: {description: d, from: src, platform: [OTHER]}
@@ -208,6 +210,27 @@ func TestABoxIsBuiltOnTheBoxItIsFrom(t *testing.T) {
 		`{"file":{"copy":"`+content("more")+`","path":"/home/of-ada/skills/use-tool/references/more.md"}}]`; got != want {
 		t.Errorf("web has\n%s\nwant\n%s", got, want)
 	}
+	if len(base.Entrypoint) != 0 || fmt.Sprint(web.Entrypoint) != "[/run ${HOME}]" || web.Os["package_manager"] != "apt" || web.Init["unit_dir"] != "/etc/supervisor/conf.d" {
+		t.Errorf("base starts %q, web %q in %v with %v", base.Entrypoint, web.Entrypoint, web.Os, web.Init)
+	}
+	for _, in := range []spec.BuildInput{base, web} {
+		got, err := json.Marshal(in.Label)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service := ""
+		if in.Identity == "web" {
+			service = `"service":{"pi":{"exec":"pi","restart":"always","scope":"system","skill_dir":"/home/of-ada/skills"}},`
+		}
+		const skill = `"skill":[{"name":"use-tool","description":"d","location":"skills/use-tool/SKILL.md","family":"tools","category":"development","trigger":["t"],"owner":"tool"}]`
+		var one, other any
+		if err := errors.Join(json.Unmarshal(got, &one), json.Unmarshal([]byte(`{"box":"`+string(in.Identity)+`","os":"deb",`+service+skill+`}`), &other)); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(one, other) {
+			t.Errorf("%s has the labels\n%s\nwant\n%v", in.Identity, got, other)
+		}
+	}
 	store, err := storekit.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -218,6 +241,32 @@ func TestABoxIsBuiltOnTheBoxItIsFrom(t *testing.T) {
 	}
 	if again, err := build(`{"identity":"web","form":"image"}`); err != nil || again != made || len(b.built) != 2 {
 		t.Errorf("a second build gives %v after %d builds, %v", again, len(b.built), err)
+	}
+}
+
+// TestEachBoxHasAnImageOfItsOwn: whatever tells two boxes apart, their images differ (D-FORM-2, D-LAW-7).
+func TestEachBoxHasAnImageOfItsOwn(t *testing.T) {
+	const document = `repo: acme/app
+src: {source: {description: d, oci: 'docker.io/library/debian:slim', os: deb}}
+deb: {os: {description: d, family: debian, package_manager: apt, init: {container: sup, system: sup}}}
+sup: {init: {description: d, format: supervisord, unit_dir: UNITS}}
+serve: {description: d, from: src, entrypoint: [/serve]}
+job: {description: d, from: src, entrypoint: [/run-once]}
+web: {description: d, from: src, entrypoint: [/serve]}
+`
+	by := map[spec.Digest]string{}
+	for _, units := range []string{"/etc/one", "/etc/two"} {
+		_, _, build := bakery(t, strings.ReplaceAll(document, "UNITS", units))
+		for _, box := range []string{"serve", "job", "web"} {
+			made, err := build(`{"identity":"` + box + `","form":"image"}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if other, ok := by[made.Artifact.Digest]; ok {
+				t.Errorf("%s with %s has the image of %s", box, units, other)
+			}
+			by[made.Artifact.Digest] = box + " with " + units
+		}
 	}
 }
 
