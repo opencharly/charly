@@ -78,21 +78,25 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 				w.Provide = &seen[0]
 			case w.Needed:
 				errs = append(errs, fmt.Errorf("%s: %s: no node provides the %s %s, which %s needs; a deployment sees what its own box and candies provide, the deployments around it and those beside it (D-CAP-3)", n.at(), n.Identity, c.Type, c.Name, w.Entry))
-				continue
 			}
 		}
-		if other := w.differs(all[c][1:]); other != nil {
-			errs = append(errs, fmt.Errorf("%s: %s: %s and %s say different things of the %s %s, and a deployment has one need or use of it (D-CAP-3, D-CAP-6)", n.at(), n.Identity, w.Entry, other, c.Type, c.Name))
-			continue
+		// A need has no default, so needs are held to needs and uses to uses.
+		for _, same := range [][]capabilityEntry{needs[c], uses[c]} {
+			if other := w.differs(same); other != nil {
+				errs = append(errs, fmt.Errorf("%s: %s: %s and %s say different things of the %s %s, and a deployment has one need or use of it (D-CAP-3, D-CAP-6)", n.at(), n.Identity, same[0], other, c.Type, c.Name))
+			}
 		}
 		out = append(out, w)
 	}
-	return out, errors.Join(errs...)
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return out, nil
 }
 
-// differs is the first of others that says something else than the entry. A default does not count where a node
+// differs is the first of entries that says something else than the one before all others. A default does not count where a node
 // provides the capability, because then nothing takes it.
-func (w wantedCapability) differs(others []capabilityEntry) *capabilityEntry {
+func (w wantedCapability) differs(entries []capabilityEntry) *capabilityEntry {
 	said := func(e capabilityEntry) map[string]any {
 		body := maps.Clone(e.Body)
 		if w.Provide != nil {
@@ -100,8 +104,8 @@ func (w wantedCapability) differs(others []capabilityEntry) *capabilityEntry {
 		}
 		return body
 	}
-	for _, other := range others {
-		if !maps.EqualFunc(said(w.Entry), said(other), reflect.DeepEqual) {
+	for _, other := range entries {
+		if !maps.EqualFunc(said(entries[0]), said(other), reflect.DeepEqual) {
 			return &other
 		}
 	}

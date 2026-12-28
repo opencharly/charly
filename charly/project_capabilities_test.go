@@ -32,6 +32,8 @@ func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 		{name: "a node beside it provides it", of: "run", doc: needs + gives + "run: {pod: {from: web}, side: {pod: {from: db}}}\n", bind: bound},
 		{name: "a use without a provide takes its default", of: "run", doc: "run: {pod: {from: plain, use: {env: {DB: {default: y}}}}}\n",
 			bind: `{"need":{"type":"env","name":"DB","config":{"default":"y"}},"deployment":"run"}`},
+		{name: "a name that is a node's too, of a type that names none", of: "run", doc: "db: {description: d, file: {/x: {content: y}}}\nrun: {pod: {from: plain, use: {env: {db: {default: y}}}}}\n",
+			bind: `{"need":{"type":"env","name":"db","config":{"default":"y"}},"deployment":"run"}`},
 		{name: "a use without either goes without", of: "run", doc: "run: {pod: {from: plain, use: {env: {DB: {}}}}}\n", without: "DB"},
 		{name: "two defaults, and a provide", of: "run",
 			doc:  "a: {description: d, use: {env: {DB: {default: z}}}}\ndb: {description: d, from: src, require: [a], provide: {env: {DB: {value: x}}}}\nrun: {pod: {from: db, use: {env: {DB: {default: y}}}, in: {pod: {from: plain}}}}\n",
@@ -112,6 +114,8 @@ func TestTheLoadRefusesACapabilityNoOneProvideBinds(t *testing.T) {
 			[]string{"run: two nodes it sees provide the env DB: a (", ", and run ("}},
 		{"two defaults", "a: {description: d, use: {env: {DB: {default: y}}}}\nweb: {description: d, from: src, require: [a], use: {env: {DB: {default: z}}}}\nrun: {pod: {from: web}}\n",
 			[]string{"run: a (", " and web (", " say different things of the env DB"}},
+		{"two defaults of what another needs", "a: {description: d, use: {env: {DB: {default: y}}}}\nb: {description: d, use: {env: {DB: {default: z}}}}\nweb: {description: d, from: src, require: [a, b], need: {env: {DB: {}}}}\nrun: {pod: {from: web}}\n",
+			[]string{"run: no node provides the env DB, which web (", "run: a (", " and b (", " say different things of the env DB"}},
 		{"two protocols, one provided", "a: {description: d, provide: {endpoint: {q: {port: 1, protocol: http}}}, use: {endpoint: {q: {protocol: http}}}}\nweb: {description: d, from: src, require: [a], use: {endpoint: {q: {protocol: mcp}}}}\nrun: {pod: {from: web}}\n",
 			[]string{"run: a (", " and web (", " say different things of the endpoint q"}},
 		{"two sizes", "web: {description: d, from: src, need: {memory: {ram: {size: 2G}}}}\nrun: {pod: {from: web, need: {memory: {ram: {size: 4G}}}}}\n",
@@ -128,8 +132,8 @@ func TestTheLoadRefusesACapabilityNoOneProvideBinds(t *testing.T) {
 					t.Errorf("it says %q, want %q", said, want)
 				}
 			}
-			if n := strings.Count(said, "D-CAP-3"); n != 1 {
-				t.Errorf("%d errors, want 1: %s", n, said)
+			if n, want := strings.Count(said, "D-CAP-3"), strings.Count(strings.Join(c.want, ""), "run: "); n != want {
+				t.Errorf("%d errors, want %d: %s", n, want, said)
 			}
 		})
 	}
