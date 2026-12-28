@@ -215,7 +215,7 @@ func TestTheChangeRowRefusesWhatItMayNotCall(t *testing.T) {
 		}
 	}
 	// a call made while a node is resolved: the recorded call's context carries it (whileResolving(call.Context))
-	resolving, end := context.WithCancel(context.WithValue(t.Context(), resolvingKey{}, true))
+	resolving, end := context.WithCancel(withProject(context.WithValue(t.Context(), resolvingKey{}, true), theProject))
 	defer end()
 	recordCoreCall("resolving-call", hostCoreCall{Key: "subcommand:x", Method: opRun, Context: resolving})
 	t.Cleanup(func() { forgetCoreCall("resolving-call") })
