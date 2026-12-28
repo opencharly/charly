@@ -603,6 +603,34 @@ func TestOnlyADeploymentOfThisHostAvoidsItsPrograms(t *testing.T) {
 	}
 }
 
+// TestADeploymentWithoutPortsWaitsForNobody: it is realized while another command chooses ports, and has no record.
+func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
+	driver, change, _ := publishing(t, "app: {pod: {description: d, from: web}}\n", "")
+	release, err := lockHost(t.Context(), "ports")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := release(); err != nil {
+			t.Error(err)
+		}
+	}()
+	done := make(chan error, 1)
+	go func() { done <- change(opRealize, "app", "") }()
+	select {
+	case err := <-done:
+		if err != nil || len(driver.realized) != 1 {
+			t.Fatalf("%v, realized %d times", err, len(driver.realized))
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("it waits for the ports of another")
+	}
+	var held publication.Held
+	if found, err := recorded("app", publication.Record, &held); found || err != nil {
+		t.Errorf("a record of no ports: %v, %v", held, err)
+	}
+}
+
 // TestThePortsAreReadOnlyOfADeploymentOfTheCall (D-ROLE-7).
 func TestThePortsAreReadOnlyOfADeploymentOfTheCall(t *testing.T) {
 	_, _, published := publishing(t, "app: {pod: {description: d, from: web, publish: {page: {}}}}\n", "")

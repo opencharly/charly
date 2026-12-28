@@ -55,7 +55,7 @@ require (
 	github.com/opencharly/plugin-stop v0.2026362.1015
 	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-user v0.2026361.1357
-	github.com/opencharly/plugin-volume v0.2026362.818
+	github.com/opencharly/plugin-volume v0.2026362.1614
 	github.com/opencharly/sdk v0.2026362.1600
 	github.com/opencharly/spec v0.2026362.1306
 	go.yaml.in/yaml/v4 v4.0.0
