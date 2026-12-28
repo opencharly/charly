@@ -1,7 +1,7 @@
 repo: opencharly/plugin-log
 
 # The plugin-log repository: the one plugin candy serving the `log` word (D-PLUG-1).
-# `module:` names the Go module that serves it and `provide:` is its manifest (D-PLUG-1). The command
+# `module:` names the Go module that serves it and `provide:` is its manifest (D-PLUG-12). The command
 # asks core only for a driver method, `log`, which needs no listing (D-ROLE-7).
 plugin-log:
     description: |-
