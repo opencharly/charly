@@ -91,7 +91,7 @@ func (c hostCoreCall) secretFile(name spec.Name) (spec.HostPath, error) {
 
 // secretFile is the host file that a deployment names for a secret, in its own `use:` or in that of its box or of a
 // candy, which are its uses too (D-CAP-6). The entry nearest to the deployment counts, and the box is nearer than its
-// candies.
+// candies. It reads the bodies as linking leaves them, so a node that is being validated has its secrets too.
 func (l *projectLink) secretFile(n *linkedNode, name spec.Name) spec.HostPath {
 	if src := secretsOf(*n.Resolved)[name]; src != "" {
 		return src
