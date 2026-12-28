@@ -92,18 +92,21 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := s.Record(identity, publication.Chosen, ports); err != nil {
+	if err := s.Record(identity, publication.Chosen, chosen.And(ports)); err != nil {
 		return nil, nil, err
 	}
 	return ports.In(body), func(stands bool) error {
-		if stands {
-			return s.Record(identity, publication.Record, ports)
+		if !stands {
+			return s.Record(identity, publication.Chosen, chosen)
 		}
-		return s.Record(identity, publication.Chosen, chosen)
+		if err := s.Record(identity, publication.Record, ports); err != nil {
+			return err
+		}
+		return s.Record(identity, publication.Chosen, publication.Set{})
 	}, nil
 }
 
-// portsOf are the ports a deployment has: those it stands with, and those that its last realization chose.
+// portsOf are the ports a deployment has: those it stands with, and those that realizations have chosen since.
 func portsOf(identity spec.Ref) (stands, chosen publication.Set, err error) {
 	if _, err := recorded(identity, publication.Record, &stands); err != nil {
 		return nil, nil, err
@@ -135,7 +138,7 @@ func (s *stageHost) publishes(body spec.Opaque) ([]publication.Endpoint, error) 
 	return out, nil
 }
 
-// held adds what each other deployment has in its state, a stopped one too: it starts with them again (D-PUB-3).
+// held adds what each other deployment has in its state, a stopped one too (D-PUB-3).
 func (s *stageHost) held(others publication.Others) error {
 	state, err := hostStateStore()
 	if err != nil {
@@ -154,8 +157,12 @@ func (s *stageHost) held(others publication.Others) error {
 		if err != nil {
 			return err
 		}
-		others.Hold(stands)
-		others.Hold(chosen)
+		var moved spec.StatusOutput
+		if _, err := recorded(spec.Ref(e.Name()), stage.Moved, &moved); err != nil {
+			return err
+		}
+		others.Hold(stands, moved.State == "stopped")
+		others.Hold(chosen, false)
 	}
 	return nil
 }

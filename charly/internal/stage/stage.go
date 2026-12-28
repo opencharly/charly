@@ -127,7 +127,7 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	c.Deployment.Body, d.Body = body, body
 	asked := false
 	defer func() {
-		if err != nil && !asked {
+		if !asked {
 			err = errors.Join(err, settlePorts(false))
 		}
 	}()

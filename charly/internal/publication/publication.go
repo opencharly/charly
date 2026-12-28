@@ -23,7 +23,7 @@ import (
 // The names under which the deployment's state keeps a Set.
 const (
 	Record spec.Name = "publication"        // where its last realization that succeeded published it
-	Chosen spec.Name = "publication-chosen" // what its last realization chose, and may have bound
+	Chosen spec.Name = "publication-chosen" // what realizations have chosen since, and may have bound
 )
 
 // The words of a record's mode.
@@ -33,16 +33,28 @@ const (
 	Auto    = "auto"
 )
 
-// Set is where endpoints are published, by their names.
+// Set is where endpoints are published: by their names, or by the address and port what was chosen.
 type Set map[string]spec.PublicationRecord
 
-// Others are the ports that a choice leaves to the other deployments, whatever address they are at.
+// And is the set of what was chosen, with the places of one more choice.
+func (s Set) And(chosen Set) Set {
+	out := Set{}
+	maps.Copy(out, s)
+	for _, r := range chosen {
+		out[at(r.Address, r.Port)] = r
+	}
+	return out
+}
+
+// Others are the ports of the other deployments, whatever address they are at: true is never chosen, and false only
+// when no other port is free.
 type Others map[int]bool
 
-// Hold adds the ports of a set that another deployment has.
-func (o Others) Hold(s Set) {
+// Hold adds the ports of a set that another deployment has. A stopped one gets an `auto` port again when it is
+// realized, so its port is a free one (D-PUB-3).
+func (o Others) Hold(s Set, stopped bool) {
 	for _, r := range s {
-		o[r.Port] = true
+		o[r.Port] = o[r.Port] || !stopped || r.Mode != Auto
 	}
 }
 
@@ -122,7 +134,7 @@ func Assign(identity spec.Ref, endpoints []Endpoint, stands Set, within spec.Por
 			for _, e := range group {
 				where := at(e.Address, port)
 				if other := pins[where+"/"+e.Transport]; other != "" && other != group[0].Name {
-					return nil, callerror.Errorf("invalid", "%s: the endpoints %s and %s both pin %s, and have two ports of the guest (D-VAL-13)", identity, other, group[0].Name, where)
+					return nil, callerror.Errorf("invalid", "%s: the endpoints %s and %s both pin %s, and have two ports of the guest (D-PUB-2)", identity, other, group[0].Name, where)
 				}
 				pins[where+"/"+e.Transport] = group[0].Name
 			}
@@ -134,9 +146,16 @@ func Assign(identity spec.Ref, endpoints []Endpoint, stands Set, within spec.Por
 		}
 	}
 	for _, group := range choose {
-		port, found := first(identity, within, func(port int) bool {
-			return !given[port] && !others[port] && !slices.ContainsFunc(group, func(e Endpoint) bool { return !free(e, port) })
-		})
+		choice := func(last bool) (int, bool) {
+			return first(identity, within, func(port int) bool {
+				held, had := others[port]
+				return !given[port] && !held && (last || !had) && !slices.ContainsFunc(group, func(e Endpoint) bool { return !free(e, port) })
+			})
+		}
+		port, found := choice(false)
+		if !found {
+			port, found = choice(true)
+		}
 		if !found {
 			return nil, callerror.Errorf("unavailable", "%s: no port from %d to %d is free for the endpoint %s (D-PUB-3)", identity, within.From, within.To, group[0].Name)
 		}

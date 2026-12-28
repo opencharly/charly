@@ -165,11 +165,11 @@ func TestNoTwoDeploymentsGetOnePort(t *testing.T) {
 			has[address] = name
 		}
 	}
-	// A stopped one keeps its ports, and one that is gone does not.
+	// A stopped one leaves its `auto` port and keeps the other, and one that is gone has none.
 	if err := change(opTransition, "on.app0", "stopped"); err != nil {
 		t.Fatal(err)
 	}
-	if err := change(opRealize, "on.late", ""); err == nil || !strings.Contains(err.Error(), "on.late: no port from 40000 to 40012 is free for the endpoint page") {
+	if err := change(opRealize, "on.late", ""); err == nil || !strings.Contains(err.Error(), "on.late: no port from 40000 to 40012 is free for the endpoint admin") {
 		t.Errorf("no port is left: %v", err)
 	}
 	if set, err := published("on.late"); err != nil || len(set) != 0 {
@@ -352,6 +352,61 @@ func TestAFailedChoiceIsHeldAndNeverPreferred(t *testing.T) {
 	}
 	if _, _, err := other.Publish(other.ctx, "on.other", body); err != nil {
 		t.Errorf("nothing holds the port: %v", err)
+	}
+}
+
+// TestAnEarlierChoiceIsHeldWhileTheNextIsMade: a driver that failed may have bound any port it was given.
+func TestAnEarlierChoiceIsHeldWhileTheNextIsMade(t *testing.T) {
+	publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {}}}}, other: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", "port_range: {from: 41000, to: 41000}\n")
+	at := func(port map[string]any) spec.Opaque {
+		port["address"] = "127.0.0.1"
+		return spec.Opaque{"publish": map[string]any{"page": port}}
+	}
+	app, other := receiptOf(t, "on.app"), receiptOf(t, "on.other")
+	if _, _, err := app.Publish(app.ctx, "on.app", at(map[string]any{"port": "auto"})); err != nil { // its driver fails
+		t.Fatal(err)
+	}
+	_, settle, err := app.Publish(app.ctx, "on.app", at(map[string]any{"port": 45000}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(when string) {
+		if _, _, err := other.Publish(other.ctx, "on.other", at(map[string]any{})); err == nil || !strings.Contains(err.Error(), "no port from 41000 to 41000 is free") {
+			t.Errorf("%s, another gets the port the first driver may have bound: %v", when, err)
+		}
+	}
+	refused("while the next choice is realized")
+	if err := settle(false); err != nil {
+		t.Fatal(err)
+	}
+	refused("when the next choice is given up")
+}
+
+// TestAStoppedDeploymentLeavesItsAutoPort (D-PUB-3), when no other port is free, and keeps a derived one.
+func TestAStoppedDeploymentLeavesItsAutoPort(t *testing.T) {
+	_, change, published := publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {port: auto}}}}, other: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", "port_range: {from: 41000, to: 41000}\n")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(change(opRealize, "on.app", ""))
+	if err := change(opRealize, "on.other", ""); err == nil || !strings.Contains(err.Error(), "no port from 41000 to 41000 is free") {
+		t.Errorf("the port of one that runs is given to another: %v", err)
+	}
+	must(change(opTransition, "on.app", "stopped"))
+	must(change(opRealize, "on.other", ""))
+	if set, err := published("on.other"); err != nil || set["page"] != "127.0.0.1:41000" {
+		t.Errorf("the port of a stopped one: %v, %v", set, err)
+	}
+	must(change(opTransition, "on.other", "stopped"))
+	if err := change(opRealize, "on.app", ""); err == nil || !strings.Contains(err.Error(), "no port from 41000 to 41000 is free") {
+		t.Errorf("a derived port is given to another while its deployment is stopped: %v", err)
+	}
+	brokenRecord(t, "on.other", stage.Moved)
+	if err := change(opRealize, "on.app", ""); err == nil || !strings.Contains(err.Error(), "on.other: record "+string(stage.Moved)) {
+		t.Errorf("a state that cannot be read: %v", err)
 	}
 }
 

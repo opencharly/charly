@@ -120,7 +120,7 @@ func TestAPortOfAnotherDeploymentIsNeverChosen(t *testing.T) {
 	first := assign(t, "web", nil, anyPort, published("page", "80", ""))
 	port := first["page"].Port
 	others := Others{}
-	others.Hold(Set{"admin": {Address: "127.0.0.2", Port: port, Mode: Auto}})
+	others.Hold(Set{"admin": {Address: "127.0.0.2", Port: port, Mode: Auto}}, false)
 	for _, c := range []struct {
 		written string
 		stands  Set
@@ -129,6 +129,33 @@ func TestAPortOfAnotherDeploymentIsNeverChosen(t *testing.T) {
 		got, err := Assign("web", []Endpoint{published("page", "80", c.written)}, c.stands, within, others, anyPort)
 		if err != nil || (got["page"].Port == port) != c.stays {
 			t.Errorf("%q beside %v: %v, %v", c.written, c.stands, got, err)
+		}
+	}
+}
+
+// TestAPortOfAStoppedDeploymentIsChosenLast, when it is an `auto` port that nobody else has (D-PUB-3).
+func TestAPortOfAStoppedDeploymentIsChosenLast(t *testing.T) {
+	two := spec.PortRange{From: 41000, To: 41001}
+	place := func(port int, mode string) Set { return Set{"page": {Address: "127.0.0.1", Port: port, Mode: mode}} }
+	for name, c := range map[string]struct {
+		hold func(Others)
+		want int
+	}{
+		"another port is free": {func(o Others) { o.Hold(place(41000, Auto), true) }, 41001},
+		"no other port is":     {func(o Others) { o.Hold(place(41000, Auto), true); o.Hold(place(41001, Derived), true) }, 41000},
+		"one that runs has it": {func(o Others) {
+			o.Hold(place(41000, Auto), false)
+			o.Hold(place(41000, Auto), true)
+			o.Hold(place(41001, Pinned), true)
+		}, 0},
+	} {
+		others := Others{}
+		c.hold(others)
+		for _, identity := range []spec.Ref{"web", "app", "shop", "other"} { // from each end of the range
+			got, err := Assign(identity, []Endpoint{published("page", "80", "")}, nil, two, others, anyPort)
+			if got["page"].Port != c.want || (err != nil) != (c.want == 0) {
+				t.Errorf("%s, %s: %v, %v", name, identity, got, err)
+			}
 		}
 	}
 }
