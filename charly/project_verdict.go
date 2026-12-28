@@ -72,8 +72,9 @@ func addFile(add func(...string), dir, name string) {
 	}
 }
 
-// verdictKey is the key of what the kinds said about a load.
-func verdictKey(digest spec.Digest) string { return storekit.KeyOf("load", string(digest)) }
+// verdictKey is the key of what the kinds said about a load, when none of them asked core for anything. The word
+// `load` in its place names verdicts that may rest on an answer of core, and nothing reads them.
+func verdictKey(digest spec.Digest) string { return storekit.KeyOf("verdict", string(digest)) }
 
 // recalled is the verdict the store holds for a load of this digest, nil when it holds none or a damaged one: the
 // kinds are asked again then, and record stores it again.

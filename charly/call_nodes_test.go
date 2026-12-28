@@ -17,6 +17,7 @@ import (
 	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/statestore"
 )
 
 // TestTheNodesOfACall (D-ROLE-7, D-PLUG-5): a request finds a node of the project first, then one of the local
@@ -121,7 +122,7 @@ func TestAValidateFindsNodesAndNoValue(t *testing.T) {
 	project.ask = askKind
 	t.Cleanup(func() { theProject.outcome.Store(nil) })
 	theProject.outcome.Store(nil)
-	if err := project.validate(t.Context(), nil); err != nil {
+	if err := project.validate(inTheProject(t), nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(kind.state) != 2 { // the pod of the project, and that of the local document, loaded for the first question
@@ -136,6 +137,83 @@ func TestAValidateFindsNodesAndNoValue(t *testing.T) {
 				t.Errorf("the state of %s while validating: %v", ref, err)
 			}
 		}
+	}
+}
+
+// TestAVerdictIsKeptOnlyWhenNoKindAsked (D-LOAD-4): what core answers a kind depends on more than the load it judges, so
+// the next load of the same digest puts it to the kind again.
+func TestAVerdictIsKeptOnlyWhenNoKindAsked(t *testing.T) {
+	inUse := &loadOutcome{project: inUse(t)}
+	file := documentHost(t, "base: {source: {url: 'https://example.com/x'}}\nstore: {description: d, from: base}\nmine: {pod: {description: d, from: store}}\n")
+	running(t, builtinCandy(t).Key, pickyKind{}, "kind:candy", "validate")
+	running(t, hostPlugin(t, "kind:source").Key, pickyKind{}, "kind:source", "validate")
+	pod := hostPlugin(t, "kind:pod")
+	knowCaller(t, servingPlugin{Key: pod.Key, Provide: []spec.Key{"kind:pod"}})
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	judged := func() {
+		t.Helper()
+		load, err := linkLocalDocument(inTheProject(t), file, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !load.revs {
+			t.Fatal("no verdict on this load is ever kept")
+		}
+		if err := load.validateKept(inTheProject(t)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	kind := &askingKind{caller: pod.Key, about: []spec.Ref{"app"}}
+	running(t, pod.Key, kind, "kind:pod", "validate")
+	theProject.outcome.Store(inUse)
+	judged()
+	theProject.outcome.Store(&loadOutcome{err: noProjectError{"/tmp"}})
+	judged()
+	if len(kind.state) != 2 {
+		t.Errorf("a kind that asks core judged %d times, want 2", len(kind.state))
+	}
+
+	running(t, pod.Key, pickyKind{}, "kind:pod", "validate")
+	judged()
+	running(t, pod.Key, kind, "kind:pod", "validate")
+	judged()
+	if len(kind.state) != 2 {
+		t.Error("the verdict of a kind that asked nothing was not kept")
+	}
+
+	// The first question about the project has the local document judged too, and the kind asks about that as well.
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	project, _ := loadOf(t, "ours: {pod: {description: d, from: lib.base}}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	project.ask = askKind
+	theProject.outcome.Store(nil)
+	if err := project.validate(inTheProject(t), nil); err != nil {
+		t.Fatal(err)
+	}
+	before := len(kind.state)
+	judged()
+	if before != 4 || len(kind.state) != 5 {
+		t.Errorf("the kind judged %d times and then %d, want 4 and 5: a verdict reached while another load was judged was kept", before, len(kind.state))
+	}
+}
+
+// TestARequestThatFailsIsAskedToo (D-LOAD-4): that the state of the host cannot be read is an answer of core as well.
+func TestARequestThatFailsIsAskedToo(t *testing.T) {
+	load, before := &loadedProject{}, hostStateStore
+	t.Cleanup(func() { hostStateStore = before })
+	hostStateStore = func() (*statestore.Store, error) { return nil, errors.New("no state root") }
+	plugin := servingPlugin{Key: "demo@v1", Provide: []spec.Key{"kind:pod"}}
+	knowCaller(t, plugin)
+	id := strings.Repeat("1", 32)
+	t.Cleanup(func() { forgetCoreCall(id) })
+	recordCoreCall(id, hostCoreCall{Key: "kind:pod", Context: context.WithValue(inTheProject(t), validatingKey{}, []*loadedProject{load})})
+	_, err := coreHostServerFor(plugin.Key).Get(t.Context(), &pb.GetInput{
+		Get: []byte(`{"state":{"identity":"mine","name":"room"}}`), HeaderJson: fmt.Appendf(nil, `{"call_id":%q,"key":"kind:pod","project":%q,"deadline":"60s","grace":"10s"}`, id, aProject)})
+	if status.Code(err) != codes.Unavailable || !load.asked.Load() {
+		t.Errorf("%v, and the load counts as asked: %v", err, load.asked.Load())
 	}
 }
 
