@@ -127,14 +127,12 @@ func mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, body sp
 	for _, key := range slices.Sorted(maps.Keys(mounts)) {
 		mount, _ := mounts[key].(map[string]any)
 		name, named := mount["name"].(string)
-		if !named {
-			inner := spec.Opaque{}
-			for _, field := range []string{"type", "host"} {
-				if v, ok := mount[field]; ok {
-					inner[field] = v
-				}
+		if !named { // the load has an inner volume node for it (D-VOL-2)
+			volume, err := load.nodeInput(ctx, load.named[spec.Ref(string(load.refs[n])+"."+key)])
+			if err != nil {
+				return nil, err
 			}
-			out = append(out, stage.Mounted{Mount: spec.Name(key), Identity: spec.Ref(string(load.refs[n]) + "." + key), Body: inner, Inner: true})
+			out = append(out, stage.Mounted{Mount: spec.Name(key), Identity: volume.Identity, Body: volume.Body, Inner: true})
 			continue
 		}
 		// The load links every `name` to its node, and refuses one that names none.
