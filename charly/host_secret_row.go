@@ -12,8 +12,6 @@ import (
 
 	"cuelang.org/go/cue"
 	"go.yaml.in/yaml/v4"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
@@ -109,10 +107,10 @@ func hostSecretRow(ctx context.Context, name spec.Name, headerJSON []byte) (spec
 	}
 	value, err := os.ReadFile(string(file))
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", status.Errorf(codes.FailedPrecondition, "unmet: secret %q: this host has no %s", name, src)
+		return "", callerror.Errorf("unmet", "secret %q: this host has no %s", name, src)
 	}
 	if err != nil {
-		return "", status.Errorf(codes.Unavailable, "secret %q: %v", name, err)
+		return "", callerror.Errorf("unavailable", "secret %q: %s", name, err)
 	}
 	return spec.Base64(base64.StdEncoding.EncodeToString(value)), nil
 }

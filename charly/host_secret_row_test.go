@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -42,7 +43,7 @@ func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
   module: github.com/acme/plugin-ask
   provide: {subcommand: {ask: {}}}
   need: {secret: {held: {}}}
-  use: {secret: {filed: {src: $CHARLY_CONFIG_HOME/token}, lacking: {src: /nowhere/token}, homeless: {src: ~/token}}}
+  use: {secret: {filed: {src: $CHARLY_CONFIG_HOME/token}, lacking: {src: /nowhere/token}, folder: {src: /}, homeless: {src: ~/token}}}
 `
 	src := wordSource(t, map[string]map[string]string{"github.com/acme/plugin-ask:v1": {"charly.yml": doc}})
 	dir := writeTree(t, map[string]string{"charly.yml": "plugin: {ask: '@github.com/acme/plugin-ask:v1'}\n"})
@@ -79,6 +80,7 @@ func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
 		"filed":    {"in a file\n", codes.OK},
 		"held":     {"held", codes.OK},
 		"lacking":  {"", codes.FailedPrecondition},
+		"folder":   {"", codes.Unavailable},
 		"homeless": {"", codes.Unavailable},
 		"other":    {"", codes.PermissionDenied},
 	} {
@@ -86,6 +88,15 @@ func TestAPluginReadsTheSecretsItsCandyLists(t *testing.T) {
 		got, _ := base64.StdEncoding.DecodeString(string(value))
 		if string(got) != want.value || status.Code(err) != want.code {
 			t.Errorf("%s = %q, %v; want %q, %s", name, got, err, want.value, want.code)
+		}
+	}
+	for name, want := range map[spec.Name]string{
+		"lacking": `unmet: secret "lacking": this host has no /nowhere/token`,
+		"folder":  `unavailable: secret "folder": read /: is a directory`,
+	} {
+		_, err := hostSecretRow(ctx, name, header)
+		if got := callerror.Received(err, nil); got == nil || got.Error() != want {
+			t.Errorf("the caller reads %q, want %q", got, want)
 		}
 	}
 	if driver.asked != `{"name":"held"}` {
