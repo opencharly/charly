@@ -87,7 +87,10 @@ func override(body spec.Opaque, keys []spec.Name) spec.Opaque {
 		for field, value := range object(of[string(key)]) {
 			switch value := value.(type) {
 			case []any:
-				out[field] = append(slices.Clone(list(out[field])), value...)
+				less := slices.DeleteFunc(slices.Clone(list(out[field])), func(one any) bool {
+					return slices.ContainsFunc(value, func(other any) bool { return entryName(one) == entryName(other) })
+				})
+				out[field] = append(less, value...)
 			case map[string]any:
 				all := maps.Clone(object(out[field]))
 				if all == nil {
@@ -99,6 +102,14 @@ func override(body spec.Opaque, keys []spec.Name) spec.Opaque {
 		}
 	}
 	return out
+}
+
+// entryName is the name of an entry of a list: the entry itself, or the `name` it has.
+func entryName(entry any) string {
+	if of := object(entry); of != nil {
+		return text(of["name"])
+	}
+	return text(entry)
 }
 
 func object(value any) map[string]any {

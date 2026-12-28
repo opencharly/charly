@@ -279,3 +279,21 @@ func TestTheLabelsOfAStack(t *testing.T) {
 		}
 	}
 }
+
+// TestOfTwoEntriesWithOneNameTheMostSpecificStands: a package that the candy and its overrides name is one package, as
+// the nearest of them writes it (D-SRC-2).
+func TestOfTwoEntriesWithOneNameTheMostSpecificStands(t *testing.T) {
+	s := stack(t, `{description: d, package: [redis, {name: "helm:web", config: {a: 1}}, jq], path_append: [/opt, /bin], os_override: {
+  linux: {package: [{name: "helm:web", config: {a: 2}}, curl], path_append: [/opt]},
+  debian: {package: [{name: redis, config: {b: 1}}, {name: "helm:web", config: {a: 3}}]}}}`)
+	s.Package = nil
+	got, err := Compile(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"package":{"name":"jq"}},{"package":{"name":"curl"}},{"package":{"config":{"b":1},"name":"redis"}},` +
+		`{"package":{"config":{"a":3},"name":"helm:web"}},{"env":{"append":true,"name":"PATH","value":"/bin"}},{"env":{"append":true,"name":"PATH","value":"/opt"}}]`
+	if data, err := json.Marshal(got); err != nil || string(data) != want {
+		t.Errorf("got  %s, %v\nwant %s", data, err, want)
+	}
+}
