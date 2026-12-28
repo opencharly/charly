@@ -45,7 +45,7 @@ func (i Images) Fetch(ctx context.Context, name string, platform v1.Platform) (s
 	if err != nil {
 		return "", callerror.Errorf("invalid", "%s", err)
 	}
-	if ref.Tag == "" && ref.Digest == "" {
+	if ref.Tag == "" {
 		ref.Tag = "latest"
 	}
 	registry, err := i.Registry(ref.Host, ref.Repository)
@@ -55,7 +55,7 @@ func (i Images) Fetch(ctx context.Context, name string, platform v1.Platform) (s
 	from := source{registry, ref}
 	tags := resolved.Tags{Store: i.Store, Refresh: i.Refresh, Of: "registry", MediaType: mediaTypeDigest}
 	tag := ref.Tag
-	if ref.Digest != "" { // it says which one, whatever the tag is
+	if ref.Digest != "" { // it says which one
 		tag = ""
 	}
 	key, err := tags.Get(ctx, name+" "+platformName(platform), tag, func(ctx context.Context) (string, error) {

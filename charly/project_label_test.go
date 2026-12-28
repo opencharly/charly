@@ -37,16 +37,26 @@ func TestTheRevOfAProject(t *testing.T) {
 	git("add", ".")
 	git("commit", "--quiet", "-m", "one")
 	want(here, git("rev-parse", "HEAD"))
+	if err := os.Mkdir(filepath.Join(dir, "in"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	want(&project{Key: filepath.Join(dir, "in"), Dir: filepath.Join(dir, "in")}, git("rev-parse", "HEAD"))
+	file := filepath.Join(dir, "charly.yml", "in")
+	if got, err := (&project{Key: file, Dir: file}).rev(t.Context()); err == nil || !strings.HasPrefix(err.Error(), "unavailable: lstat ") {
+		t.Errorf("below a file: got %q, %v", got, err)
+	}
+	override := &project{Key: pluginKey("github.com/o/lib", overrideKey), Dir: dir}
+	want(override, "")
 	if err := os.WriteFile(filepath.Join(dir, "new"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	want(here, "")
 	rev := strings.Repeat("a", 40)
 	want(&project{Key: "github.com/o/lib@" + rev, Dir: dir}, rev)
-	want(&project{Key: pluginKey("github.com/o/lib", overrideKey), Dir: dir}, "")
 }
 
-// TestTheTagOfAProject is the one it was reached by. One that a rev names has none.
+// TestTheTagOfAProject is the one it was reached by, the first of two. One that a rev names has none, and neither has a
+// working tree in the place of a repository (D-REF-9).
 func TestTheTagOfAProject(t *testing.T) {
 	revs := map[string]string{"a": strings.Repeat("a", 40), "b": strings.Repeat("b", 40)}
 	trees := map[string][2]string{}
@@ -54,12 +64,14 @@ func TestTheTagOfAProject(t *testing.T) {
 		repo := "github.com/o/" + name
 		trees[repo+":"+at] = [2]string{writeTree(t, map[string]string{"charly.yml": "repo: o/" + name + "\n"}), repo + "@" + revs[name]}
 	}
-	root := writeTree(t, map[string]string{"charly.yml": "repo: o/app\nimport:\n  a: '@github.com/o/a:v1'\n  b: '@github.com/o/b:" + revs["b"] + "'\n"})
+	trees["github.com/o/a:v2"] = trees["github.com/o/a:v1"]
+	trees["github.com/o/c:v1"] = [2]string{writeTree(t, map[string]string{"charly.yml": "repo: o/c\n"}), pluginKey("github.com/o/c", overrideKey)}
+	root := writeTree(t, map[string]string{"charly.yml": "repo: o/app\nimport:\n  a: '@github.com/o/a:v1'\n  b: '@github.com/o/b:" + revs["b"] + "'\n  c: '@github.com/o/c:v1'\n  z: '@github.com/o/a:v2'\n"})
 	p, err := readProjects(root, repoSource{}, fetching(trees))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Tag != "" || p.Imports["a"].Tag != "v1" || p.Imports["b"].Tag != "" {
-		t.Errorf("got %q, %q and %q", p.Tag, p.Imports["a"].Tag, p.Imports["b"].Tag)
+	if p.Tag != "" || p.Imports["a"].Tag != "v1" || p.Imports["b"].Tag != "" || p.Imports["c"].Tag != "" || p.Imports["z"] != p.Imports["a"] {
+		t.Errorf("got %q, %q, %q and %q", p.Tag, p.Imports["a"].Tag, p.Imports["b"].Tag, p.Imports["c"].Tag)
 	}
 }

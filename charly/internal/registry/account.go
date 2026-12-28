@@ -38,8 +38,8 @@ func AccountOf(dir, name string) (Account, bool, error) {
 	if err := readJSON(blob(dir, index.Manifests[0].Digest), &manifest); err != nil {
 		return Account{}, false, err
 	}
-	data, there, err := image{dir, manifest.Layers}.file("/etc/passwd", len(manifest.Layers), 0)
-	if err != nil || !there {
+	data, err := image{dir, manifest.Layers}.file("/etc/passwd", len(manifest.Layers), 0)
+	if err != nil {
 		return Account{}, false, err
 	}
 	for line := range strings.Lines(string(data)) {
@@ -67,27 +67,26 @@ type image struct {
 // maxLinks is how many links lead to a file at most, as in Linux.
 const maxLinks = 40
 
-// file is the file at a path of the first upTo layers: that of the last layer that has it, unless a later one deletes it.
-func (i image) file(at string, upTo, links int) ([]byte, bool, error) {
+// file is what the file at a path of the first upTo layers holds, nothing when there is none: that of the last layer
+// that has it, unless a later one deletes it.
+func (i image) file(at string, upTo, links int) ([]byte, error) {
 	if links > maxLinks {
-		return nil, false, callerror.Errorf("invalid", "%s of the image is a link that leads nowhere", at)
+		return nil, callerror.Errorf("invalid", "%s of the image is a link that leads nowhere", at)
 	}
 	for n := upTo - 1; n >= 0; n-- {
 		found, err := i.lookup(i.layer[n].Digest, at)
 		switch {
 		case err != nil:
-			return nil, false, fmt.Errorf("the layer %s: %w", i.layer[n].Digest, err)
+			return nil, fmt.Errorf("the layer %s: %w", i.layer[n].Digest, err)
 		case found.symlink != "":
 			return i.file(found.symlink, len(i.layer), links+1)
 		case found.hardlink != "": // it is the file of that name as this layer knows it
 			return i.file(found.hardlink, n+1, links+1)
-		case found.file:
-			return found.data, true, nil
-		case found.deleted:
-			return nil, false, nil
+		case found.file || found.deleted:
+			return found.data, nil
 		}
 	}
-	return nil, false, nil
+	return nil, nil
 }
 
 // inLayer is what a layer says about a path.

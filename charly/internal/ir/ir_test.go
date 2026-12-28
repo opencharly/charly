@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -196,6 +197,7 @@ func TestWhatNoStackCanHave(t *testing.T) {
 		`{file: {'${REL}/a': {content: a}}, var: {REL: rel}}`:         `path: "rel/a" is not absolute`,
 		`{file: {/a: {link: '${NOPE}'}}}`:                             "link: ${NOPE} is no variable",
 		`{file: {/a: {download: {url: 'https://e/${NOPE}'}}}}`:        "url: ${NOPE} is no variable",
+		`{file: {/a: {extract: {url: '${NOPE}/gone'}}}}`:              "url: ${NOPE} is no variable",
 		`{file: {/a: {extract: {url: 'https://e/gone'}}}}`:            "candy0: /a: 404",
 		`{provide: {env: {A: {value: '${UID}'}}}}`:                    "A: ${UID}: the image does not say it",
 		`{path_append: ['${NOPE}']}`:                                  "value: ${NOPE} is no variable",
@@ -276,6 +278,18 @@ func TestTheLabelsOfAStack(t *testing.T) {
 	} {
 		if _, err := Label(stack(t, text)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %s", text, err, want)
+		}
+	}
+}
+
+// TestOfTwoValuesForOneNameTheLaterStands, whatever each is: only two with names of their own are one value.
+func TestOfTwoValuesForOneNameTheLaterStands(t *testing.T) {
+	named := func() any { return map[string]any{"a": 1} }
+	for _, c := range []struct{ have, more, want any }{
+		{named(), "b", "b"}, {"b", named(), named()}, {named(), map[string]any{"b": 2}, map[string]any{"a": 1, "b": 2}},
+	} {
+		if got := union(c.have, c.more); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%v and %v are %v, want %v", c.have, c.more, got, c.want)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package registry
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -88,11 +89,27 @@ func TestALoginAtDockerHub(t *testing.T) {
 			t.Errorf("a login %s: %q, %v, want %q", c.name, entry.Username, err, c.user)
 		}
 	}
+	loggedIn(t, "", "")
+	var asked string
+	registry, err := client("docker.io", repo, roundTrip(func(r *http.Request) (*http.Response, error) {
+		asked = r.URL.Host
+		return nil, errors.New("asked")
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.GetTag(t.Context(), repo, "slim"); err == nil || asked != dockerHub {
+		t.Errorf("Docker Hub is asked at %q, want %q: %v", asked, dockerHub, err)
+	}
 	loggedIn(t, "no JSON", "")
 	if _, err := At("docker.io", repo); err == nil {
 		t.Error("a file of logins that cannot be read is no error")
 	}
 }
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // TestTheNearestLoginStands: Podman keeps logins for parts of a registry too, and REGISTRY_AUTH_FILE names its file.
 func TestTheNearestLoginStands(t *testing.T) {

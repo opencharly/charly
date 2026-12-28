@@ -44,9 +44,7 @@ func Label(s Stack) (spec.Labels, error) {
 		for _, name := range slices.Sorted(maps.Keys(points)) {
 			point := map[string]any{"name": name}
 			for _, field := range []string{"path", "lease", "writable"} {
-				if value := object(points[name])[field]; value != nil {
-					point[field] = value
-				}
+				point[field] = object(points[name])[field]
 			}
 			mount = append(mount, point)
 		}
@@ -58,15 +56,11 @@ func Label(s Stack) (spec.Labels, error) {
 		for name := range object(needed) {
 			delete(used, name)
 		}
-		if used != nil && len(used) == 0 {
+		if len(used) == 0 {
 			delete(use, kind)
 		}
 	}
-	for field, value := range map[string][]any{"step": step, "mount": mount} {
-		if value != nil {
-			all[field] = value
-		}
-	}
+	all["step"], all["mount"] = step, mount
 	var out spec.Labels
 	data, err := json.Marshal(all)
 	return out, errors.Join(errors.Join(errs...), err, json.Unmarshal(data, &out))

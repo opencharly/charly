@@ -43,20 +43,30 @@ func (b *baker) Build(ctx context.Context, in *pb.BuildInput, _ ...grpc.CallOpti
 		return nil, err
 	}
 	b.built = append(b.built, asked)
-	ctx = withHostCaller(ctx, b.key)
 	var made spec.Digest
 	if !b.keeps {
-		start, err := hostArtifactRow(ctx, asked.Start.Digest, in.GetHeaderJson())
+		core := overSocket(b.t, coreHostServerFor(b.key))
+		got, err := core.Get(ctx, &pb.GetInput{Get: fmt.Appendf(nil, `{"artifact":%q}`, asked.Start.Digest), HeaderJson: in.GetHeaderJson()})
 		if err != nil {
 			return nil, err
 		}
+		var start spec.StoreValueWire
+		if err := json.Unmarshal(got.GetGet(), &start); err != nil {
+			return nil, err
+		}
 		dir := filepath.Join(b.t.TempDir(), "made")
-		if err := os.CopyFS(dir, os.DirFS(string(start))); err != nil {
+		if err := os.CopyFS(dir, os.DirFS(string(start.Artifact))); err != nil {
 			return nil, err
 		}
-		if made, err = hostPutArtifact(ctx, spec.Directory(dir), in.GetHeaderJson()); err != nil {
+		put, err := core.Put(ctx, &pb.PutInput{Put: fmt.Appendf(nil, `{"artifact":%q}`, dir), HeaderJson: in.GetHeaderJson()})
+		if err != nil {
 			return nil, err
 		}
+		var kept spec.PutOutput
+		if err := json.Unmarshal(put.GetPut(), &kept); err != nil {
+			return nil, err
+		}
+		made = kept.Digest
 	}
 	if b.keeps {
 		key, err := artifactKey(asked)
@@ -119,6 +129,8 @@ tool:
   description: d
   package: [curl]
   os_override: {debian: {package: [of-debian]}, linux: {package: [of-linux]}, deb: {package: [of-deb]}, fedora: {package: [never]}}
+lone: {description: in no stack, package: [curl]}
+use-lone: {skill: {description: d, family: tools, owner: lone, location: skills/use-lone/SKILL.md, trigger: [t]}}
 use-tool: {skill: {description: d, family: tools, owner: tool, location: skills/use-tool/SKILL.md, trigger: [t]}}
 base: {description: d, from: src, require: [tool], file: {'${HOME}/a': {copy: files/a}}}
 web:
@@ -140,7 +152,8 @@ ofdisk: {description: d, from: disk}
 `
 
 var boxFiles = map[string]string{
-	"files/a": "a file", "skills/use-tool/SKILL.md": "---\nname: use-tool\ndescription: d\n---\n# t\n", "skills/use-tool/references/more.md": "more",
+	"skills/use-lone/SKILL.md": "---\nname: use-lone\ndescription: d\n---\n# t\n",
+	"files/a":                  "a file", "skills/use-tool/SKILL.md": "---\nname: use-tool\ndescription: d\n---\n# t\n", "skills/use-tool/references/more.md": "more",
 	"skills/agents/use-tool.md": "---\nname: use-tool\ndescription: d\n---\n# t\n", "skills/agents/references/no.md": "no part of an agent definition",
 }
 
@@ -309,6 +322,24 @@ func TestABoxThatCannotBeBuilt(t *testing.T) {
 	}
 }
 
+// TestAnErrorOfCoreIsWhole: it is one #Error, about the node, whatever it was.
+func TestAnErrorOfCoreIsWhole(t *testing.T) {
+	n := &linkedNode{}
+	p := &loadedProject{refs: map[*linkedNode]spec.Ref{n: "web"}}
+	for _, c := range []struct {
+		err        error
+		code, text string
+	}{
+		{errors.New("no more room"), "internal", "no more room"},
+		{fmt.Errorf("a: %w", callerror.Errorf("invalid", "b")), "invalid", "a: b"},
+	} {
+		var said *callerror.Error
+		if !errors.As(p.whole(n, c.err), &said) || said.Said.Code != c.code || string(said.Said.Message) != c.text || said.Said.Identity != "web" {
+			t.Errorf("%v is %+v", c.err, said)
+		}
+	}
+}
+
 // TestABoxFromADeploymentNeedsItsCapture, and core keeps none yet; so does a box from that box.
 func TestABoxFromADeploymentNeedsItsCapture(t *testing.T) {
 	load, _ := loadOf(t, "app: {pod: {description: d, from: lib.base}}\nweb: {description: d, from: app}\nover: {description: d, from: web}\n", "base: {source: {url: 'https://example.com/x'}}\n")
@@ -419,6 +450,16 @@ func TestAnArtifactIsADirectoryNobodyChanges(t *testing.T) {
 	}
 	if _, err := hostPutArtifact(ctx, dir, header); !errors.As(err, &said) || said.Said.Code != "unmet" {
 		t.Errorf("a `put` in a call that makes none: %v", err)
+	}
+	id, file := t.Name()+" makes", filepath.Join(t.TempDir(), "file")
+	recordCoreCall(id, hostCoreCall{Key: "driver:x", Context: inTheProject(t), Artifact: made.Artifact.Digest})
+	t.Cleanup(func() { forgetCoreCall(id) })
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHARLY_CACHE_HOME", file)
+	if _, err := hostPutArtifact(ctx, dir, fmt.Appendf(nil, `{"call_id":%q}`, id)); err == nil || errors.As(err, &said) && said.Said.Code == "invalid" {
+		t.Errorf("a store that cannot be written is no fault of the directory: %v", err)
 	}
 }
 

@@ -71,7 +71,7 @@ func Compile(s Stack) ([]spec.Action, error) {
 func (s Stack) ArtifactCheck() string {
 	for _, one := range s.Candy[min(s.Has, len(s.Candy)):] {
 		for _, step := range list(one.Body["step"]) {
-			if of := object(step); text(of["check"]) != "" && text(of["phase"]) == "artifact" {
+			if of := object(step); text(of["phase"]) == "artifact" { // of a check alone: a harness looks at a deployment
 				return text(of["check"])
 			}
 		}

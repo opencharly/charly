@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -187,8 +188,10 @@ func TestAnImageIsFetchedOnce(t *testing.T) {
 	if got := s.images(true, store).mustFetch(t, "example.org/"+repo+":v1"); got != string(second) || s.asked != asked+2 { // the tag, and for which platform it is
 		t.Errorf("a refresh of the same image makes %d requests", s.asked-asked)
 	}
-	if got := s.images(true, store).mustFetch(t, "example.org/"+repo+"@"+string(first)); got != string(first) {
-		t.Errorf("a digest gives %s, want %s", got, first)
+	s.images(false, store).mustFetch(t, "example.org/"+repo+"@"+string(first))
+	asked = s.asked
+	if got := s.images(true, store).mustFetch(t, "example.org/"+repo+"@"+string(first)); got != string(first) || s.asked != asked {
+		t.Errorf("a refresh of a digest gives %s after %d requests, want %s after none", got, s.asked-asked, first)
 	}
 	dir := t.TempDir()
 	if err := (source{s, ociref.Reference{Repository: repo}}).copyTo(t.Context(), dir, first); err != nil {
@@ -260,6 +263,42 @@ func TestAnImageInTheFormOfDocker(t *testing.T) {
 	s.manifest("foreign", dockerManifest, m)
 	if got, err := s.images(false, store).Fetch(t.Context(), "example.org/"+repo+":foreign", amd64); err == nil || !strings.Contains(err.Error(), "foreign.diff.tar.gzip, which no image of OCI has") {
 		t.Errorf("a layer that is elsewhere: %q, %v", got, err)
+	}
+}
+
+// TestAManifestIsStoredAsItIs: one of OCI is not written anew, so the image keeps the digest of its manifest.
+func TestAManifestIsStoredAsItIs(t *testing.T) {
+	s, store := newServer(t), newStore(t)
+	config := s.blob(v1.MediaTypeImageConfig, []byte(`{"architecture":"amd64","os":"linux"}`))
+	data := fmt.Appendf(nil, `{ "schemaVersion": 2, "mediaType": %q, "config": {"mediaType": %q, "digest": %q, "size": %d}, "layers": [], "of-another": 1 }`,
+		v1.MediaTypeImageManifest, config.MediaType, config.Digest, config.Size)
+	of, err := s.PushManifest(t.Context(), repo, "v1", data, v1.MediaTypeImageManifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.images(false, store).mustFetch(t, "example.org/"+repo+":v1")
+	dir := t.TempDir()
+	if err := (source{s, ociref.Reference{Repository: repo}}).copyTo(t.Context(), dir, of.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := os.ReadFile(blob(dir, of.Digest)); err != nil || !bytes.Equal(kept, data) {
+		t.Errorf("it is stored as %s, %v", kept, err)
+	}
+}
+
+// TestAnImageIsForAPlatform: a variant counts where one is asked for.
+func TestAnImageIsForAPlatform(t *testing.T) {
+	arm := v1.Platform{OS: "linux", Architecture: "arm64"}
+	arm8 := v1.Platform{OS: "linux", Architecture: "arm64", Variant: "v8"}
+	for _, c := range []struct {
+		has, want v1.Platform
+		is        bool
+	}{
+		{arm8, arm, true}, {arm8, arm8, true}, {arm, arm8, false}, {amd64, arm, false}, {v1.Platform{OS: "windows", Architecture: "arm64"}, arm, false},
+	} {
+		if got := isPlatform(c.has, c.want); got != c.is {
+			t.Errorf("an image for %s is one for %s: %t", platformName(c.has), platformName(c.want), got)
+		}
 	}
 }
 
@@ -367,7 +406,7 @@ func TestAnAccountIsThatOfTheLastLayerThatHasTheFile(t *testing.T) {
 		"gzip":        {[][]byte{layer(t, "gzip", "etc/passwd", passwd), layer(t, "gzip", "other", "x")}, Account{"1000", "100", "/home/ada"}, true},
 		"zstd":        {[][]byte{layer(t, "zstd", "a", "a", "./etc/passwd", passwd)}, Account{"1000", "100", "/home/ada"}, true},
 		"not packed":  {[][]byte{layer(t, "", "/etc/passwd", passwd)}, Account{"1000", "100", "/home/ada"}, true},
-		"removed":     {[][]byte{layer(t, "", "etc/passwd", passwd), layer(t, "", "etc/passwd", "root:x:0:0:root:/root:/bin/sh\nshort\n")}, Account{}, false},
+		"removed":     {[][]byte{layer(t, "", "etc/passwd", passwd), layer(t, "", "etc/passwd", "root:x:0:0:root:/root:/bin/sh\nada\n")}, Account{}, false},
 		"no passwd":   {[][]byte{layer(t, "", "a", "b")}, Account{}, false},
 		"empty layer": {[][]byte{layer(t, "", "etc/passwd", passwd), {}}, Account{"1000", "100", "/home/ada"}, true},
 	} {
@@ -442,6 +481,7 @@ func TestAnAccountFollowsWhatTheLayersDeleteAndLink(t *testing.T) {
 		"an absolute link":                 {[][]byte{layer(t, "", "etc/passwd", "x"), entries(t, link("etc/passwd", "/own"), file("own"))}, true},
 		"a link to nothing":                {[][]byte{has, entries(t, link("etc/passwd", "/own"))}, false},
 		"/etc is a link":                   {[][]byte{entries(t, link("etc", "usr/etc")), entries(t, file("usr/etc/passwd"))}, true},
+		"a hard link is where /etc was":    {[][]byte{has, entries(t, tar.Header{Typeflag: tar.TypeLink, Name: "etc", Linkname: "one"}, file("one"))}, false},
 		"a hard link":                      {[][]byte{entries(t, file("one"), tar.Header{Typeflag: tar.TypeLink, Name: "etc/passwd", Linkname: "one"}), layer(t, "", ".wh.one", "")}, true},
 	} {
 		if got, there, err := AccountOf(layout(t, c.layers...), "ada"); err != nil || there != c.there || there && got.Home != "/home/ada" {

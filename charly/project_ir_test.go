@@ -18,10 +18,11 @@ func TestTheKeysOfAnOperatingSystem(t *testing.T) {
 	const os = "{os: {description: d, package_manager: pacman, init: {container: sup, system: sup}, family: "
 	documents := map[string]string{
 		"charly.yml": "repo: acme/app\nimport: {lib: {path: lib}}\n" +
-			"mine: " + os + "cachy, inherit: [arch, extra]}}\n" +
+			"mine: " + os + "cachy, inherit: [arch, extra, tool, other]}}\n" +
+			"tool: {description: no os, package: [curl]}\n" +
 			"arch: " + os + "arch, inherit: [cachy, own]}}\n" +
 			"sup: {init: {description: d, format: supervisord, unit_dir: /a}}\n",
-		"lib/charly.yml": "cachy: " + os + "arch, inherit: [linux]}}\narch: " + os + "of-lib}}\nsup: {init: {description: d, format: supervisord, unit_dir: /a}}\n",
+		"lib/charly.yml": "cachy: " + os + "arch, inherit: [linux]}}\narch: " + os + "of-lib}}\nother: {description: no os, package: [curl]}\nsup: {init: {description: d, format: supervisord, unit_dir: /a}}\n",
 	}
 	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
 	load, err := projectIn(t.Context(), writeTree(t, documents), false).loaded(t.Context())
@@ -29,7 +30,7 @@ func TestTheKeysOfAnOperatingSystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := load.overridesOf(load.named["mine"])
-	if want := []spec.Name{"mine", "cachy", "arch", "of-lib", "linux", "extra"}; err != nil || !slices.Equal(got, want) {
+	if want := []spec.Name{"mine", "cachy", "arch", "of-lib", "linux", "extra", "tool", "other"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("got %v, %v, want %v", got, err, want)
 	}
 }

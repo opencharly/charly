@@ -118,9 +118,7 @@ func (p *loadedProject) stackFor(ctx context.Context, box *linkedNode, store *st
 	for _, name := range body.Inherit_package {
 		s.Package = append(s.Package, name)
 	}
-	if base := p.refersTo(box, "from"); base.kind() == "box" {
-		s.Has = len(p.stacks[base])
-	}
+	s.Has = len(p.stacks[p.refersTo(box, "from")]) // a source has none
 	put := heldContent{store}.PutBlob
 	for _, one := range p.stacks[box] {
 		body, err := one.body()

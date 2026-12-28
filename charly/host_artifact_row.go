@@ -39,7 +39,7 @@ func heldArtifact(store *storekit.Store, digest spec.Digest) (string, error) {
 // stand in.
 func artifactIn(store *storekit.Store, digest spec.Digest) (dir string, there bool, err error) {
 	entry, there, err := store.LookupEntry(string(digest))
-	if err != nil || !there || entry.MediaType != storekit.MediaTypeArtifact {
+	if err != nil || !there { // only an artifact has a digest as its key
 		return "", false, err
 	}
 	cache, err := storeroot.Dir(storeroot.RootCache)

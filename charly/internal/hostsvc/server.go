@@ -372,6 +372,13 @@ func (s *Server) putLocalDocument(ctx context.Context, doc spec.LocalDocument, h
 	return stored(s.OnPutLocalDocument(ctx, doc, headerJSON))
 }
 
+func (s *Server) putArtifact(ctx context.Context, dir spec.Directory, headerJSON []byte) (*pb.PutOutput, error) {
+	if s.OnPutArtifact == nil {
+		return nil, callerror.Errorf("unavailable", "host serves no artifact")
+	}
+	return stored(s.OnPutArtifact(ctx, dir, headerJSON))
+}
+
 // Put answers the `put` row: one store write, in the caller's scope.
 func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error) {
 	if err := checkRequest("put", in.GetHeaderJson(), in.GetPut()); err != nil {
@@ -387,8 +394,8 @@ func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error
 	if put.LocalDocument != nil {
 		return s.putLocalDocument(ctx, *put.LocalDocument, in.GetHeaderJson())
 	}
-	if put.Artifact != "" && s.OnPutArtifact != nil {
-		return stored(s.OnPutArtifact(ctx, put.Artifact, in.GetHeaderJson()))
+	if put.Artifact != "" {
+		return s.putArtifact(ctx, put.Artifact, in.GetHeaderJson())
 	}
 	var of struct {
 		Key spec.StateKey `json:"key"`
