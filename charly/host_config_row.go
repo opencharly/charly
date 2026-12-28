@@ -17,7 +17,7 @@ import (
 // (D-STORE-2), judged and filled by the definition its module gives it (D-SCH-10). Without a definition the plugin
 // takes none.
 func hostConfigRow(ctx context.Context, headerJSON []byte) (spec.Opaque, error) {
-	call, err := permitStore(ctx, "config", headerJSON)
+	call, err := servedCall(ctx, "get config", headerJSON)
 	if err != nil {
 		return nil, err
 	}

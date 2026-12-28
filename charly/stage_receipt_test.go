@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -158,10 +157,8 @@ func TestARecordLivesInTheStateRoot(t *testing.T) {
 }
 
 // TestAGrantWithoutALeaseNeedsNoClaim (D-HW-12): a grant that carries no lease is claimed at once, a grant that
-// carries one answers `unavailable` naming the lease World leg (opencharly/charly#1719), and a deployment with no
-// lease record in the state root ends cleanly.
+// carries one answers `unavailable`, naming opencharly/charly#1719, and a deployment has none to give back.
 func TestAGrantWithoutALeaseNeedsNoClaim(t *testing.T) {
-	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
 	s := &stageHost{}
 	if err := s.Claim(t.Context(), "db", []spec.GrantItem{{Need: "gpu"}}); err != nil {
 		t.Errorf("a grant without a lease: %v", err)
@@ -171,7 +168,7 @@ func TestAGrantWithoutALeaseNeedsNoClaim(t *testing.T) {
 		t.Errorf("a grant with a lease: %v", err)
 	}
 	if err := s.End(t.Context(), "db", "success"); err != nil {
-		t.Errorf("a deployment with no lease record: %v", err)
+		t.Errorf("the end of a deployment: %v", err)
 	}
 }
 
@@ -205,27 +202,5 @@ func TestReadyRefusesANodeWithAReadyCheckAndAcceptsOneWithout(t *testing.T) {
 	h2 := &stageHost{ctx: t.Context(), load: p, n: p.named["b"]}
 	if err := h2.Ready(t.Context(), "b", nil); err != nil {
 		t.Errorf("a node whose checks are of another phase: %v", err)
-	}
-}
-
-// TestEndRefusesADeploymentWithALeaseRecord (D-HW-13): a deployment with a lease record in the state root answers
-// `unavailable` naming opencharly/charly#1719's lease World leg; another deployment without one ends cleanly.
-func TestEndRefusesADeploymentWithALeaseRecord(t *testing.T) {
-	state := t.TempDir()
-	t.Setenv("CHARLY_STATE_HOME", state)
-	dir := filepath.Join(state, "leases")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "db.gpu0.json"), []byte(`{"claimant":"db","resource":"gpu0","mode":"exclusive","progress":"held"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s := &stageHost{}
-	err := s.End(t.Context(), "db", "success")
-	if status.Code(callerror.Answer(err)) != codes.Unavailable || err == nil || !strings.Contains(err.Error(), "opencharly/charly#1719") || !strings.Contains(err.Error(), "gpu0") {
-		t.Errorf("a deployment with a lease record: %v", err)
-	}
-	if err := s.End(t.Context(), "web", "success"); err != nil {
-		t.Errorf("another deployment: %v", err)
 	}
 }

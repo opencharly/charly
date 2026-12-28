@@ -10,26 +10,27 @@ import (
 	"slices"
 
 	"github.com/opencharly/spec/callerror"
-	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
-	"github.com/opencharly/spec/statestore"
 )
 
 const secretStore = "secret"
 
-// hostPutSecret answers `put` of `secret`: it stores a value in the selected secret driver (D-SEC-1).
+// hostPutSecret answers `put` of `secret`: it stores a value in the selected secret driver (D-SEC-1), under a name that
+// has none. A name that has one is a `conflict`, and nothing is written (D-SEC-4).
 func hostPutSecret(ctx context.Context, name spec.Name, value spec.Base64, headerJSON []byte) (spec.Digest, error) {
 	data, err := base64.StdEncoding.Strict().DecodeString(string(value))
 	if err != nil {
 		return "", callerror.Errorf("invalid", "secret %q: its value is no base64", name)
 	}
-	err = changeSecret(ctx, "put secret", name, headerJSON, func(ctx context.Context, driver provider, maker string) error {
-		payload, err := json.Marshal(spec.SecretWrite{Name: name, Value: value})
-		if err != nil {
+	err = changeSecret(ctx, "put secret", name, headerJSON, func(ctx context.Context, driver provider) error {
+		switch _, err := readSecretFrom(ctx, driver, name); {
+		case err == nil:
+			return callerror.Errorf("conflict", "secret %q: the driver %s has a value for it, which a `put` does not replace (D-SEC-4)", name, driver.key)
+		case !isNotFound(err):
 			return err
 		}
-		// The maker is recorded first: a value without one would be nobody's, and its plugin could not replace it.
-		if err := recordSecretMaker(driver, name, maker); err != nil {
+		payload, err := json.Marshal(spec.SecretWrite{Name: name, Value: value})
+		if err != nil {
 			return err
 		}
 		_, err = callProvider(ctx, driver, "write", "", payload)
@@ -43,29 +44,22 @@ func hostPutSecret(ctx context.Context, name spec.Name, value spec.Base64, heade
 
 // hostDeleteSecret answers `delete` of `secret` (D-PROTO-20).
 func hostDeleteSecret(ctx context.Context, name spec.Name, headerJSON []byte) error {
-	return changeSecret(ctx, "delete secret", name, headerJSON, func(ctx context.Context, driver provider, _ string) error {
+	return changeSecret(ctx, "delete secret", name, headerJSON, func(ctx context.Context, driver provider) error {
 		payload, err := json.Marshal(spec.SecretKey{Name: name})
 		if err != nil {
 			return err
 		}
-		_, erased := callProvider(ctx, driver, "erase", "", payload)
-		if erased != nil && !isNotFound(erased) {
-			return erased
-		}
-		// No secret has the name now, so whoever stores one under it next is its maker.
-		return errors.Join(erased, forgetSecretMaker(driver, name))
+		_, err = callProvider(ctx, driver, "erase", "", payload)
+		return err
 	})
 }
 
 // hostListSecrets answers `list` of `secret` (D-PROTO-20): the names of all secrets the selected driver keeps for
-// charly, for the run of a command that lists the row and no other call (D-ROLE-7).
+// charly.
 func hostListSecrets(ctx context.Context, headerJSON []byte) ([]spec.Name, error) {
 	call, err := servedCall(ctx, "list secret", headerJSON)
 	if err != nil {
 		return nil, err
-	}
-	if !call.reachesEverySecret() {
-		return nil, callerror.Errorf("denied", "list secret: call %s is no run of a command whose plugin lists `secret` under `host` (D-ROLE-7)", call.Key)
 	}
 	ctx, end := call.within(ctx)
 	defer end()
@@ -85,15 +79,10 @@ func hostListSecrets(ctx context.Context, headerJSON []byte) ([]spec.Name, error
 	return held.Name, nil
 }
 
-// changeSecret runs change on a secret the call may store or delete. The run of a command that lists the row reaches
-// every secret. A call about a deployment of its plugin's reaches only one that plugin made, or a name no secret has
-// (D-ROLE-7).
-func changeSecret(ctx context.Context, row string, name spec.Name, headerJSON []byte, change func(ctx context.Context, driver provider, maker string) error) (err error) {
+// changeSecret runs change on a secret of the selected driver while no other `put` or `delete` runs (D-SEC-4).
+func changeSecret(ctx context.Context, row string, name spec.Name, headerJSON []byte, change func(ctx context.Context, driver provider) error) (err error) {
 	call, err := servedCall(ctx, row, headerJSON)
 	if err != nil {
-		return err
-	}
-	if err := call.permitSecret(); err != nil {
 		return err
 	}
 	ctx, end := call.within(ctx)
@@ -107,16 +96,7 @@ func changeSecret(ctx context.Context, row string, name spec.Name, headerJSON []
 		return err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	if !call.reachesEverySecret() {
-		if err := call.mayReplace(ctx, driver, name); err != nil {
-			return err
-		}
-	}
-	return change(ctx, driver, call.pluginRepo())
-}
-
-func (c hostCoreCall) reachesEverySecret() bool {
-	return c.authority().commands(secretStore)
+	return change(ctx, driver)
 }
 
 func isNotFound(err error) bool {
@@ -124,91 +104,8 @@ func isNotFound(err error) bool {
 	return errors.As(err, &failed) && failed.Said.Code == "not_found"
 }
 
-// permitSecret judges a request for the row `secret`. It names no deployment, so the one the call is about is meant.
-func (c hostCoreCall) permitSecret() error {
-	return c.permit(secretStore, spec.StorePermits[secretStore], spec.Ref(c.authority().Identity))
-}
-
-// mayReplace refuses a secret that the plugin of the call did not make, to replace and to delete.
-func (c hostCoreCall) mayReplace(ctx context.Context, driver provider, name spec.Name) error {
-	maker, err := secretMaker(driver, name)
-	if err != nil || maker == c.pluginRepo() {
-		return err
-	}
-	_, err = readSecretFrom(ctx, driver, name)
-	switch {
-	case err == nil:
-		return callerror.Errorf("denied", "secret %q: plugin %s did not make it (D-ROLE-7)", name, c.Caller)
-	case isNotFound(err):
-		return nil
-	}
-	return err
-}
-
 // lockSecrets holds the secrets of this host, so that no other `put` comes between a check and the write it allows.
 // A driver may wait for a person to unlock it, so the wait is as long as the request has.
 func lockSecrets(ctx context.Context) (func() error, error) { return lockHost(ctx, "secret") }
-
-// secretMakers is the scope of core's own records of who made a secret, each under the secret's name. Each secret driver has names of its own (D-SEC-4).
-func secretMakers(driver provider) *statestore.Scope {
-	return &statestore.Scope{RecordPlugin: "core " + string(driver.key)}
-}
-
-func recordSecretMaker(driver provider, name spec.Name, maker string) error {
-	store, err := hostStateStore()
-	if err != nil {
-		return err
-	}
-	put, err := json.Marshal(map[string]any{"key": name, "record": spec.Opaque{"maker": maker}})
-	if err != nil {
-		return err
-	}
-	_, err = store.ServePut(secretMakers(driver), &pb.PutInput{Put: put})
-	return err
-}
-
-func forgetSecretMaker(driver provider, name spec.Name) error {
-	store, err := hostStateStore()
-	if err != nil {
-		return err
-	}
-	entry, err := json.Marshal(spec.DeleteInputWire{Record: name})
-	if err != nil {
-		return err
-	}
-	if _, err = store.ServeDelete(secretMakers(driver), &pb.DeleteInput{Delete: entry}); isNotFound(err) {
-		return nil
-	}
-	return err
-}
-
-// secretMaker is the repository of the plugin that made a secret, empty when none did.
-func secretMaker(driver provider, name spec.Name) (string, error) {
-	store, err := hostStateStore()
-	if err != nil {
-		return "", err
-	}
-	get, err := json.Marshal(spec.StoreKeyWire{Record: name})
-	if err != nil {
-		return "", err
-	}
-	out, err := store.ServeGet(secretMakers(driver), &pb.GetInput{Get: get})
-	if isNotFound(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	var made spec.StoreValueWire
-	if err := json.Unmarshal(out.GetGet(), &made); err != nil {
-		return "", err
-	}
-	if made.Record != nil {
-		if maker, ok := (*made.Record)["maker"].(string); ok && maker != "" {
-			return maker, nil
-		}
-	}
-	return "", callerror.Errorf("internal", "secret %q: core's record of it names no plugin", name)
-}
 
 func contentDigest(data []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(data)) }

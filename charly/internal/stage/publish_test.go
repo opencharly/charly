@@ -57,6 +57,7 @@ func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
 		{"realize", func(h *fakeHost) { h.fail["realize"] = broken }, nil},
 		{"settling", func(h *fakeHost) { h.failSettle = broken }, []bool{true}},
 		{"ready", func(h *fakeHost) { h.failReady = broken }, []bool{true}},
+		{"activate", func(h *fakeHost) { h.fail["activate"] = broken }, []bool{true}},
 		{"recording that it runs", func(h *fakeHost) { h.failRecord, h.failOnly = broken, Moved }, []bool{true}},
 	} {
 		host := newHost()
@@ -93,7 +94,7 @@ func TestTheStateItWasMovedToIsRecorded(t *testing.T) {
 			t.Errorf("the ports after %s: %s, want %s", after, got, ports)
 		}
 	}
-	const kept = `{"at":{"page":{"address":"127.0.0.1","port":40000,"mode":"auto"}}}`
+	const kept = `{"page":{"address":"127.0.0.1","port":40000,"mode":"auto"}}`
 	host.records[publication.Record] = []byte(kept)
 	if _, _, err := cmd.Realize(t.Context(), nil); err != nil {
 		t.Fatal(err)
@@ -103,7 +104,7 @@ func TestTheStateItWasMovedToIsRecorded(t *testing.T) {
 		if err := cmd.Transition(t.Context(), to); err != nil {
 			t.Fatal(err)
 		}
-		says(to, to, map[bool]string{true: `{"at":null}`, false: kept}[to == "absent"])
+		says(to, to, map[bool]string{true: `{}`, false: kept}[to == "absent"])
 	}
 	host.fail["transition"] = errors.New("broken")
 	if err := cmd.Transition(t.Context(), "running"); err == nil || !strings.Contains(string(host.records[Moved]), "absent") {
@@ -111,14 +112,28 @@ func TestTheStateItWasMovedToIsRecorded(t *testing.T) {
 	}
 }
 
-// TestARemovedDeploymentHasNoPort, also when one of its volumes stays, and nothing is said that could not be recorded.
+// TestARemovedDeploymentHasNoPort, also when a volume that was made for it stays, and nothing is said that could not be
+// recorded.
 func TestARemovedDeploymentHasNoPort(t *testing.T) {
-	for _, name := range []spec.Name{Moved, publication.Record, volumes} {
+	broken := errors.New("broken")
+	for name, c := range map[string]struct {
+		fails func(*fakeHost)
+		gone  bool
+	}{
+		"the state":        {func(h *fakeHost) { h.failRecord, h.failOnly = broken, Moved }, false},
+		"the ports":        {func(h *fakeHost) { h.failRecord, h.failOnly = broken, publication.Record }, false},
+		"the chosen ports": {func(h *fakeHost) { h.failRecord, h.failOnly = broken, publication.Chosen }, false},
+		"a volume":         {func(h *fakeHost) { h.failKey = map[spec.Key]error{VolumeKey: broken} }, true},
+	} {
 		host := newHost()
-		host.records[publication.Record] = []byte(`{"at":{"page":{"address":"127.0.0.1","port":40000,"mode":"auto"}}}`)
-		host.failRecord, host.failOnly = errors.New("broken"), name
+		if err := host.Record("web", volumes, mountedVolumes{Item: []Mounted{{Mount: "data", Identity: "web.data", Inner: true}}}); err != nil {
+			t.Fatal(err)
+		}
+		const ports = `{"page":{"address":"127.0.0.1","port":40000,"mode":"auto"}}`
+		host.records[publication.Record], host.records[publication.Chosen] = []byte(ports), []byte(ports)
+		c.fails(host)
 		err := (&Command{Host: host, Deployment: deployment()}).Transition(t.Context(), "absent")
-		if gone := string(host.records[publication.Record]) == `{"at":null}`; !errors.Is(err, host.failRecord) || gone != (name == volumes) {
+		if gone := string(host.records[publication.Record]) == `{}` && string(host.records[publication.Chosen]) == `{}`; !errors.Is(err, broken) || gone != c.gone {
 			t.Errorf("%s: %v, the ports are given back: %t", name, err, gone)
 		}
 	}
@@ -130,7 +145,8 @@ func TestADriverIsAlwaysGivenThePortsItHas(t *testing.T) {
 	host := newHost()
 	host.served["kind:pod"]["capture"], host.served["kind:pod"]["restore"] = true, true
 	host.outputs["capture"], host.outputs["restore"] = json.RawMessage(`{}`), json.RawMessage(`{}`)
-	host.records[publication.Record] = []byte(`{"at":{"page":{"address":"127.0.0.1","port":40000,"mode":"auto"}},"next":[{"page":{"address":"127.0.0.1","port":40001,"mode":"auto"}}]}`)
+	host.records[publication.Record] = []byte(`{"page":{"address":"127.0.0.1","port":40000,"mode":"auto"}}`)
+	host.records[publication.Chosen] = []byte(`{"page":{"address":"127.0.0.1","port":40001,"mode":"auto"}}`)
 	d := deployment()
 	d.Body = spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1", "port": "auto"}}, "other": "stays"}
 	cmd := &Command{Host: host, Deployment: d}

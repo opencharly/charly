@@ -26,7 +26,7 @@ import (
 const publishedBox = "web: {description: d, from: lib.base, provide: {endpoint: {page: {port: 8080}, admin: {port: 9090}, api: {port: 7070}, voice: {port: 8080, transport: udp}}}}\n"
 
 // publishing is changeProject with a load of its own: root holds the deployments of the box `web`, and local is the
-// local document. at names the load the rows work on.
+// local document.
 func publishing(t *testing.T, root, local string) (driver *changeDriver, change func(method, identity, to string) error, published func(identity string) (spec.PublicationSet, error)) {
 	t.Helper()
 	driver = &changeDriver{}
@@ -215,7 +215,7 @@ func TestAPortIsKeptBeforeTheNextIsChosen(t *testing.T) {
 				t.Fatalf("app%d and app%d both have the port %v", other, i, port)
 			}
 			has[port] = i
-			if err := receiptOf(t, fmt.Sprintf("on.app%d", i)).Record(spec.Ref(fmt.Sprintf("on.app%d", i)), publication.Record, publication.Held{}); err != nil {
+			if err := receiptOf(t, fmt.Sprintf("on.app%d", i)).Record(spec.Ref(fmt.Sprintf("on.app%d", i)), publication.Chosen, publication.Set{}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -241,7 +241,7 @@ func TestADeploymentKeepsOrGivesBackItsPorts(t *testing.T) {
 	first := addresses(ports(t, driver))
 	// The checks of a first realization fail: its driver has made it, and it is not realized.
 	unready := receiptOf(t, "on.other")
-	if err := unready.Record("on.other", publication.Record, publication.Held{At: publication.Set{"page": {Address: "127.0.0.1", Port: 41235, Mode: publication.Pinned}}}); err != nil {
+	if err := unready.Record("on.other", publication.Record, publication.Set{"page": {Address: "127.0.0.1", Port: 41235, Mode: publication.Pinned}}); err != nil {
 		t.Fatal(err)
 	}
 	if set, err := published("on.other"); err != nil || len(set) != 0 {
@@ -413,36 +413,8 @@ func TestAPortIsNeverOneThatADocumentPins(t *testing.T) {
 	}
 }
 
-// TestASecondHolderOfAPortIsRefused (D-PUB-2) before anything of it is realized, also while the first one is stopped.
-func TestASecondHolderOfAPortIsRefused(t *testing.T) {
-	driver, change, _ := publishing(t, "app: {pod: {description: d, from: web, publish: {page: {port: 41235}}}}\nother: {pod: {description: d, from: web, publish: {admin: {port: 41235}}}}\nin: {pod: {description: d, from: web, side: {pod: {description: d, from: web, publish: {page: {port: 41235}}}}}}\n", "")
-	side := receiptOf(t, "in.side")
-	if _, _, err := side.Publish(side.ctx, "in.side", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1", "port": 41235}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := change(opRealize, "app", ""); err != nil {
-		t.Fatalf("in.side has only chosen its port, inside another deployment: %v", err)
-	}
-	if err := change(opTransition, "app", "stopped"); err != nil {
-		t.Fatal(err)
-	}
-	err := change(opRealize, "other", "")
-	if want := "other: app holds 127.0.0.1:41235, which the endpoint admin pins (D-PUB-2)"; err == nil || !strings.Contains(err.Error(), want) || len(driver.realized) != 1 {
-		t.Errorf("%v after %d realizations, want %s", err, len(driver.realized), want)
-	}
-	if err := change(opRealize, "in.side", ""); err != nil {
-		t.Errorf("inside another deployment the address is another one: %v", err)
-	}
-	if err := change(opTransition, "app", "absent"); err != nil {
-		t.Fatal(err)
-	}
-	if err := change(opRealize, "other", ""); err != nil {
-		t.Errorf("nothing holds it: %v", err)
-	}
-}
-
-// TestAnAddressWrittenAsANameIsTheOneItBinds (D-PUB-2, D-PUB-4): for the driver, for the store, for another deployment,
-// for another endpoint, and for the programs of this host.
+// TestAnAddressWrittenAsANameIsTheOneItBinds (D-PUB-4): for the driver, for the store, for another endpoint,
+// and for the programs of this host.
 func TestAnAddressWrittenAsANameIsTheOneItBinds(t *testing.T) {
 	program, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -450,7 +422,7 @@ func TestAnAddressWrittenAsANameIsTheOneItBinds(t *testing.T) {
 	}
 	defer func() { _ = program.Close() }()
 	taken := program.Addr().(*net.TCPAddr).Port
-	driver, change, published := publishing(t, "app: {pod: {description: d, from: web, publish: {page: {port: 41235}}}}\nother: {pod: {description: d, from: web, publish: {admin: {port: 41235, address: localhost}}}}\nboth: {pod: {description: d, from: web, publish: {page: {port: 41236}, admin: {port: 41236, address: localhost}}}}\nauto: {pod: {description: d, from: web, publish: {page: {port: auto, address: localhost}}}}\n",
+	driver, change, published := publishing(t, "other: {pod: {description: d, from: web, publish: {admin: {port: 41235, address: localhost}}}}\nboth: {pod: {description: d, from: web, publish: {page: {port: 41236}, admin: {port: 41236, address: localhost}}}}\nauto: {pod: {description: d, from: web, publish: {page: {port: auto, address: localhost}}}}\n",
 		fmt.Sprintf("port_range: {from: %d, to: %d}\n", taken, taken))
 	if err := change(opRealize, "other", ""); err != nil {
 		t.Fatal(err)
@@ -462,7 +434,6 @@ func TestAnAddressWrittenAsANameIsTheOneItBinds(t *testing.T) {
 		t.Errorf("the store: %v, %v", set, err)
 	}
 	for identity, want := range map[string]string{
-		"app":  "app: other holds 127.0.0.1:41235, which the endpoint page pins (D-PUB-2)",
 		"both": "both pin 127.0.0.1:41236",
 		"auto": "no port from ",
 	} {
@@ -478,7 +449,7 @@ func TestEveryMethodOfADriverGetsThePortsTheDeploymentHas(t *testing.T) {
 	driver := &logDriver{reply: `{}`}
 	p, ctx, header := logProject(t, driver, "log")
 	host := newStageHost(ctx, hostCoreCall{}, p, p.named["app"])
-	if err := host.Record("app", publication.Record, publication.Held{At: publication.Set{"page": {Address: "127.0.0.1", Port: 41235, Mode: publication.Auto}}}); err != nil {
+	if err := host.Record("app", publication.Record, publication.Set{"page": {Address: "127.0.0.1", Port: 41235, Mode: publication.Auto}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := hostLogRow(ctx, "kind:pod", []byte(`{"identity":"app"}`), header, nil); err != nil {
@@ -505,9 +476,10 @@ func TestEveryMethodOfADriverGetsThePortsTheDeploymentHas(t *testing.T) {
 	}
 }
 
-// TestTheLocalDocumentIsLoadedOnce, also where it is the project of the call.
+// TestTheLocalDocumentIsLoadedOnce, also where it is the project of the call. Outside a project it is alone. An endpoint
+// with the port `auto` pins none.
 func TestTheLocalDocumentIsLoadedOnce(t *testing.T) {
-	publishing(t, "app: {pod: {description: d, from: web}}\n", "")
+	publishing(t, "app: {pod: {description: d, from: web, publish: {page: {port: auto}}}}\n", "")
 	ctx := inTheProject(t)
 	loads, err := loadsOf(ctx, "x")
 	if err != nil || len(loads) != 2 {
@@ -515,6 +487,14 @@ func TestTheLocalDocumentIsLoadedOnce(t *testing.T) {
 	}
 	if again, err := withLocal(ctx, loads[1:]); err != nil || len(again) != 1 {
 		t.Errorf("%d loads, %v; want the local document alone", len(again), err)
+	}
+	others := publication.Others{}
+	if pinned(loads, others); len(others) != 0 {
+		t.Errorf("the documents pin %v", others)
+	}
+	theProject.outcome.Store(&loadOutcome{err: noProjectError{"/tmp"}})
+	if alone, err := loadsOf(ctx, "x"); err != nil || len(alone) != 1 {
+		t.Errorf("%d loads outside a project, %v; want the local document alone", len(alone), err)
 	}
 }
 
@@ -541,6 +521,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 		address string
 	}{
 		"other: record publication":                {func(t *testing.T) { brokenRecord(t, "other", publication.Record) }, "127.0.0.1"},
+		"app: record publication-chosen":           {func(t *testing.T) { brokenRecord(t, "app", publication.Chosen) }, "127.0.0.1"},
 		"app: record publication":                  {func(t *testing.T) { brokenRecord(t, "app", publication.Record) }, "127.0.0.1"},
 		"port_range: ":                             {local("port_range: {from: a}\n"), "127.0.0.1"},
 		"the local document does not load":         {local("mine: {pod: {from: nothing}}\n"), "127.0.0.1"},
@@ -553,6 +534,13 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%v, want %q", err, want)
 		}
+	}
+	publishing(t, root, "")
+	app := receiptOf(t, "app")
+	over, end := context.WithCancel(app.ctx)
+	end()
+	if _, _, err := app.Publish(over, "app", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}}); status.Code(callerror.Answer(err)) != codes.Canceled {
+		t.Errorf("a call that is over: %v", err)
 	}
 	for _, name := range []spec.Name{stage.Moved, publication.Record} {
 		_, _, published := publishing(t, root, "")
@@ -625,9 +613,11 @@ func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("it waits for the ports of another")
 	}
-	var held publication.Held
-	if found, err := recorded("app", publication.Record, &held); found || err != nil {
-		t.Errorf("a record of no ports: %v, %v", held, err)
+	for _, name := range []spec.Name{publication.Record, publication.Chosen} {
+		var ports publication.Set
+		if found, err := recorded("app", name, &ports); found || err != nil {
+			t.Errorf("a record %s of no ports: %v, %v", name, ports, err)
+		}
 	}
 }
 
@@ -635,7 +625,7 @@ func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
 func TestThePortsAreReadOnlyOfADeploymentOfTheCall(t *testing.T) {
 	_, _, published := publishing(t, "app: {pod: {description: d, from: web, publish: {page: {}}}}\n", "")
 	for name, want := range map[string]codes.Code{"web": codes.InvalidArgument, "elsewhere": codes.NotFound} {
-		if set, err := published(name); status.Code(callerror.Answer(err)) != want || !strings.Contains(err.Error(), "publication: ") {
+		if set, err := published(name); status.Code(callerror.Answer(err)) != want || !strings.Contains(err.Error(), "get publication") {
 			t.Errorf("%s: %v, %v", name, set, err)
 		}
 	}

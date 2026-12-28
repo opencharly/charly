@@ -22,28 +22,25 @@ func hostPublicationRow(ctx context.Context, identity spec.Ref, headerJSON []byt
 	if err != nil {
 		return nil, err
 	}
-	_, n, err := call.node(store, identity)
+	n, err := call.askedNode("get "+store, identity)
 	if err != nil {
 		return nil, err
 	}
-	if n == nil {
-		return nil, callerror.Errorf("not_found", "%s: %q is no node of the call (D-ROLE-7)", store, identity)
+	if err := n.isDeployment("get "+store, identity); err != nil {
+		return nil, err
 	}
-	if !n.deployment() {
-		return nil, callerror.Errorf("invalid", "%s: %q is no deployment", store, identity)
-	}
-	var moved stage.MovedTo
+	var moved spec.StatusOutput
 	if _, err := recorded(identity, stage.Moved, &moved); err != nil {
 		return nil, err
 	}
-	var held publication.Held
-	if _, err := recorded(identity, publication.Record, &held); err != nil {
+	var stands publication.Set
+	if _, err := recorded(identity, publication.Record, &stands); err != nil {
 		return nil, err
 	}
 	if moved.State != "running" && moved.State != "stopped" {
 		return spec.PublicationSet{}, nil
 	}
-	return held.At.Reached(moved.State == "running"), nil
+	return stands.Reached(moved.State == "running"), nil
 }
 
 // Publish chooses the host ports of the published endpoints of the deployment (D-PUB-3) and holds them beside those it
@@ -54,11 +51,11 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: publish: %w", identity, err)
 	}
-	var held publication.Held
-	if _, err := recorded(identity, publication.Record, &held); err != nil {
+	stands, chosen, err := portsOf(identity)
+	if err != nil {
 		return nil, nil, err
 	}
-	if len(endpoints) == 0 && len(held.At) == 0 && len(held.Next) == 0 {
+	if len(endpoints) == 0 && len(stands) == 0 && len(chosen) == 0 {
 		return body, func(bool) error { return nil }, nil
 	}
 	within, err := portRange(ctx)
@@ -77,7 +74,7 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 			}
 		}
 	}
-	others := publication.Beside(around)
+	others := publication.Others{}
 	loads, err := loadsOf(ctx, string(identity)+": publish")
 	if err != nil {
 		return nil, nil, err
@@ -91,22 +88,28 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err := s.held(others); err != nil {
 		return nil, nil, err
 	}
-	ports, err := publication.Assign(identity, endpoints, held.At, within, others, free)
+	ports, err := publication.Assign(identity, endpoints, stands, within, others, free)
 	if err != nil {
 		return nil, nil, err
 	}
-	keep := func(held publication.Held) error { return s.Record(identity, publication.Record, held) }
-	next := held.Beside(ports)
-	next.In = around
-	if err := keep(next); err != nil {
+	if err := s.Record(identity, publication.Chosen, ports); err != nil {
 		return nil, nil, err
 	}
 	return ports.In(body), func(stands bool) error {
 		if stands {
-			return keep(publication.Held{In: around, At: ports})
+			return s.Record(identity, publication.Record, ports)
 		}
-		return keep(held)
+		return s.Record(identity, publication.Chosen, chosen)
 	}, nil
+}
+
+// portsOf are the ports a deployment has: those it stands with, and those that its last realization chose.
+func portsOf(identity spec.Ref) (stands, chosen publication.Set, err error) {
+	if _, err := recorded(identity, publication.Record, &stands); err != nil {
+		return nil, nil, err
+	}
+	_, err = recorded(identity, publication.Chosen, &chosen)
+	return stands, chosen, err
 }
 
 // publishes are the endpoints the body of the deployment publishes, each with its port of the guest (D-VAL-13).
@@ -132,7 +135,7 @@ func (s *stageHost) publishes(body spec.Opaque) ([]publication.Endpoint, error) 
 	return out, nil
 }
 
-// held adds what each other deployment holds in its state, a stopped one too (D-PUB-2, D-PUB-3).
+// held adds what each other deployment has in its state, a stopped one too: it starts with them again (D-PUB-3).
 func (s *stageHost) held(others publication.Others) error {
 	state, err := hostStateStore()
 	if err != nil {
@@ -147,11 +150,12 @@ func (s *stageHost) held(others publication.Others) error {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || e.Name() == string(s.load.refs[s.n]) {
 			continue
 		}
-		var held publication.Held
-		if _, err := recorded(spec.Ref(e.Name()), publication.Record, &held); err != nil {
+		stands, chosen, err := portsOf(spec.Ref(e.Name()))
+		if err != nil {
 			return err
 		}
-		others.Hold(spec.Ref(e.Name()), held)
+		others.Hold(stands)
+		others.Hold(chosen)
 	}
 	return nil
 }
@@ -167,7 +171,7 @@ func pinned(loads []*loadedProject, others publication.Others) {
 			for _, body := range entries(publish) {
 				var port int
 				if written := field(body, "port"); written != nil && written.Decode(&port) == nil {
-					others.Pin(port)
+					others[port] = true
 				}
 			}
 		}
@@ -198,10 +202,10 @@ func (p *loadedProject) deployedInput(ctx context.Context, n *linkedNode) (spec.
 	if err != nil {
 		return spec.NodeInput{}, err
 	}
-	var held publication.Held
-	if _, err := recorded(in.Identity, publication.Record, &held); err != nil {
+	var stands publication.Set
+	if _, err := recorded(in.Identity, publication.Record, &stands); err != nil {
 		return spec.NodeInput{}, err
 	}
-	in.Body = held.At.In(in.Body)
+	in.Body = stands.In(in.Body)
 	return in, nil
 }

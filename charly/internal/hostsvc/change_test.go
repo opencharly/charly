@@ -110,7 +110,7 @@ func TestTheStreamingChangeRowsRelayTheirStreamsAndEndWithTheirOutput(t *testing
 // rows is unavailable, and an error of core ends the row with its code.
 func TestAChangeRowRefusesWhatIsNoRequest(t *testing.T) {
 	refusing := NewInProcClient(&Server{OnChange: func(context.Context, string, string, []byte, []byte, func([]byte) error) ([]byte, error) {
-		return nil, callerror.Errorf("denied", "not yours")
+		return nil, callerror.Errorf("invalid", "not yours")
 	}})
 	for name, c := range map[string]struct {
 		client pb.CharlyClient
@@ -120,7 +120,7 @@ func TestAChangeRowRefusesWhatIsNoRequest(t *testing.T) {
 	}{
 		"no handler": {NewInProcClient(&Server{}), aHeader, codes.Unavailable, "does not answer the transition row"},
 		"no header":  {refusing, `{"call_id":`, codes.InvalidArgument, "#CallHeader"},
-		"refused":    {refusing, aHeader, codes.PermissionDenied, "not yours"},
+		"refused":    {refusing, aHeader, codes.InvalidArgument, "not yours"},
 	} {
 		_, err := c.client.Transition(t.Context(), &pb.TransitionInput{Transition: []byte(`{"identity":"web","to":"running"}`), HeaderJson: []byte(c.header)})
 		if status.Code(callerror.Answer(err)) != c.code || err == nil || !strings.Contains(err.Error(), c.want) {

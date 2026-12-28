@@ -81,7 +81,7 @@ func TestOutsideAProjectTheLocalDocumentAnswers(t *testing.T) {
 	if err != nil || json.Unmarshal(out, &got) != nil || got.Kind != "candy" || got.Value["picked"] != "mine" {
 		t.Errorf("mine = %s, %v", out, err)
 	}
-	if out, err := hostProjectRow(ctx, []byte(`{"identity":"mina"}`), header); status.Code(err) != codes.PermissionDenied || !strings.Contains(err.Error(), `"mine"`) {
+	if out, err := hostProjectRow(ctx, []byte(`{"identity":"mina"}`), header); status.Code(err) != codes.NotFound || !strings.Contains(err.Error(), `"mine"`) {
 		t.Errorf("a name it does not have: %s, %v", out, err)
 	}
 }
@@ -99,10 +99,13 @@ func (k *askingKind) Validate(_ context.Context, in *pb.ValidateInput, _ ...grpc
 	ctx := withHostCaller(context.Background(), k.caller)
 	_, err := hostProjectRow(ctx, fmt.Appendf(nil, `{"identity":%q}`, k.about[0]), in.GetHeaderJson())
 	k.value = append(k.value, err)
-	call, err := servedCall(ctx, "get", in.GetHeaderJson())
 	said := map[spec.Ref]error{}
 	for _, ref := range k.about {
-		said[ref] = errors.Join(err, call.permit("get", spec.StorePermits["state"], ref))
+		scope, err := hostCallScope(ctx, "get", ref, in.GetHeaderJson())
+		if err == nil && !scope.OwnsKind(ref) {
+			err = callerror.Errorf("invalid", "the state of %s is not its own", ref)
+		}
+		said[ref] = err
 	}
 	k.state = append(k.state, said)
 	return &pb.ValidateOutput{Validate: []byte(`{"diagnostic":[]}`)}, nil
@@ -202,7 +205,7 @@ func TestAVerdictIsKeptOnlyWhenNoKindAsked(t *testing.T) {
 
 // TestARequestThatFailsIsAskedToo (D-LOAD-4): that the state of the host cannot be read is an answer of core as well.
 func TestARequestThatFailsIsAskedToo(t *testing.T) {
-	load, before := &loadedProject{}, hostStateStore
+	load, before := &loadedProject{named: map[spec.Ref]*linkedNode{"mine": {documentNode: &documentNode{Kind: "pod"}, Project: &project{}}}}, hostStateStore
 	t.Cleanup(func() { hostStateStore = before })
 	hostStateStore = func() (*statestore.Store, error) { return nil, errors.New("no state root") }
 	plugin := servingPlugin{Key: "demo@v1", Provide: []spec.Key{"kind:pod"}}
@@ -240,7 +243,7 @@ func TestAPutIsJudgedByTheNewDocument(t *testing.T) {
 	if len(kind.state) != 1 {
 		t.Fatalf("the kind was asked %d times, want once", len(kind.state))
 	}
-	if said := kind.state[0]; said["new"] != nil || said["app"] != nil || status.Code(said["old"]) != codes.PermissionDenied {
+	if said := kind.state[0]; said["new"] != nil || said["app"] != nil || status.Code(said["old"]) != codes.NotFound {
 		t.Errorf("while the new document is judged: %v", said)
 	}
 }
@@ -268,7 +271,7 @@ func TestALocalDocumentIsLoadedAgainWhenAnImportChanges(t *testing.T) {
 }
 
 // TestADriverReachesTheDeploymentsItDrives (D-ROLE-7, D-DRV-1): the plugin of the driver the host selects has the state
-// and the venue of a deployment as the plugin of its kind does, and that of another driver has neither. The driver of a cluster has those of the inner nodes
+// of a deployment as the plugin of its kind does, and that of another driver has not. The driver of a cluster has those of the inner nodes
 // its row names, the pods and vms, and not of an agent there nor of a node beside it; where
 // another driver drives the cluster itself, that one has them.
 func TestADriverReachesTheDeploymentsItDrives(t *testing.T) {
@@ -280,6 +283,7 @@ func TestADriverReachesTheDeploymentsItDrives(t *testing.T) {
 	}
 	selected, other := driving("podman", "#PodmanDriver"), driving("docker", "#DockerDriver")
 	cluster, agent := driving("kind", "#KindDriver"), driving("pi", "#PiDriver")
+	driving("libvirt", "#LibvirtDriver")
 	deployed(t, map[spec.Ref]string{
 		"web": "pod@v1", "web.inner": "pod@v1", "host": "vm@v1",
 		"cluster": "kubernetes@v1", "cluster.app": "pod@v1", "cluster.vm": "vm@v1", "cluster.helper": "agent@v1", "beside": "pod@v1",
@@ -307,20 +311,23 @@ func TestADriverReachesTheDeploymentsItDrives(t *testing.T) {
 	} {
 		key := string(c.by.Provide[0])
 		ctx, header := asking(t, c.by, key, "")
-		scope := hostCallScope(ctx, "get", header)
 		for ref, owned := range c.owned {
-			if scope.OwnsKind(ref) != owned {
-				t.Errorf("%s: the state of %s is its own = %v", key, ref, !owned)
+			scope, err := hostCallScope(ctx, "get", ref, header)
+			if ref == "nowhere" {
+				if status.Code(err) != codes.NotFound {
+					t.Errorf("%s: the state of no node: %v", key, err)
+				}
+				continue
 			}
-			if _, _, err := permittedVenue(ctx, ref, header); (err == nil) != owned {
-				t.Errorf("%s: exec in %s: %v", key, ref, err)
+			if err != nil || scope.OwnsKind(ref) != owned {
+				t.Errorf("%s: the state of %s is its own = %v, %v", key, ref, !owned, err)
 			}
 		}
 	}
 }
 
-// TestAPluginReachesItsDeploymentsOfTheLocalDocument (D-ROLE-7): the state and the venue of a deployment written there
-// are those of the plugin that serves its kind, and of no other.
+// TestAPluginReachesItsDeploymentsOfTheLocalDocument (D-ROLE-7): the state of a deployment written there is
+// for the plugin that serves its kind and no other, and its venue for every one.
 func TestAPluginReachesItsDeploymentsOfTheLocalDocument(t *testing.T) {
 	inUse(t)
 	documentHost(t, "base: {source: {url: 'https://example.com/x'}}\nstore: {description: d, from: base}\nmine: {pod: {description: d, from: store}}\n")
@@ -333,59 +340,41 @@ func TestAPluginReachesItsDeploymentsOfTheLocalDocument(t *testing.T) {
 		key    string
 		owned  map[spec.Ref]bool
 	}{
-		{pod, "kind:pod", map[spec.Ref]bool{"mine": true, "store": false, "web": false, "nowhere": false}},
+		{pod, "kind:pod", map[spec.Ref]bool{"mine": true, "store": false, "web": false}},
 		{candy, "kind:candy", map[spec.Ref]bool{"mine": false, "store": false}},
 	} {
 		c.caller.Provide = []spec.Key{spec.Key(c.key)}
 		ctx, header := asking(t, c.caller, c.key, "")
-		scope := hostCallScope(ctx, "get", header)
 		for ref, owned := range c.owned {
-			if scope.OwnsKind(ref) != owned {
-				t.Errorf("%s: the state of %s is its own = %v", c.key, ref, !owned)
+			scope, err := hostCallScope(ctx, "get", ref, header)
+			if err != nil || scope.OwnsKind(ref) != owned {
+				t.Errorf("%s: the state of %s is its own = %v, %v", c.key, ref, !owned, err)
 			}
-			if _, _, err := permittedVenue(ctx, ref, header); (err == nil) != owned {
+			if _, _, err := venueCall(ctx, ref, header); err != nil {
 				t.Errorf("%s: exec in %s: %v", c.key, ref, err)
 			}
+		}
+		if _, err := hostCallScope(ctx, "get", "nowhere", header); status.Code(err) != codes.NotFound {
+			t.Errorf("%s: the state of no node: %v", c.key, err)
 		}
 	}
 }
 
-// TestAnInnerDeploymentWhoseDriverIsUnknown (D-ROLE-7): the venue of a deployment is open to the plugin of any one written
-// in it, also when nothing serves the driver of another one there. That is the answer only when none permits the call.
-func TestAnInnerDeploymentWhoseDriverIsUnknown(t *testing.T) {
-	documentHost(t, "driver: {vm: libvirt}\n")
+// TestADeploymentWhoseDriverIsUnknown (D-ROLE-7, D-DRV-1): core cannot say whose its state is for a plugin that serves a
+// driver, and says why.
+func TestADeploymentWhoseDriverIsUnknown(t *testing.T) {
+	documentHost(t, "driver: {vm: nowhere}\n")
 	driver := builtinOf(schemaPlugin("podman", "#PodmanDriver: {}\n", "driver:podman"))
 	builtinPlugins = append(builtinPlugins, driver)
 	caller := servingPlugin{Key: driver.Repo + "@" + string(driver.Rev), Provide: []spec.Key{"driver:podman"}}
+	deployed(t, map[spec.Ref]string{"guest": "vm@v1"})
 	ctx, header := asking(t, caller, "driver:podman", "")
-	for name, c := range map[string]struct {
-		served map[spec.Ref]string
-		code   codes.Code
-	}{
-		"one beside it is the caller's":  {map[spec.Ref]string{"web": "agent@v1", "web.a": "vm@v1", "web.b": "pod@v1"}, codes.OK},
-		"the outer one is the caller's":  {map[spec.Ref]string{"web": "pod@v1", "web.a": "vm@v1"}, codes.OK},
-		"none is the caller's":           {map[spec.Ref]string{"web": "candy@v1", "web.a": "vm@v1"}, codes.FailedPrecondition},
-		"none is, and each one is known": {map[spec.Ref]string{"web": "candy@v1", "web.a": "candy@v1"}, codes.PermissionDenied},
-	} {
-		deployed(t, c.served)
-		for _, n := range theProject.outcome.Load().project.named {
-			if n.Kind == "candy" {
-				n.Project.kinds.Kinds["candy"] = kindRow{}
-			}
-		}
-		if _, _, err := permittedVenue(ctx, "web", header); status.Code(callerror.Answer(err)) != c.code {
-			t.Errorf("%s: %v, want %s", name, err, c.code)
-		}
-	}
-	documentHost(t, "driver: {vm: nowhere}\n")
-	deployed(t, map[spec.Ref]string{"web.a": "vm@v1"})
-	builtinPlugins = append(builtinPlugins, driver)
-	if _, _, err := permittedVenue(ctx, "web.a", header); err == nil || !strings.Contains(err.Error(), "driver.vm: is none of") {
+	if _, err := hostCallScope(ctx, "get", "guest", header); err == nil || !strings.Contains(err.Error(), "driver.vm: is none of") {
 		t.Errorf("a selection that is no driver: %v", err)
 	}
-	documentHost(t, "driver: [\n")
-	if _, _, err := permittedVenue(ctx, "web.a", header); err == nil || !strings.Contains(err.Error(), "yaml") {
-		t.Errorf("a local document that is none: %v", err)
+	documentHost(t, "driver: {vm: libvirt}\n")
+	if _, err := hostCallScope(ctx, "get", "guest", header); status.Code(callerror.Answer(err)) != codes.FailedPrecondition {
+		t.Errorf("a driver that nothing serves: %v", err)
 	}
 }
 
@@ -396,10 +385,6 @@ func TestALocalDocumentThatDoesNotLoadIsTold(t *testing.T) {
 	file := documentHost(t, "")
 	pod := servingPlugin{Key: "pod@v1", Provide: []spec.Key{"kind:pod"}}
 	ctx, header := asking(t, pod, "kind:pod", "")
-	call, err := servedCall(ctx, "get", header)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for name, spoil := range map[string]func() error{
 		"it is wrong":       func() error { return os.WriteFile(file, []byte("mine: [\n"), 0o600) },
 		"it cannot be read": func() error { return os.Mkdir(file, 0o700) },
@@ -407,17 +392,15 @@ func TestALocalDocumentThatDoesNotLoadIsTold(t *testing.T) {
 		if err := errors.Join(os.RemoveAll(file), spoil()); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := permittedVenue(ctx, "mine", header); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
+		if _, _, err := venueCall(ctx, "mine", header); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
 			t.Errorf("%s: %v", name, err)
 		}
-		for _, permission := range []string{"project_node", "own_deployment"} {
-			if permitted, err := call.has(permission, "get", ""); permitted || err != nil {
-				t.Errorf("%s: %s about no node = %v, %v", name, permission, permitted, err)
-			}
+		if _, err := hostCallScope(ctx, "get", "", header); err != nil {
+			t.Errorf("%s: a request about no node: %v", name, err)
 		}
 	}
 	withoutAHome(t)
-	if _, _, err := permittedVenue(ctx, "mine", header); err == nil || !strings.Contains(err.Error(), "resolve config root") {
+	if _, _, err := venueCall(ctx, "mine", header); err == nil || !strings.Contains(err.Error(), "resolve config root") {
 		t.Errorf("a host without a place for it: %v", err)
 	}
 }

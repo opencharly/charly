@@ -30,9 +30,6 @@ func hostClosureRow(ctx context.Context, _ []byte, headerJSON []byte) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	if err := call.permit("closure", spec.MethodPermits["closure"], ""); err != nil {
-		return nil, err
-	}
 	project, err := projectOf(call.Context).valid("closure")
 	if err != nil {
 		return nil, err
@@ -302,7 +299,6 @@ type pluginRepoDoc struct {
 	Module   spec.Module
 	Keys     []spec.Key
 	APIs     []spec.Word                 // what its candy needs or uses under `api:` (D-CAP-5)
-	Rows     []spec.Word                 // and under `host:` (D-ROLE-7)
 	Secrets  map[spec.Name]spec.HostPath // and under `secret:` (D-CAP-10)
 	Packages candyPackages               // the OS packages it runs on (D-CANDY-6)
 }
@@ -448,7 +444,6 @@ func (d *pluginRepoDoc) read(tree fs.FS, name, label string) ([]string, error) {
 		d.Module, d.Dir = m, path.Dir(name)
 		d.Keys = append(d.Keys, provideOf(v)...)
 		d.APIs = append(d.APIs, listedUnder(v, "api")...)
-		d.Rows = append(d.Rows, listedUnder(v, "host")...)
 		for name, src := range secretsOf(v) {
 			if d.Secrets == nil {
 				d.Secrets = map[spec.Name]spec.HostPath{}

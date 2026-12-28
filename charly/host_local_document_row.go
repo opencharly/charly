@@ -14,17 +14,6 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// documentCall is the call a request for the local document is made for, when its plugin may ask: only the run of a
-// command whose candy lists the store may (D-ROLE-7).
-func documentCall(ctx context.Context, headerJSON []byte) (hostCoreCall, error) {
-	const store = "local_document"
-	call, err := servedCall(ctx, store, headerJSON)
-	if err != nil {
-		return hostCoreCall{}, err
-	}
-	return call, call.permit(store, spec.StorePermits[store], "")
-}
-
 // readLocalDocument is the local document as it stands, with its digest. A host without one has an empty one.
 func readLocalDocument(file string) (spec.LocalDocument, error) {
 	data, err := os.ReadFile(file)
@@ -38,7 +27,7 @@ func readLocalDocument(file string) (spec.LocalDocument, error) {
 
 // hostGetLocalDocument answers `get` of `local_document` (D-PROTO-19).
 func hostGetLocalDocument(ctx context.Context, headerJSON []byte) (spec.LocalDocument, error) {
-	if _, err := documentCall(ctx, headerJSON); err != nil {
+	if _, err := servedCall(ctx, "get local_document", headerJSON); err != nil {
 		return spec.LocalDocument{}, err
 	}
 	file, err := localDocument()
@@ -51,7 +40,7 @@ func hostGetLocalDocument(ctx context.Context, headerJSON []byte) (spec.LocalDoc
 // hostPutLocalDocument answers `put` of `local_document` (D-PROTO-19): it writes a document that loads, in the
 // place of the one the caller has read.
 func hostPutLocalDocument(ctx context.Context, doc spec.LocalDocument, headerJSON []byte) (spec.Digest, error) {
-	call, err := documentCall(ctx, headerJSON)
+	call, err := servedCall(ctx, "put local_document", headerJSON)
 	if err != nil {
 		return "", err
 	}

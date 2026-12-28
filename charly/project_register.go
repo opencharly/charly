@@ -91,9 +91,6 @@ func registerProjects(root *project, builtin []builtinPlugin, src repoSource) (*
 		if d.dir != "" {
 			p.Dir = filepath.Join(d.dir, d.doc.Dir)
 		}
-		if err := p.mayList(d.Repo); err != nil {
-			add(fmt.Errorf("closure: %w", err))
-		}
 		r.Reached = append(r.Reached, p)
 	}
 	for _, s := range r.Scopes {
@@ -157,12 +154,8 @@ func ownPlugins(p *project) ([]servingPlugin, error) {
 				errs = append(errs, fmt.Errorf("%s: %s: %w", filepath.Join(p.Dir, f.Name), name, err))
 				continue
 			}
-			doc := pluginRepoDoc{Module: module, Keys: keys, APIs: listedUnder(nodes[name], "api"), Rows: listedUnder(nodes[name], "host"), Secrets: secretsOf(nodes[name]), Packages: packages}
-			plugin := ownPlugin(filepath.Join(p.Dir, path.Dir(f.Name)), name, tree).stating(repo, doc)
-			if err := plugin.mayList(repo); err != nil {
-				errs = append(errs, err)
-			}
-			own = append(own, plugin)
+			doc := pluginRepoDoc{Module: module, Keys: keys, APIs: listedUnder(nodes[name], "api"), Secrets: secretsOf(nodes[name]), Packages: packages}
+			own = append(own, ownPlugin(filepath.Join(p.Dir, path.Dir(f.Name)), name, tree).stating(repo, doc))
 		}
 	}
 	return own, errors.Join(errs...)

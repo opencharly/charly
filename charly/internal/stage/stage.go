@@ -83,13 +83,9 @@ const (
 	grants   spec.Name = "grants"
 )
 
-// Moved is the name under which the deployment's state keeps the state a command last moved it to (D-DEP-11).
+// Moved is the name under which the deployment's state keeps the state a command last moved it to, as a
+// #StatusOutput (D-DEP-11). Without that record the deployment was never realized.
 const Moved spec.Name = "moved"
-
-// MovedTo is that record; without one the deployment was never realized.
-type MovedTo struct {
-	State string `json:"state"`
-}
 
 // held is one recorded binding: the type that made it, and the binding itself.
 type held struct {
@@ -215,7 +211,7 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 			return fail(err)
 		}
 	}
-	if err := c.Host.Record(d.Identity, Moved, MovedTo{State: "running"}); err != nil {
+	if err := c.Host.Record(d.Identity, Moved, spec.StatusOutput{State: "running"}); err != nil {
 		return fail(err)
 	}
 	return out, revision, nil
@@ -380,12 +376,14 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 	if _, err = c.Host.Call(ctx, d.Key, "transition", d.Identity, in); err != nil {
 		return err
 	}
-	if err := c.Host.Record(d.Identity, Moved, MovedTo{State: to}); err != nil {
+	if err := c.Host.Record(d.Identity, Moved, spec.StatusOutput{State: to}); err != nil {
 		return err
 	}
 	if to == "absent" {
-		if err := c.Host.Record(d.Identity, publication.Record, publication.Held{}); err != nil {
-			return err
+		for _, ports := range []spec.Name{publication.Record, publication.Chosen} {
+			if err := c.Host.Record(d.Identity, ports, publication.Set{}); err != nil {
+				return err
+			}
 		}
 		for _, m := range mounted {
 			if m.Inner { // a node of its own stays (D-VOL-5)
@@ -456,11 +454,11 @@ func (c *Command) Restore(ctx context.Context, artifact spec.WireArtifactRef, pr
 
 // published is the body of a deployment that is realized, with the ports it has (D-DEF-3).
 func (c *Command) published() (spec.Opaque, error) {
-	var held publication.Held
-	if _, err := c.Host.Recorded(c.Deployment.Identity, publication.Record, &held); err != nil {
+	var stands publication.Set
+	if _, err := c.Host.Recorded(c.Deployment.Identity, publication.Record, &stands); err != nil {
 		return nil, err
 	}
-	return held.At.In(c.Deployment.Body), nil
+	return stands.In(c.Deployment.Body), nil
 }
 
 // undo ends the bindings this realization made that the state did not hold before it; the state keeps what it had

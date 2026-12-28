@@ -2,8 +2,8 @@ package publication
 
 import (
 	"context"
-	"fmt"
 	"net"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -35,7 +35,7 @@ func published(name, guest, port string) Endpoint {
 
 func assign(t *testing.T, identity spec.Ref, had Set, free func(Endpoint, int) bool, endpoints ...Endpoint) Set {
 	t.Helper()
-	got, err := Assign(identity, endpoints, had, within, Beside(""), free)
+	got, err := Assign(identity, endpoints, had, within, Others{}, free)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +87,14 @@ func TestADerivedPortStays(t *testing.T) {
 	}
 }
 
+// TestASharedPortStaysWhenAnotherEndpointJoins, also one whose name comes first.
+func TestASharedPortStaysWhenAnotherEndpointJoins(t *testing.T) {
+	stands := Set{"zeta": {Address: "127.0.0.1", Port: 40005, Mode: Derived}}
+	if got := assign(t, "web", stands, anyPort, published("zeta", "80", ""), published("alpha", "80", "")); got["zeta"].Port != 40005 || got["alpha"].Port != 40005 {
+		t.Errorf("%v", got)
+	}
+}
+
 // TestTwoGuestPortsNeverGetOnePort: not where a document pins the port another endpoint had, not where two that shared
 // a port of the guest no longer do, and not where one is chosen before another keeps its own.
 func TestTwoGuestPortsNeverGetOnePort(t *testing.T) {
@@ -106,65 +114,22 @@ func TestTwoGuestPortsNeverGetOnePort(t *testing.T) {
 	}
 }
 
-// TestADeploymentHoldsWhatItStandsWithAndEachChoiceSince, a choice that is made again once.
-func TestADeploymentHoldsWhatItStandsWithAndEachChoiceSince(t *testing.T) {
-	at := func(port int) Set { return Set{"page": {Address: "127.0.0.1", Port: port, Mode: Derived}} }
-	first := Held{At: at(1)}
-	second := first.Beside(at(2))
-	third := second.Beside(at(3)).Beside(at(2))
-	if len(second.Next) != 1 || len(third.Next) != 2 {
-		t.Errorf("%v, then %v", second, third)
-	}
-	for want, held := range map[string]Held{"map[1:true]": first, "map[1:true 2:true]": second, "map[1:true 2:true 3:true]": third} {
-		others := Beside("")
-		others.Hold("shop", held)
-		if got := fmt.Sprint(others.port); got != want {
-			t.Errorf("%s, want %s", got, want)
+// TestAPortOfAnotherDeploymentIsNeverChosen, at whatever address that one has it (D-PUB-3). A port the deployment has
+// already stays, and so does one that its document pins.
+func TestAPortOfAnotherDeploymentIsNeverChosen(t *testing.T) {
+	first := assign(t, "web", nil, anyPort, published("page", "80", ""))
+	port := first["page"].Port
+	others := Others{}
+	others.Hold(Set{"admin": {Address: "127.0.0.2", Port: port, Mode: Auto}})
+	for _, c := range []struct {
+		written string
+		stands  Set
+		stays   bool
+	}{{"", nil, false}, {"auto", nil, false}, {"", first, true}, {strconv.Itoa(port), nil, true}} {
+		got, err := Assign("web", []Endpoint{published("page", "80", c.written)}, c.stands, within, others, anyPort)
+		if err != nil || (got["page"].Port == port) != c.stays {
+			t.Errorf("%q beside %v: %v, %v", c.written, c.stands, got, err)
 		}
-	}
-}
-
-// TestASecondHolderIsRefused (D-PUB-2), at the address it binds. A port that is chosen is never one that another
-// deployment has at any address, or that a document pins (D-PUB-3).
-func TestASecondHolderIsRefused(t *testing.T) {
-	first := assign(t, "web", nil, anyPort, published("page", "80", ""))["page"].Port
-	at := func(in spec.Ref, address string, port int) Others {
-		others := Beside("")
-		others.Hold("shop", Held{In: in, Next: []Set{{"page": {Address: address, Port: port, Mode: Auto}}}})
-		return others
-	}
-	pinned, open := published("page", "80", "41235"), published("open", "80", "")
-	open.Address = "0.0.0.0"
-	for name, c := range map[string]struct {
-		others Others
-		asks   []Endpoint
-		stands Set
-		want   string
-	}{
-		"one address":                       {at("", "127.0.0.1", 41235), []Endpoint{pinned}, nil, "web: shop holds 127.0.0.1:41235, which the endpoint page pins (D-PUB-2)"},
-		"the second address of a port":      {at("", "0.0.0.0", 41235), []Endpoint{pinned, open}, nil, "web: shop holds 0.0.0.0:41235, which the endpoint page pins (D-PUB-2)"},
-		"another address":                   {at("", "127.0.0.2", 41235), []Endpoint{pinned}, nil, "41235"},
-		"in another deployment":             {at("on", "127.0.0.1", 41235), []Endpoint{pinned}, nil, "41235"},
-		"a port that stays":                 {at("", "127.0.0.2", first), []Endpoint{published("page", "80", "")}, Set{"page": {Address: "127.0.0.1", Port: first, Mode: Derived}}, strconv.Itoa(first)},
-		"a port that cannot stay":           {at("", "127.0.0.1", first), []Endpoint{published("page", "80", "")}, Set{"page": {Address: "127.0.0.1", Port: first, Mode: Derived}}, "another"},
-		"a choice":                          {at("", "127.0.0.2", first), []Endpoint{published("page", "80", "")}, nil, "another"},
-		"a choice inside, a holder outside": {at("on", "127.0.0.1", first), []Endpoint{published("page", "80", "auto")}, nil, "another"},
-	} {
-		got, err := Assign("web", c.asks, c.stands, within, c.others, anyPort)
-		said := strconv.Itoa(got["page"].Port)
-		if err != nil {
-			said = err.Error()
-		} else if c.want == "another" && got["page"].Port != first {
-			said = "another"
-		}
-		if !strings.HasSuffix(said, c.want) || err != nil && !strings.Contains(said, "conflict") {
-			t.Errorf("%s: %s, want %s", name, said, c.want)
-		}
-	}
-	others := Beside("")
-	others.Pin(first)
-	if got, err := Assign("web", []Endpoint{published("page", "80", "")}, nil, within, others, anyPort); err != nil || got["page"].Port == first {
-		t.Errorf("a port that a document pins: %v, %v", got, err)
 	}
 }
 
@@ -175,7 +140,7 @@ func TestTwoEndpointsNeverPinOnePort(t *testing.T) {
 	if got := assign(t, "web", nil, anyPort, page, published("same", "80", "41235"), udp, away); len(got) != 4 {
 		t.Errorf("%v", got)
 	}
-	_, err := Assign("web", []Endpoint{page, admin}, nil, within, Beside(""), anyPort)
+	_, err := Assign("web", []Endpoint{page, admin}, nil, within, Others{}, anyPort)
 	if want := "web: the endpoints admin and page both pin 127.0.0.1:41235"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("%v, want %q", err, want)
 	}
@@ -207,6 +172,12 @@ func TestTheAddressIsFoundOnce(t *testing.T) {
 	}}
 	if err := e.Resolve(t.Context()); status.Code(callerror.Answer(err)) != codes.Unavailable {
 		t.Errorf("without a server of names: %v", err)
+	}
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		return nil, os.ErrDeadlineExceeded
+	}}
+	if err := e.Resolve(t.Context()); status.Code(callerror.Answer(err)) != codes.Unavailable {
+		t.Errorf("a server of names that does not answer in time: %v", err)
 	}
 	asked, answered := make(chan struct{}, 9), make(chan struct{})
 	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
@@ -282,7 +253,7 @@ func TestTheRangeIsSearchedToItsEnds(t *testing.T) {
 			t.Errorf("only %d is free: %v", only, got)
 		}
 	}
-	_, err := Assign("web", []Endpoint{published("page", "80", "")}, nil, within, Beside(""), func(Endpoint, int) bool { return false })
+	_, err := Assign("web", []Endpoint{published("page", "80", "")}, nil, within, Others{}, func(Endpoint, int) bool { return false })
 	if want := "web: no port from 40000 to 40009 is free for the endpoint page (D-PUB-3)"; err == nil || !strings.Contains(err.Error(), "unavailable") || !strings.Contains(err.Error(), want) {
 		t.Errorf("%v, want %q", err, want)
 	}

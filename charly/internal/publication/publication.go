@@ -1,5 +1,5 @@
 // Package publication gives each endpoint a deployment publishes its host port (D-PUB-3), and says at which addresses
-// a deployment is reached (D-PUB-4). It keeps nothing itself: Held is one record of the deployment's state (D-DEP-5).
+// a deployment is reached (D-PUB-4). It keeps nothing itself: a Set is a record of the deployment's state (D-DEP-5).
 package publication
 
 import (
@@ -20,8 +20,11 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// Record is the name under which the deployment's state keeps what it Held.
-const Record spec.Name = "publication"
+// The names under which the deployment's state keeps a Set.
+const (
+	Record spec.Name = "publication"        // where its last realization that succeeded published it
+	Chosen spec.Name = "publication-chosen" // what its last realization chose, and may have bound
+)
 
 // The words of a record's mode.
 const (
@@ -30,50 +33,18 @@ const (
 	Auto    = "auto"
 )
 
-// Set is what a deployment is published at, by the name of the endpoint.
+// Set is where endpoints are published, by their names.
 type Set map[string]spec.PublicationRecord
 
-// Held are the ports that a deployment holds, so that no other one gets them.
-type Held struct {
-	In   spec.Ref `json:"in,omitempty"`   // the deployment it runs in, whose addresses these are; none for this host
-	At   Set      `json:"at"`             // where its last realization that succeeded published it
-	Next []Set    `json:"next,omitempty"` // what each realization since then has chosen, and may have bound
-}
+// Others are the ports that a choice leaves to the other deployments, whatever address they are at.
+type Others map[int]bool
 
-// Beside is what the deployment holds with one more choice.
-func (h Held) Beside(chosen Set) Held {
-	if !slices.ContainsFunc(h.Next, func(s Set) bool { return maps.Equal(s, chosen) }) {
-		h.Next = append(slices.Clone(h.Next), chosen)
-	}
-	return h
-}
-
-// Others is what a deployment must leave to the others.
-type Others struct {
-	in     spec.Ref // the deployment around the one that asks
-	holder map[string]spec.Ref
-	port   map[int]bool
-}
-
-// Beside are the others of a deployment that runs in the deployment in, or on this host.
-func Beside(in spec.Ref) Others {
-	return Others{in: in, holder: map[string]spec.Ref{}, port: map[int]bool{}}
-}
-
-// Hold adds what the deployment by holds. Two that run in different places never bind one address.
-func (o Others) Hold(by spec.Ref, h Held) {
-	for _, set := range append([]Set{h.At}, h.Next...) {
-		for _, r := range set {
-			o.port[r.Port] = true
-			if h.In == o.in {
-				o.holder[at(r.Address, r.Port)] = by
-			}
-		}
+// Hold adds the ports of a set that another deployment has.
+func (o Others) Hold(s Set) {
+	for _, r := range s {
+		o[r.Port] = true
 	}
 }
-
-// Pin adds a port that a document writes for another deployment, which need not be realized.
-func (o Others) Pin(port int) { o.port[port] = true }
 
 func at(address string, port int) string { return net.JoinHostPort(address, strconv.Itoa(port)) }
 
@@ -86,7 +57,7 @@ type Endpoint struct {
 	spec.Publication
 }
 
-// Resolve gives the endpoint the one address that it binds, where the document has a name (D-PUB-2, D-PUB-4). It is the
+// Resolve gives the endpoint the one address that it binds, where the document has a name (D-PUB-4). It is the
 // first of IPv4: a published address has no form for another (#Address).
 func (e *Endpoint) Resolve(ctx context.Context) error {
 	found, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", e.Address)
@@ -99,7 +70,7 @@ func (e *Endpoint) Resolve(ctx context.Context) error {
 	}
 	code := "invalid"
 	var failed *net.DNSError
-	if errors.As(err, &failed) && (failed.IsTimeout || failed.IsTemporary) {
+	if errors.As(err, &failed) && failed.Temporary() {
 		code = "unavailable"
 	}
 	return callerror.Errorf(code, "the endpoint %s is published at %s, and this host finds no IPv4 address for it: %s", e.Name, e.Address, err)
@@ -118,8 +89,7 @@ func (e Endpoint) mode() string {
 
 // Assign gives each endpoint of the deployment its host port (D-PUB-3): the pinned one, the derived one that the
 // deployment stands with, or the first of the range within, from the place the identity gives, that is free and that
-// neither the others nor another endpoint of the deployment have. A pinned one that another deployment holds at the
-// same address is refused (D-PUB-2).
+// neither the others nor another endpoint of the deployment have.
 func Assign(identity spec.Ref, endpoints []Endpoint, stands Set, within spec.PortRange, others Others, free func(e Endpoint, port int) bool) (Set, error) {
 	shared := map[string][]Endpoint{}
 	for _, e := range endpoints {
@@ -147,11 +117,7 @@ func Assign(identity spec.Ref, endpoints []Endpoint, stands Set, within spec.Por
 	var choose [][]Endpoint
 	for _, group := range groups {
 		port := stands.settled(group, within)
-		held := slices.IndexFunc(group, func(e Endpoint) bool { return others.holder[at(e.Address, port)] != "" })
 		switch {
-		case group[0].mode() == Pinned && held >= 0:
-			where := at(group[held].Address, port)
-			return nil, callerror.Errorf("conflict", "%s: %s holds %s, which the endpoint %s pins (D-PUB-2)", identity, others.holder[where], where, group[0].Name)
 		case group[0].mode() == Pinned:
 			for _, e := range group {
 				where := at(e.Address, port)
@@ -161,7 +127,7 @@ func Assign(identity spec.Ref, endpoints []Endpoint, stands Set, within spec.Por
 				pins[where+"/"+e.Transport] = group[0].Name
 			}
 			give(group, port)
-		case port != 0 && !given[port] && held < 0:
+		case port != 0 && !given[port]:
 			give(group, port)
 		default:
 			choose = append(choose, group)
@@ -169,7 +135,7 @@ func Assign(identity spec.Ref, endpoints []Endpoint, stands Set, within spec.Por
 	}
 	for _, group := range choose {
 		port, found := first(identity, within, func(port int) bool {
-			return !given[port] && !others.port[port] && !slices.ContainsFunc(group, func(e Endpoint) bool { return !free(e, port) })
+			return !given[port] && !others[port] && !slices.ContainsFunc(group, func(e Endpoint) bool { return !free(e, port) })
 		})
 		if !found {
 			return nil, callerror.Errorf("unavailable", "%s: no port from %d to %d is free for the endpoint %s (D-PUB-3)", identity, within.From, within.To, group[0].Name)
