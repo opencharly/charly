@@ -72,7 +72,7 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 	var errs []error
 	for _, c := range slices.SortedFunc(maps.Keys(all), capability.compare) {
 		if c.Type == string(ClassHost) || table.provided[c.Type] && !table.bound[c.Type] {
-			continue // core, the registry or a build gives it, and no realization
+			continue // core, the registry or a build gives it, and the load has refused one that nothing gives
 		}
 		if c.Name == "" && table.bound[c.Type] {
 			continue // only a host has any of something

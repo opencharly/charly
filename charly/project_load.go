@@ -90,6 +90,13 @@ func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, erro
 			}
 		}
 	}
+	if step != nil {
+		for _, w := range root.kinds.directiveWords(&parsedDocument{Directives: map[string]*yaml.Node{"default": step}}) {
+			if _, err := resolveUse(r.Scopes[0].Words, builtins, local, w); err != nil {
+				p.unknown[step] = append(p.unknown[step], err)
+			}
+		}
+	}
 	p.Digest, p.revs, err = r.digest(step)
 	return p, err
 }
@@ -189,6 +196,7 @@ func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) err
 			errs = append(errs, doc.judge(s.Project.kinds))
 		}
 	}
+	errs = append(errs, p.unknown[p.local]...)
 	judged, named := map[*linkedNode]bool{}, true
 	nodes := map[string]spec.KindNode{}
 	for _, n := range p.Order {

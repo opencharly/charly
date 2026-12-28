@@ -266,6 +266,42 @@ func TestTheLocalDocumentSaysWhereAProjectPublishes(t *testing.T) {
 	}
 }
 
+// TestANeedNamesWhatIsServed (D-CAP-3, D-API-2, D-VAL-16): a need of an api nothing provides, or of a row core does not
+// have, ends the load where it stands, in a project and in the `default:` of the local document. A use of an api ends
+// none.
+func TestANeedNamesWhatIsServed(t *testing.T) {
+	for written, want := range map[string][]string{
+		"use: {api: {nowhere: {}}}":                                  nil,
+		"need: {verb: {command: {}}, host: {transition: {}}}":        nil,
+		"need: {host: {nowhere: {}}}":                                {`need.host: "nowhere" is no field here`},
+		"need: {api: {nowhere: {}}, verb: {ghost: {}, command: {}}}": {`:2: api word "nowhere" is served by no plugin`, `:2: verb word "ghost" is served by no plugin`},
+	} {
+		for of, files := range map[string]map[string]string{
+			"charly.yml": {"charly.yml": "web:\n  " + written + "\n  description: d\n"},
+			"local.yml":  {"charly.yml": "web: {description: d}\n", "local.yml": "default:\n  " + written + "\n"},
+		} {
+			dir := writeTree(t, files)
+			r, err := openProject(dir, filepath.Join(dir, "local.yml"), schemaBuiltins(), repoSource{}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := r.load(filepath.Join(dir, "local.yml"), func(context.Context, servingPlugin, string, string, spec.Ref, any, any) error { return nil })
+			if err == nil {
+				err = p.validate(t.Context(), nil)
+			}
+			if (err == nil) != (want == nil) {
+				t.Errorf("%s: %s: %v, want %q", of, written, err, want)
+				continue
+			}
+			for _, part := range want {
+				if !strings.Contains(err.Error(), of) || !strings.Contains(err.Error(), part) {
+					t.Errorf("%s: %s: want %q in\n%v", of, written, part, err)
+				}
+			}
+		}
+	}
+}
+
 // TestTheDefaultsOfTheLocalDocumentAreFinite: a value there that contains itself is an error that names the file.
 func TestTheDefaultsOfTheLocalDocumentAreFinite(t *testing.T) {
 	file := filepath.Join(writeTree(t, map[string]string{"local.yml": "default: &a {image_registry: *a}\n"}), "local.yml")
