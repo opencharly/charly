@@ -44,7 +44,7 @@ type Host interface {
 }
 
 // Bind is one binding a deployment's need or use makes: the registry key of the capability type's owner, the node that
-// writes the entry, and the input of its bind (D-CAP-4).
+// writes the entry, empty for the local document, and the input of its bind (D-CAP-4).
 type Bind struct {
 	Key    spec.Key
 	By     spec.Ref
@@ -90,7 +90,8 @@ const (
 	without  spec.Name = "without"
 )
 
-// held is one recorded binding: the type that made it, the node that wrote its need or use, and the binding itself.
+// held is one recorded binding: the type that made it, the node that wrote its need or use, empty for
+// the local document, and the binding itself.
 type held struct {
 	Key     spec.Key     `json:"key"`
 	By      spec.Ref     `json:"by"`

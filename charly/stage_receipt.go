@@ -31,7 +31,7 @@ func newStageHost(ctx context.Context, load *loadedProject, n *linkedNode) *stag
 // ownerOfKey finds the plugin a call for key goes to. A kind key names the deployment's kind: the driver methods
 // of its node go to the driver the load selects for its subsystem (D-DRV-1, D-ROLE-7). Every other key goes to
 // the plugin that serves it in the project of the node by — the capability type's for `bind` and `unbind` (D-CAP-4,
-// D-REF-6). A binding can outlive the node that wrote its need, and then the deployment's project says.
+// D-REF-6, D-PLUG-5).
 func (s *stageHost) ownerOfKey(key spec.Key, by spec.Ref) (provider, error) {
 	role, word, ok := strings.Cut(string(key), ":")
 	if !ok || word == "" || strings.Contains(word, ":") {
@@ -43,15 +43,28 @@ func (s *stageHost) ownerOfKey(key spec.Key, by spec.Ref) (provider, error) {
 	if ProviderClass(role) == ClassKind {
 		return driverOf(s.ctx, s.n.subsystem())
 	}
-	writes := s.load.named[by]
-	if writes == nil {
-		writes = s.n
-	}
-	owner, err := s.load.servingIn(writes.Project, key)
+	owner, err := s.typeOwner(key, by)
 	if err != nil {
 		return provider{}, fmt.Errorf("%s: %w", key, err)
 	}
 	return providerIn(s.ctx, owner, ProviderClass(role), word)
+}
+
+// typeOwner is the plugin that serves key where a need or use is written: in the project of the node by, or in the local
+// document, which no node is. A binding can outlive the node that wrote its need, and then the deployment's project says.
+func (s *stageHost) typeOwner(key spec.Key, by spec.Ref) (servingPlugin, error) {
+	if by == "" {
+		host, err := s.load.host(s.load.localFile)
+		if err != nil {
+			return servingPlugin{}, err
+		}
+		return host.serving(key)
+	}
+	writes := s.load.named[by]
+	if writes == nil {
+		writes = s.n
+	}
+	return s.load.servingIn(writes.Project, key)
 }
 
 // Serves reports whether the owner of key serves method: an optional method is never called (D-ROLE-1).

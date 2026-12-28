@@ -26,7 +26,7 @@ func (c capability) compare(other capability) int {
 }
 
 // capabilityEntry is what the node By, which is part of the deployment Of, has under Under for a capability, and the
-// name it has for it. Writer writes it, at File and Line: By itself, or what By takes it from. A need that comes of where
+// name it has for it. Writer writes it, at File and Line: By itself, or what By takes it from, or nil for the local document. A need that comes of where
 // By stands is not written: it is Derived.
 type capabilityEntry struct {
 	Of, By      *linkedNode
@@ -59,7 +59,6 @@ type wantedCapability struct {
 // asked for or not, for a provide is fixed (D-CAP-3). What an inner node adds holds as the
 // deployment writes it, where it does.
 func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
-	table := n.Project.kinds
 	needs, uses, derived := l.capabilities("need", n), l.capabilities("use", n), n.innerNeeds()
 	provides := l.capabilities("provide", append(n.sees(), n)...)
 	all := maps.Clone(derived)
@@ -73,14 +72,20 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 	var errs []error
 	own := l.capabilities("provide", n)
 	for _, c := range slices.SortedFunc(maps.Keys(own), capability.compare) {
-		if by := own[c]; table.bound[c.Type] && len(by) > 1 {
+		if by := own[c]; len(by) > 1 && l.kindsOf(by[0]).bound[c.Type] {
 			errs = append(errs, fmt.Errorf("%s: %s: two nodes of its stack provide the %s %s: %s, and %s (D-CAP-3)", n.at(), n.Identity, c.Type, c.Name, by[0], by[1]))
 		}
 	}
 	for _, c := range slices.SortedFunc(maps.Keys(all), capability.compare) {
-		if c.Type == string(ClassHost) || table.provided[c.Type] && !table.bound[c.Type] {
-			continue // core, the registry or a build gives it, and the load has refused one that nothing gives
+		// Core, the registry or a build gives these, and the load has refused one that nothing gives.
+		all[c] = slices.DeleteFunc(all[c], func(e capabilityEntry) bool {
+			table := l.kindsOf(e)
+			return c.Type == string(ClassHost) || table.provided[c.Type] && !table.bound[c.Type]
+		})
+		if len(all[c]) == 0 {
+			continue
 		}
+		table := l.kindsOf(all[c][0])
 		if c.Name == "" && table.bound[c.Type] {
 			continue // only a host has any of something
 		}
@@ -116,6 +121,14 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 		return nil, errors.Join(errs...)
 	}
 	return out, nil
+}
+
+// kindsOf has the row of the type of an entry: that of the project which writes it, or of the host (D-REF-6, D-PLUG-5).
+func (l *projectLink) kindsOf(e capabilityEntry) kindTable {
+	if e.Writer == nil {
+		return l.localKinds
+	}
+	return e.Writer.Project.kinds
 }
 
 // anyBesideOne are the errors of a use of any of a type beside a use of one by its name: any of them satisfies the first
@@ -186,8 +199,8 @@ func (l *projectLink) capabilities(under string, deployments ...*linkedNode) map
 				if len(names.Content) == 0 {
 					if at := l.writtenWithoutName(by.linkedNode, under, word.Value); at != nil {
 						c := capability{Type: word.Value}
-						_, file := l.writerOf(by.linkedNode, at)
-						out[c] = append(out[c], capabilityEntry{Of: of, By: by.linkedNode, File: file, Line: at.Line})
+						writer, file := l.writerOf(by.linkedNode, at)
+						out[c] = append(out[c], capabilityEntry{Of: of, By: by.linkedNode, Writer: writer, File: file, Line: at.Line})
 					}
 				}
 				for name := range entries(names) {
@@ -226,7 +239,8 @@ func (l *projectLink) writtenWithoutName(n *linkedNode, under, word string) *yam
 }
 
 // writerOf is the node that writes a key of a node's body, or the value of one, and its document: the node itself, or
-// what it takes the key from. A `default:` of a document is written for the node.
+// what it takes the key from. A `default:` of a project's document is written for the node, that of the local document by
+// no node: the host writes it (D-PLUG-5).
 func (l *projectLink) writerOf(n *linkedNode, key *yaml.Node) (*linkedNode, string) {
 	for at := n; at != nil; at = at.Parent {
 		for _, m := range at.made() {
@@ -247,7 +261,7 @@ func (l *projectLink) writerOf(n *linkedNode, key *yaml.Node) (*linkedNode, stri
 			return n, doc.File
 		}
 	}
-	return n, l.localFile
+	return nil, l.localFile
 }
 
 // writes says whether a key, or the value of one, stands somewhere in a value.

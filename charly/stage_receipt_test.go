@@ -33,8 +33,9 @@ func (b *bindingOwner) Bind(_ context.Context, in *pb.BindInput) (*pb.BindOutput
 	return &pb.BindOutput{Bind: []byte(`{"binding":{"env":{"value":"1"},"name":"URL"}}`)}, nil
 }
 
-// TestATypeKeyGoesToItsOwnerInTheLoad (D-ROLE-7, D-CAP-4, D-REF-6): a call of a capability type's key (`type:env`) goes
-// to the plugin that serves the word in the project of the node that writes it, or of the deployment when that node is gone, and its
+// TestATypeKeyGoesToItsOwnerInTheLoad (D-ROLE-7, D-CAP-4, D-REF-6, D-PLUG-5): a call of a capability type's key (`type:env`) goes
+// to the plugin that serves the word in the project of the node that writes it, or of the deployment when that node is gone, or on
+// the host when its local document writes it, and its
 // `bind` answer is the binding the type returned.
 func TestATypeKeyGoesToItsOwnerInTheLoad(t *testing.T) {
 	aStateRoot(t)
@@ -43,21 +44,22 @@ func TestATypeKeyGoesToItsOwnerInTheLoad(t *testing.T) {
 		"cue.mod/module.cue": "module: \"example.com/env@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
 		"schema/env.cue":     "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#EnvType: {}\n_text: schema.#Text\n",
 	}
-	src := wordSource(t, map[string]map[string]string{"github.com/opencharly/plugin-env:v1": env, "github.com/opencharly/plugin-env:v2": env})
+	src := wordSource(t, map[string]map[string]string{"github.com/opencharly/plugin-env:v1": env, "github.com/opencharly/plugin-env:v2": env, "github.com/opencharly/plugin-env:v3": env})
 	const node = "app: {pod: {description: d, from: web}}\nweb: {description: d, from: src}\nsrc: {source: {url: 'https://example.com/x'}}\n"
 	dir := writeTree(t, map[string]string{
 		"charly.yml":     "import: {lib: {path: lib}}\nplugin: {env: '@github.com/opencharly/plugin-env:v1'}\n" + node,
 		"lib/charly.yml": "plugin: {env: '@github.com/opencharly/plugin-env:v2'}\n" + node,
+		"local.yml":      "plugin: {env: '@github.com/opencharly/plugin-env:v3'}\n",
 	})
 	r, err := openProject(dir, filepath.Join(t.TempDir(), "charly.yml"), schemaBuiltins(), src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := r.load(filepath.Join(dir, "none.yml"), func(context.Context, servingPlugin, string, string, spec.Ref, any, any) error { return nil })
+	p, err := r.load(filepath.Join(dir, "local.yml"), func(context.Context, servingPlugin, string, string, spec.Ref, any, any) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	for by, plugin := range map[spec.Ref]string{"app": "github.com/opencharly/plugin-env@v1", "gone": "github.com/opencharly/plugin-env@v1", "lib.app": "github.com/opencharly/plugin-env@v2"} {
+	for by, plugin := range map[spec.Ref]string{"app": "github.com/opencharly/plugin-env@v1", "gone": "github.com/opencharly/plugin-env@v1", "lib.app": "github.com/opencharly/plugin-env@v2", "": "github.com/opencharly/plugin-env@v3"} {
 		owner := &bindingOwner{}
 		running(t, plugin, overSocket(t, owner), "type:env", "bind")
 		host := newStageHost(inTheProject(t), p, p.named["app"])
@@ -82,6 +84,12 @@ func TestATypeKeyGoesToItsOwnerInTheLoad(t *testing.T) {
 		if err := json.Unmarshal(owner.got.Load().GetBind(), &in); err != nil || in.Deployment != "app" || in.Need.Type != "env" || in.Need.Name != "URL" {
 			t.Errorf("%s: the type's owner was asked %s, %v", by, owner.got.Load().GetBind(), err)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "local.yml"), []byte("plugin: 3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newStageHost(inTheProject(t), p, p.named["app"]).Call(t.Context(), "type:env", "", "unbind", "app", nil); err == nil || !strings.Contains(err.Error(), "local.yml") {
+		t.Errorf("a local document that cannot be read: %v", err)
 	}
 }
 

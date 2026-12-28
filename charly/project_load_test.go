@@ -13,6 +13,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/opencharly/charly/charly/internal/stage"
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
@@ -302,10 +303,124 @@ func TestANeedNamesWhatIsServed(t *testing.T) {
 	}
 }
 
+// TestAWordOfTheLocalDocumentIsTheHosts: what its `default:` writes is served and judged by what the host declares, in
+// every project, whatever a project declares itself (D-PLUG-5).
+func TestAWordOfTheLocalDocumentIsTheHosts(t *testing.T) {
+	plugin := func(word, schema string) map[string]string {
+		return map[string]string{
+			"charly.yml":              "plugin-" + word + ":\n  module: example.com/" + word + "\n  provide: {kind: {" + word + ": {}}, type: {" + word + ": {}, " + word + "_two: {}}}\n",
+			"cue.mod/module.cue":      "module: \"example.com/" + word + "@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
+			"schema/" + word + ".cue": "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n" + schema + "\n",
+		}
+	}
+	env, buzzer := plugin("env", "#Env: {}\n#EnvType: {}\n#EnvTwoType: {key: schema.#Name}"), plugin("buzzer", "#Buzzer: {}\n#BuzzerType: {key: schema.#Name, need: {watt!: int}, use: {watt?: int}}\n#BuzzerTwoType: {key: schema.#Name, use: {}}")
+	src := wordSource(t, map[string]map[string]string{
+		"github.com/opencharly/plugin-env:v1": env, "github.com/opencharly/plugin-env:v2": env,
+		"github.com/opencharly/plugin-buzzer:v1": buzzer, "github.com/opencharly/plugin-buzzer:v2": buzzer,
+		"github.com/opencharly/plugin-buzzer:v3": plugin("buzzer", "#Buzzer: {}\n#BuzzerType: {key: schema.#Name, need: {watt!: int}, use: {watt?: int}, provide: {}}\n#BuzzerTwoType: {key: schema.#Name, use: {}}"),
+		"github.com/opencharly/plugin-buzzer:v4": plugin("buzzer", "#Buzzer: {}\n_text: schema.#Text"),
+	})
+	const (
+		inner    = ", buzzer: {description: only the host has a kind of this name}"
+		pod      = "src: {source: {url: 'https://example.com/x'}}\nweb: {description: d, from: src" + inner + "}\napp: {pod: {description: d, from: web}}\n"
+		buzzerOf = "buzzer: '@github.com/opencharly/plugin-buzzer:"
+		envOf    = "env: '@github.com/opencharly/plugin-env:"
+		onHost   = "default: {need: {buzzer: {desk: {watt: 3}}}, use: {buzzer: {door: {}}, buzzer.buzzer_two: {gate: {}}, env: {URL: {default: x}}}}\n"
+		project  = "import: {lib: {path: lib}}\nplugin: {" + envOf + "v1'}\n" + pod
+	)
+	dir := t.TempDir()
+	loadWith := func(root, lib, local string) (*loadedProject, error) {
+		t.Helper()
+		for name, body := range map[string]string{"charly.yml": root, "lib/charly.yml": lib, "local.yml": local} {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700), os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r, err := openProject(dir, filepath.Join(dir, "local.yml"), schemaBuiltins(), src, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := r.load(filepath.Join(dir, "local.yml"), func(context.Context, servingPlugin, string, string, spec.Ref, any, any) error { return nil })
+		if err == nil {
+			err = p.validate(t.Context(), nil)
+		}
+		return p, err
+	}
+	load := func(root, local string) (*loadedProject, error) { return loadWith(root, pod, local) }
+	digests := map[spec.Digest]bool{}
+	for _, declared := range []string{ // the one plugin differs, then the other
+		envOf + "v2', " + buzzerOf + "v1'", envOf + "v1', " + buzzerOf + "v1'", envOf + "v2', " + buzzerOf + "v2'"} {
+		p, err := load(project, "plugin: {"+declared+"}\n"+onHost)
+		if err != nil {
+			t.Fatalf("%s: %v", declared, err)
+		}
+		digests[p.Digest] = true
+		for _, name := range []spec.Ref{"app", "lib.app"} {
+			var d stage.Deployment
+			if err := p.capabilitiesOf(p.named[name], &d); err != nil {
+				t.Fatal(err)
+			}
+			if buzzers, _ := d.Need["buzzer"].(map[string]any); buzzers["desk"] == nil {
+				t.Errorf("%s needs %v, and the host says a buzzer", name, d.Need)
+			}
+			if len(d.Bind) != 1 || d.Bind[0].Key != "type:env" || d.Bind[0].By != "" {
+				t.Errorf("%s binds %+v, want the env of the local document", name, d.Bind)
+			}
+		}
+	}
+	if len(digests) != 3 {
+		t.Errorf("three versions on the host give %d loads (D-LOAD-4)", len(digests))
+	}
+	for _, c := range []struct{ name, root, local, want string }{
+		{"the host has none", strings.Replace(project, "plugin: {", "plugin: {"+buzzerOf+"v1', ", 1), "default: {need: {buzzer: {desk: {watt: 3}}}}\n", `local.yml:1: default.need: "buzzer" is no field here`},
+		{"a project writes the word of the host", strings.Replace(project, "from: web}", "from: web, need: {buzzer: {desk: {watt: 3}}}}", 1), "plugin: {" + envOf + "v1', " + buzzerOf + "v1'}\n" + onHost, `charly.yml:5: type word "buzzer" is served by no plugin`},
+		{"a schema that is none", project, "plugin: {" + buzzerOf + "v4'}\n" + onHost, "does not define #BuzzerType"},
+		{"a driver the host has no plugin of", project, "default: {need: {driver_api: {containerd: {}}}}\n", `local.yml:1: driver word "containerd" is served by no plugin`},
+		{"an unknown version", project, "plugin: {" + buzzerOf + "v5'}\n" + onHost, "plugin buzzer: file does not exist"},
+	} {
+		if _, err := load(c.root, c.local); err == nil || strings.Count(err.Error(), c.want) != 1 {
+			t.Errorf("%s: want %q once in\n%v", c.name, c.want, err)
+		}
+	}
+	// In v3 a node provides the type, in v1 none does: whoever writes a need says which holds, the host or an import.
+	v3 := strings.Replace(project, "plugin: {", "plugin: {"+buzzerOf+"v3', ", 1)
+	for name, c := range map[string][3]string{
+		"the host":  {v3, pod, "plugin: {" + buzzerOf + "v1'}\ndefault: {need: {buzzer: {desk: {watt: 3}}}, use: {buzzer: {door: {}}}}\n"},
+		"an import": {strings.Replace(v3, "from: web}", "from: lib.web}", 1), "plugin: {" + buzzerOf + "v1'}\n" + strings.Replace(pod, "from: src", "from: src, need: {buzzer: {desk: {watt: 3}}}, use: {buzzer: {door: {}}}", 1), "{}\n"},
+	} {
+		p, err := loadWith(strings.Replace(c[0], inner, "", 1), strings.Replace(c[1], inner, "", 1), c[2])
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var d stage.Deployment
+		if err := p.capabilitiesOf(p.named["app"], &d); err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprint(d.Need, d.Use); got != "map[buzzer:map[desk:map[watt:3]]] map[buzzer:map[door:map[]]]" {
+			t.Errorf("%s: app has %s", name, got)
+		}
+	}
+	local := filepath.Join(dir, "local.yml")
+	if err := os.WriteFile(local, []byte("default: {need: {driver_api: {containerd: {}}}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := openProject("", local, schemaBuiltins(), src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.load(local, nil)
+	if err == nil {
+		err = p.validate(t.Context(), nil)
+	}
+	if err == nil || strings.Count(err.Error(), `driver word "containerd"`) != 1 {
+		t.Errorf("outside a project, where the local document is the project: want its error once in\n%v", err)
+	}
+}
+
 // TestTheDefaultsOfTheLocalDocumentAreFinite: a value there that contains itself is an error that names the file.
 func TestTheDefaultsOfTheLocalDocumentAreFinite(t *testing.T) {
 	file := filepath.Join(writeTree(t, map[string]string{"local.yml": "default: &a {image_registry: *a}\n"}), "local.yml")
-	if _, err := localDefault(file, kindTable{}); err == nil || !strings.HasPrefix(err.Error(), file+": ") || !strings.Contains(err.Error(), "'a' value contains itself") {
+	if _, err := localDefault(file); err == nil || !strings.HasPrefix(err.Error(), file+": ") || !strings.Contains(err.Error(), "'a' value contains itself") {
 		t.Errorf("%v", err)
 	}
 }

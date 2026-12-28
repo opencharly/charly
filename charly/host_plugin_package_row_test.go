@@ -89,10 +89,10 @@ func TestThePackagesOfEveryPluginThatRuns(t *testing.T) {
 		"opencharly/plugin-store":  {Package: []spec.OsPackage{"zstd"}},
 		"opencharly/plugin-disk":   {Package: []spec.OsPackage{"e2fsprogs"}}, // an api of an api
 		"opencharly/plugin-podman": {Package: []spec.OsPackage{"crun", "podman"}},
-		"opencharly/plugin-candy":  {Package: []spec.OsPackage{}}, // it serves a command, and needs none
+		"opencharly/plugin-candy":  {Package: []spec.OsPackage{"rootlesskit", "runc"}}, // it serves a command
 		"acme/plugin-tool":         {Package: []spec.OsPackage{"curl", "jq"}},
 	}
-	got, err := pluginPackages("", local, []string{"arch"}, builtin, src, nil)
+	got, err := pluginPackages("", local, []string{"nixos"}, builtin, src, nil)
 	if err != nil || !reflect.DeepEqual(got, onHost) {
 		t.Errorf("outside a project: %v, %v", got, err)
 	}
@@ -101,7 +101,7 @@ func TestThePackagesOfEveryPluginThatRuns(t *testing.T) {
 	onHost["acme/plugin-own"] = spec.PluginPackage{Package: []spec.OsPackage{"make"}}
 	onHost["opencharly/plugin-cache"] = spec.PluginPackage{Package: []spec.OsPackage{"redis"}}
 	onHost["opencharly/plugin-picture"] = spec.PluginPackage{Package: []spec.OsPackage{"libpng"}} // the project writes its word
-	got, err = pluginPackages(root, local, []string{"arch"}, builtin, src, nil)
+	got, err = pluginPackages(root, local, []string{"nixos"}, builtin, src, nil)
 	if err != nil || !reflect.DeepEqual(got, onHost) {
 		t.Errorf("in a project: %v, %v", got, err)
 	}

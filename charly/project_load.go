@@ -41,22 +41,15 @@ type kindCall func(ctx context.Context, p servingPlugin, method, kind string, id
 // load parses and links the project r registers, with the `default:` of the local document as the least
 // specific step an author writes (D-DEF-3).
 func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, error) {
-	if err := r.parse(); err != nil {
+	step, kinds, serve, lost, unread := r.hostDefault(local)
+	if err := errors.Join(r.parse(), unread); err != nil {
 		return nil, err
-	}
-	root := r.Scopes[0].Project
-	var step *yaml.Node
-	var err error
-	if root.Key != local {
-		if step, err = localDefault(local, root.kinds); err != nil {
-			return nil, err
-		}
 	}
 	l, err := r.link(step)
 	if err != nil {
 		return nil, err
 	}
-	l.localFile = local
+	l.localFile, l.localKinds = local, kinds
 	p := &loadedProject{
 		projectRegistry: r, projectLink: l, ask: ask,
 		refs: map[*linkedNode]spec.Ref{}, named: map[spec.Ref]*linkedNode{},
@@ -90,19 +83,64 @@ func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, erro
 			}
 		}
 	}
-	if step != nil {
-		for _, w := range root.kinds.directiveWords(&parsedDocument{Directives: map[string]*yaml.Node{"default": step}}) {
-			if _, err := resolveUse(r.Scopes[0].Words, builtins, local, w); err != nil {
-				p.unknown[step] = append(p.unknown[step], err)
-			}
-		}
-	}
-	p.Digest, p.revs, err = r.digest(step)
+	p.unknown[step] = lost
+	p.Digest, p.revs, err = r.digest(step, serve)
 	return p, err
 }
 
-// localDefault is the `default:` of the local document, nil when the host has none.
-func localDefault(file string, kinds kindTable) (*yaml.Node, error) {
+// hostDefault is the `default:` of the local document as a step of this load, nil when the host has none, what its words
+// are, the plugins that serve them, and the errors of those that none serves. The host writes them and no project does, so they
+// resolve and are judged by what the host declares (D-PLUG-5). A word that a project does not serve joins that project's
+// schema, because its nodes get what the step says.
+func (r *projectRegistry) hostDefault(file string) (step *yaml.Node, kinds kindTable, serve []servingPlugin, lost []error, err error) {
+	if r.Scopes[0].Project.Key == file {
+		return nil, kinds, nil, nil, nil // it is the project, and its `default:` is one of its own
+	}
+	if step, err = localDefault(file); step == nil {
+		return nil, kinds, nil, nil, err
+	}
+	host, err := r.host(file)
+	if err != nil {
+		return nil, kinds, nil, nil, err
+	}
+	scope, builtins := host.Scopes[0].Words, host.builtins()
+	plugins := scope.schemaPlugins(builtins)
+	schema, err := composeDocumentSchema(plugins)
+	if err != nil {
+		return nil, kinds, nil, nil, err
+	}
+	written := parsedDocument{File: file, Directives: map[string]*yaml.Node{"default": step}}
+	if err := written.judge(schema.Kinds); err != nil {
+		return nil, kinds, nil, nil, err
+	}
+	words := map[spec.Key]bool{}
+	for _, w := range schema.Kinds.directiveWords(&written) {
+		if p, err := resolveUse(scope, builtins, file, w); err != nil {
+			lost = append(lost, err)
+		} else {
+			serve, words[wordKey(w)] = append(serve, p), true
+		}
+	}
+	for _, s := range r.Scopes {
+		s.guests = s.Words.guests(r.builtins(), plugins, words)
+	}
+	return step, schema.Kinds, serve, lost, nil
+}
+
+// guests are the plugins of the host that define those of words which nothing in the scope s serves.
+func (s wordScope) guests(builtin []servingPlugin, host []wordPlugin, words map[spec.Key]bool) []wordPlugin {
+	guests := slices.Clone(host)
+	for i, p := range host {
+		guests[i].Keys = slices.DeleteFunc(slices.Clone(p.Keys), func(word spec.Key) bool {
+			_, err := resolveWord(s, builtin, word)
+			return !words[word] || !errors.Is(err, errUnserved)
+		})
+	}
+	return guests
+}
+
+// localDefault is the `default:` of the local document as it is written, nil when the host has none.
+func localDefault(file string) (*yaml.Node, error) {
 	local, err := localProject(file)
 	if err != nil {
 		return nil, err
@@ -116,17 +154,16 @@ func localDefault(file string, kinds kindTable) (*yaml.Node, error) {
 			continue
 		}
 		if step := field(document.Content[0], "default"); step != nil {
-			written := parsedDocument{File: file, Directives: map[string]*yaml.Node{"default": step}}
-			return step, written.judge(kinds)
+			return step, nil
 		}
 	}
 	return nil, nil
 }
 
 // digest names what a load is read from (D-LOAD-4): its documents and schemas, the repository files its nodes
-// name, the revs of its plugin closure and those of the built-in plugins its words use. It says whether each plugin has
+// name, the revs of its plugin closure and those of the plugins its words and the host's use. It says whether each plugin has
 // one: that of a working tree has not.
-func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs bool, err error) {
+func (r *projectRegistry) digest(local *yaml.Node, host []servingPlugin) (digest spec.Digest, revs bool, err error) {
 	h := sha256.New()
 	add := func(parts ...string) {
 		for _, part := range parts {
@@ -134,7 +171,7 @@ func (r *projectRegistry) digest(local *yaml.Node) (digest spec.Digest, revs boo
 		}
 	}
 	plugins := map[string]bool{}
-	for _, p := range r.Reached {
+	for _, p := range slices.Concat(r.Reached, host) {
 		plugins[p.Key] = true
 	}
 	for _, s := range r.Scopes {

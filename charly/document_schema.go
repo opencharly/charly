@@ -394,6 +394,7 @@ _#InnerNode: {
 
 // The capability types: the rows of spec, and those of the plugins. @word says that the keys of a shape are
 // words of that role, also where another shape spreads it.
+_capabilityType: [string]: schema.#CapabilityRow
 _capabilityType: {
 	for t, r in schema._capability {(t): {r...}}
 TYPES}

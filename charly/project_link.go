@@ -74,7 +74,8 @@ type projectLink struct {
 	local    *yaml.Node    // the `default:` of the local document
 	implicit []*linkedNode // the inner volumes of the mounts that name none (D-VOL-2)
 
-	localFile string
+	localFile  string
+	localKinds kindTable // what the words of the local document are, by the plugins the host declares
 }
 
 // link connects every reference of the parsed projects to the node it names, and refuses one that names
