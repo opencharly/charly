@@ -51,7 +51,7 @@ require (
 	github.com/opencharly/plugin-source v0.2026358.933
 	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-user v0.2026361.1357
-	github.com/opencharly/plugin-volume v0.2026359.921
+	github.com/opencharly/plugin-volume v0.2026362.818
 	github.com/opencharly/sdk v0.2026362.742
 	github.com/opencharly/spec v0.2026362.600
 	go.yaml.in/yaml/v4 v4.0.0
