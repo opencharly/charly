@@ -62,7 +62,7 @@ func TestLogRelaysTheStreamAndEndsWithItsOutput(t *testing.T) {
 // unavailable, and an error of core ends the stream with its code.
 func TestLogRefusesWhatIsNoRequest(t *testing.T) {
 	refusing := NewInProcClient(&Server{OnLog: func(context.Context, string, []byte, []byte, func([]byte) error) ([]byte, error) {
-		return nil, callerror.Errorf("denied", "not yours")
+		return nil, callerror.Errorf("invalid", "not yours")
 	}})
 	for name, c := range map[string]struct {
 		client pb.CharlyClient
@@ -72,7 +72,7 @@ func TestLogRefusesWhatIsNoRequest(t *testing.T) {
 	}{
 		"no handler": {NewInProcClient(&Server{}), aHeader, codes.Unavailable, "does not answer the log row"},
 		"no header":  {refusing, `{"call_id":`, codes.InvalidArgument, "#CallHeader"},
-		"refused":    {refusing, aHeader, codes.PermissionDenied, "not yours"},
+		"refused":    {refusing, aHeader, codes.InvalidArgument, "not yours"},
 	} {
 		_, _, err := framesOf(t, c.client, &pb.LogInput{Log: []byte(`{"identity":"web"}`), HeaderJson: []byte(c.header)})
 		if status.Code(callerror.Answer(err)) != c.code || err == nil || !strings.Contains(err.Error(), c.want) {

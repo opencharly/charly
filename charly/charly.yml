@@ -33,7 +33,6 @@ compiled_plugins:
   - plugin-mount
   - plugin-network
   - plugin-os
-  - plugin-outbound
   - plugin-package
   - plugin-parameter
   - plugin-pipeline

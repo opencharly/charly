@@ -110,7 +110,7 @@ func TestTheSelectedDriverReadsADeployment(t *testing.T) {
 				}
 			}
 			d := drivers[c.driver]
-			if call := d.calls[0]; call.Key != "driver:"+c.driver || call.Identity != c.node || call.Method != opStatus || call.Serves != nil {
+			if call := d.calls[0]; call.Key != "driver:"+c.driver || call.Identity != c.node {
 				t.Errorf("the driver serves %+v, want a call of core about %s", call, c.node)
 			}
 			var asked struct {
@@ -159,12 +159,12 @@ func TestAReadingThatIsRefused(t *testing.T) {
 		code              codes.Code
 		want              string
 	}{
-		"no deployment":            {[]string{"podman"}, opStatus, "kind:candy", `{"identity":"base"}`, codes.FailedPrecondition, `"base" is no deployment`},
+		"no deployment":            {[]string{"podman"}, opStatus, "kind:candy", `{"identity":"base"}`, codes.InvalidArgument, `"base" is of the kind candy, which is no deployment`},
 		"a body of its own":        {[]string{"podman"}, opStatus, "kind:pod", `{"identity":"web","body":{}}`, codes.InvalidArgument, "body: field not allowed"},
-		"a node of no load":        {[]string{"podman"}, opStatus, "kind:pod", `{"identity":"beside"}`, codes.PermissionDenied, "has no permission"},
+		"a node of no load":        {[]string{"podman"}, opStatus, "kind:pod", `{"identity":"beside"}`, codes.NotFound, `"beside": it is no node of the call`},
 		"a driver nothing serves":  {nil, opStatus, "kind:pod", `{"identity":"web"}`, codes.FailedPrecondition, "the pod driver podman"},
-		"under the key of an api":  {[]string{"podman"}, opStatus, "api:image", `{"identity":"web"}`, codes.PermissionDenied, "does not list"},
-		"a method that changes it": {[]string{"podman"}, "realize", "kind:pod", `{"identity":"web"}`, codes.PermissionDenied, "has no permission"},
+		"under the key of an api":  {[]string{"podman"}, opStatus, "api:image", `{"identity":"web"}`, codes.InvalidArgument, "may not send status to api:image"},
+		"a method that changes it": {[]string{"podman"}, "realize", "kind:pod", `{"identity":"web"}`, codes.Unavailable, "no stage of core runs it"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			drivers := aHostWithDrivers(t, "", c.drivers...)
@@ -207,7 +207,7 @@ func TestWhenNoDeploymentIsRead(t *testing.T) {
 		"validating": {context.WithValue(inTheProject(t), validatingKey{}, []*loadedProject{{}}), "while nodes are validated"},
 		"over":       {over, "canceled"},
 	} {
-		recordCoreCall(id, hostCoreCall{Key: "subcommand:user", Method: opRun, Context: c.context})
+		recordCoreCall(id, hostCoreCall{Key: "subcommand:user", Context: c.context})
 		t.Cleanup(func() { forgetCoreCall(id) })
 		_, err := relayHostRow(ctx, opStatus, "kind:pod", []byte(`{"identity":"web"}`), fmt.Appendf(nil, `{"call_id":%q}`, id))
 		if err == nil || !strings.Contains(err.Error(), c.want) || len(drivers["podman"].asked) > 0 {
@@ -216,8 +216,7 @@ func TestWhenNoDeploymentIsRead(t *testing.T) {
 	}
 }
 
-// TestAnAPIIsNoWayToADriver (D-ROLE-7): the permission of a method that reads a deployment is judged under the key of
-// the node's kind. A request under the key of an api the caller lists does not reach the driver.
+// TestAnAPIIsNoWayToADriver (D-ROLE-10): a method that reads a deployment is asked for under the key of the node's kind. A request under the key of an api the caller lists does not reach the driver.
 func TestAnAPIIsNoWayToADriver(t *testing.T) {
 	drivers := aHostWithDrivers(t, "", "podman")
 	ctx, header := aProjectToRead(t)
@@ -226,7 +225,7 @@ func TestAnAPIIsNoWayToADriver(t *testing.T) {
 	hostAuthMu.Lock()
 	hostCallerAPIs["user@v1"] = map[string]bool{"image": true}
 	hostAuthMu.Unlock()
-	if out, err := relayHostRow(ctx, opStatus, "api:image", []byte(`{"identity":"web"}`), header); err == nil || len(drivers["podman"].asked) > 0 {
+	if out, err := relayHostRow(ctx, opStatus, "api:image", []byte(`{"identity":"web"}`), header); status.Code(err) != codes.InvalidArgument || len(drivers["podman"].asked) > 0 {
 		t.Errorf("%s, %v, asked %q", out, err, drivers["podman"].asked)
 	}
 }
@@ -258,11 +257,11 @@ func TestAReferenceWithoutAValue(t *testing.T) {
 	}
 }
 
-// TestAMethodThatChangesADeploymentIsNotRelayed (D-ROLE-7): also not for a command whose candy lists it.
+// TestAMethodThatChangesADeploymentIsNotRelayed (D-ROLE-7).
 func TestAMethodThatChangesADeploymentIsNotRelayed(t *testing.T) {
 	drivers := aHostWithDrivers(t, "", "podman")
 	aProjectToRead(t)
-	ctx, header := asking(t, servingPlugin{Key: "changes@v1", Provide: []spec.Key{"subcommand:changes"}, Rows: []spec.Word{opTransition}}, "subcommand:changes", "")
+	ctx, header := asking(t, servingPlugin{Key: "changes@v1", Provide: []spec.Key{"subcommand:changes"}}, "subcommand:changes", "")
 	out, err := relayHostRow(ctx, opTransition, "kind:pod", []byte(`{"identity":"web","to":"stopped"}`), header)
 	if status.Code(callerror.Answer(err)) != codes.Unavailable || !strings.Contains(err.Error(), "no stage of core runs it") || len(drivers["podman"].asked) > 0 {
 		t.Errorf("%s, %v, asked %q", out, err, drivers["podman"].asked)

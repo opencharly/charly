@@ -10,7 +10,7 @@ import (
 )
 
 // Relay answers one unary row a plugin sent for the key of another one (D-ROLE-3). The host service does not hold the
-// plugin registry itself: core implements Relay over its registry and its permissions. It has the owner of an api
+// plugin registry itself: core implements Relay over its registry and its judgement of the request. It has the owner of an api
 // serve the call, and gives the owner of a node's kind only what core derived (D-ROLE-7).
 //
 // row is the method-table row name ("resolve", "validate", …, "call"), key the registry key the
@@ -114,6 +114,42 @@ func (s *Server) Grant(ctx context.Context, in *pb.GrantInput) (*pb.GrantOutput,
 	return &pb.GrantOutput{Grant: out}, nil
 }
 
+// Read is the `read` row, answered through Relay.
+func (s *Server) Read(ctx context.Context, in *pb.ReadInput) (*pb.ReadOutput, error) {
+	out, err := s.relay(ctx, "read", in.GetHeaderJson(), in.GetRead())
+	if err != nil {
+		return nil, err
+	}
+	return &pb.ReadOutput{Read: out}, nil
+}
+
+// Write is the `write` row, answered through Relay.
+func (s *Server) Write(ctx context.Context, in *pb.WriteInput) (*pb.WriteOutput, error) {
+	out, err := s.relay(ctx, "write", in.GetHeaderJson(), in.GetWrite())
+	if err != nil {
+		return nil, err
+	}
+	return &pb.WriteOutput{Write: out}, nil
+}
+
+// Enumerate is the `enumerate` row, answered through Relay.
+func (s *Server) Enumerate(ctx context.Context, in *pb.EnumerateInput) (*pb.EnumerateOutput, error) {
+	out, err := s.relay(ctx, "enumerate", in.GetHeaderJson(), in.GetEnumerate())
+	if err != nil {
+		return nil, err
+	}
+	return &pb.EnumerateOutput{Enumerate: out}, nil
+}
+
+// Erase is the `erase` row, answered through Relay.
+func (s *Server) Erase(ctx context.Context, in *pb.EraseInput) (*pb.EraseOutput, error) {
+	out, err := s.relay(ctx, "erase", in.GetHeaderJson(), in.GetErase())
+	if err != nil {
+		return nil, err
+	}
+	return &pb.EraseOutput{Erase: out}, nil
+}
+
 // Check is the `check` row, answered through Relay.
 func (s *Server) Check(ctx context.Context, in *pb.CheckInput) (*pb.CheckOutput, error) {
 	out, err := s.relay(ctx, "check", in.GetHeaderJson(), in.GetCheck())
@@ -190,13 +226,6 @@ func (s *Server) Closure(ctx context.Context, in *pb.ClosureInput) (*pb.ClosureO
 	return &pb.ClosureOutput{Closure: out}, err
 }
 
-// Lease answers the `lease` host row (D-HW-4): the lease records core holds,
-// recovered or ended by name.
-func (s *Server) Lease(ctx context.Context, in *pb.LeaseInput) (*pb.LeaseOutput, error) {
-	out, err := hostRow(s.OnLease).answer(ctx, "lease", in.GetLease(), in.GetHeaderJson())
-	return &pb.LeaseOutput{Lease: out}, err
-}
-
 // Step answers the `step` host row (D-PROTO-15): runs authored steps against a node.
 func (s *Server) Step(ctx context.Context, in *pb.StepInput) (*pb.StepOutput, error) {
 	out, err := hostRow(s.OnStep).answer(ctx, "step", in.GetStep(), in.GetHeaderJson())
@@ -207,12 +236,6 @@ func (s *Server) Step(ctx context.Context, in *pb.StepInput) (*pb.StepOutput, er
 func (s *Server) Report(ctx context.Context, in *pb.ReportInput) (*pb.ReportOutput, error) {
 	out, err := done(s.OnReport).answer(ctx, "report", in.GetReport(), in.GetHeaderJson())
 	return &pb.ReportOutput{Report: out}, err
-}
-
-// Audit answers the `audit` host row (D-AUDIT-1): appends one audit record.
-func (s *Server) Audit(ctx context.Context, in *pb.AuditInput) (*pb.AuditOutput, error) {
-	out, err := done(s.OnAudit).answer(ctx, "audit", in.GetAudit(), in.GetHeaderJson())
-	return &pb.AuditOutput{Audit: out}, err
 }
 
 var _ pb.CharlyServer = (*Server)(nil)

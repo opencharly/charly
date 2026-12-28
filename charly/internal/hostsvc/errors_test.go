@@ -19,8 +19,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// anEvent is an audit record.
-const anEvent = `{"event":{"at":"2026-01-01T00:00:00Z","event":"mutate","outcome":"ok","identity":"web"}}`
+// anEvent is a report of a plugin.
+const anEvent = `{"call_id":"00000000000000000000000000000000","activity":"build","message":"begun"}`
 
 // overWire is a client of s behind a real gRPC connection.
 func overWire(t *testing.T, s *Server) pb.CharlyClient {
@@ -53,19 +53,19 @@ func TestACallFailsWithItsError(t *testing.T) {
 	}{
 		"an #Error":        {whole, codes.Aborted, whole.Said},
 		"one passed on":    {fmt.Errorf("resolve kind:pod of plugin p: %w", callerror.Received(whole, nil)), codes.Aborted, whole.Said},
-		"a denial":         {callerror.Errorf("denied", "no"), codes.PermissionDenied, spec.Error{Code: "denied", Message: "no"}},
+		"a refusal":        {callerror.Errorf("invalid", "no"), codes.InvalidArgument, spec.Error{Code: "invalid", Message: "no"}},
 		"a status alone":   {status.Error(codes.NotFound, "no digest"), codes.NotFound, spec.Error{Code: "not_found", Message: "no digest"}},
 		"any other error":  {errors.New("disk full"), codes.Internal, spec.Error{Code: "internal", Message: "disk full"}},
 		"a cancelled call": {context.Canceled, codes.Canceled, spec.Error{Code: "cancelled", Message: "context canceled"}},
 	} {
 		s := &Server{
-			OnAudit: func(context.Context, []byte, []byte) error { return c.fail },
-			Relay:   func(context.Context, string, string, []byte, []byte) ([]byte, error) { return nil, c.fail },
+			OnReport: func(context.Context, []byte, []byte) error { return c.fail },
+			Relay:    func(context.Context, string, string, []byte, []byte) ([]byte, error) { return nil, c.fail },
 		}
 		for at, client := range map[string]pb.CharlyClient{"wire": overWire(t, s), "process": NewInProcClient(s)} {
-			_, own := client.Audit(t.Context(), &pb.AuditInput{Audit: []byte(anEvent), HeaderJson: []byte(aHeader)})
+			_, own := client.Report(t.Context(), &pb.ReportInput{Report: []byte(anEvent), HeaderJson: []byte(aHeader)})
 			_, relayed := client.Resolve(t.Context(), &pb.ResolveInput{HeaderJson: []byte(aHeader)})
-			for row, err := range map[string]error{"audit": own, "resolve": relayed} {
+			for row, err := range map[string]error{"report": own, "resolve": relayed} {
 				var got *callerror.Error
 				if status.Code(err) != c.code || !errors.As(callerror.Received(err, nil), &got) || !reflect.DeepEqual(got.Said, c.want) {
 					t.Errorf("%s, %s in the %s: status %s, %+v; want %s, %+v", name, row, at, status.Code(err), got, c.code, c.want)

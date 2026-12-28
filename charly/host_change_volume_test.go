@@ -80,7 +80,7 @@ func TestTheVolumesOfADeploymentAreRealizedAndRemovedWithIt(t *testing.T) {
 	running(t, pluginKey("github.com/opencharly/plugin-podman", "b0"), deployment, "driver:podman", opRealize, opTransition)
 	theProject.outcome.Store(&loadOutcome{project: p})
 	t.Cleanup(func() { theProject.outcome.Store(nil) })
-	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:x"}, Rows: []spec.Word{opRealize, opTransition}}, "subcommand:x", "")
+	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:x"}}, "subcommand:x", "")
 
 	change := func(op, payload string) {
 		t.Helper()
