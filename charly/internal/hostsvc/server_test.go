@@ -178,16 +178,19 @@ func TestGetDeniesWithoutOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{
-		Store: func() (*statestore.Store, error) { return store, nil },
-		ScopeFor: func(context.Context, string, []byte) *statestore.Scope {
-			return &statestore.Scope{OwnsKind: func(spec.Ref) bool { return false }}
-		},
+	notItsOwn := func(context.Context, string, []byte) *statestore.Scope {
+		return &statestore.Scope{OwnsKind: func(spec.Ref) bool { return false }}
 	}
 	key, _ := json.Marshal(map[string]any{"state": map[string]any{"identity": "web", "name": "port"}})
-	_, gerr := s.Get(context.Background(), &pb.GetInput{Get: key, HeaderJson: []byte(aHeader)})
-	if status.Code(gerr) != codes.PermissionDenied {
-		t.Fatalf("get without ownership: %v", gerr)
+	for name, scopeFor := range map[string]func(context.Context, string, []byte) *statestore.Scope{
+		"of another plugin": notItsOwn,
+		"no scope at all":   nil,
+	} {
+		s := &Server{Store: func() (*statestore.Store, error) { return store, nil }, ScopeFor: scopeFor}
+		_, err := s.Get(t.Context(), &pb.GetInput{Get: key, HeaderJson: []byte(aHeader)})
+		if status.Code(err) != codes.PermissionDenied {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
