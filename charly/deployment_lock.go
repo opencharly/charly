@@ -2,10 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"cuelang.org/go/cue"
 	"github.com/opencharly/spec/callerror"
@@ -41,19 +41,10 @@ func withDeploymentLocks(ctx context.Context) context.Context {
 	return context.WithValue(ctx, deploymentLocksKey{}, &deploymentLocks{held: map[spec.Ref]*heldLock{}})
 }
 
-// deploymentLockWait is how long a second mutator waits for a deployment's lock before it fails naming its holder
-// (D-DEP-4). It is not zero: a zero wait's timer can fire before the kernel grants a free lock, and it leaves a
-// waiter queued behind the holder; a positive wait is granted at once on a free lock and a held one fails almost at
-// once, naming the process that holds it.
-const deploymentLockWait = 100 * time.Millisecond
-
 // lockDeployment holds a deployment's lock until release (D-DEP-4). The lock is one file of the state root
-// (D-LAW-6), keyed by the deployment's identity; a second mutator fails almost at once, naming the process that
-// holds it.
+// (D-LAW-6), keyed by the deployment's identity; a second mutator fails at once, naming the process that holds it.
 func lockDeployment(identity spec.Ref) (release func() error, err error) {
-	return lockNode(identity, func(path string) (func() error, error) {
-		return lock.AcquireFileLockWithin(path, true, deploymentLockWait)
-	})
+	return lockNode(identity, func(path string) (func() error, error) { return lock.AcquireFileLock(path, false) })
 }
 
 // awaitNode holds the lock of a node until release, and waits for a command that holds it: whoever fills a volume
@@ -73,6 +64,9 @@ func lockNode(identity spec.Ref, acquire func(path string) (func() error, error)
 	}
 	path := filepath.Join(state, "deployments", string(identity)+".lock")
 	release, err = acquire(path)
+	if errors.Is(err, lock.ErrLockBusy) {
+		return nil, callerror.Errorf("unavailable", "deployment %s is held by %s", identity, lock.Holder(path))
+	}
 	if err != nil {
 		return nil, callerror.Errorf("unavailable", "deployment %s: %s", identity, err)
 	}
