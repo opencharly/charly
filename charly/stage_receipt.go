@@ -155,7 +155,7 @@ func (s *stageHost) Ready(ctx context.Context, identity spec.Ref, _ spec.VenueOu
 	if len(checks) == 0 {
 		return nil
 	}
-	return callerror.Errorf("unavailable", "ready: %s has %d ready check(s), and core runs no check yet (opencharly/plugin-check#193)", identity, len(checks))
+	return callerror.Errorf("unavailable", "ready: %s has %d ready check(s), and core runs no check yet", identity, len(checks))
 }
 
 // readyChecks are the node's checks of phase `ready` in its resolved value (D-DEP-10: the resolved value carries
