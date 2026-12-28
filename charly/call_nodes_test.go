@@ -142,7 +142,7 @@ func TestAValidateFindsNodesAndNoValue(t *testing.T) {
 // TestAVerdictIsKeptOnlyWhenNoKindAsked (D-LOAD-4): what core answers a kind depends on more than the load it judges, so
 // the next load of the same digest puts it to the kind again.
 func TestAVerdictIsKeptOnlyWhenNoKindAsked(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	inUse := &loadOutcome{project: inUse(t)}
 	file := documentHost(t, "base: {source: {url: 'https://example.com/x'}}\nstore: {description: d, from: base}\nmine: {pod: {description: d, from: store}}\n")
 	running(t, builtinCandy(t).Key, pickyKind{}, "kind:candy", "validate")
 	running(t, hostPlugin(t, "kind:source").Key, pickyKind{}, "kind:source", "validate")
@@ -168,7 +168,7 @@ func TestAVerdictIsKeptOnlyWhenNoKindAsked(t *testing.T) {
 
 	kind := &askingKind{caller: pod.Key, about: []spec.Ref{"app"}}
 	running(t, pod.Key, kind, "kind:pod", "validate")
-	theProject.outcome.Store(&loadOutcome{project: inUse(t)})
+	theProject.outcome.Store(inUse)
 	judged()
 	theProject.outcome.Store(&loadOutcome{err: noProjectError{"/tmp"}})
 	judged()
@@ -182,6 +182,20 @@ func TestAVerdictIsKeptOnlyWhenNoKindAsked(t *testing.T) {
 	judged()
 	if len(kind.state) != 2 {
 		t.Error("the verdict of a kind that asked nothing was not kept")
+	}
+
+	// The first question about the project has the local document judged too, and the kind asks about that as well.
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	project, _ := loadOf(t, "ours: {pod: {description: d, from: lib.base}}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	project.ask = askKind
+	theProject.outcome.Store(nil)
+	if err := project.validate(inTheProject(t), nil); err != nil {
+		t.Fatal(err)
+	}
+	before := len(kind.state)
+	judged()
+	if before != 4 || len(kind.state) != 5 {
+		t.Errorf("the kind judged %d times and then %d, want 4 and 5: a verdict reached while another load was judged was kept", before, len(kind.state))
 	}
 }
 
