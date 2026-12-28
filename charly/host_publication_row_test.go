@@ -549,6 +549,11 @@ func TestTheLocalDocumentIsLoadedOnce(t *testing.T) {
 	if alone, err := loadsOf(ctx, "x"); err != nil || len(alone) != 1 {
 		t.Errorf("%d loads outside a project, %v; want the local document alone", len(alone), err)
 	}
+	faulty := errors.New("charly.yml:3: no such kind")
+	theProject.outcome.Store(&loadOutcome{err: faulty})
+	if loads, err := loadsOf(ctx, "x"); err == nil || !strings.Contains(err.Error(), faulty.Error()) { // its pins would be missed
+		t.Errorf("%d loads of a project that does not load, %v", len(loads), err)
+	}
 }
 
 // brokenRecord breaks one record of a deployment's state.

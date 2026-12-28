@@ -489,6 +489,12 @@ func (c *endsUnnoticed) Err() error {
 	return context.Canceled
 }
 
+// overUnnoticed is a context that is over, and whose channel does not say so: who starts to wait gets what it waits for.
+type overUnnoticed struct{ context.Context }
+
+func (overUnnoticed) Done() <-chan struct{} { return nil }
+func (overUnnoticed) Err() error            { return context.Canceled }
+
 // TestAFreeLockIsNotForACallThatIsOver (D-PROTO-8): the lock can become free just as the call ends. Then the call does
 // not go on, and keeps no lock.
 func TestAFreeLockIsNotForACallThatIsOver(t *testing.T) {
@@ -496,9 +502,7 @@ func TestAFreeLockIsNotForACallThatIsOver(t *testing.T) {
 	if release, err := lockHost(&endsUnnoticed{Context: t.Context()}, "local_document"); release != nil || status.Code(callerror.Answer(err)) != codes.Canceled {
 		t.Fatalf("a call that is over gets the lock: %v", err)
 	}
-	over, stop := context.WithCancel(t.Context())
-	stop()
-	if release, err := lockHost(over, "never_made"); release != nil || !errors.Is(err, context.Canceled) {
+	if release, err := lockHost(overUnnoticed{t.Context()}, "never_made"); release != nil || !errors.Is(err, context.Canceled) {
 		t.Errorf("a call that is over: %v", err)
 	}
 	if state, err := storeroot.Dir(storeroot.RootState); err != nil {
