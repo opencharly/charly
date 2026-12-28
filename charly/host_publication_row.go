@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strings"
 
@@ -67,7 +68,7 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if s.n.around() == nil {
 		free = publication.Free
 		for i := range endpoints {
-			if err := endpoints[i].Resolve(ctx); err != nil {
+			if err := endpoints[i].Resolve(ctx, net.DefaultResolver); err != nil {
 				return nil, nil, fmt.Errorf("%s: publish: %w", identity, err)
 			}
 		}

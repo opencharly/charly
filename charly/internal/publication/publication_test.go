@@ -178,36 +178,34 @@ func TestTheAddressIsFoundOnce(t *testing.T) {
 	e := published("page", "80", "")
 	for address, want := range map[string]string{"127.0.0.1": "127.0.0.1", "::ffff:127.0.0.1": "127.0.0.1", "localhost": "127.0.0.1"} {
 		e.Address = address
-		if err := e.Resolve(t.Context()); err != nil || e.Address != want {
+		if err := e.Resolve(t.Context(), net.DefaultResolver); err != nil || e.Address != want {
 			t.Errorf("%s: %q, %v", address, e.Address, err)
 		}
 	}
 	e.Address = "::1"
-	if err := e.Resolve(t.Context()); status.Code(callerror.Answer(err)) != codes.InvalidArgument || !strings.Contains(err.Error(), "the endpoint page is published at ::1, and this host finds no IPv4 address for it: ") {
+	if err := e.Resolve(t.Context(), net.DefaultResolver); status.Code(callerror.Answer(err)) != codes.InvalidArgument || !strings.Contains(err.Error(), "the endpoint page is published at ::1, and this host finds no IPv4 address for it: ") {
 		t.Errorf("without an address of IPv4: %v", err)
 	}
 	over, end := context.WithCancel(t.Context())
 	end()
 	e.Address = "a.name.invalid"
-	if err := e.Resolve(over); status.Code(callerror.Answer(err)) != codes.Canceled || !strings.Contains(err.Error(), "the address of the endpoint page: ") {
+	if err := e.Resolve(over, net.DefaultResolver); status.Code(callerror.Answer(err)) != codes.Canceled || !strings.Contains(err.Error(), "the address of the endpoint page: ") {
 		t.Errorf("a call that is over: %v", err)
 	}
-	dns := net.DefaultResolver
-	defer func() { net.DefaultResolver = dns }()
-	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+	refusing := &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
 		return nil, &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}
 	}}
-	if err := e.Resolve(t.Context()); status.Code(callerror.Answer(err)) != codes.Unavailable {
+	if err := e.Resolve(t.Context(), refusing); status.Code(callerror.Answer(err)) != codes.Unavailable {
 		t.Errorf("without a server of names: %v", err)
 	}
-	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+	late := &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
 		return nil, os.ErrDeadlineExceeded
 	}}
-	if err := e.Resolve(t.Context()); status.Code(callerror.Answer(err)) != codes.Unavailable {
+	if err := e.Resolve(t.Context(), late); status.Code(callerror.Answer(err)) != codes.Unavailable {
 		t.Errorf("a server of names that does not answer in time: %v", err)
 	}
 	asked, answered := make(chan struct{}, 9), make(chan struct{})
-	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+	waiting := &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
 		asked <- struct{}{}
 		select {
 		case <-answered:
@@ -218,7 +216,7 @@ func TestTheAddressIsFoundOnce(t *testing.T) {
 	}}
 	during, stop := context.WithCancel(t.Context())
 	go func() { <-asked; stop() }()
-	if err := e.Resolve(during); status.Code(callerror.Answer(err)) != codes.Canceled {
+	if err := e.Resolve(during, waiting); status.Code(callerror.Answer(err)) != codes.Canceled {
 		t.Errorf("a call that ends during the lookup: %v", err)
 	}
 	close(answered)

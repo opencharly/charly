@@ -69,10 +69,10 @@ type Endpoint struct {
 	spec.Publication
 }
 
-// Resolve gives the endpoint the one address that it binds, where the document has a name (D-PUB-4). It is the
-// first of IPv4: a published address has no form for another (#Address).
-func (e *Endpoint) Resolve(ctx context.Context) error {
-	found, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", e.Address)
+// Resolve gives the endpoint the one address that it binds, where the document has a name (D-PUB-2). It is the
+// first of IPv4 that names finds: a published address has no form for another (#Address).
+func (e *Endpoint) Resolve(ctx context.Context, names *net.Resolver) error {
+	found, err := names.LookupNetIP(ctx, "ip4", e.Address)
 	if err == nil {
 		e.Address = found[0].Unmap().String()
 		return nil
