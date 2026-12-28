@@ -121,7 +121,7 @@ func TestAValidateFindsNodesAndNoValue(t *testing.T) {
 	project.ask = askKind
 	t.Cleanup(func() { theProject.outcome.Store(nil) })
 	theProject.outcome.Store(nil)
-	if err := project.validate(t.Context(), nil); err != nil {
+	if err := project.validate(inTheProject(t), nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(kind.state) != 2 { // the pod of the project, and that of the local document, loaded for the first question
@@ -136,6 +136,52 @@ func TestAValidateFindsNodesAndNoValue(t *testing.T) {
 				t.Errorf("the state of %s while validating: %v", ref, err)
 			}
 		}
+	}
+}
+
+// TestAVerdictIsKeptOnlyWhenNoKindAsked (D-LOAD-4): what core answers a kind depends on more than the load it judges, so
+// the next load of the same digest puts it to the kind again.
+func TestAVerdictIsKeptOnlyWhenNoKindAsked(t *testing.T) {
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	file := documentHost(t, "base: {source: {url: 'https://example.com/x'}}\nstore: {description: d, from: base}\nmine: {pod: {description: d, from: store}}\n")
+	running(t, builtinCandy(t).Key, pickyKind{}, "kind:candy", "validate")
+	running(t, hostPlugin(t, "kind:source").Key, pickyKind{}, "kind:source", "validate")
+	pod := hostPlugin(t, "kind:pod")
+	knowCaller(t, servingPlugin{Key: pod.Key, Provide: []spec.Key{"kind:pod"}})
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	judged := func() {
+		t.Helper()
+		load, err := linkLocalDocument(inTheProject(t), file, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !load.revs {
+			t.Fatal("no verdict on this load is ever kept")
+		}
+		if err := load.validateKept(inTheProject(t)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	kind := &askingKind{caller: pod.Key, about: []spec.Ref{"app"}}
+	running(t, pod.Key, kind, "kind:pod", "validate")
+	theProject.outcome.Store(&loadOutcome{project: inUse(t)})
+	judged()
+	theProject.outcome.Store(&loadOutcome{err: noProjectError{"/tmp"}})
+	judged()
+	if len(kind.state) != 2 {
+		t.Errorf("a kind that asks core judged %d times, want 2", len(kind.state))
+	}
+
+	running(t, pod.Key, pickyKind{}, "kind:pod", "validate")
+	judged()
+	running(t, pod.Key, kind, "kind:pod", "validate")
+	judged()
+	if len(kind.state) != 2 {
+		t.Error("the verdict of a kind that asked nothing was not kept")
 	}
 }
 

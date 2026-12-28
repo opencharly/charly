@@ -158,6 +158,9 @@ func servedCall(ctx context.Context, row string, headerJSON []byte) (hostCoreCal
 	if rec.pluginRepo() == "" {
 		return hostCoreCall{}, callerror.Errorf("denied", "%s: caller %q is of no repository, which says what is its own (D-PLUG-1)", row, rec.Caller)
 	}
+	if loads := loadsInValidation(rec.Context); len(loads) > 0 {
+		loads[len(loads)-1].asked.Store(true)
+	}
 	return rec, nil
 }
 

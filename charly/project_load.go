@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
@@ -26,6 +27,7 @@ type loadedProject struct {
 	revs   bool        // whether each of those plugins has a rev
 
 	ask     kindCall
+	asked   atomic.Bool // whether a kind asked core for anything while it judged this load
 	refs    map[*linkedNode]spec.Ref
 	named   map[spec.Ref]*linkedNode
 	unknown map[any][]error // by node and by document, the words it writes that no plugin serves
@@ -168,7 +170,8 @@ func (p *loadedProject) validateKept(ctx context.Context) error {
 // and reports all they find together (DESIGN's heading "Validation"). What the kinds say of a load is kept in
 // store: they are asked again only when a document, a schema or the rev of a plugin is another (D-LOAD-4), or
 // when what the store has is damaged. A load with a plugin of a working tree is not kept, for no rev says what that
-// plugin is.
+// plugin is. Nor is one whose kinds asked core for anything: the digest does not have what core answered, such as a
+// node of another load.
 func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) error {
 	ctx = context.WithValue(ctx, validatingKey{}, append(slices.Clone(loadsInValidation(ctx)), p))
 	var errs []error
@@ -224,7 +227,7 @@ func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) err
 			said.print()
 			return err
 		}
-		if verdict = &said; store != nil {
+		if verdict = &said; store != nil && !p.asked.Load() {
 			if err := record(store, p.Digest, said); err != nil {
 				return err
 			}
