@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -82,6 +83,13 @@ func documentsAndLoad(t *testing.T, files map[string]string, repos map[string]ma
 	documents, err := projectDocumentsIn(t.Context(), dir, schemaBuiltins(), src, fetch)
 	if err != nil {
 		t.Fatal(err)
+	}
+	answer, err := json.Marshal(spec.StoreValueWire{Document: &documents.Report})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := climodel.DecodeReceivedJSON("#StoreValue", answer, new(spec.StoreValueWire)); err != nil {
+		t.Fatalf("a plugin refuses the answer: %v\n%s", err, answer)
 	}
 	return documents, func() error {
 		_, err := openProject(dir, "", schemaBuiltins(), src, fetch)
@@ -809,6 +817,22 @@ func TestTheOrderOfTheRevsSaysNothing(t *testing.T) {
 			!slices.Contains(revs, broken) && !strings.Contains(refusalOf(documents.Report, "box/c/charly.yml"), "no field of the kind beam") {
 			t.Errorf("%q: the documents:\n%s", revs, got)
 		}
+	}
+}
+
+// TestTheKindOfANodeHasNoNamespace (D-PROTO-17, D-PLUG-7): a kind of another owner's plugin is written with one, and the
+// answer has the word alone, as the store of the nodes does.
+func TestTheKindOfANodeHasNoNamespace(t *testing.T) {
+	t.Parallel()
+	documents := documentsOf(t, map[string]string{
+		"charly.yml": "repo: acme/shop\nplugin: {strata: '@github.com/acme/plugin-strata:v1'}\nw: {strata.status: {description: d}}\n",
+	}, map[string]map[string]string{"github.com/acme/plugin-strata:v1": {
+		"charly.yml":         "it: {module: m, provide: {kind: {status: {}}}}\n",
+		"cue.mod/module.cue": "module: \"example.com/strata@v0\"\nlanguage: version: \"v0.18.0\"\n",
+		"schema/a.cue":       "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#Status: {description!: schema.#Text}\n",
+	}})
+	if got := reported(t, documents.Report); refusalOf(documents.Report, "charly.yml") != "" || !strings.Contains(got, "  3:1 w status\n") {
+		t.Errorf("the documents:\n%s", got)
 	}
 }
 

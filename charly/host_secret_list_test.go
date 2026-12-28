@@ -43,6 +43,14 @@ func TestOnlyTheCommandListsTheSecrets(t *testing.T) {
 			t.Errorf("%s lists %s, %v", by.key, names, err)
 		}
 	}
+	k.names = `{}`
+	if names, err := command.row(t, "list", secrets); err != nil || names != `{"name":[]}` {
+		t.Errorf("a keyring that answers no list answers %s, %v", names, err)
+	}
+	k.names = `{"name":["No Name"]}`
+	if names, err := command.row(t, "list", secrets); status.Code(err) != codes.InvalidArgument || names != "" {
+		t.Errorf("a keyring with a name that is none answers %s, %v", names, err)
+	}
 	k.fail = callerror.Answer(callerror.Errorf("unavailable", "the keyring is locked"))
 	if names, err := command.row(t, "list", secrets); status.Code(err) != codes.Unavailable || names != "" {
 		t.Errorf("a locked keyring answers %s, %v", names, err)
