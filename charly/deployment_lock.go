@@ -18,8 +18,15 @@ import (
 // calls runs under that one lock, so a method that asks for a lock the command already holds does not take it
 // again. A plugin's methods may call core concurrently for one command (D-PROTO-9), so the locks are guarded.
 type deploymentLocks struct {
-	mu   sync.Mutex
-	held map[spec.Ref]func() error
+	mu   sync.Mutex // never held while a lock is taken: a wait for one lock leaves the others usable
+	held map[spec.Ref]*heldLock
+}
+
+// heldLock is one lock of a command, from the start of its take: taken closes when release or err is set.
+type heldLock struct {
+	taken   chan struct{}
+	release func() error
+	err     error
 }
 
 // deploymentLocksKey is the context key of the locks a command holds.
@@ -31,7 +38,7 @@ func withDeploymentLocks(ctx context.Context) context.Context {
 	if held, _ := ctx.Value(deploymentLocksKey{}).(*deploymentLocks); held != nil {
 		return ctx
 	}
-	return context.WithValue(ctx, deploymentLocksKey{}, &deploymentLocks{held: map[spec.Ref]func() error{}})
+	return context.WithValue(ctx, deploymentLocksKey{}, &deploymentLocks{held: map[spec.Ref]*heldLock{}})
 }
 
 // deploymentLockWait is how long a second mutator waits for a deployment's lock before it fails naming its holder
@@ -84,26 +91,45 @@ func holdNode(ctx context.Context, identity spec.Ref, take func(spec.Ref) (func(
 	ctx = withDeploymentLocks(ctx)
 	held, _ := ctx.Value(deploymentLocksKey{}).(*deploymentLocks)
 	held.mu.Lock()
-	defer held.mu.Unlock()
-	if _, ok := held.held[identity]; ok {
+	entry, ok := held.held[identity]
+	if !ok {
+		entry = &heldLock{taken: make(chan struct{})}
+		held.held[identity] = entry
+	}
+	held.mu.Unlock()
+	if ok {
+		<-entry.taken
+		if entry.err != nil {
+			return ctx, nil, entry.err
+		}
 		return ctx, func() error { return nil }, nil
 	}
-	release, err := take(identity)
-	if err != nil {
-		return ctx, nil, err
+	entry.release, entry.err = take(identity)
+	if entry.err != nil {
+		held.forget(identity)
 	}
-	held.held[identity] = release
+	close(entry.taken)
+	if entry.err != nil {
+		return ctx, nil, entry.err
+	}
 	var once sync.Once
 	var ended error
 	return ctx, func() error {
 		once.Do(func() {
 			held.mu.Lock()
 			defer held.mu.Unlock()
-			ended = release()
+			ended = entry.release()
 			delete(held.held, identity)
 		})
 		return ended
 	}, nil
+}
+
+// forget drops the lock of identity from the command's set.
+func (l *deploymentLocks) forget(identity spec.Ref) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.held, identity)
 }
 
 // mutatedDeployment is the deployment a command that mutates locks: the value of the first argument in `place`,

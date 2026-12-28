@@ -267,3 +267,49 @@ func TestAVolumeLockIsWaitedFor(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestAWaitForOneLockLeavesTheOthers: while a command waits for a volume's lock, its calls still take and release
+// other locks, so it never keeps a lock another command needs behind its own wait (D-LAW-5).
+func TestAWaitForOneLockLeavesTheOthers(t *testing.T) {
+	aStateRoot(t)
+	other, err := awaitNode("shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := withDeploymentLocks(context.Background())
+	entered := make(chan struct{})
+	waited := make(chan error, 1)
+	go func() {
+		_, release, err := holdNode(ctx, "shared", func(id spec.Ref) (func() error, error) {
+			close(entered)
+			return awaitNode(id)
+		})
+		if err == nil {
+			err = release()
+		}
+		waited <- err
+	}()
+	<-entered
+	beside := make(chan error, 1)
+	go func() {
+		_, release, err := holdDeployment(ctx, "app")
+		if err == nil {
+			err = release()
+		}
+		beside <- err
+	}()
+	select {
+	case err := <-beside:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the wait for one lock holds up every other lock of the command")
+	}
+	if err := other(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-waited; err != nil {
+		t.Fatal(err)
+	}
+}

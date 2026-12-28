@@ -23,7 +23,7 @@ type volumeHost struct {
 
 var errVolume = errors.New("the driver failed")
 
-// Lock records the lock of a volume beside the calls made under it.
+// Await records the lock of a volume beside the calls made under it.
 func (h *volumeHost) Await(id spec.Ref) (func() error, error) {
 	if h.fail == "lock" {
 		return nil, errVolume
