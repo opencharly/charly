@@ -36,7 +36,7 @@ func hostLogRow(ctx context.Context, key string, payload, headerJSON []byte, sen
 	if err != nil {
 		return nil, err
 	}
-	return callLogStream(ctx, driver, req.Identity, spec.LogInput{Identity: in.Identity, Body: in.Body, Reference: in.Reference, Follow: req.Follow}, send)
+	return callLogStream(ctx, driver, in.Identity, spec.LogInput{Identity: in.Identity, Body: in.Body, Reference: in.Reference, Follow: req.Follow}, send)
 }
 
 // callLogStream calls the `log` row of the driver prov with the header of a call core makes, and relays each #Stream

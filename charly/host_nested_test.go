@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,7 +50,8 @@ func box(name string, via spec.VenueOutput) spec.VenueOutput {
 
 const nestedDeployments = "a: {pod: {description: d, from: web, here: {local: {description: d}},\n" +
 	"  b: {pod: {description: d, from: web, c: {pod: {description: d, from: web, in-c: {local: {description: d}}}}}}},\n" +
-	"  side: {pod: {description: d, from: web}}}\n"
+	"  side: {pod: {description: d, from: web}}}\n" +
+	"host: {local: {description: d, connect: {shell: {}}}}\n"
 
 // TestANestedDeploymentIsRealizedThroughItsParentsVenue (D-NEST-5): its driver is given the venue of the deployment
 // around it, with the way through those around that one, and the venue it answers is reached the same way.
@@ -68,7 +71,9 @@ func TestANestedDeploymentIsRealizedThroughItsParentsVenue(t *testing.T) {
 		if err := json.Unmarshal(reply, &out); err != nil {
 			t.Fatal(err)
 		}
-		if via, _ := out.Venue["via"].(map[string]any); !reflect.DeepEqual(spec.VenueOutput(via), parent) {
+		via, said := out.Venue["via"]
+		way, _ := via.(map[string]any)
+		if said != (parent != nil) || !reflect.DeepEqual(spec.VenueOutput(way), parent) {
 			t.Errorf("%s is reached through %v, want %v", identity, via, parent)
 		}
 	}
@@ -76,6 +81,20 @@ func TestANestedDeploymentIsRealizedThroughItsParentsVenue(t *testing.T) {
 	driver.asked = nil
 	if _, err := hostChangeRow(ctx, opTransition, "kind:pod", []byte(`{"identity":"a.b","to":"absent"}`), header, nil); err != nil || driver.asked != nil {
 		t.Errorf("a transition asked for the venue of %q: %v", driver.asked, err)
+	}
+
+	// The way that the driver itself answers stays.
+	driver.venue = `{"venue":{"container":{"driver":"podman","name":"c1"},"access":["exec"],"via":{"shell":{},"access":["exec"]}}}`
+	reply, err := hostChangeRow(ctx, opRealize, "kind:pod", []byte(`{"identity":"a.b"}`), header, nil)
+	if err != nil || !strings.Contains(string(reply), `"via":{"access":["exec"],"shell":{}}`) {
+		t.Errorf("the driver's own way: %s, %v", reply, err)
+	}
+
+	// Nothing is realized in a deployment without exec.
+	driver.realized, driver.serves = nil, map[string]string{"a": `["copy"]`}
+	_, err = hostChangeRow(ctx, opRealize, "kind:pod", []byte(`{"identity":"a.b.c"}`), header, nil)
+	if err == nil || !strings.Contains(err.Error(), "exec of a: the venue container does not serve exec; it serves copy") || driver.realized != nil {
+		t.Errorf("a realization that nothing reaches: %v, the driver was given %v", err, driver.realized)
 	}
 }
 
@@ -119,5 +138,37 @@ func TestTheWayToANestedDeployment(t *testing.T) {
 	call := hostCoreCall{Context: ctx, found: &foundNode{ref: "a.b", load: p, n: p.named["a.b"]}}
 	if _, _, err := servingDriver(ctx, opCopy, call, "a.b"); err == nil || !strings.Contains(err.Error(), "exec of a: the venue container does not serve exec") {
 		t.Errorf("a copy to a deployment that nothing reaches: %v", err)
+	}
+
+	// One in no deployment is entered itself.
+	if n := p.named["host"]; n.entered() != n {
+		t.Errorf("a local in no deployment has the venue of %s", p.refs[n.entered()])
+	}
+}
+
+// TestALocalInADeploymentIsReachedByThatOnesDriver (D-NEST-6, D-VENUE-2, D-VENUE-5): the driver of the deployment around
+// it serves the rows of its venue, for that deployment, since the driver of a `local` declares no access.
+func TestALocalInADeploymentIsReachedByThatOnesDriver(t *testing.T) {
+	driver := &terminalDriver{venue: aVenue("copy", "console", "log")}
+	_, host, header, id := terminalProject(t, driver, opVenue, opCopy, opConsole, opLog)
+	header = []byte(strings.Replace(string(header), "kind:pod", "kind:local", 1))
+	copied := openCopy(t, host, header, id, `{"identity":"app.here","from":"/etc/hostname"}`)
+	console := openConsole(t, t.Context(), host, header, id, `{"identity":"app.here"}`)
+	if err := errors.Join(copied.CloseSend(), endOf(copied), console.CloseSend(), endOf(console)); err != nil {
+		t.Fatal(err)
+	}
+	log, err := host.Log(t.Context(), &pb.LogInput{Log: []byte(`{"identity":"app.here","follow":false}`), HeaderJson: header})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := log.Recv(); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(driver.calledFor)
+	if want := []string{"console of app", "copy of app", "log of app"}; !slices.Equal(driver.calledFor, want) {
+		t.Errorf("the driver was called for %q, want %q", driver.calledFor, want)
+	}
+	if driver.copies[0].Identity != "app" || driver.consoles[0].Identity != "app" {
+		t.Errorf("the driver was given %q and %q", driver.copies[0].Identity, driver.consoles[0].Identity)
 	}
 }

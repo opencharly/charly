@@ -47,7 +47,7 @@ func hostCopyRow(ctx context.Context, key string, payload, headerJSON []byte, te
 	if err != nil {
 		return err
 	}
-	return callDriverCopy(ctx, driver, req.Identity, body, req.Into != "", term)
+	return callDriverCopy(ctx, driver, in.Identity, body, req.Into != "", term)
 }
 
 // hostConsoleRow answers a plugin's request for the driver method `console` (D-ROLE-7, D-VENUE-5, D-VENUE-6): the
@@ -72,17 +72,17 @@ func hostConsoleRow(ctx context.Context, key string, payload, headerJSON []byte,
 	if err != nil {
 		return err
 	}
-	return callDriverConsole(ctx, driver, req.Identity, body, term)
+	return callDriverConsole(ctx, driver, in.Identity, body, term)
 }
 
 // servingDriver is the driver that serves row for the deployment identity (D-DRV-1), and the #NodeInput core derives for
-// it (D-ROLE-7). The row is refused for a driver that does not serve it (D-ROLE-1), and for a venue that does not declare
+// it (D-ROLE-7): those of the deployment whose venue it has (D-VENUE-2). The row is refused for a driver that does not serve it (D-ROLE-1), and for a venue that does not declare
 // the row's access (D-VENUE-2, D-VENUE-5).
 func servingDriver(ctx context.Context, row string, call hostCoreCall, identity spec.Ref) (provider, spec.NodeInput, error) {
 	if err := reachable(call, row, identity); err != nil {
 		return provider{}, spec.NodeInput{}, err
 	}
-	load, n := call.found.load, call.found.n
+	load, n := call.found.load, call.found.n.entered()
 	driver, in, err := load.driven(ctx, n)
 	if err != nil {
 		return provider{}, spec.NodeInput{}, fmt.Errorf("%s: %s: %w", row, identity, err)
@@ -116,13 +116,19 @@ func (p *loadedProject) driven(ctx context.Context, n *linkedNode) (provider, sp
 	return driver, in, err
 }
 
-// venueAt is the venue of the deployment n for row, with the way to it in `via`: the venue of the deployment around it,
-// at every depth (D-NEST-5, D-VENUE-5). An inner node that applies to the deployment around it serves that one's venue
-// and is no step of the way (D-NEST-6).
-func (p *loadedProject) venueAt(ctx context.Context, n *linkedNode, row string) (spec.VenueOutput, error) {
-	if around := n.around(); around != nil && n.Project.kinds.Kinds[n.Kind].Applies {
-		return p.venueAt(ctx, around, row)
+// entered is the deployment whose venue n has: n itself, or for an inner node that applies to the deployment around it,
+// that one (D-NEST-6, D-VENUE-2).
+func (n *linkedNode) entered() *linkedNode {
+	for around := n.around(); around != nil && n.Project.kinds.Kinds[n.Kind].Applies; around = n.around() {
+		n = around
 	}
+	return n
+}
+
+// venueAt is the venue of the deployment n for row, with the way to it in `via`: the venue of the deployment around it,
+// at every depth (D-NEST-5, D-VENUE-5).
+func (p *loadedProject) venueAt(ctx context.Context, n *linkedNode, row string) (spec.VenueOutput, error) {
+	n = n.entered()
 	driver, in, err := p.driven(ctx, n)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s: %w", row, p.refs[n], err)
