@@ -164,6 +164,54 @@ func TestTheEntryOfTheDeploymentComesFirst(t *testing.T) {
 	}
 }
 
+// readingKind asks core for the secret `token` when it validates a node, and keeps the answers.
+type readingKind struct {
+	pickyKind
+	caller string
+	got    []string
+}
+
+func (k *readingKind) Validate(ctx context.Context, in *pb.ValidateInput, o ...grpc.CallOption) (*pb.ValidateOutput, error) {
+	value, err := hostSecretRow(withHostCaller(context.Background(), k.caller), "token", in.GetHeaderJson())
+	if err != nil {
+		return nil, err
+	}
+	text, err := base64.StdEncoding.DecodeString(string(value))
+	k.got = append(k.got, string(text))
+	if err != nil {
+		return nil, err
+	}
+	return k.pickyKind.Validate(ctx, in, o...)
+}
+
+// TestAValidateReadsTheSecretOfItsNode (D-ROLE-7, D-CAP-10): a node has its `use:` before it has a resolved value, its
+// own one and that of its box.
+func TestAValidateReadsTheSecretOfItsNode(t *testing.T) {
+	secret := builtinPlugins[slices.IndexFunc(builtinPlugins, func(p builtinPlugin) bool { return p.Repo == "github.com/opencharly/plugin-secret" })]
+	file := documentHost(t, "base: {source: {url: 'https://example.com/x'}}\nstore: {description: d, from: base, use: {secret: {token: {src: $CHARLY_CONFIG_HOME/box}}}}\n"+
+		"mine: {pod: {description: d, from: store, use: {secret: {token: {src: $CHARLY_CONFIG_HOME/own}}}}}\nplain: {pod: {description: d, from: store}}\n")
+	builtinPlugins = append(builtinPlugins, secret)
+	for _, name := range []string{"own", "box"} {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(file), name), []byte("of its "+name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running(t, builtinCandy(t).Key, pickyKind{}, "kind:candy", "validate")
+	running(t, hostPlugin(t, "kind:source").Key, pickyKind{}, "kind:source", "validate")
+	pod := hostPlugin(t, "kind:pod")
+	knowCaller(t, servingPlugin{Key: pod.Key, Provide: []spec.Key{"kind:pod"}, Secrets: map[spec.Name]spec.HostPath{"token": ""}})
+	kind := &readingKind{caller: pod.Key}
+	running(t, pod.Key, kind, "kind:pod", "validate")
+	outside := &callProject{work: newCommandWork(false)}
+	outside.outcome.Store(&loadOutcome{err: noProjectError{"/"}})
+	if _, err := standingDocument(withProject(t.Context(), outside), file); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Sort(kind.got); !slices.Equal(kind.got, []string{"of its box", "of its own"}) {
+		t.Errorf("while they are validated, the nodes got %q", kind.got)
+	}
+}
+
 // TestADriverWithoutAPluginNamesTheLocalDocument (D-DRV-1, D-PLUG-5): a project's `plugin:` does not choose it.
 func TestADriverWithoutAPluginNamesTheLocalDocument(t *testing.T) {
 	config := writeTree(t, map[string]string{spec.UnifiedFileName: "driver: {secret: gpg, pod: docker}\n"})
