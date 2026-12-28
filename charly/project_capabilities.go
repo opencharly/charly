@@ -97,10 +97,27 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 		}
 		out = append(out, w)
 	}
+	errs = append(errs, n.anyBesideOne(out)...)
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 	return out, nil
+}
+
+// anyBesideOne are the errors of a use of any of a type beside a use of one by its name: any of them satisfies the first
+// (D-HW-9), and a driver that is asked for the one alone would leave it with nothing. A need of the type satisfies both.
+func (n *linkedNode) anyBesideOne(wanted []wantedCapability) []error {
+	var errs []error
+	for _, w := range wanted {
+		if w.Name != "" || w.Needed {
+			continue
+		}
+		named := slices.DeleteFunc(slices.Clone(wanted), func(other wantedCapability) bool { return other.Type != w.Type || other.Name == "" })
+		if len(named) > 0 && !slices.ContainsFunc(named, func(other wantedCapability) bool { return other.Needed }) {
+			errs = append(errs, fmt.Errorf("%s: %s: %s uses any %s, and %s the %s %s, without which the first would get none; let both use the same (D-HW-9)", n.at(), n.Identity, w.Entry, w.Type, named[0].Entry, w.Type, named[0].Name))
+		}
+	}
+	return errs
 }
 
 // differ finds two entries that do not say the same, with every default applied, and else makes w's entry the one that
@@ -139,10 +156,14 @@ func (w *wantedCapability) differ(entries []capabilityEntry) (one, other *capabi
 }
 
 // capabilities are the entries that deployments have under `need:`, `use:` or `provide:`, each with its box and all
-// their candies, by what an entry names.
+// their candies, by what an entry names. One that nothing is granted to has none: it runs nothing, and what a volume is
+// from is its content (D-VAL-31, D-VOL-7).
 func (l *projectLink) capabilities(under string, deployments ...*linkedNode) map[capability][]capabilityEntry {
 	out := map[capability][]capabilityEntry{}
 	for _, of := range deployments {
+		if of.Project.kinds.Kinds[of.Kind].ungranted {
+			continue
+		}
 		for _, by := range append(slices.Clone(l.stacks[of]), &stackedNode{linkedNode: of}) {
 			types := field(by.Resolved, under)
 			if types == nil {
@@ -196,11 +217,13 @@ func (l *projectLink) fileOf(n *linkedNode, key *yaml.Node) string {
 		}
 	}
 	for _, candy := range l.stacks[n] {
-		if writes(candy.Body, key) {
-			return candy.File
+		for _, m := range candy.made() {
+			if writes(m.Body, key) {
+				return m.File
+			}
 		}
 	}
-	for _, doc := range n.Project.Docs {
+	for _, doc := range n.home().Docs {
 		if at := doc.Directives["default"]; at != nil && writes(at, key) {
 			return doc.File
 		}

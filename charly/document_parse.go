@@ -27,6 +27,7 @@ type kindRow struct {
 	Drive         []string                             // the inner kinds its own driver drives (D-DRV-1)
 	host          map[string]map[string]map[string]any // what a node of it needs of the machine it is written in (D-NEST-7)
 	Deployment    bool                                 // it has a row in the table of the deployment kinds
+	ungranted     bool                                 // its subsystem lists no `grant`, so nothing is granted to it (D-VAL-31)
 	OnlyInner     bool                                 // it never stands at the top or beside another node (D-NEST-6)
 	forms         []cue.Value                          // the body's alternatives
 	inner         []cue.Value                          // those of a node written inside another, which may differ (D-NEST-6)
@@ -477,6 +478,13 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 				}
 			}
 			row.Admit, row.Beside, row.Drive, row.Deployment = nesting.Admit, nesting.Beside, nesting.Drive, true
+			if methods := document.LookupPath(cue.MakePath(cue.Hid("_subsystem", pkg), cue.Str(word), cue.Str("method"))); methods.Exists() {
+				var lifecycle []string
+				if err := methods.Decode(&lifecycle); err != nil {
+					return t, fmt.Errorf("document schema: subsystem %s: %w", word, err)
+				}
+				row.ungranted = !slices.Contains(lifecycle, "grant")
+			}
 			maps.Copy(t.deployField, row.Fields)
 		}
 		t.Kinds[word] = row

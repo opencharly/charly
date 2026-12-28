@@ -20,7 +20,7 @@ func (l *projectLink) rules() []error {
 		if n.kind() != "box" { // a box is on its own stack
 			stack = append(slices.Clone(stack), &stackedNode{linkedNode: n})
 		}
-		errs = append(errs, distinctAddresses(n, stack, reported)...)
+		errs = append(errs, l.distinctAddresses(n, stack, reported)...)
 		errs = append(errs, l.published(n)...)
 		if n.deployment() {
 			if _, err := l.wanted(n); err != nil {
@@ -76,12 +76,12 @@ func (n *linkedNode) oneAccount() []error {
 
 // providedEndpoint is an endpoint a candy provides.
 type providedEndpoint struct {
-	by   *linkedNode
+	file string
 	name *yaml.Node
 	body *yaml.Node
 }
 
-func (e providedEndpoint) at() string { return fmt.Sprintf("%s:%d", e.by.File, e.name.Line) }
+func (e providedEndpoint) at() string { return fmt.Sprintf("%s:%d", e.file, e.name.Line) }
 
 // address is the written value of each of fields, and a tab after each.
 func (e providedEndpoint) address(fields ...string) string {
@@ -99,14 +99,15 @@ func (e providedEndpoint) address(fields ...string) string {
 	return out.String()
 }
 
-func endpointsOf(stack []*stackedNode) []providedEndpoint {
+// endpointsOf are the endpoints that a stack provides, those included that a node takes from its source.
+func (l *projectLink) endpointsOf(stack []*stackedNode) []providedEndpoint {
 	var out []providedEndpoint
 	for _, candy := range stack {
-		if provided := field(candy.Body, "provide"); provided != nil {
+		if provided := field(candy.Resolved, "provide"); provided != nil {
 			if endpoints := field(provided, "endpoint"); endpoints != nil {
 				for name, body := range entries(endpoints) {
 					if body = resolved(body); field(body, "port") != nil {
-						out = append(out, providedEndpoint{candy.linkedNode, name, body})
+						out = append(out, providedEndpoint{l.fileOf(candy.linkedNode, name), name, body})
 					}
 				}
 			}
@@ -117,10 +118,10 @@ func endpointsOf(stack []*stackedNode) []providedEndpoint {
 
 // distinctAddresses: two endpoints of one stack never share a whole address (D-VAL-15). A pair is reported at the
 // first stack that holds both.
-func distinctAddresses(n *linkedNode, stack []*stackedNode, reported map[[2]*yaml.Node]bool) []error {
+func (l *projectLink) distinctAddresses(n *linkedNode, stack []*stackedNode, reported map[[2]*yaml.Node]bool) []error {
 	var errs []error
 	first := map[string]providedEndpoint{}
-	for _, e := range endpointsOf(stack) {
+	for _, e := range l.endpointsOf(stack) {
 		address := e.address("port", "transport", "protocol", "host", "path")
 		other, taken := first[address]
 		if !taken {
@@ -142,7 +143,7 @@ func (l *projectLink) published(n *linkedNode) []error {
 		return nil
 	}
 	provided := map[string]providedEndpoint{}
-	for _, e := range endpointsOf(l.stacks[n]) {
+	for _, e := range l.endpointsOf(l.stacks[n]) {
 		provided[e.name.Value] = e
 	}
 	var errs []error

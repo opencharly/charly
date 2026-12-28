@@ -67,7 +67,7 @@ func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, erro
 	builtins := r.builtins()
 	for _, n := range l.all {
 		s := scopes[n.Project]
-		name := spec.Ref(strings.Join(append(namesOf(s.Namespace), n.Identity), "."))
+		name := spec.Ref(strings.Join(append(namesOf(scopes[n.home()].Namespace), n.Identity), "."))
 		p.refs[n], p.named[name] = name, n
 		for _, w := range n.Project.kinds.nodeWords(n.documentNode) {
 			plugin, err := resolveUse(s.Words, builtins, n.File, w)

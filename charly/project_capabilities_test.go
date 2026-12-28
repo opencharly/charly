@@ -92,6 +92,16 @@ func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 			need: `{"device":{"kvm":{"exclusive":false}}}`},
 		{name: "a harness named by an alias", of: "run", doc: "codex: {harness: {}}\na: {description: &h codex}\nrun: {pod: {description: d, from: plain, need: {harness: {*h : {}}}}}\n",
 			bind: `{"need":{"type":"harness","name":"codex","config":{}},"provide":{"node":"codex","config":{}},"deployment":"run"}`},
+		{name: "a node beside an instance of an imported one", of: "one", by: "one.side",
+			lib: "s: {source: {url: 'https://example.com/x'}}\nb: {description: d, from: s, provide: {env: {DB: {value: x}}}}\nc: {description: d, from: s, need: {env: {DB: {}}}}\nrun: {pod: {description: d, from: c}, side: {pod: {description: d, from: b}}}\n",
+			doc: "one: {pod: {description: d, from: lib.run}}\n", bind: bound},
+		{name: "a volume from a box that needs", of: "data", doc: "web: {description: d, from: src, need: {env: {DB: {}}, device: {kvm: {}}}}\ndata: {volume: {description: d, from: web}}\n"},
+		{name: "the default of a candy that an instance takes", of: "run.in", need: `{"device":{"kvm":{"exclusive":false}}}`,
+			doc: "host: {pod: {description: d, from: plain, in: {local: {description: d, b: {description: d, default: {need: {device: {kvm: {}}}}}}}}}\nrun: {pod: {description: d, from: host}}\n"},
+		{name: "the default of such a candy, taken back", of: "run.in",
+			doc: "host: {pod: {description: d, from: plain, in: {local: {description: d, b: {description: d, default: {need: {device: {kvm: {}}}}}}}}}\nrun: {pod: {description: d, from: host, in: {local: {b: {default: null}}}}}\n"},
+		{name: "any GPU, one of a vendor, and one of them needed", of: "run", doc: "a: {description: d, use: {gpu: {}}}\nweb: {description: d, from: src, require: [a], use: {gpu: {amd: {}}}}\nrun: {pod: {description: d, from: web, need: {gpu: {nvidia: {}}}}}\n",
+			need: `{"gpu":{"nvidia":{"exclusive":false}}}`, use: `{"gpu":{"amd":{"exclusive":false}}}`},
 		{name: "a pod beside", of: "run", doc: "run: {pod: {description: d, from: plain}, side: {pod: {description: d, from: plain}}}\n"},
 		{name: "a cluster on a host", of: "run", doc: "run: {local: {description: d, connect: {shell: {}}, in: {kubernetes: {description: d}}}}\n"},
 		{name: "a pod in a cluster, which its driver drives", of: "run", doc: "run: {kubernetes: {description: d, in: {pod: {description: d, from: plain}}}}\n"},
@@ -160,6 +170,21 @@ func TestANeedOfAnyNamesItsNode(t *testing.T) {
 	}
 	if got := wanted[0].Entry.String(); !strings.HasPrefix(got, "a (") || !strings.HasSuffix(got, "charly.yml:4) in run") {
 		t.Errorf("the need is of %s", got)
+	}
+}
+
+// TestAnyGPUBesideOneByName: on a host with another GPU, the use of any would get none without a word (D-HW-9).
+func TestAnyGPUBesideOneByName(t *testing.T) {
+	l, err := stackedLink(t, capabilitySource+"a: {description: d, use: {gpu: {}}}\nweb: {description: d, from: src, require: [a], use: {gpu: {amd: {}}}}\nrun: {pod: {description: d, from: web}}\n", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eachIsValid(t, l)
+	said := fmt.Sprint(errors.Join(l.rules()...))
+	for _, want := range []string{"run: a (", ":3) in run uses any gpu, and web (", ":4) in run the gpu amd", "D-HW-9"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("it says %q, want %q", said, want)
+		}
 	}
 }
 
@@ -233,13 +258,17 @@ func TestTheLoadRefusesACapabilityNoOneProvideBinds(t *testing.T) {
 // candy and from that of a document, and its author looks for each where it stands.
 func TestAnErrorNamesTheDocumentThatWritesTheNeed(t *testing.T) {
 	const need = "need: {env: {DB: {}}}"
-	for _, c := range []struct{ name, root, lib, local, want string }{
+	const box = "s: {source: {url: 'https://example.com/x'}}\nb: {description: d, from: s}\n"
+	for _, c := range []struct{ name, root, lib, local, want, of string }{
 		{name: "its own", root: "run: {pod: {description: d, from: plain,\n " + need + "}}\n", want: "charly.yml:5"},
 		{name: "its source", root: "run: {pod: {description: d, from: lib.run}}\n",
 			lib: "s: {source: {url: 'https://example.com/x'}}\nb: {description: d, from: s}\nrun: {pod: {description: d, from: b,\n " + need + "}}\n", want: "lib/charly.yml:4"},
 		{name: "a candy", root: "web: {description: d, from: src, require: [lib.a]}\nrun: {pod: {description: d, from: web}}\n",
 			lib: "a: {description: d,\n default: {" + need + "}}\n", want: "lib/charly.yml:2"},
 		{name: "the document", root: "run: {pod: {description: d, from: plain}}\ndefault: {" + need + "}\n", want: "charly.yml:5"},
+		{name: "the document around an instance of an imported one", of: "run.in", root: "run: {pod: {description: d, from: lib.run}}\ndefault: {" + need + "}\n",
+			lib: box + "run: {pod: {description: d, from: b, in: {pod: {description: d, from: b}}}}\n", want: "charly.yml:5"},
+		{name: "a default around it", of: "run.in", root: "run: {cluster: {description: d, in: {pod: {description: d, from: plain}},\n default: {" + need + "}}}\n", want: "charly.yml:5"},
 		{name: "the local document alone", root: "run: {pod: {description: d, from: plain}}\n", local: "\n\ndefault: {" + need + "}\n", want: "local.yml:3"},
 		{name: "the local document", root: "run: {pod: {description: d, from: plain}}\ndefault: {need: {device: {kvm: {}}}}\n", local: "\n\ndefault: {" + need + "}\n", want: "local.yml:3"},
 	} {
@@ -253,8 +282,11 @@ func TestAnErrorNamesTheDocumentThatWritesTheNeed(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := p.wanted(p.named["run"]); err == nil || !strings.Contains(err.Error(), "run ("+filepath.Join(dir, c.want)+") needs") && !strings.Contains(err.Error(), "run ("+c.want+") needs") {
-				t.Errorf("it says %v, want run (%s)", err, c.want)
+			if c.of == "" {
+				c.of = "run"
+			}
+			if _, err := p.wanted(p.named[spec.Ref(c.of)]); err == nil || !strings.Contains(err.Error(), c.of+" ("+filepath.Join(dir, c.want)+") needs") && !strings.Contains(err.Error(), c.of+" ("+c.want+") needs") {
+				t.Errorf("it says %v, want %s (%s)", err, c.of, c.want)
 			}
 		})
 	}

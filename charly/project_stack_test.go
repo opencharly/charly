@@ -85,6 +85,10 @@ func TestACandyEntersAStackAtOneRev(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	for name, c := range map[string]struct{ nodes, one, other string }{
+		"a host reaches both": {
+			"host: {local: {description: d, connect: {shell: {}}, require: [user.user, other.other]}}\n",
+			"host -> user (github.com/example/user@v1) -> kit (" + repo + "@v1)", "host -> other (github.com/example/other@v1) -> kit (" + repo + "@v2)",
+		},
 		"none is named": {
 			"web: {description: d, from: src, require: [user.user, other.other]}\n",
 			"web -> user (github.com/example/user@v1) -> kit (" + repo + "@v1)", "web -> other (github.com/example/other@v1) -> kit (" + repo + "@v2)",
@@ -98,7 +102,7 @@ func TestACandyEntersAStackAtOneRev(t *testing.T) {
 			"web -> base -> kit (" + repo + "@v1)", "web -> kit (" + repo + "@v2)",
 		},
 	} {
-		_, err := stackedLink(t, imports+c.nodes+"run: {pod: {from: web}}\n", trees)
+		_, err := stackedLink(t, imports+c.nodes, trees)
 		if err == nil || !strings.Contains(err.Error(), c.one+", and "+c.other+";") || strings.Count(err.Error(), "reaches one candy at two revs") != 1 {
 			t.Errorf("%s: %v", name, err)
 		}

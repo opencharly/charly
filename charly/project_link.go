@@ -134,9 +134,13 @@ func (r *projectRegistry) link(local *yaml.Node) (*projectLink, error) {
 	if err := l.stack(); err != nil {
 		return nil, err
 	}
-	for _, n := range l.all {
-		n.Resolved = l.withDefaults(n)
-		n.Refs = l.references(n, n.Resolved, func(ref *yaml.Node, _ []string) (*linkedNode, error) { return l.targets[ref], nil })
+	for _, deployments := range []bool{false, true} { // a deployment reads what the candies of its stack say
+		for _, n := range l.all {
+			if n.deployment() == deployments {
+				n.Resolved = l.withDefaults(n)
+				n.Refs = l.references(n, n.Resolved, func(ref *yaml.Node, _ []string) (*linkedNode, error) { return l.targets[ref], nil })
+			}
+		}
 	}
 	return l, l.order()
 }
@@ -419,6 +423,15 @@ func (l *projectLink) fill(n *linkedNode, same []*linkedNode) {
 		}
 		l.fill(ours, theirs)
 	}
+}
+
+// home is the project a node stands in, and has its name in: for one that no document writes, that of the instance
+// around it. Project is where its content is written.
+func (n *linkedNode) home() *project {
+	for n.Taken {
+		n = n.Parent
+	}
+	return n.Project
 }
 
 // below are the written nodes n takes fields and nodes from, nearest first.

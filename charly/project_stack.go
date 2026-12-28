@@ -17,7 +17,7 @@ type stackedNode struct {
 
 // revless names a node whatever rev of its repository it is read at.
 func (n *linkedNode) revless() string {
-	repo := n.Project.Key
+	repo := n.home().Key
 	if !filepath.IsAbs(repo) {
 		repo, _, _ = strings.Cut(repo, "@")
 	}
@@ -151,8 +151,8 @@ func (n *linkedNode) holds() []*linkedNode {
 	return out
 }
 
-// where is a node with the project it is read from.
-func (n *linkedNode) where() string { return n.Identity + " (" + n.Project.Key + ")" }
+// where is a node with the project it stands in.
+func (n *linkedNode) where() string { return n.Identity + " (" + n.home().Key + ")" }
 
 func severalRevs(box *linkedNode, one, other string) error {
 	return fmt.Errorf("%s: %s reaches one candy at two revs: %s, and %s; name the rev to use in the `require:` of %s, or build on a box that carries that rev (D-CANDY-2)", box.at(), box.Identity, one, other, box.Identity)
