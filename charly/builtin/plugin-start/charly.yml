@@ -1,0 +1,10 @@
+repo: opencharly/plugin-start
+
+plugin-start:
+    description: |-
+        The command `charly start`: it runs a stopped deployment of any kind again, with the disk it had.
+    module: github.com/opencharly/plugin-start
+    provide:
+        subcommand: {start: {}}
+    need:
+        host: {transition: {}}
