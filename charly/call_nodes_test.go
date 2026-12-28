@@ -312,7 +312,7 @@ func TestADriverReachesTheDeploymentsItDrives(t *testing.T) {
 			if scope.OwnsKind(ref) != owned {
 				t.Errorf("%s: the state of %s is its own = %v", key, ref, !owned)
 			}
-			if _, _, err := hostExecCall(ctx, ref, header); (err == nil) != owned {
+			if _, _, err := permittedVenue(ctx, ref, header); (err == nil) != owned {
 				t.Errorf("%s: exec in %s: %v", key, ref, err)
 			}
 		}
@@ -343,7 +343,7 @@ func TestAPluginReachesItsDeploymentsOfTheLocalDocument(t *testing.T) {
 			if scope.OwnsKind(ref) != owned {
 				t.Errorf("%s: the state of %s is its own = %v", c.key, ref, !owned)
 			}
-			if _, _, err := hostExecCall(ctx, ref, header); (err == nil) != owned {
+			if _, _, err := permittedVenue(ctx, ref, header); (err == nil) != owned {
 				t.Errorf("%s: exec in %s: %v", c.key, ref, err)
 			}
 		}
@@ -373,18 +373,18 @@ func TestAnInnerDeploymentWhoseDriverIsUnknown(t *testing.T) {
 				n.Project.kinds.Kinds["candy"] = kindRow{}
 			}
 		}
-		if _, _, err := hostExecCall(ctx, "web", header); status.Code(callerror.Answer(err)) != c.code {
+		if _, _, err := permittedVenue(ctx, "web", header); status.Code(callerror.Answer(err)) != c.code {
 			t.Errorf("%s: %v, want %s", name, err, c.code)
 		}
 	}
 	documentHost(t, "driver: {vm: nowhere}\n")
 	deployed(t, map[spec.Ref]string{"web.a": "vm@v1"})
 	builtinPlugins = append(builtinPlugins, driver)
-	if _, _, err := hostExecCall(ctx, "web.a", header); err == nil || !strings.Contains(err.Error(), "driver.vm: is none of") {
+	if _, _, err := permittedVenue(ctx, "web.a", header); err == nil || !strings.Contains(err.Error(), "driver.vm: is none of") {
 		t.Errorf("a selection that is no driver: %v", err)
 	}
 	documentHost(t, "driver: [\n")
-	if _, _, err := hostExecCall(ctx, "web.a", header); err == nil || !strings.Contains(err.Error(), "yaml") {
+	if _, _, err := permittedVenue(ctx, "web.a", header); err == nil || !strings.Contains(err.Error(), "yaml") {
 		t.Errorf("a local document that is none: %v", err)
 	}
 }
@@ -407,7 +407,7 @@ func TestALocalDocumentThatDoesNotLoadIsTold(t *testing.T) {
 		if err := errors.Join(os.RemoveAll(file), spoil()); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := hostExecCall(ctx, "mine", header); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
+		if _, _, err := permittedVenue(ctx, "mine", header); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
 			t.Errorf("%s: %v", name, err)
 		}
 		for _, permission := range []string{"project_node", "own_deployment"} {
@@ -417,7 +417,7 @@ func TestALocalDocumentThatDoesNotLoadIsTold(t *testing.T) {
 		}
 	}
 	withoutAHome(t)
-	if _, _, err := hostExecCall(ctx, "mine", header); err == nil || !strings.Contains(err.Error(), "resolve config root") {
+	if _, _, err := permittedVenue(ctx, "mine", header); err == nil || !strings.Contains(err.Error(), "resolve config root") {
 		t.Errorf("a host without a place for it: %v", err)
 	}
 }

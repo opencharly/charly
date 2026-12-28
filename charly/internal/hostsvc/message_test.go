@@ -104,9 +104,7 @@ func TestAWrongMessageIsAnsweredInvalid(t *testing.T) {
 
 // TestExecRefusesAnEmptyText, which `#ExecInput` does not allow, before the command runs.
 func TestExecRefusesAnEmptyText(t *testing.T) {
-	v := NewVenues()
-	v.Register("web", &fakeVenue{stdout: "hello"})
-	s := &Server{Venues: v, ExecCall: anyCall}
+	s := &Server{OnVenue: inVenue(&fakeVenue{stdout: "hello"})}
 	for field, request := range map[string]string{
 		"run_as":  `{"identity":"web","command":["true"],"run_as":""}`,
 		"command": `{"identity":"web","command":["printf",""]}`,

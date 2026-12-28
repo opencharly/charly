@@ -10,15 +10,21 @@ import (
 
 	"github.com/opencharly/charly/charly/internal/hostsvc"
 	"github.com/opencharly/spec/callerror"
+	specexec "github.com/opencharly/spec/exec"
 	"github.com/opencharly/spec/spec"
 )
 
+// opExec is the row that runs a command in the venue of a deployment.
+const opExec = "exec"
+
 // authority is the call whose permission c has: its own, or for the call of an api that of the call it serves
-// (D-ROLE-7).
+// (D-ROLE-7). The node of the request stays the one of c.
 func (c hostCoreCall) authority() hostCoreCall {
+	found := c.found
 	for c.Serves != nil {
 		c = *c.Serves
 	}
+	c.found = found
 	return c
 }
 
@@ -121,27 +127,28 @@ func (c hostCoreCall) foundNode(row string, ref spec.Ref) (*linkedNode, error) {
 	return n, nil
 }
 
-// permitVenue judges a request that runs in the venue of a deployment. Beyond the permissions of its row, a
-// plugin reaches a venue its own deployment is written in, and a check the venue it observes (D-ROLE-7).
+// permitVenue judges a request that runs in the venue of a deployment, whose node it leaves in c.found. Beyond the
+// permissions of its row, a plugin reaches a venue its own deployment is written in, and a check the venue it observes
+// (D-ROLE-7).
 func (c hostCoreCall) permitVenue(row string, identity spec.Ref) error {
-	venue := string(identity)
-	if c.observes(venue) {
-		return nil
-	}
 	c = c.authority()
-	load, n, err := c.node(row, identity)
+	venue := string(identity)
+	n, err := c.foundNode(row, identity)
 	if err != nil {
 		return err
 	}
 	if n == nil {
 		return callerror.Errorf("denied", "%s of %q: it is no node of the call (D-ROLE-7)", row, venue)
 	}
+	if c.observes(venue) {
+		return nil
+	}
 	var unknown error // the driver of an inner one that nothing serves, which matters only when no other one permits it
-	for _, ref := range slices.Sorted(maps.Keys(load.named)) {
+	for _, ref := range slices.Sorted(maps.Keys(c.found.load.named)) {
 		if !strings.HasPrefix(string(ref), venue+".") {
 			continue
 		}
-		serves, err := c.serves(load.named[ref])
+		serves, err := c.serves(c.found.load.named[ref])
 		if serves {
 			return nil
 		}
@@ -201,15 +208,40 @@ func hostCallerListsRow(caller, row string) bool {
 	return hostCallerRows[caller][row]
 }
 
-// hostExecCall is the context of the call a host `exec` request is made for and the identity whose venue it runs in,
-// when it may run there. A check that names none runs in the venue it observes (D-VENUE-5).
-func hostExecCall(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.Ref, error) {
-	call, err := servedCall(ctx, "exec", headerJSON)
+// permittedVenue is the call that a host `exec` is made for, and the deployment whose venue it runs in, when it may run
+// there. A check that names none runs in the venue it observes (D-VENUE-5).
+func permittedVenue(ctx context.Context, identity spec.Ref, headerJSON []byte) (hostCoreCall, spec.Ref, error) {
+	call, err := servedCall(ctx, opExec, headerJSON)
 	if err != nil {
-		return nil, "", err
+		return call, "", err
 	}
+	call.found = &foundNode{}
 	if observed := call.authority().Identity; identity == "" && call.observes(observed) {
 		identity = spec.Ref(observed)
 	}
-	return call.Context, identity, call.permitVenue("exec", identity)
+	return call, identity, call.permitVenue(opExec, identity)
+}
+
+// hostVenue is the context of the call that a host `exec` is made for, and the venue of the deployment as its driver
+// gives it (D-VENUE-5).
+func hostVenue(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error) {
+	call, identity, err := permittedVenue(ctx, identity, headerJSON)
+	if err != nil {
+		return nil, nil, err
+	}
+	ctx, end := call.within(ctx)
+	defer end()
+	driver, in, err := deploymentDriver(ctx, opExec, call, identity)
+	if err != nil {
+		return nil, nil, err
+	}
+	venue, err := venueOf(ctx, driver, opExec, identity, in)
+	if err != nil {
+		return nil, nil, err
+	}
+	ex, err := specexec.VenueFromOutput(venue)
+	if err != nil {
+		return nil, nil, callerror.Errorf("unmet", "%s of %q: %s", opExec, identity, err)
+	}
+	return call.Context, ex, nil
 }

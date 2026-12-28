@@ -31,9 +31,7 @@ func TestExecRunsTheArgumentsAsTheyAre(t *testing.T) {
 				{[]string{"sh", "-c", "cat\necho after"}, "after\n"}, // the first line does not read the second
 				{[]string{"printf", "[%s]", "a  b", "it's $HOME"}, "[a  b][it's $HOME]"},
 			} {
-				v := NewVenues()
-				v.Register("venue", venue)
-				s := &Server{Venues: v, ExecCall: anyCall}
+				s := &Server{OnVenue: inVenue(venue)}
 				st := &fakeExecStream{ctx: t.Context(), toRecv: []*pb.TerminalFrame{inputFrame(t, "venue", c.command, "")}}
 				if err := s.Exec(st); err != nil {
 					t.Fatal(err)

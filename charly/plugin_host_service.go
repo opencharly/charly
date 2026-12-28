@@ -19,17 +19,6 @@ import (
 	"github.com/opencharly/charly/charly/internal/hostsvc"
 )
 
-var (
-	hostVenuesOnce sync.Once
-	hostVenuesInst *hostsvc.Venues
-)
-
-// hostVenues is the process-wide identity → live venue executor registry.
-func hostVenues() *hostsvc.Venues {
-	hostVenuesOnce.Do(func() { hostVenuesInst = hostsvc.NewVenues() })
-	return hostVenuesInst
-}
-
 // hostStateStore is the store of the deployments' state, below the state root, with the content store of the cache
 // root (D-STORE-3). Both are opened at the first request for one.
 var hostStateStore = sync.OnceValues(openHostStore)
@@ -61,10 +50,9 @@ func (s closedContentStore) ReadBlob(string) ([]byte, error) { return nil, s.err
 func coreHostServerFor(caller string) *hostsvc.Server {
 	by := func(ctx context.Context) context.Context { return withHostCaller(ctx, caller) }
 	return &hostsvc.Server{
-		Venues: hostVenues(),
-		Store:  hostStateStore,
-		ExecCall: func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.Ref, error) {
-			return hostExecCall(by(ctx), identity, headerJSON)
+		Store: hostStateStore,
+		OnVenue: func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error) {
+			return hostVenue(by(ctx), identity, headerJSON)
 		},
 		ScopeFor: func(ctx context.Context, row string, headerJSON []byte) *statestore.Scope {
 			return hostCallScope(by(ctx), row, headerJSON)
