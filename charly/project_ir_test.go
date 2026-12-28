@@ -33,8 +33,8 @@ func TestTheKeysOfAnOperatingSystem(t *testing.T) {
 // TestWhatABoxCopiesIsAFileOfItsRepository (D-IR-9).
 func TestWhatABoxCopiesIsAFileOfItsRepository(t *testing.T) {
 	for change, want := range map[[2]string]string{
-		{"copy: files/a", "copy: files/none"}:                            "base: ${HOME}/a: invalid: ",
-		{"copy: files/a", "copy: files"}:                                 "base: ${HOME}/a: invalid: ",
+		{"copy: files/a", "copy: files/none"}:                            "base: ${HOME}/a: ",
+		{"copy: files/a", "copy: files"}:                                 "base: ${HOME}/a: ",
 		{"base_user: ada", "base_user: eve"}:                             "no candy of the stack makes one",
 		{"require: [tool]", "require: [tool], service: {pi: {exec: x}}"}: "both give the service pi an `exec`",
 	} {

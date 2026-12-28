@@ -131,6 +131,7 @@ other: {description: d, from: src, platform: [OTHER]}
 here: {description: d, from: src, platform: [amd64, arm64]}
 nowhere: {description: d, from: gone}
 gone: {source: {description: d, oci: 'example.org/a:b', os: deb}}
+unmade: {description: d, from: src, file: {/a: {copy: files/none}, /b: {copy: files/nor}}}
 disk: {source: {description: d, disk: {url: 'https://example.org/a.img'}, os: deb}}
 ofdisk: {description: d, from: disk}
 `
@@ -173,7 +174,7 @@ func bakery(t *testing.T, document string) (*baker, *loadedProject, func(request
 		var out spec.BuildOutput
 		reply, err := relayHostRow(ctx, opBuild, "kind:candy", []byte(request), header)
 		if err != nil {
-			return out, err
+			return out, callerror.Received(callerror.Answer(err), nil) // what the caller reads of it
 		}
 		return out, json.Unmarshal(reply, &out)
 	}
@@ -278,7 +279,9 @@ func TestABoxThatCannotBeBuilt(t *testing.T) {
 		`{"identity":"web"}`:                            "form",
 		`{"identity":"src","form":"image"}`:             "no node of the kind candy",
 		`{"identity":"other","form":"image"}`:           "other is not for " + runtime.GOARCH,
-		`{"identity":"nowhere","form":"image"}`:         "nobody answers at example.org",
+		`{"identity":"nowhere","form":"image"}`:         "gone: unavailable: example.org/a:b: nobody answers at example.org", // D-REF-11
+		`{"identity":"unmade","form":"image"}`:          "unmade: invalid: unmade: /a: ",
+		`{"identity":"unmade","form":"image" }`:         "\n/b: ",
 		`{"identity":"ofdisk","form":"image"}`:          "no other origin than `oci`",
 		`{"identity":"web","form":"image","start":"x"}`: "invalid",
 	} {
@@ -330,7 +333,7 @@ func TestTheUserOfABoxIsMadeByItsStack(t *testing.T) {
 	for _, c := range []struct{ base, user, name, want string }{
 		{"base_user: ada,", "", "${USER} ${HOME} ${UID} ${GID}", "echo ada /home/of-ada 1000 100"},
 		{"base_user: eve,", "user: {eve: {uid: 7}},", "${USER} ${HOME} ${UID}", "echo eve /home/eve 7"},
-		{"base_user: eve,", "user: {eve: {}},", "${UID}", "invalid: the account eve has none until"},
+		{"base_user: eve,", "user: {eve: {}},", "${UID}", "the account eve has none until"},
 		{"base_user: eve,", "", "${HOME}", "no candy of the stack makes one"},
 		{"", "", "${USER}", "names no `base_user`"},
 		{"", "", "${ARCH} ${BUILD_ARCH}", "echo " + runtime.GOARCH + " " + buildArch[runtime.GOARCH]},

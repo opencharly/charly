@@ -3,8 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"runtime"
+	"strings"
 
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"go.yaml.in/yaml/v4"
@@ -42,7 +43,7 @@ func hostBuildRow(ctx context.Context, call hostCoreCall, payload []byte) ([]byt
 	}
 	made, err := call.found.load.imageOf(ctx, store, call.found.n)
 	if err != nil {
-		return nil, fmt.Errorf("build of %s: %w", asked.Identity, err)
+		return nil, err
 	}
 	return json.Marshal(spec.BuildOutput{Artifact: made})
 }
@@ -52,7 +53,8 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 	none := spec.WireArtifactRef{}
 	switch n.kind() {
 	case "source":
-		return p.fetched(ctx, store, n)
+		image, err := p.fetched(ctx, store, n)
+		return image, p.whole(n, err)
 	case "box":
 	default:
 		return none, callerror.Errorf("unavailable", "%s is a %s, and core keeps no capture of one yet", n.Identity, n.kind())
@@ -73,7 +75,7 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 	}
 	in, err := p.buildInput(ctx, n, store, start, dir)
 	if err != nil {
-		return none, err
+		return none, p.whole(n, err)
 	}
 	key, err := artifactKey(in)
 	if err != nil {
@@ -106,6 +108,19 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 		err = callerror.Errorf("internal", "plugin %s answers an artifact it did not put into the store", n.Plugin.Key)
 	}
 	return made, err
+}
+
+// whole is an error of core about a node as one #Error with all its text. A call ends with the innermost #Error only, as
+// core received it (D-PROTO-7), so what core itself says around one, or beside it, belongs in the message.
+func (p *loadedProject) whole(n *linkedNode, err error) error {
+	if err == nil {
+		return nil
+	}
+	code, text := "internal", err.Error()
+	if said, ok := errors.AsType[*callerror.Error](err); ok {
+		code, text = said.Said.Code, strings.Replace(text, said.Error(), string(said.Said.Message), 1)
+	}
+	return &callerror.Error{Said: spec.Error{Code: code, Message: spec.Text(text), Identity: p.refs[n]}}
 }
 
 // buildInput is everything the image of a box is made of (D-FORM-2). Its start artifact stands in the directory dir.
