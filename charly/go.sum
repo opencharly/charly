@@ -144,8 +144,6 @@ github.com/opencharly/plugin-user v0.2026361.1357 h1:ZGvw2Mm9TQ5E7TwAEnetTMvyQHu
 github.com/opencharly/plugin-user v0.2026361.1357/go.mod h1:j3EiGkrhPAdLNvDhCQMxzVs7BLa6ZD85JkGp15fmJmo=
 github.com/opencharly/plugin-volume v0.2026362.818 h1:9XPrC/9n1k8B+iNTvTjwtVKXUIz+Yt/r9Q2oh/ZLXfw=
 github.com/opencharly/plugin-volume v0.2026362.818/go.mod h1:zCYqt/DhNDGK2egd0pLuCf+yK3iQUt/G71XG84DlOO8=
-github.com/opencharly/sdk v0.2026362.742 h1:p752bg1j+Ijiw1T3pju6H4hdtF1B3bvnhsnw1zPDaIY=
-github.com/opencharly/sdk v0.2026362.742/go.mod h1:BJX+nHlNVbcKT70MwIj98T86wULz6q0TY0fOZWk+LbQ=
 github.com/opencharly/sdk v0.2026362.850 h1:SHR2cl9yQrO707og5xRydBPUezok03XV/ozF9EtdZa0=
 github.com/opencharly/sdk v0.2026362.850/go.mod h1:BJX+nHlNVbcKT70MwIj98T86wULz6q0TY0fOZWk+LbQ=
 github.com/opencharly/spec v0.2026362.600 h1:Qp8piW8nyJlJHNjWtJa31RvWF9JIhKdv3Kr91q15jBQ=

@@ -44,6 +44,7 @@ require (
 	github.com/opencharly/plugin-port v0.2026361.1200
 	github.com/opencharly/plugin-privilege v0.2026360.329
 	github.com/opencharly/plugin-process v0.2026361.1218
+	github.com/opencharly/plugin-restart v0.2026362.911
 	github.com/opencharly/plugin-review v0.2026361.639
 	github.com/opencharly/plugin-secret v0.2026361.141
 	github.com/opencharly/plugin-secret-service v0.2026361.622
@@ -72,7 +73,6 @@ require (
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect
 	github.com/modelcontextprotocol/go-sdk v1.9.1 // indirect
 	github.com/openai/openai-go/v3 v3.61.0 // indirect
-	github.com/opencharly/plugin-restart v0.2026362.911 // indirect
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
