@@ -3,12 +3,14 @@
 compiled_plugins:
   - plugin-box
   - plugin-builder
+  - plugin-cache
   - plugin-candy
   - plugin-cdp
   - plugin-command
   - plugin-cpu
   - plugin-dbus
   - plugin-device
+  - plugin-display
   - plugin-dns
   - plugin-doc
   - plugin-doctor
@@ -25,6 +27,7 @@ compiled_plugins:
   - plugin-interface
   - plugin-isolation
   - plugin-kernel-param
+  - plugin-mcp
   - plugin-memory
   - plugin-mount
   - plugin-network

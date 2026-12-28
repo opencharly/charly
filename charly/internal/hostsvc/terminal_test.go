@@ -160,7 +160,8 @@ func TestATerminalRowCoreDoesNotAnswerIsUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.Send(terminalFirst(`{"identity":"web"}`)); err != nil {
+	// The row may be answered before this frame is sent. Send then says io.EOF, and Recv says why it ended.
+	if err := stream.Send(terminalFirst(`{"identity":"web"}`)); err != nil && !errors.Is(err, io.EOF) {
 		t.Fatal(err)
 	}
 	_, err = armsUntilEnd(t, stream.Recv)

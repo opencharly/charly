@@ -1,0 +1,14 @@
+repo: opencharly/plugin-display
+
+plugin-display:
+    description: |-
+        The check verb `display`: observes the screen of the place the check runs in, a picture of it, its
+        windows, surfaces and outputs or its clipboard, and reports what it saw, which core compares with
+        what the check expects.
+    module: github.com/opencharly/plugin-display
+    os_override:
+        arch: {package: [tesseract, tesseract-data-eng]}
+        debian: {package: [tesseract-ocr]}
+        fedora: {package: [tesseract]}
+    provide:
+        verb: {display: {}}
