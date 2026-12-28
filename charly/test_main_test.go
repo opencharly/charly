@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/storeroot"
 )
 
@@ -29,25 +30,30 @@ func TestMain(m *testing.M) {
 	} else {
 		code = m.Run()
 	}
-	_ = os.RemoveAll(home) // os.Exit runs no deferred call
+	if err := storekit.RemoveView(home); err != nil { // the views in its cache are read-only; os.Exit runs no deferred call
+		fmt.Fprintln(os.Stderr, "TestMain:", err)
+		code = 1
+	}
 	os.Exit(code)
 }
 
-// prepareTests puts the config, data and state roots below home, so no test reads or writes those of the user who
-// runs it. The cache stays that of the user, because all it holds can be fetched or built again. The variables of charly for a root come before those of XDG (D-STORE-1), so an inherited one is cleared.
+// prepareTests puts the roots of charly below home, so no test reads or writes those of the user who runs it, or waits
+// for a lock that another charly of that user has. The variables of charly for a root come before those of XDG
+// (D-STORE-1), so an inherited one is cleared.
 func prepareTests(home string) error {
-	for _, root := range []string{"CONFIG", "DATA", "STATE"} {
+	// Go's build cache follows XDG_CACHE_HOME, and a build in an empty one compiles every dependency again.
+	if err := pinGoBuildCache(); err != nil {
+		return err
+	}
+	for _, root := range []string{"CACHE", "CONFIG", "DATA", "STATE"} {
 		if err := os.Setenv("XDG_"+root+"_HOME", filepath.Join(home, strings.ToLower(root))); err != nil {
 			return err
 		}
-		if err := os.Unsetenv("CHARLY_" + root + "_HOME"); err != nil {
-			return err
+		for _, name := range []string{"CHARLY_" + root + "_HOME", "CHARLY_" + root + "_DIR"} {
+			if err := os.Unsetenv(name); err != nil {
+				return err
+			}
 		}
-	}
-	// Go's build cache follows XDG_CACHE_HOME, which some tests move, and a build in an empty one compiles every
-	// dependency again.
-	if err := pinGoBuildCache(); err != nil {
-		return err
 	}
 	// The tests ask Go about this module. In the workspace the same question, `go list -m all`, writes a
 	// go.work.sum, which the repository does not have.
@@ -56,7 +62,7 @@ func prepareTests(home string) error {
 
 // TestTheRootsAreTheTestsOwn: what a test writes below a root of charly does not reach the user who runs it.
 func TestTheRootsAreTheTestsOwn(t *testing.T) {
-	for _, root := range []storeroot.Root{storeroot.RootConfig, storeroot.RootData, storeroot.RootState} {
+	for _, root := range []storeroot.Root{storeroot.RootCache, storeroot.RootConfig, storeroot.RootData, storeroot.RootState} {
 		dir, err := storeroot.Dir(root)
 		if err != nil {
 			t.Fatal(err)
