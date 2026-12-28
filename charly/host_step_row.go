@@ -120,10 +120,7 @@ func (p *loadedProject) authoredSteps(node *linkedNode, written []spec.Step, var
 // shell reads, which has the variables of the request and its own.
 func namesNothingGives(step spec.Step, variables map[string]string) []string {
 	if stepkit.VerbOf(&step) == "command" {
-		step.Command = ""
-		if step.Verb != "" {
-			step.Input = nil
-		}
+		step.Command, step.Input = "", nil
 	}
 	return stepkit.ExpandOpVars(&step, variables)
 }

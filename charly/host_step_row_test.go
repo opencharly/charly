@@ -342,13 +342,13 @@ func TestAStepRequestIsRefusedBeforeAStepRuns(t *testing.T) {
 		says []string
 	}{
 		"no node of the project":   {"elsewhere", aCheck("true"), []string{"denied", "elsewhere"}},
-		"a deployment":             {"app", aCheck("true"), []string{"unavailable", "app"}},
+		"a deployment":             {"app", aCheck("true"), []string{"unavailable", "the venue of the deployment app"}},
 		"a node of another kind":   {"lib.base", aCheck("true"), []string{"unavailable", "source"}},
 		"a harness step":           {"web", spec.Step{HarnessRun: "do it"}, []string{"unavailable", "step 2", "harness"}},
 		"a render":                 {"web", spec.Step{Run: "r", Render: &spec.Render{Schema: "s", RenderFields: spec.RenderFields{Config: spec.Opaque{}, Out: "/x"}}, Guard: &spec.Guard{Unless: "false"}}, []string{"unavailable", "step 2", "`render:`"}},
 		"a check on another node":  {"web", with(func(s *spec.Step) { s.On = &spec.CheckOn{Node: "app"} }), []string{"unavailable", "step 2", "another node"}},
 		"an input of another form": {"web", with(func(s *spec.Step) { s.Input = 7 }), []string{"invalid", "step 2"}},
-		"a name nothing gives":     {"web", with(func(s *spec.Step) { s.RunAs = "${NOBODY}" }), []string{"invalid", "step 2", "${NOBODY}"}},
+		"a name nothing gives":     {"web", spec.Step{Check: "c", Verb: "kernel_param", Input: map[string]any{"name": "${NOBODY}"}}, []string{"invalid", "step 2", "nothing gives ${NOBODY}"}},
 		"a verb nobody serves":     {"web", with(func(s *spec.Step) { s.Verb = "comand" }), []string{"invalid", "step 2"}},
 	} {
 		_, err := host.Step(ctx, spec.StepInput{Node: c.node, Step: []spec.Step{aRun("touch " + file), c.last}})
