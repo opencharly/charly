@@ -66,6 +66,21 @@ func TestADamagedVerdictIsMadeAgain(t *testing.T) {
 	}
 }
 
+// TestAVerdictThatMayRestOnAnAnswerIsNotRead: a store can have one, under the word `load`.
+func TestAVerdictThatMayRestOnAnAnswerIsNotRead(t *testing.T) {
+	store := storekit.OpenStoreDir(filepath.Join(t.TempDir(), "store"))
+	payload, err := store.PutBlob([]byte(`{"warning":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.PutEntry(storekit.Entry{Key: storekit.KeyOf("load", "sha256:load"), MediaType: mediaTypeLoad, Payload: payload}); err != nil {
+		t.Fatal(err)
+	}
+	if verdict, err := recalled(store, "sha256:load"); err != nil || verdict != nil {
+		t.Errorf("%v, %v", verdict, err)
+	}
+}
+
 // TestOnlyADamagedVerdictIsMadeAgain: anything else that is wrong with the store ends the load.
 func TestOnlyADamagedVerdictIsMadeAgain(t *testing.T) {
 	store := storekit.OpenStoreDir(filepath.Join(t.TempDir(), "store"))
@@ -100,7 +115,7 @@ func TestEachLoadHasItsOwnVerdict(t *testing.T) {
 			t.Errorf("%s: %v, %v", load, verdict, err)
 		}
 	}
-	if key := verdictKey("sha256:one"); !regexp.MustCompile(`^load/[0-9a-f]{64}$`).MatchString(key) {
+	if key := verdictKey("sha256:one"); !regexp.MustCompile(`^verdict/[0-9a-f]{64}$`).MatchString(key) {
 		t.Errorf("the key %s is no digest", key)
 	}
 	if verdict, err := recalled(store, "sha256:three"); err != nil || verdict != nil {
