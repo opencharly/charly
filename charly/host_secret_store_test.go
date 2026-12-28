@@ -303,7 +303,7 @@ func (s *screen) serve(header []byte) error {
 	}
 	call, err := servedCall(ctx, "call", header)
 	if err == nil {
-		_, err = callServing(ctx, &call, *s.asks, opCall, "", []byte(asksFrames))
+		_, err = callServing(ctx, hostCoreCall{Serves: &call}, *s.asks, opCall, "", []byte(asksFrames))
 	}
 	return err
 }

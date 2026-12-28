@@ -3,8 +3,10 @@ module github.com/opencharly/charly/charly
 go 1.27.5
 
 require (
+	cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d
 	cuelang.org/go v0.18.0
 	github.com/alecthomas/kong v1.17.0
+	github.com/klauspost/compress v1.20.0
 	github.com/opencharly/plugin-box v0.2026361.731
 	github.com/opencharly/plugin-builder v0.2026361.239
 	github.com/opencharly/plugin-cache v0.2026361.657
@@ -54,13 +56,14 @@ require (
 	github.com/opencharly/plugin-volume v0.2026359.921
 	github.com/opencharly/sdk v0.2026362.606
 	github.com/opencharly/spec v0.2026362.600
+	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247
+	github.com/opencontainers/image-spec v1.1.1
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0
 )
 
 require (
-	cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d // indirect
 	github.com/cockroachdb/apd/v3 v3.2.4-0.20261022180432-e9c7a71a8579 // indirect
 	github.com/coder/websocket v1.8.17 // indirect
 	github.com/emicklei/proto v1.14.3 // indirect
@@ -71,8 +74,6 @@ require (
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect
 	github.com/modelcontextprotocol/go-sdk v1.9.1 // indirect
 	github.com/openai/openai-go/v3 v3.61.0 // indirect
-	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 // indirect
-	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/protocolbuffers/txtpbfmt v0.0.0-20261204212908-c14cacc311d3 // indirect
 	github.com/rogpeppe/go-internal v1.16.1-0.20261005065351-38c169d642f5 // indirect

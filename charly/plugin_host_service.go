@@ -108,6 +108,12 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnPutLocalDocument: func(ctx context.Context, doc spec.LocalDocument, headerJSON []byte) (spec.Digest, error) {
 			return hostPutLocalDocument(by(ctx), doc, headerJSON)
 		},
+		OnArtifact: func(ctx context.Context, digest spec.Digest, headerJSON []byte) (spec.Directory, error) {
+			return hostArtifactRow(by(ctx), digest, headerJSON)
+		},
+		OnPutArtifact: func(ctx context.Context, dir spec.Directory, headerJSON []byte) (spec.Digest, error) {
+			return hostPutArtifact(by(ctx), dir, headerJSON)
+		},
 		OnPluginPackage: func(ctx context.Context, headerJSON []byte) (spec.PluginPackageSet, error) {
 			return hostPluginPackageRow(by(ctx), headerJSON)
 		},
@@ -144,7 +150,7 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 // relayHostRow answers a row that a plugin sent for the key of another one (D-ROLE-3). The call of an api goes to its
 // owner, as a call of its own: its header is new, and it ends no later than the caller's. A request about a node never
 // goes on as the plugin wrote it, because core derives what the owner gets (D-ROLE-7). Core does it for the methods that
-// only read a deployment, and answers `unavailable` for every other one.
+// only read a deployment and for `build`, and answers `unavailable` for every other one.
 func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []byte) ([]byte, error) {
 	call, err := authorizeHostRow(ctx, row, key, headerJSON, payload)
 	if err != nil {
@@ -154,6 +160,8 @@ func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []by
 	switch {
 	case role == string(ClassKind) && (row == opStatus || row == opVenue):
 		return askDriver(ctx, call, row)
+	case role == string(ClassKind) && row == opBuild:
+		return hostBuildRow(ctx, call, payload)
 	case role != string(ClassAPI):
 		return nil, callerror.Errorf("unavailable", "%s %s: no stage of core runs it", row, key)
 	}
@@ -167,7 +175,7 @@ func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []by
 	if err != nil {
 		return nil, fmt.Errorf("relay: %w", err)
 	}
-	return callServing(ctx, &call, prov, row, "", payload)
+	return callServing(ctx, hostCoreCall{Serves: &call}, prov, row, "", payload)
 }
 
 // callProviderRow sends one row to the plugin that serves its key, with the header as it is. The request and the

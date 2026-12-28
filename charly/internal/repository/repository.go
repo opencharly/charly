@@ -17,8 +17,8 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 
+	"github.com/opencharly/charly/charly/internal/resolved"
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/calver"
 	"github.com/opencharly/spec/proc"
@@ -169,54 +169,15 @@ func (r *Repositories) find(ctx context.Context, ref Reference) (Files, error) {
 	return Files{Dir: dir, Rev: rev}, err
 }
 
-// resolve is the rev of a tag. Only a tag the store does not have, or one a refresh asks for, reaches the host. A
-// refresh asks for a release only when its stored rev is damaged: then the store no longer says what it is.
+// resolve is the rev of a tag. A release never moves (D-STORE-5).
 func (r *Repositories) resolve(ctx context.Context, ref Reference) (string, error) {
 	if revForm.MatchString(ref.At) {
 		return ref.At, nil
 	}
-	name := ref.Repo + ":" + ref.At
-	key := storekit.KeyOf("repository", name)
-	rev, ok, err := r.stored(key)
-	if err != nil && (!r.refresh || !errors.Is(err, storekit.ErrDamaged)) {
-		return "", err
-	}
-	if ok && (!r.refresh || isRelease(ref.At)) {
-		return rev, nil
-	}
-	rev, err = askHost(ctx, r.url(ref.Repo), ref.At)
-	if err != nil {
-		return "", err
-	}
-	written, err := r.store.Writing()
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = written() }()
-	payload, err := r.store.PutBlob([]byte(rev))
-	if err != nil {
-		return "", err
-	}
-	_, err = r.store.PutEntry(storekit.Entry{
-		Key: key, MediaType: mediaTypeRev, Payload: payload,
-		Annotations: map[string]string{storekit.AnnotationRefName: name, storekit.AnnotationCreated: time.Now().UTC().Format(time.RFC3339)},
+	tags := resolved.Tags{Store: r.store, Refresh: r.refresh, Of: "repository", MediaType: mediaTypeRev}
+	return tags.Get(ctx, ref.Repo+":"+ref.At, !isRelease(ref.At), func(ctx context.Context) (string, error) {
+		return askHost(ctx, r.url(ref.Repo), ref.At)
 	})
-	return rev, err
-}
-
-// stored is the rev an entry has. A refresh in another process may replace the entry between the two reads.
-func (r *Repositories) stored(key string) (rev string, ok bool, err error) {
-	err = r.store.Settled(func() error {
-		rev, ok = "", false
-		entry, found, err := r.store.LookupEntry(key)
-		if err != nil || !found {
-			return err
-		}
-		content, err := r.store.ReadBlob(entry.Payload)
-		rev, ok = string(content), err == nil
-		return err
-	})
-	return rev, ok, err
 }
 
 // hostURL is where the host of a repository answers for it.

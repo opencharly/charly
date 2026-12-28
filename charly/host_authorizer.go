@@ -58,6 +58,8 @@ type hostCoreCall struct {
 	ID      string
 	// Caller is the plugin that serves the call, which servedCall takes from the request's context.
 	Caller string
+	// Artifact is the key of the artifact that the call makes, if it makes one (D-PROTO-22).
+	Artifact spec.Digest
 	// Screens are the secrets of the displays of the venues core gave the call.
 	Screens []spec.Name
 	// Serves is, for the call of an api, the call whose plugin asked for it.

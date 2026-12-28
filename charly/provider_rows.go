@@ -68,11 +68,18 @@ func callHeader(ctx context.Context, key spec.Key, deadline time.Time) (spec.Cal
 // callProvider is a call core makes itself: of a method of a key, about the node identity where it is about one.
 // What the plugin asks of core for it is granted while the call lasts, and ends with it.
 func callProvider(ctx context.Context, prov provider, method string, identity spec.Ref, payload []byte) ([]byte, error) {
-	return callServing(ctx, nil, prov, method, identity, payload)
+	return callServing(ctx, hostCoreCall{}, prov, method, identity, payload)
 }
 
-// callServing is callProvider for the call of an api, which has the permission of the call it serves (D-ROLE-7).
-func callServing(ctx context.Context, serves *hostCoreCall, prov provider, method string, identity spec.Ref, payload []byte) ([]byte, error) {
+// callMaking is callProvider for a call that makes the artifact of the key artifact: what its plugin puts into the
+// store is that one (D-PROTO-22).
+func callMaking(ctx context.Context, prov provider, method string, identity spec.Ref, payload []byte, artifact spec.Digest) ([]byte, error) {
+	return callServing(ctx, hostCoreCall{Artifact: artifact}, prov, method, identity, payload)
+}
+
+// callServing is callProvider with what the record of the call says beyond the call itself: the call of an api has the
+// permission of the call it serves (D-ROLE-7).
+func callServing(ctx context.Context, record hostCoreCall, prov provider, method string, identity spec.Ref, payload []byte) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -90,9 +97,8 @@ func callServing(ctx context.Context, serves *hostCoreCall, prov provider, metho
 	}
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	recordCoreCall(string(header.CallID), hostCoreCall{
-		Key: string(prov.key), Method: method, Identity: string(identity), Context: ctx, Screens: screensOf(payload), Serves: serves,
-	})
+	record.Key, record.Method, record.Identity, record.Context, record.Screens = string(prov.key), method, string(identity), ctx, screensOf(payload)
+	recordCoreCall(string(header.CallID), record)
 	defer forgetCoreCall(string(header.CallID))
 	return callProviderRow(ctx, prov, method, payload, raw)
 }

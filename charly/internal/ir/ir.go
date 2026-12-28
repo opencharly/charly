@@ -1,0 +1,342 @@
+// Package ir compiles a stack into its IR: the actions that install it, in their order (D-IR-1).
+package ir
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/spec"
+)
+
+// Candy is a box or a candy of a stack.
+type Candy struct {
+	Identity spec.Ref
+	Body     spec.Opaque                       // its defaults applied
+	Copy     func(string) (spec.Digest, error) // puts a file of its repository into the store (D-IR-9)
+}
+
+// Skill is a skill or an agent definition whose owner is a candy of the stack: its files by their place below the
+// directory of its harness.
+type Skill struct {
+	Owner spec.Ref
+	Agent bool
+	File  map[string]spec.Digest
+}
+
+// Stack is what is compiled.
+type Stack struct {
+	Candy []Candy // in the order they are installed
+	// Has is how many of them the start artifact has already: they give no action.
+	Has   int
+	Skill []Skill
+	// Override are the keys of `os_override:` that match, the most specific first (D-SRC-2).
+	Override []spec.Name
+	Package  []any // those every build of the system gets
+	// Name is the value of a name charly supplies (D-SCH-7).
+	Name func(string) (string, error)
+	// Resolve is the sha256 of a download that carries none (D-STORE-5).
+	Resolve func(address string) (string, error)
+}
+
+// Compile is the IR of a stack. A candy's repositories come before its packages, its packages before its users and
+// files, and all of these before its steps and services, which use them.
+func Compile(s Stack) ([]spec.Action, error) {
+	c := compiler{stack: s, out: []spec.Action{}, exec: map[string]spec.Ref{}}
+	if s.Has == 0 {
+		c.packages(s.Package)
+	}
+	bodies := make([]candy, len(s.Candy))
+	var errs []error
+	for i, one := range s.Candy {
+		bodies[i] = candy{Candy: one, body: override(one.Body, s.Override)}
+		errs = append(errs, c.serviceOnce(bodies[i]))
+	}
+	for i, one := range bodies {
+		if i >= s.Has {
+			errs = append(errs, c.candy(one))
+		}
+	}
+	c.skills(bodies)
+	return c.out, errors.Join(errs...)
+}
+
+type compiler struct {
+	stack Stack
+	out   []spec.Action
+	exec  map[string]spec.Ref // who gives a service its `exec`
+}
+
+// candy is a Candy with the content its operating system gives it.
+type candy struct {
+	Candy
+	body spec.Opaque
+}
+
+// override adds what `os_override:` has for the system. A list adds, and of two entries with one name the most specific
+// stands (D-SRC-2).
+func override(body spec.Opaque, keys []spec.Name) spec.Opaque {
+	of := object(body["os_override"])
+	out := maps.Clone(body)
+	for _, key := range slices.Backward(keys) {
+		for field, value := range object(of[string(key)]) {
+			switch value := value.(type) {
+			case []any:
+				out[field] = append(slices.Clone(list(out[field])), value...)
+			case map[string]any:
+				all := maps.Clone(object(out[field]))
+				if all == nil {
+					all = map[string]any{}
+				}
+				maps.Copy(all, value)
+				out[field] = all
+			}
+		}
+	}
+	return out
+}
+
+func object(value any) map[string]any {
+	switch v := value.(type) {
+	case spec.Opaque:
+		return v
+	case map[string]any:
+		return v
+	}
+	return nil
+}
+
+func list(value any) []any { v, _ := value.([]any); return v }
+
+func text(value any) string { v, _ := value.(string); return v }
+
+// serviceOnce says that no two candies give one service an `exec` (D-CANDY-3).
+func (c *compiler) serviceOnce(one candy) error {
+	var errs []error
+	services := object(one.body["service"])
+	for _, name := range slices.Sorted(maps.Keys(services)) {
+		if object(services[name])["exec"] == nil {
+			continue
+		}
+		if other, ok := c.exec[name]; ok {
+			errs = append(errs, callerror.Errorf("invalid", "%s and %s both give the service %s an `exec` (D-CANDY-3)", other, one.Identity, name))
+		}
+		c.exec[name] = one.Identity
+	}
+	return errors.Join(errs...)
+}
+
+func (c *compiler) add(word string, value map[string]any, scope any) {
+	action := spec.Action{word: value}
+	if scope != nil {
+		action["scope"] = scope
+	}
+	c.out = append(c.out, action)
+}
+
+func (c *compiler) packages(names []any) {
+	for _, one := range names {
+		if of := object(one); of != nil {
+			c.add("package", of, nil)
+			continue
+		}
+		c.add("package", map[string]any{"name": one}, nil)
+	}
+}
+
+// named adds an action for each entry of a map by its name, which then is a field of the action.
+func (c *compiler) named(word, key string, entries any, change func(value map[string]any) error) error {
+	var errs []error
+	all := object(entries)
+	for _, name := range slices.Sorted(maps.Keys(all)) {
+		value := maps.Clone(object(all[name]))
+		if value == nil {
+			value = map[string]any{}
+		}
+		value[key] = name
+		if change != nil {
+			if err := change(value); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", name, err))
+				continue
+			}
+		}
+		c.add(word, value, nil)
+	}
+	return errors.Join(errs...)
+}
+
+func (c *compiler) candy(one candy) error {
+	errs := []error{c.named("package_repo", "name", one.body["package_repo"], nil)}
+	c.packages(list(one.body["package"]))
+	errs = append(errs,
+		c.named("user", "name", one.body["user"], nil),
+		c.named("file", "path", one.body["file"], func(file map[string]any) error { return c.file(one, file) }),
+		c.named("env", "name", object(one.body["provide"])["env"], func(env map[string]any) error {
+			return c.replace(one, env, "value")
+		}))
+	for _, dir := range list(one.body["path_append"]) {
+		env := map[string]any{"name": "PATH", "value": dir, "append": true}
+		errs = append(errs, c.place(one, env, "value"))
+		c.add("env", env, nil)
+	}
+	for _, step := range list(one.body["step"]) {
+		errs = append(errs, c.step(one, object(step)))
+	}
+	errs = append(errs, c.named("service", "name", one.body["service"], func(service map[string]any) error {
+		env := maps.Clone(object(service["env"]))
+		if env != nil {
+			service["env"] = env
+		}
+		dirs := []string{"working_dir", "skill_dir", "agent_dir"}
+		errs := make([]error, 0, len(dirs)+len(env))
+		for _, dir := range dirs {
+			errs = append(errs, c.place(one, service, dir))
+		}
+		for name := range env {
+			errs = append(errs, c.replace(one, env, name))
+		}
+		return errors.Join(errs...)
+	}))
+	for i, err := range errs {
+		if err != nil {
+			errs[i] = fmt.Errorf("%s: %w", one.Identity, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (c *compiler) file(one candy, file map[string]any) error {
+	errs := []error{c.place(one, file, "path"), c.place(one, file, "link")}
+	if from := text(file["copy"]); from != "" {
+		digest, err := one.Copy(from)
+		file["copy"] = string(digest)
+		errs = append(errs, err)
+	}
+	for _, effect := range []string{"download", "extract"} {
+		of := maps.Clone(object(file[effect]))
+		if of == nil {
+			continue
+		}
+		file[effect] = of
+		err := c.replace(one, of, "url")
+		if err == nil && of["sha256"] == nil {
+			var sum string
+			if sum, err = c.stack.Resolve(text(of["url"])); err == nil {
+				of["sha256"] = sum
+			}
+		}
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+func (c *compiler) step(one candy, step map[string]any) error {
+	intent := text(step["run"])
+	switch {
+	case intent == "": // a check, or work of a harness: neither installs anything
+		return nil
+	case step["command"] == nil:
+		return callerror.Errorf("unavailable", "the step %q renders a document, and no action of the IR does", intent)
+	}
+	guard := maps.Clone(object(step["guard"]))
+	run := map[string]any{"command": step["command"], "guard": guard}
+	if step["run_as"] != nil {
+		run["run_as"] = step["run_as"]
+	}
+	err := errors.Join(c.known(one, run, "command"), c.place(one, guard, "creates"), c.known(one, guard, "unless"))
+	if err != nil {
+		return fmt.Errorf("the step %q: %w", intent, err)
+	}
+	c.add("command", run, step["scope"])
+	return nil
+}
+
+// skills copies each skill of the stack into the directory of each harness of the stack, where the start artifact does
+// not have both already.
+func (c *compiler) skills(candies []candy) {
+	at := map[spec.Ref]int{}
+	for i, one := range candies {
+		at[one.Identity] = i
+	}
+	for i, one := range candies {
+		services := object(one.body["service"])
+		for _, name := range slices.Sorted(maps.Keys(services)) {
+			for _, skill := range c.stack.Skill {
+				dir := "skill_dir"
+				if skill.Agent {
+					dir = "agent_dir"
+				}
+				service := map[string]any{dir: object(services[name])[dir]}
+				if owner, ok := at[skill.Owner]; !ok || max(i, owner) < c.stack.Has || c.place(one, service, dir) != nil || service[dir] == nil {
+					continue
+				}
+				for _, file := range slices.Sorted(maps.Keys(skill.File)) {
+					c.add("file", map[string]any{"path": path.Join(text(service[dir]), file), "copy": string(skill.File[file])}, nil)
+				}
+			}
+		}
+	}
+}
+
+var variable = regexp.MustCompile(`\$\{([A-Z_][A-Z0-9_]*)\}`)
+
+var supplied = []string{"HOME", "USER", "UID", "GID", "ARCH", "BUILD_ARCH"}
+
+// substitute replaces each `${NAME}` by its value (D-SCH-7). One that is no variable of the candy and no name charly
+// supplies stays: in a script it is a variable of the shell.
+func (c *compiler) substitute(one candy, text string) (string, error) {
+	var errs []error
+	out := variable.ReplaceAllStringFunc(text, func(at string) string {
+		name := at[2 : len(at)-1]
+		if value, ok := object(one.body["var"])[name].(string); ok {
+			return value
+		}
+		if !slices.Contains(supplied, name) {
+			return at
+		}
+		value, err := c.stack.Name(name)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("${%s}: %w", name, err))
+		}
+		return value
+	})
+	return out, errors.Join(errs...)
+}
+
+// known substitutes in a field that is a script.
+func (c *compiler) known(one candy, in map[string]any, field string) (err error) {
+	if in[field] != nil {
+		in[field], err = c.substitute(one, text(in[field]))
+	}
+	return err
+}
+
+// replace substitutes in a field that names no other variable.
+func (c *compiler) replace(one candy, in map[string]any, field string) error {
+	before := variable.FindAllStringSubmatch(text(in[field]), -1)
+	for _, name := range before {
+		if _, ok := object(one.body["var"])[name[1]]; !ok && !slices.Contains(supplied, name[1]) {
+			return callerror.Errorf("invalid", "%s: %s is no variable of the candy and no name charly supplies (D-VAL-26)", field, name[0])
+		}
+	}
+	return c.known(one, in, field)
+}
+
+// place substitutes in an absolute path.
+func (c *compiler) place(one candy, in map[string]any, field string) error {
+	if in[field] == nil {
+		return nil
+	}
+	if err := c.replace(one, in, field); err != nil {
+		return err
+	}
+	if at := text(in[field]); !strings.HasPrefix(at, "/") {
+		return callerror.Errorf("invalid", "%s: %q is not absolute (D-VAL-26)", field, at)
+	}
+	return nil
+}

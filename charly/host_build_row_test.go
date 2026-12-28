@@ -1,0 +1,334 @@
+package main
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"cuelabs.dev/go/oci/ociregistry"
+	"cuelabs.dev/go/oci/ociregistry/ocimem"
+	"github.com/opencontainers/go-digest"
+	v1 "github.com/opencontainers/image-spec/specs-go/v1"
+	"google.golang.org/grpc"
+
+	"github.com/opencharly/sdk/storekit"
+	"github.com/opencharly/spec/callerror"
+	pb "github.com/opencharly/spec/proto"
+	"github.com/opencharly/spec/spec"
+)
+
+// baker serves `build` of the kind candy. What it makes is its start artifact as it is.
+type baker struct {
+	pb.CharlyClient
+	t      *testing.T
+	key    string
+	built  []spec.BuildInput
+	answer spec.Digest // in place of the key of what it made
+	keeps  bool        // puts nothing into the store
+}
+
+func (b *baker) Build(ctx context.Context, in *pb.BuildInput, _ ...grpc.CallOption) (*pb.BuildOutput, error) {
+	var asked spec.BuildInput
+	if err := json.Unmarshal(in.GetBuild(), &asked); err != nil {
+		return nil, err
+	}
+	b.built = append(b.built, asked)
+	ctx = withHostCaller(ctx, b.key)
+	made := asked.Start.Digest
+	if !b.keeps {
+		start, err := hostArtifactRow(ctx, asked.Start.Digest, in.GetHeaderJson())
+		if err != nil {
+			return nil, err
+		}
+		dir := filepath.Join(b.t.TempDir(), "made")
+		if err := os.CopyFS(dir, os.DirFS(string(start))); err != nil {
+			return nil, err
+		}
+		if made, err = hostPutArtifact(ctx, spec.Directory(dir), in.GetHeaderJson()); err != nil {
+			return nil, err
+		}
+	}
+	if b.answer != "" {
+		made = b.answer
+	}
+	out, err := json.Marshal(spec.BuildOutput{Artifact: spec.WireArtifactRef{Form: asked.Form, Digest: made}})
+	return &pb.BuildOutput{Build: out}, err
+}
+
+// debianIn is a registry with one image, whose only account beside root is ada.
+func debianIn(t *testing.T) {
+	t.Helper()
+	const repo = "library/debian"
+	registry := ocimem.New()
+	blob := func(mediaType string, data []byte) v1.Descriptor {
+		of := v1.Descriptor{MediaType: mediaType, Digest: digest.FromBytes(data), Size: int64(len(data))}
+		if _, err := registry.PushBlob(t.Context(), repo, of, bytes.NewReader(data)); err != nil {
+			t.Fatal(err)
+		}
+		return of
+	}
+	const passwd = "ada:x:1000:100::/home/of-ada:/bin/sh\n"
+	var layer bytes.Buffer
+	files := tar.NewWriter(&layer)
+	err := files.WriteHeader(&tar.Header{Name: "etc/passwd", Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(passwd))})
+	_, written := files.Write([]byte(passwd))
+	if err := errors.Join(err, written, files.Close()); err != nil {
+		t.Fatal(err)
+	}
+	manifest := v1.Manifest{MediaType: v1.MediaTypeImageManifest, Config: blob(v1.MediaTypeImageConfig, []byte("{}")), Layers: []v1.Descriptor{blob(v1.MediaTypeImageLayer, layer.Bytes())}}
+	manifest.SchemaVersion = 2
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.PushManifest(t.Context(), repo, "slim", data, v1.MediaTypeImageManifest); err != nil {
+		t.Fatal(err)
+	}
+	before := registryAt
+	t.Cleanup(func() { registryAt = before })
+	registryAt = func(host string) (ociregistry.Interface, error) {
+		if host != "docker.io" {
+			return nil, fmt.Errorf("nobody answers at %s", host)
+		}
+		return registry, nil
+	}
+}
+
+const boxes = `repo: acme/app
+src: {source: {description: d, oci: 'docker.io/library/debian:slim', os: deb}}
+deb: {os: {description: d, family: debian, inherit: [linux], package_manager: apt, base_user: ada, inherit_package: [ca-certificates], init: {container: sup, system: sup}}}
+sup: {init: {description: d, format: supervisord, unit_dir: /etc/supervisor/conf.d}}
+tool:
+  description: d
+  package: [curl]
+  os_override: {debian: {package: [of-debian]}, linux: {package: [of-linux]}, deb: {package: [of-deb]}, fedora: {package: [never]}}
+use-tool: {skill: {description: d, family: tools, owner: tool, location: skills/use-tool/SKILL.md, trigger: [t]}}
+base: {description: d, from: src, require: [tool], file: {'${HOME}/a': {copy: files/a}}}
+web:
+  description: d
+  from: base
+  file: {/b: {content: '${HOME}'}}
+  service: {pi: {exec: pi, skill_dir: '${HOME}/skills'}}
+other: {description: d, from: src, platform: [OTHER]}
+nowhere: {description: d, from: gone}
+gone: {source: {description: d, oci: 'example.org/a:b', os: deb}}
+disk: {source: {description: d, disk: {url: 'https://example.org/a.img'}, os: deb}}
+ofdisk: {description: d, from: disk}
+`
+
+var boxFiles = map[string]string{
+	"files/a": "a file", "skills/use-tool/SKILL.md": "---\nname: use-tool\ndescription: d\n---\n# t\n", "skills/use-tool/references/more.md": "more",
+	"skills/agents/use-tool.md": "---\nname: use-tool\ndescription: d\n---\n# t\n", "skills/agents/references/no.md": "no part of an agent definition",
+}
+
+// bakery is a loaded project of boxes, whose kind candy the baker serves, and what sends a request `build` to core as
+// a command does.
+func bakery(t *testing.T, document string) (*baker, *loadedProject, func(request string) (spec.BuildOutput, error)) {
+	t.Helper()
+	debianIn(t)
+	for _, root := range []string{"CHARLY_CONFIG_HOME", "CHARLY_CACHE_HOME", "CHARLY_STATE_HOME"} {
+		t.Setenv(root, t.TempDir())
+	}
+	cache := os.Getenv("CHARLY_CACHE_HOME")
+	t.Cleanup(func() { // the views in it are read-only
+		if err := storekit.RemoveView(cache); err != nil {
+			t.Error(err)
+		}
+	})
+	files := map[string]string{"charly.yml": strings.ReplaceAll(document, "OTHER", map[string]string{"amd64": "arm64", "arm64": "amd64"}[runtime.GOARCH])}
+	for name, text := range boxFiles {
+		files[name] = text
+	}
+	load, err := projectIn(t.Context(), writeTree(t, files), false).loaded(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	theProject.outcome.Store(&loadOutcome{project: load})
+	t.Cleanup(func() { theProject.outcome.Store(nil) })
+	kind := load.named["web"].Plugin
+	b := &baker{t: t, key: kind.Key}
+	knowCaller(t, kind)
+	running(t, kind.Key, b, "kind:candy", opBuild)
+	ctx, header := asking(t, servingPlugin{Key: "box@v1", Provide: []spec.Key{"subcommand:box"}, Rows: []spec.Word{opBuild}}, "subcommand:box", "")
+	return b, load, func(request string) (spec.BuildOutput, error) {
+		var out spec.BuildOutput
+		reply, err := relayHostRow(ctx, opBuild, "kind:candy", []byte(request), header)
+		if err != nil {
+			return out, err
+		}
+		return out, json.Unmarshal(reply, &out)
+	}
+}
+
+func actions(t *testing.T, ir []spec.Action) string {
+	t.Helper()
+	data, err := json.Marshal(ir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// TestABoxIsBuiltOnTheBoxItIsFrom: each box gets the actions of its own part of the stack, on the artifact of the one
+// below, and is built once (D-IR-1, D-FORM-2, D-SRC-2, D-IR-9).
+func TestABoxIsBuiltOnTheBoxItIsFrom(t *testing.T) {
+	b, load, build := bakery(t, boxes)
+	made, err := build(`{"identity":"web","form":"image"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.built) != 2 || b.built[0].Identity != "base" || b.built[1].Identity != "web" {
+		t.Fatalf("it built %+v", b.built)
+	}
+	base, web := b.built[0], b.built[1]
+	content := func(text string) string { return string(digest.FromString(text)) }
+	if got, want := actions(t, base.Ir), `[{"package":{"name":"ca-certificates"}},{"package":{"name":"curl"}},{"package":{"name":"of-linux"}},{"package":{"name":"of-debian"}},{"package":{"name":"of-deb"}},`+
+		`{"file":{"copy":"`+content("a file")+`","path":"/home/of-ada/a"}}]`; got != want {
+		t.Errorf("base has\n%s\nwant\n%s", got, want)
+	}
+	if got, want := actions(t, web.Ir), `[{"file":{"content":"${HOME}","path":"/b"}},{"service":{"exec":"pi","name":"pi","restart":"always","scope":"system","skill_dir":"/home/of-ada/skills"}},`+
+		`{"file":{"copy":"`+content(boxFiles["skills/use-tool/SKILL.md"])+`","path":"/home/of-ada/skills/use-tool/SKILL.md"}},`+
+		`{"file":{"copy":"`+content("more")+`","path":"/home/of-ada/skills/use-tool/references/more.md"}}]`; got != want {
+		t.Errorf("web has\n%s\nwant\n%s", got, want)
+	}
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	below, err := load.imageOf(t.Context(), store, load.named["base"])
+	if err != nil || web.Start != below || made.Artifact == below {
+		t.Errorf("web starts from %v and is %v, base is %v: %v", web.Start, made.Artifact, below, err)
+	}
+	if again, err := build(`{"identity":"web","form":"image"}`); err != nil || again != made || len(b.built) != 2 {
+		t.Errorf("a second build gives %v after %d builds, %v", again, len(b.built), err)
+	}
+}
+
+func TestABoxThatCannotBeBuilt(t *testing.T) {
+	b, _, build := bakery(t, boxes)
+	for request, want := range map[string]string{
+		`{"identity":"tool","form":"image"}`:            "unmet: build: tool has no `from:`",
+		`{"identity":"web","form":"disk"}`:              "core builds no disk yet",
+		`{"identity":"web"}`:                            "form",
+		`{"identity":"src","form":"image"}`:             "no node of the kind candy",
+		`{"identity":"other","form":"image"}`:           "other is not for " + runtime.GOARCH,
+		`{"identity":"nowhere","form":"image"}`:         "nobody answers at example.org",
+		`{"identity":"ofdisk","form":"image"}`:          "no other origin than `oci`",
+		`{"identity":"web","form":"image","start":"x"}`: "invalid",
+	} {
+		if out, err := build(request); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, %v, want %s", request, out, err, want)
+		}
+	}
+	if len(b.built) != 0 {
+		t.Errorf("it built %+v", b.built)
+	}
+}
+
+// TestAKindThatMakesAnotherArtifact is not believed.
+func TestAKindThatMakesAnotherArtifact(t *testing.T) {
+	b, _, build := bakery(t, boxes)
+	b.answer = "sha256:" + spec.Digest(strings.Repeat("0", 64))
+	if _, err := build(`{"identity":"base","form":"image"}`); err == nil || !strings.Contains(err.Error(), "not the one core asked it to make") {
+		t.Errorf("got %v", err)
+	}
+	b, _, build = bakery(t, boxes)
+	b.keeps = true
+	if _, err := build(`{"identity":"base","form":"image"}`); err == nil {
+		t.Error("an artifact that is not in the store is one")
+	}
+}
+
+// TestTheUserOfABoxIsMadeByItsStack, where the start image has none of the name.
+func TestTheUserOfABoxIsMadeByItsStack(t *testing.T) {
+	const document = "repo: acme/app\n" +
+		"src: {source: {description: d, oci: 'docker.io/library/debian:slim', os: deb}}\n" +
+		"deb: {os: {description: d, family: debian, package_manager: apt, BASE init: {container: sup, system: sup}}}\n" +
+		"sup: {init: {description: d, format: supervisord, unit_dir: /etc/supervisor/conf.d}}\n" +
+		"web: {description: d, from: src, USER step: [{run: r, command: 'echo NAME', guard: {creates: /a}}]}\n"
+	for _, c := range []struct{ base, user, name, want string }{
+		{"base_user: ada,", "", "${USER} ${HOME} ${UID} ${GID}", "echo ada /home/of-ada 1000 100"},
+		{"base_user: eve,", "user: {eve: {uid: 7}},", "${USER} ${HOME} ${UID}", "echo eve /home/eve 7"},
+		{"base_user: eve,", "user: {eve: {}},", "${UID}", "invalid: the account eve has none until"},
+		{"base_user: eve,", "", "${HOME}", "no candy of the stack makes one"},
+		{"", "", "${USER}", "names no `base_user`"},
+		{"", "", "${ARCH} ${BUILD_ARCH}", "echo " + runtime.GOARCH + " " + buildArch[runtime.GOARCH]},
+	} {
+		b, _, build := bakery(t, strings.NewReplacer("BASE", c.base, "USER ", c.user+" ", "NAME", c.name).Replace(document))
+		_, err := build(`{"identity":"web","form":"image"}`)
+		got := fmt.Sprint(err)
+		if err == nil {
+			got = actions(t, b.built[0].Ir)
+		}
+		if !strings.Contains(got, c.want) {
+			t.Errorf("%+v: got %s", c, got)
+		}
+	}
+}
+
+// TestAnArtifactIsADirectoryNobodyChanges (D-PROTO-22): the same one each time, read-only, and entered by the user alone.
+func TestAnArtifactIsADirectoryNobodyChanges(t *testing.T) {
+	_, _, build := bakery(t, boxes)
+	made, err := build(`{"identity":"base","form":"image"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, header := asking(t, servingPlugin{Key: "driver@v1", Provide: []spec.Key{"driver:x"}}, "driver:x", "")
+	dir, err := hostArtifactRow(ctx, made.Artifact.Digest, header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := hostArtifactRow(ctx, made.Artifact.Digest, header); err != nil || again != dir {
+		t.Errorf("then %s, %v, and first %s", again, err, dir)
+	}
+	above, err := os.Stat(filepath.Dir(string(dir)))
+	if err != nil || above.Mode().Perm() != 0o700 {
+		t.Errorf("above it: %v, %v", above.Mode(), err)
+	}
+	err = filepath.WalkDir(string(dir), func(at string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err == nil && info.Mode().Perm()&0o222 != 0 {
+			t.Errorf("%s can be written: %v", at, info.Mode())
+		}
+		return err
+	})
+	if err != nil {
+		t.Error(err)
+	}
+	var said *callerror.Error
+	if _, err := hostArtifactRow(ctx, "sha256:"+spec.Digest(strings.Repeat("0", 64)), header); !errors.As(err, &said) || said.Said.Code != "not_found" {
+		t.Errorf("an artifact the store has not: %v", err)
+	}
+	if _, err := hostPutArtifact(ctx, dir, header); !errors.As(err, &said) || said.Said.Code != "unmet" {
+		t.Errorf("a `put` in a call that makes none: %v", err)
+	}
+}
+
+// TestADirectoryThatHoldsNoArtifactIsInvalid (D-PROTO-22), and the store has nothing of it.
+func TestADirectoryThatHoldsNoArtifactIsInvalid(t *testing.T) {
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	key := "sha256:" + spec.Digest(strings.Repeat("1", 64))
+	knowCaller(t, servingPlugin{Key: "candy@v1", Provide: []spec.Key{"kind:candy"}})
+	recordCoreCall(t.Name(), hostCoreCall{Key: "kind:candy", Method: opBuild, Context: inTheProject(t), Artifact: key})
+	t.Cleanup(func() { forgetCoreCall(t.Name()) })
+	ctx, header := withHostCaller(t.Context(), "candy@v1"), fmt.Appendf(nil, `{"call_id":%q}`, t.Name())
+	var said *callerror.Error
+	if _, err := hostPutArtifact(ctx, spec.Directory(t.TempDir()), header); !errors.As(err, &said) || said.Said.Code != "invalid" {
+		t.Errorf("got %v", err)
+	}
+	if _, err := hostArtifactRow(ctx, key, header); !errors.As(err, &said) || said.Said.Code != "not_found" {
+		t.Errorf("the store has it: %v", err)
+	}
+}
