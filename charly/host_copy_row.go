@@ -103,7 +103,7 @@ func deploymentDriver(ctx context.Context, row string, call hostCoreCall, identi
 	if err := n.isDeployment(row, identity); err != nil {
 		return provider{}, spec.NodeInput{}, err
 	}
-	in, err := load.nodeInput(ctx, n)
+	in, err := call.nodeInput(ctx, load, n)
 	if err != nil {
 		return provider{}, spec.NodeInput{}, fmt.Errorf("%s: %s: %w", row, identity, err)
 	}
