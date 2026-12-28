@@ -466,30 +466,38 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 			}
 		}
 		if declared, ok := rows[word]; ok {
-			var nesting struct {
-				Admit, Beside, Drive []string
-			}
-			if err := declared.Decode(&nesting); err != nil {
+			if err := row.deploys(declared, need, document.LookupPath(cue.MakePath(cue.Hid("_subsystem", pkg), cue.Str(word), cue.Str("method")))); err != nil {
 				return t, fmt.Errorf("document schema: kind %s: %w", word, err)
-			}
-			if host := declared.LookupPath(cue.ParsePath("host")); host.Exists() {
-				if err := host.Unify(need).Decode(&row.host); err != nil {
-					return t, fmt.Errorf("document schema: kind %s: its host: %w", word, err)
-				}
-			}
-			row.Admit, row.Beside, row.Drive, row.Deployment = nesting.Admit, nesting.Beside, nesting.Drive, true
-			if methods := document.LookupPath(cue.MakePath(cue.Hid("_subsystem", pkg), cue.Str(word), cue.Str("method"))); methods.Exists() {
-				var lifecycle []string
-				if err := methods.Decode(&lifecycle); err != nil {
-					return t, fmt.Errorf("document schema: subsystem %s: %w", word, err)
-				}
-				row.ungranted = !slices.Contains(lifecycle, "grant")
 			}
 			maps.Copy(t.deployField, row.Fields)
 		}
 		t.Kinds[word] = row
 	}
 	return t, nil
+}
+
+// deploys reads the row of a deployment kind, and the methods its subsystem has.
+func (r *kindRow) deploys(declared, need, methods cue.Value) error {
+	var nesting struct {
+		Admit, Beside, Drive []string
+	}
+	if err := declared.Decode(&nesting); err != nil {
+		return err
+	}
+	r.Admit, r.Beside, r.Drive, r.Deployment = nesting.Admit, nesting.Beside, nesting.Drive, true
+	if host := declared.LookupPath(cue.ParsePath("host")); host.Exists() {
+		if err := host.Unify(need).Decode(&r.host); err != nil {
+			return fmt.Errorf("its host: %w", err)
+		}
+	}
+	if methods.Exists() { // a kind of another plugin has no row there
+		var lifecycle []string
+		if err := methods.Decode(&lifecycle); err != nil {
+			return fmt.Errorf("its subsystem: %w", err)
+		}
+		r.ungranted = !slices.Contains(lifecycle, "grant")
+	}
+	return nil
 }
 
 // keyedForms are the alternatives of the body a node of a kind has under its kind word; the candy's is the

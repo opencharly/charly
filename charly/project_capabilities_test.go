@@ -95,6 +95,7 @@ func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 		{name: "a node beside an instance of an imported one", of: "one", by: "one.side",
 			lib: "s: {source: {url: 'https://example.com/x'}}\nb: {description: d, from: s, provide: {env: {DB: {value: x}}}}\nc: {description: d, from: s, need: {env: {DB: {}}}}\nrun: {pod: {description: d, from: c}, side: {pod: {description: d, from: b}}}\n",
 			doc: "one: {pod: {description: d, from: lib.run}}\n", bind: bound},
+		{name: "a kind that has no subsystem in the table", of: "run", doc: "run: {cluster: {description: d, need: {device: {kvm: {}}}}}\n", need: `{"device":{"kvm":{"exclusive":false}}}`},
 		{name: "a volume from a box that needs", of: "data", doc: "web: {description: d, from: src, need: {env: {DB: {}}, device: {kvm: {}}}}\ndata: {volume: {description: d, from: web}}\n"},
 		{name: "the default of a candy that an instance takes", of: "run.in", need: `{"device":{"kvm":{"exclusive":false}}}`,
 			doc: "host: {pod: {description: d, from: plain, in: {local: {description: d, b: {description: d, default: {need: {device: {kvm: {}}}}}}}}}\nrun: {pod: {description: d, from: host}}\n"},
