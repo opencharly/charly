@@ -68,6 +68,30 @@ tools:
       dbus: {name: {name: org.freedesktop.DBus}}
     - check: the browser names its tab
       cdp: {status: {endpoint: page}}
+    - check: a file is there
+      file: {path: /etc/hostname}
+    - check: a user exists
+      user: {name: root}
+    - check: a group exists
+      group: {name: root}
+    - check: a service runs
+      service: {name: cron}
+    - check: a process runs
+      process: {name: init}
+    - check: a port listens
+      port: {port: 8080}
+    - check: a package is installed
+      package: {name: jq}
+    - check: a kernel parameter is set
+      kernel_param: {name: kernel.hostname}
+    - check: a path is mounted
+      mount: {path: /}
+    - check: a name resolves
+      dns: {name: localhost}
+    - check: an interface is up
+      interface: {name: lo}
+    - check: the server answers
+      http: {endpoint: page, status: 200}
 web:
   description: A box with the tool.
   from: arch-image
@@ -124,6 +148,23 @@ if ! out=$(charly "$work/right" box validate); then
   exit 1
 fi
 echo "accepted: a project that is right"
+
+# A new project and a new candy, made and validated by the binary alone (D-PLUG-11).
+mkdir -p "$work/new"
+if ! out=$( (cd "$work/new" && env -i HOME="$work/home" TMPDIR="$work" PATH="$work/none" \
+  HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 "$binary" box new project shop) 2>&1); then
+  printf '%s\n' "$out" "::error::box new project failed with the binary alone" >&2
+  exit 1
+fi
+if ! out=$(charly "$work/new/shop" box new candy my-candy); then
+  printf '%s\n' "$out" "::error::box new candy failed with the binary alone" >&2
+  exit 1
+fi
+if ! out=$(charly "$work/new/shop" box validate); then
+  printf '%s\n' "$out" "::error::box validate refuses a project made by box new project and box new candy" >&2
+  exit 1
+fi
+echo "accepted: a new project and its candy made and validated with the binary alone"
 
 line() { awk -v text="$1" 'index($0, text) {print "charly.yml:" NR; exit}' "$work/right/charly.yml"; }
 refused 'a field no candy has' 's/package: \[jq\]/pakcage: [jq]/' "$(line 'package: [jq]')"

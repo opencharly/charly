@@ -1,0 +1,12 @@
+repo: opencharly/plugin-port
+
+plugin-port:
+    description: |-
+        The check verb `port`: whether a program listens on a TCP port where the check runs,
+        or answers at an endpoint of the check's stack.
+    module: github.com/opencharly/plugin-port
+    provide:
+        verb: {port: {}}
+    step:
+        - check: nothing listens on a port nobody uses
+          port: {port: 1, present: false}
