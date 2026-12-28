@@ -29,20 +29,33 @@ type terminalDriver struct {
 	from    []string // the chunks of stdout a `from` copy sends
 	echo    bool     // console: send each chunk of stdin back as a chunk of stdout
 	sendBad string   // console: a #Stream arm that is none, sent first
+	hangs   bool     // venue: give no answer, and end with the call
 	started chan struct{}
 	ended   chan error // what ended the console call: io.EOF at the end of the caller's messages, else the error
 
 	mu        sync.Mutex
 	venueAsks int
+	venueFor  string // the deployment that the last call of venue is about
 	copies    []spec.CopyInput
 	archives  [][]byte
 	consoles  []spec.NodeInput
 }
 
-func (d *terminalDriver) Venue(_ context.Context, _ *pb.VenueInput) (*pb.VenueOutput, error) {
+func (d *terminalDriver) Venue(ctx context.Context, in *pb.VenueInput) (*pb.VenueOutput, error) {
+	var header spec.CallHeader
+	if err := json.Unmarshal(in.GetHeaderJson(), &header); err != nil {
+		return nil, err
+	}
+	call, _ := hostCoreCallByID(string(header.CallID))
 	d.mu.Lock()
 	d.venueAsks++
+	d.venueFor = call.Identity
 	d.mu.Unlock()
+	if d.hangs {
+		close(d.started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	return &pb.VenueOutput{Venue: []byte(d.venue)}, nil
 }
 

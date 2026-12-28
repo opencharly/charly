@@ -15,9 +15,7 @@ import (
 // execOnHost runs script on this machine through the `exec` row as runAs.
 func execOnHost(t *testing.T, ctx context.Context, script, runAs string) (stdout, stderr string, exit int) {
 	t.Helper()
-	v := NewVenues()
-	v.Register("local.host", specexec.ShellExecutor{})
-	s := &Server{Venues: v, ExecCall: anyCall}
+	s := &Server{OnVenue: inVenue(specexec.ShellExecutor{})}
 	st := &fakeExecStream{ctx: ctx, toRecv: []*pb.TerminalFrame{inputFrame(t, "local.host", []string{"sh", "-c", script}, runAs)}}
 	if err := s.Exec(st); err != nil {
 		t.Fatalf("Exec: %v", err)

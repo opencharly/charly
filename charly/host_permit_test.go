@@ -119,8 +119,8 @@ func TestWhoRunsInAVenue(t *testing.T) {
 		{"a command that does not", other, "subcommand:shell", "", "host", false},
 	} {
 		ctx, header := asking(t, c.caller, c.key, c.about)
-		call, venue, err := hostExecCall(ctx, c.venue, header)
-		if (err == nil) != c.permitted || c.permitted && projectOf(call) != theProject {
+		call, venue, err := permittedVenue(ctx, c.venue, header)
+		if (err == nil) != c.permitted || c.permitted && projectOf(call.Context) != theProject {
 			t.Errorf("%s: %v", c.name, err)
 		}
 		if want := cmp.Or(c.venue, spec.Ref(c.about)); c.permitted && venue != want {
@@ -137,7 +137,7 @@ func TestWhoRunsInAVenue(t *testing.T) {
 		"another plugin's call":          {withHostCaller(t.Context(), vm.Key), header},
 		"a caller core has no record of": {t.Context(), header},
 	} {
-		if _, _, err := hostExecCall(ask.ctx, "web", ask.header); err == nil {
+		if _, _, err := permittedVenue(ask.ctx, "web", ask.header); err == nil {
 			t.Errorf("%s: a command ran in the venue", name)
 		}
 	}
@@ -188,8 +188,9 @@ func TestTheCallOfAnAPIHasThePermissionOfTheCallItServes(t *testing.T) {
 		if err := api.permit("commit", spec.MethodPermits["commit"], identity); (err == nil) != permitted {
 			t.Errorf("commit for %s: %v", identity, err)
 		}
-		if err := api.permitVenue("exec", identity); err != nil {
-			t.Errorf("exec in %s, where the caller has a deployment: %v", identity, err)
+		api.found = &foundNode{}
+		if err := api.permitVenue(opExec, identity); err != nil || api.found.ref != identity {
+			t.Errorf("exec in %s, where the caller has a deployment: %v, about the node %q", identity, err, api.found.ref)
 		}
 	}
 	if err := api.permit("build", spec.MethodPermits["build"], "web"); err == nil {
