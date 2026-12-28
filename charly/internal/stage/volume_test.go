@@ -31,13 +31,13 @@ func (h *volumeHost) Arms(_ context.Context, _ spec.Key, method string, id spec.
 	return json.RawMessage(h.place), nil
 }
 
-func (h *volumeHost) Call(_ context.Context, _ spec.Key, method string, id spec.Ref, input any) (json.RawMessage, error) {
+func (h *volumeHost) Call(_ context.Context, key spec.Key, method string, id spec.Ref, input any) (json.RawMessage, error) {
 	to := ""
 	if in, ok := input.(spec.TransitionInput); ok {
 		to = " " + in.To
 	}
 	h.called = append(h.called, method+" "+string(id)+to)
-	if h.fail == method {
+	if h.fail == method || h.fail == "volume "+method && key == VolumeKey {
 		return nil, errVolume
 	}
 	return json.RawMessage(`{}`), nil
@@ -148,3 +148,37 @@ func (h *inputHost) Call(_ context.Context, _ spec.Key, _ string, _ spec.Ref, in
 }
 
 func (h *inputHost) Record(spec.Ref, spec.Name, any) error { return nil }
+
+// TestAVolumeTheParentMountsIsNotRealized (D-VOL-8): its place is given, and core realizes, starts, records and
+// removes nothing of it.
+func TestAVolumeTheParentMountsIsNotRealized(t *testing.T) {
+	m := Mounted{Mount: "data", Identity: "shared", Place: &spec.VolumePlace{Directory: "/srv"}}
+	h := &volumeHost{}
+	cmd := &Command{Host: h, Deployment: Deployment{Identity: "web.inner", Mounted: []Mounted{m}}}
+	places, err := cmd.realizeVolumes(t.Context())
+	if err != nil || places["data"].Directory != "/srv" || h.called != nil || string(h.state[volumes]) != `{"item":[]}` {
+		t.Errorf("places %v, %v, asked %q, recorded %s", places, err, h.called, h.state[volumes])
+	}
+}
+
+// TestAbsentClearsTheRecordAndSaysWhatFailed (D-VOL-5): a volume that cannot be removed, and a record that cannot
+// be cleared, are errors, and a removal that succeeds leaves no volume recorded.
+func TestAbsentClearsTheRecordAndSaysWhatFailed(t *testing.T) {
+	recorded := func() map[spec.Name]json.RawMessage {
+		return map[spec.Name]json.RawMessage{volumes: json.RawMessage(`{"item":[{"mount":"data","identity":"web.data","inner":true}]}`)}
+	}
+	for _, c := range []struct{ fail, want string }{
+		{"volume transition", "volume web.data: the driver failed"},
+		{"record", "the driver failed"},
+		{"", ""},
+	} {
+		h := &volumeHost{fail: c.fail, state: recorded(), Host: servingHost{}}
+		err := (&Command{Host: h, Deployment: Deployment{Key: "kind:pod", Identity: "web"}}).Transition(t.Context(), "absent")
+		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q: %v, want %q", c.fail, err, c.want)
+		}
+		if c.fail == "" && string(h.state[volumes]) != `{"item":[]}` {
+			t.Errorf("the record after absent is %s", h.state[volumes])
+		}
+	}
+}

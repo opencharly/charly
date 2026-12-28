@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
@@ -21,6 +22,9 @@ type Mounted struct {
 	Inner    bool        `json:"inner,omitempty"` // it goes with the deployment (D-VOL-5)
 	// what the volume's `from:` and other references resolve to (D-DEF-3, D-VOL-7), and the driver the host
 	// selects for volumes (D-DRV-1)
+	// Place is where the volume is when the deployment it is written in mounts it already: core realizes, starts
+	// and removes nothing of it (D-VOL-8).
+	Place     *spec.VolumePlace        `json:"place,omitempty"`
 	Reference map[string]spec.Resolved `json:"reference,omitempty"`
 	Driver    spec.SelectedDriver      `json:"driver,omitempty"`
 }
@@ -47,11 +51,16 @@ func (c *Command) realizeVolumes(ctx context.Context) (map[string]spec.VolumePla
 	if len(d.Mounted) == 0 {
 		return nil, nil
 	}
-	if err := c.Host.Record(d.Identity, volumes, mountedVolumes{Item: d.Mounted}); err != nil {
+	own := slices.DeleteFunc(slices.Clone(d.Mounted), func(m Mounted) bool { return m.Place != nil })
+	if err := c.Host.Record(d.Identity, volumes, mountedVolumes{Item: own}); err != nil {
 		return nil, err
 	}
 	places := make(map[string]spec.VolumePlace, len(d.Mounted))
 	for _, m := range d.Mounted {
+		if m.Place != nil {
+			places[string(m.Mount)] = *m.Place
+			continue
+		}
 		raw, err := c.Host.Arms(ctx, VolumeKey, "realize", m.Identity, spec.RealizeInput{
 			Identity: m.Identity, Body: m.Body, Binding: []spec.Binding{}, Reference: m.reference(), Driver: m.Driver,
 		}, nil)

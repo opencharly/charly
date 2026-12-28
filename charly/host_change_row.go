@@ -114,15 +114,13 @@ func deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (sta
 
 // mountedFor is the volume behind each mount of the deployment n: the node its `name` references, or the implicit
 // inner volume of the mount (D-VOL-2), each with its references and the driver the host selects for volumes
-// (D-DEF-3, D-DRV-1). A deployment written inside another needs that one's venue for its volumes (D-VOL-8), which
-// core does not derive yet.
+// (D-DEF-3, D-DRV-1). A deployment written inside another is given the directory where that one mounts the same
+// volume; a volume that would be realized in that one's venue is refused, because core derives no such venue yet
+// (D-VOL-8).
 func mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, body spec.Opaque) ([]stage.Mounted, error) {
 	mounts, _ := body["mount"].(map[string]any)
 	if len(mounts) == 0 {
 		return nil, nil
-	}
-	if n.inside() {
-		return nil, callerror.Errorf("unmet", "%s: core derives no venue of the deployment around it, so no volume of a nested one (D-VOL-8)", load.refs[n])
 	}
 	_, word, err := selectedPlugin(ctx, "volume")
 	if err != nil {
@@ -140,10 +138,18 @@ func mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, body sp
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, stage.Mounted{
+		m := stage.Mounted{
 			Mount: spec.Name(key), Identity: in.Identity, Body: in.Body, Inner: volume.Parent == n, // written in it, or the implicit one (D-VOL-5)
 			Reference: in.Reference, Driver: spec.SelectedDriver{"volume": word},
-		})
+		}
+		if around := n.around(); around != nil {
+			path := load.mountedAt(around, volume)
+			if path == "" {
+				return nil, callerror.Errorf("unmet", "%s: the volume %s is realized where this deployment runs, in the venue of %s, which core does not derive yet (D-VOL-8)", load.refs[n], in.Identity, load.refs[around])
+			}
+			m.Place = &spec.VolumePlace{Directory: spec.Directory(path)}
+		}
+		out = append(out, m)
 	}
 	return out, nil
 }
@@ -162,13 +168,55 @@ func volumeNode(load *loadedProject, n *linkedNode, key, name string, named bool
 	return n.Refs[at].To, nil
 }
 
-// inside reports whether the deployment n is written inside another one. A node written beside is its own root
-// (D-NEST-5), so only what is written inside counts, at any level above.
-func (n *linkedNode) inside() bool {
+// around is the deployment n is written inside, nil when n is its own root. A node written beside is its own root
+// (D-NEST-5), so only what is written inside counts.
+func (n *linkedNode) around() *linkedNode {
 	for m := n; m.Parent != nil; m = m.Parent {
 		if !m.IsBeside && m.Parent.deployment() {
-			return true
+			return m.Parent
 		}
 	}
-	return false
+	return nil
+}
+
+// mountedAt is the guest path where the deployment d mounts the volume node, "" when it does not: the mount's own
+// path, or that of the declared mount point in d's box or a candy of it.
+func (p *loadedProject) mountedAt(d, volume *linkedNode) string {
+	mounts := field(d.Resolved, "mount")
+	if mounts == nil {
+		return ""
+	}
+	for key, mount := range entries(mounts) {
+		named := field(mount, "name")
+		var name string
+		if named != nil {
+			name = named.Value
+		}
+		if at, err := volumeNode(p, d, key.Value, name, named != nil); err != nil || at != volume {
+			continue
+		}
+		if path := field(mount, "path"); path != nil {
+			return path.Value
+		}
+		return p.declaredPath(d, key.Value)
+	}
+	return ""
+}
+
+// declaredPath is the path of the declared mount point of that name in the box of d, or in a candy it composes.
+func (p *loadedProject) declaredPath(d *linkedNode, name string) string {
+	ref := p.boxOf(d)
+	if ref == nil {
+		return ""
+	}
+	declaring := []*linkedNode{ref.To}
+	for _, candy := range p.composes(ref.To) {
+		declaring = append(declaring, p.named[candy])
+	}
+	for _, candy := range declaring {
+		if mount := field(field(field(candy.Resolved, "mount"), name), "path"); mount != nil {
+			return mount.Value
+		}
+	}
+	return ""
 }

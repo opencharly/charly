@@ -37,7 +37,7 @@ func (s *stageHost) ownerOfKey(key spec.Key) (provider, error) {
 	if !ok || word == "" || strings.Contains(word, ":") {
 		return provider{}, callerror.Errorf("invalid", "key %q is not <role>:<word> (D-ROLE-6)", key)
 	}
-	if key == stage.VolumeKey && s.n.word() != "volume" {
+	if key == stage.VolumeKey {
 		return driverOf(s.ctx, "volume")
 	}
 	if ProviderClass(role) == ClassKind {

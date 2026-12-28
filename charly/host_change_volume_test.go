@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"github.com/opencharly/charly/charly/internal/stage"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,19 +143,40 @@ func TestAMountNamedLikeAWrittenInnerNodeIsRefused(t *testing.T) {
 	}
 }
 
-// TestTheVolumesOfANestedDeploymentAreRefused (D-VOL-8): a deployment written inside another realizes its volumes
-// in that one's venue, which core does not derive yet, so it is refused before anything is realized.
-func TestTheVolumesOfANestedDeploymentAreRefused(t *testing.T) {
-	load, _ := loadOf(t, "web: {description: d, from: lib.base}\n"+
-		"outer: {pod: {description: d, from: web, inner: {pod: {description: d, from: web, mount: {data: {path: /d}}}}}}\n",
+// TestTheVolumesOfANestedDeployment (D-VOL-8): a deployment written inside another is given the directory where
+// that one mounts the same volume, at the mount's own path or the box's declared mount point; a volume that would be
+// realized in that one's venue is refused by name, because core derives no such venue yet.
+func TestTheVolumesOfANestedDeployment(t *testing.T) {
+	load, _ := loadOf(t, "web: {description: d, from: lib.base, mount: {logs: {path: /log}}}\nshared: {volume: {description: d}}\nother: {volume: {description: d}}\n"+
+		"outer: {pod: {description: d, from: web, mount: {data: {path: /srv, name: shared}, logs: {name: other}},\n"+
+		"  given: {pod: {description: d, from: web, mount: {data: {name: shared}, logs: {name: other}}}},\n"+
+		"  own: {pod: {description: d, from: web, mount: {data: {path: /d}}}}}}\n",
 		"base: {source: {url: 'https://example.com/x'}}\n")
-	n := load.named["outer.inner"]
-	in, err := load.nodeInput(t.Context(), n)
+	of := func(name string) ([]stage.Mounted, error) {
+		t.Helper()
+		n := load.named[spec.Ref(name)]
+		in, err := load.nodeInput(t.Context(), n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mountedFor(t.Context(), load, n, in.Body)
+	}
+	if _, err := of("outer.own"); err == nil || !strings.Contains(err.Error(), "the volume outer.own.data is realized where this deployment runs") {
+		t.Errorf("a nested deployment's own volume: %v", err)
+	}
+	got, err := of("outer.given")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mountedFor(t.Context(), load, n, in.Body); err == nil || !strings.Contains(err.Error(), "no volume of a nested one") {
-		t.Errorf("a nested deployment's volumes: %v", err)
+	places := map[spec.Name]spec.Directory{}
+	for _, m := range got {
+		if m.Place == nil {
+			t.Fatalf("%s has no place: %+v", m.Mount, m)
+		}
+		places[m.Mount] = m.Place.Directory
+	}
+	if want := map[spec.Name]spec.Directory{"data": "/srv", "logs": "/log"}; !maps.Equal(places, want) {
+		t.Errorf("the places the outer deployment mounts them at: %v, want %v", places, want)
 	}
 }
 
@@ -167,7 +189,9 @@ func TestTheVolumesOfAMountCarryWhatTheyReference(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	before := builtinPlugins
 	t.Cleanup(func() { builtinPlugins = before })
-	p, list, err := withTheVolumePlugin(t, "web: {description: d, from: lib.base}\n"+
+	p, list, err := withTheVolumePlugin(t, "web: {description: d, from: lib.base, mount: {logs: {path: /log}}}\n"+
+		"copy: {pod: {description: d, from: web}}\n"+
+		"instance: {pod: {description: d, from: copy, mount: {extra: {path: /x}}}}\n"+
 		"seed: {volume: {description: d, from: lib.base}}\n"+
 		"app: {pod: {description: d, from: web, mount: {data: {name: seed}}}, side: {pod: {description: d, from: web, mount: {own: {path: /o}}}}}\n")
 	if err != nil {
@@ -187,11 +211,26 @@ func TestTheVolumesOfAMountCarryWhatTheyReference(t *testing.T) {
 		}
 		return got
 	}
+	// a declared mount point the map names no entry for starts as the box's content there, through a deployment it
+	// is an instance of; a mount with its own path starts empty (D-VOL-7)
+	for _, m := range of("instance") {
+		from, _ := m.Body["from"].(string)
+		switch m.Mount {
+		case "logs":
+			if from != "web" || m.Reference["web"].Kind != "candy" {
+				t.Errorf("the box's content at its mount point: %+v", m)
+			}
+		case "extra":
+			if from != "" || len(m.Reference) != 0 {
+				t.Errorf("a mount of its own path is filled: %+v", m)
+			}
+		}
+	}
 	got := of("app")
-	if len(got) != 1 || got[0].Identity != "seed" || got[0].Inner || got[0].Driver["volume"] != "volume" || got[0].Reference["lib.base"].Kind != "source" {
+	if len(got) != 2 || got[0].Identity != "seed" || got[0].Inner || got[0].Driver["volume"] != "volume" || got[0].Reference["lib.base"].Kind != "source" || !got[1].Inner {
 		t.Errorf("the volume of a from: %+v", got)
 	}
-	if side := of("app.side"); len(side) != 1 || side[0].Identity != "app.side.own" || !side[0].Inner {
+	if side := of("app.side"); len(side) != 2 || side[1].Identity != "app.side.own" || !side[1].Inner || side[1].Place != nil {
 		t.Errorf("the volume of a beside deployment: %+v", side)
 	}
 	n := p.named["app"]
