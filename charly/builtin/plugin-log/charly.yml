@@ -1,0 +1,22 @@
+repo: opencharly/plugin-log
+
+# The plugin-log repository: the one plugin candy serving the `log` word (D-PLUG-1).
+# `module:` names the Go module that serves it and `provide:` is its manifest (D-PLUG-1). The command
+# asks core only for a driver method, `log`, which needs no listing (D-ROLE-7).
+plugin-log:
+    description: |-
+        The plugin serving `subcommand:log`, the `charly log <deployment>` command: it prints the log
+        output of a deployment, and keeps printing with `--follow`. It asks core for the node's kind
+        and then for `log`, which the driver of the deployment streams. The command's grammar is its
+        own typed definition, `#LogSubcommand` in schema/log.cue (D-CLI-8).
+    module: github.com/opencharly/plugin-log
+    provide:
+        subcommand: {log: {}}
+log-skill:
+    skill:
+        description: Read the log output of a deployment with `charly log <deployment>`, and follow it with `--follow`.
+        location: .agents/skills/log/SKILL.md
+        family: automation
+        owner: plugin-log
+        trigger:
+            - "`charly log` / read a deployment's logs / follow the log"

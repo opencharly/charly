@@ -126,6 +126,8 @@ github.com/opencharly/plugin-isolation v0.2026360.342 h1:JK1KKvid+sjrlJLoI4aUJTY
 github.com/opencharly/plugin-isolation v0.2026360.342/go.mod h1:dOdzaqfvz5JcoifCb/Ykwg2nBfoXSX0mAWpvfk5Lv+M=
 github.com/opencharly/plugin-kernel-param v0.2026361.801 h1:2ayu4Y3v5fjfZITQ1o02dUNnAm3mQott+CDo8b34+ew=
 github.com/opencharly/plugin-kernel-param v0.2026361.801/go.mod h1:u1ZbelNn2HnhRpVjPtqpBiPEr5+jQphpLUCLkQWnrtw=
+github.com/opencharly/plugin-log v0.2026362.1637 h1:3BAmxTqDsH229P7GUs9sV9Rn/p15vAdnOWk9nwt5KF0=
+github.com/opencharly/plugin-log v0.2026362.1637/go.mod h1:qsE6aHvEN4PH2AfH11xmq5/s9jXJgeEFSojuDexJKaI=
 github.com/opencharly/plugin-mcp v0.2026362.1015 h1:316cKis0R2GyxHYUdG9e2VIICx2YrqgZegBQX/cG2fg=
 github.com/opencharly/plugin-mcp v0.2026362.1015/go.mod h1:pAz1goz2CG1ZetD+PPEQ8ZjzxLxhhh6D7LWi7Dpys+w=
 github.com/opencharly/plugin-memory v0.2026360.328 h1:1h2gUDrDdF9Y2jpiyVjuOMFPAnxsARg/2UBxyB2/RPs=
