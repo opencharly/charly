@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/opencharly/spec/callerror"
@@ -20,30 +19,18 @@ import (
 const opLog = "log"
 
 // hostLogRow answers a plugin's request for the driver method `log` (D-ROLE-7): core checks the #LogRequest against
-// its definition, permits it by the rule of its row, derives #LogInput from the load, calls the driver the load
+// its definition, judges it by D-ROLE-7, derives #LogInput from the load, calls the driver the load
 // selects and hands each #Stream arm on through send. Its answer is the row's output, #Done.
 func hostLogRow(ctx context.Context, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
-	if err := hostsvc.CheckCallerRequest(opLog, payload); err != nil {
+	call, err := authorizeHostRow(ctx, opLog, key, headerJSON, payload)
+	if err != nil {
 		return nil, err
 	}
 	var req spec.LogRequest
 	if err := json.Unmarshal(payload, &req); err != nil {
 		return nil, callerror.Errorf("invalid", "callerRequest.%s: %s", opLog, err)
 	}
-	call, err := authorizeHostRow(ctx, opLog, key, headerJSON, payload)
-	if err != nil {
-		return nil, err
-	}
-	if role, _, _ := strings.Cut(key, ":"); role != string(ClassKind) {
-		return nil, callerror.Errorf("denied", "%s %s: the request names the kind of the node, never its driver (D-ROLE-7)", opLog, key)
-	}
-	project, n, err := call.node(opLog, req.Identity) // the node of the call's project, then of the local document
-	if err != nil {
-		return nil, err
-	}
-	if !n.deployment() {
-		return nil, callerror.Errorf("denied", "%s: %q is of kind %s, which is no deployment kind (D-ROLE-7)", opLog, req.Identity, n.word())
-	}
+	project, n := call.found.load, call.found.n
 	in, err := logInput(ctx, project, n, req.Follow)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s: %w", opLog, req.Identity, err)
@@ -109,7 +96,7 @@ func callLogStream(ctx context.Context, prov provider, identity spec.Ref, in spe
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	recordCoreCall(string(header.CallID), hostCoreCall{
-		Key: string(prov.key), Method: opLog, Identity: string(identity), Context: ctx,
+		Key: string(prov.key), Identity: string(identity), Context: ctx,
 	})
 	defer forgetCoreCall(string(header.CallID))
 	stream, err := prov.client.Log(prov.callContext(ctx, identity), &pb.LogInput{Log: payload, HeaderJson: raw})

@@ -13,9 +13,9 @@ import (
 )
 
 // hostArtifactRow answers `get artifact`: the directory that holds a built or fetched image, the same one each time
-// (D-PROTO-22).
+// (D-PROTO-28).
 func hostArtifactRow(ctx context.Context, digest spec.Digest, headerJSON []byte) (spec.Directory, error) {
-	if _, err := permitStore(ctx, "artifact", headerJSON); err != nil {
+	if _, err := servedCall(ctx, "get artifact", headerJSON); err != nil {
 		return "", err
 	}
 	store, err := storekit.Open()
@@ -45,14 +45,14 @@ func artifactIn(store *storekit.Store, digest spec.Digest) (dir string, there bo
 }
 
 // hostPutArtifact answers `put artifact`: it takes in what a plugin made in the call of a method that makes one, under
-// the key core gave that call (D-PROTO-22).
+// the key core gave that call (D-PROTO-29).
 func hostPutArtifact(ctx context.Context, dir spec.Directory, headerJSON []byte) (spec.Digest, error) {
-	call, err := permitStore(ctx, "artifact", headerJSON)
+	call, err := servedCall(ctx, "put artifact", headerJSON)
 	if err != nil {
 		return "", err
 	}
 	if call.Artifact == "" {
-		return "", callerror.Errorf("unmet", "artifact: the call %s of %s makes none (D-PROTO-22)", call.Method, call.Key)
+		return "", callerror.Errorf("unmet", "artifact: the call of %s makes none (D-PROTO-29)", call.Key)
 	}
 	store, err := storekit.Open()
 	if err != nil {

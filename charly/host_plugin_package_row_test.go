@@ -159,11 +159,15 @@ func TestAnAnswerOfPackagesIsCompleteOrAnError(t *testing.T) {
 func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 	_, ctx := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n"})
 	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
-	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Tree: schemaPlugin("asker", "").Tree, Rows: []spec.Word{"plugin_package"}})
+	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Tree: schemaPlugin("asker", "").Tree})
 	store, err := statestore.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	if theProject.registered, err = builtinsAlone(builtinPlugins); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { theProject.registered = nil })
 	server := coreHostServerFor("plugin-asker")
 	store = withContentStore(store, storekit.OpenStoreDir(t.TempDir()), nil)
 	server.Store = func() (*statestore.Store, error) { return store, nil }
@@ -188,7 +192,8 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 		"state":          {State: &spec.StateKey{Identity: "web", Name: "last"}},
 	}
 	var unanswered []string
-	for _, store := range slices.Sorted(maps.Keys(spec.StorePermits)) {
+	for i := range reflect.TypeFor[spec.StoreKeyWire]().NumField() {
+		store, _, _ := strings.Cut(reflect.TypeFor[spec.StoreKeyWire]().Field(i).Tag.Get("json"), ",")
 		key, ok := keys[store]
 		if !ok {
 			t.Errorf("no key to ask the store %s with", store)
@@ -199,10 +204,11 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 		}
 	}
 	for _, call := range []string{otherCall, madeUpCall} {
-		if _, err := host.Get(calledAs(call), keys["plugin_package"]); status.Code(err) != codes.PermissionDenied {
+		if _, err := host.Get(calledAs(call), keys["plugin_package"]); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("the packages in the call %s: %v", call, err)
 		}
 	}
+	slices.Sort(unanswered)
 	if want := []string{"grant", "publication"}; !slices.Equal(unanswered, want) {
 		t.Errorf("core does not answer %v, want %v", unanswered, want)
 	}

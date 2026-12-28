@@ -19,7 +19,7 @@ import (
 
 const formImage = "image"
 
-// hostBuildRow answers a plugin's request to build a box (D-ROLE-7): it derives the start artifact and the IR from the
+// hostBuildRow answers a plugin's request to build a box (D-ROLE-10): it derives the start artifact and the IR from the
 // load and has the plugin of the box's kind make the artifact (D-FORM-2).
 func hostBuildRow(ctx context.Context, call hostCoreCall, payload []byte) ([]byte, error) {
 	var asked spec.BuildRequest
@@ -131,7 +131,7 @@ func (p *loadedProject) buildInput(ctx context.Context, box *linkedNode, store *
 		return in, err
 	}
 	if check := stack.ArtifactCheck(); check != "" {
-		return in, callerror.Errorf("unavailable", "the check %q looks at the artifact, which no box has before it passed (D-PROTO-22), and core cannot run a check yet", check)
+		return in, callerror.Errorf("unavailable", "the check %q looks at the artifact, which no box has before it passed (D-PROTO-29), and core cannot run a check yet", check)
 	}
 	if in.Ir, err = ir.Compile(stack); err != nil {
 		return in, err

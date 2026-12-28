@@ -21,9 +21,6 @@ func hostRunRow(ctx context.Context, key string, payload, headerJSON []byte, ter
 	if err != nil {
 		return err
 	}
-	if err := call.permit(opRun, spec.MethodPermits[opRun], ""); err != nil {
-		return err
-	}
 	if err := hostsvc.CheckInput(opRun, payload); err != nil {
 		return callerror.Errorf("invalid", "run: %s", err)
 	}

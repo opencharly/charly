@@ -25,20 +25,17 @@ const (
 )
 
 // hostCopyRow answers a plugin's request for the driver method `copy` (D-ROLE-7, D-VENUE-1, D-VENUE-6): core checks
-// the #CopyRequest against its definition, permits it by the rule of its row, derives #CopyInput from the load, calls
+// the #CopyRequest against its definition, judges it by D-ROLE-7, derives #CopyInput from the load, calls
 // the driver the load selects and relays the archive on the call's terminal stream (D-PROTO-10): chunks of stdin to
 // the driver for an `into`, chunks of stdout back for a `from`.
 func hostCopyRow(ctx context.Context, key string, payload, headerJSON []byte, term *hostsvc.Terminal) error {
-	if err := hostsvc.CheckCallerRequest(opCopy, payload); err != nil {
+	call, err := authorizeHostRow(ctx, opCopy, key, headerJSON, payload)
+	if err != nil {
 		return err
 	}
 	var req spec.CopyRequest
 	if err := json.Unmarshal(payload, &req); err != nil {
 		return callerror.Errorf("invalid", "callerRequest.%s: %s", opCopy, err)
-	}
-	call, err := authorizeHostRow(ctx, opCopy, key, headerJSON, payload)
-	if err != nil {
-		return err
 	}
 	ctx, end := call.within(ctx)
 	defer end()
@@ -57,16 +54,13 @@ func hostCopyRow(ctx context.Context, key string, payload, headerJSON []byte, te
 // driver gets the node's #NodeInput and both sides stream terminal frames until the caller ends its call, and the
 // deployment runs on.
 func hostConsoleRow(ctx context.Context, key string, payload, headerJSON []byte, term *hostsvc.Terminal) error {
-	if err := hostsvc.CheckCallerRequest(opConsole, payload); err != nil {
+	call, err := authorizeHostRow(ctx, opConsole, key, headerJSON, payload)
+	if err != nil {
 		return err
 	}
 	var req spec.NodeRequest
 	if err := json.Unmarshal(payload, &req); err != nil {
 		return callerror.Errorf("invalid", "callerRequest.%s: %s", opConsole, err)
-	}
-	call, err := authorizeHostRow(ctx, opConsole, key, headerJSON, payload)
-	if err != nil {
-		return err
 	}
 	ctx, end := call.within(ctx)
 	defer end()
@@ -106,8 +100,8 @@ func deploymentDriver(ctx context.Context, row string, call hostCoreCall, identi
 		return provider{}, spec.NodeInput{}, callerror.Errorf("unmet", "%s: nothing runs in a venue while nodes are validated (D-ROLE-8)", row)
 	}
 	load, n := call.found.load, call.found.n
-	if !n.deployment() {
-		return provider{}, spec.NodeInput{}, callerror.Errorf("denied", "%s: %q is of kind %s, which is no deployment kind (D-ROLE-7)", row, identity, n.word())
+	if err := n.isDeployment(row, identity); err != nil {
+		return provider{}, spec.NodeInput{}, err
 	}
 	in, err := load.nodeInput(ctx, n)
 	if err != nil {
@@ -138,7 +132,7 @@ func venueOf(ctx context.Context, driver provider, row string, identity spec.Ref
 	}
 	arm, accesses := venueAccess(venue)
 	if !slices.Contains(accesses, row) {
-		return nil, callerror.Errorf("denied", "%s: the venue %s does not serve %s; it serves %s (D-VENUE-2)", what, arm, row, strings.Join(accesses, ", "))
+		return nil, callerror.Errorf("invalid", "%s: the venue %s does not serve %s; it serves %s (D-VENUE-2)", what, arm, row, strings.Join(accesses, ", "))
 	}
 	return venue, nil
 }
@@ -192,7 +186,7 @@ func openTerminalRow(ctx context.Context, prov provider, row string, identity sp
 	}
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	recordCoreCall(string(header.CallID), hostCoreCall{
-		Key: string(prov.key), Method: row, Identity: string(identity), Context: ctx,
+		Key: string(prov.key), Identity: string(identity), Context: ctx,
 	})
 	end := func() {
 		forgetCoreCall(string(header.CallID))

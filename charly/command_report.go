@@ -21,7 +21,7 @@ import (
 
 // hostCommandRow answers `get command`: every command somebody can type here, as its definition says it (D-PROTO-25).
 func hostCommandRow(ctx context.Context, headerJSON []byte) ([]spec.CommandReport, error) {
-	call, err := permitStore(ctx, "command", headerJSON)
+	call, err := servedCall(ctx, "get command", headerJSON)
 	if err != nil {
 		return nil, err
 	}

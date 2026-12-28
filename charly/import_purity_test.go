@@ -57,13 +57,11 @@ var allowedOpencharlyPrefixes = []string{
 const allowedSDKStorePrefix = "github.com/opencharly/sdk/storekit"
 
 // allowedSDKHostPackages are the exact sdk packages the host may use: the root package's in-proc executor
-// for a built-in plugin (D-PROTO-3, D-CORE-4),
-// auditkit, the one audit writer the `audit` host row appends through (D-AUDIT-1), and download, by which core
-// resolves a download that carries no `sha256` (D-STORE-5) into the same store entry a plugin finds. Exact paths,
-// never a prefix: a new sdk import in core is a reviewed decision.
+// for a built-in plugin (D-PROTO-3, D-CORE-4), and download, by which core resolves a download that carries no
+// `sha256` (D-STORE-5) into the same store entry a plugin finds. Exact paths, never a prefix: a new sdk import in core
+// is a reviewed decision.
 var allowedSDKHostPackages = []string{
 	"github.com/opencharly/sdk",
-	"github.com/opencharly/sdk/auditkit",
 	"github.com/opencharly/sdk/download",
 }
 
@@ -127,7 +125,7 @@ func scanImportPurity(root string) (sdkViolations, otherViolations []string, err
 			}
 			if importPath == forbiddenSDKPrefix || strings.HasPrefix(importPath, forbiddenSDKPrefix+"/") {
 				sdkViolations = append(sdkViolations, fmt.Sprintf(
-					"%s:%d: forbidden import %q — of the sdk, core imports the store, its root package, auditkit and download; the rest is what a plugin is built with",
+					"%s:%d: forbidden import %q — of the sdk, core imports the store, its root package and download; the rest is what a plugin is built with",
 					path, line, importPath))
 				continue
 			}

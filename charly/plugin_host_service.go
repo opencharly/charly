@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/opencharly/sdk/auditkit"
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
@@ -54,8 +53,8 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnVenue: func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error) {
 			return hostVenue(by(ctx), identity, headerJSON)
 		},
-		ScopeFor: func(ctx context.Context, row string, headerJSON []byte) *statestore.Scope {
-			return hostCallScope(by(ctx), row, headerJSON)
+		ScopeFor: func(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (*statestore.Scope, error) {
+			return hostCallScope(by(ctx), row, identity, headerJSON)
 		},
 		OnSecret: func(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error) {
 			return hostSecretRow(by(ctx), name, headerJSON)
@@ -117,9 +116,6 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnReport: func(ctx context.Context, payload, headerJSON []byte) error {
 			return hostReportRow(by(ctx), payload, headerJSON)
 		},
-		OnAudit: func(ctx context.Context, payload, headerJSON []byte) error {
-			return hostAuditRow(by(ctx), payload, headerJSON)
-		},
 		OnLog: func(ctx context.Context, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
 			return hostLogRow(by(ctx), key, payload, headerJSON, send)
 		},
@@ -163,7 +159,7 @@ func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []by
 	if err != nil {
 		return nil, fmt.Errorf("relay: %w", err)
 	}
-	return callServing(ctx, hostCoreCall{Serves: &call}, prov, row, "", payload)
+	return callProvider(ctx, prov, row, spec.Ref(call.Identity), payload) // for the deployment of the caller's own call
 }
 
 // callProviderRow sends one row to the plugin that serves its key, with the header as it is. The request and the
@@ -245,59 +241,35 @@ func hostReportRow(ctx context.Context, payload, headerJSON []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := call.permit("report", spec.MethodPermits["report"], ""); err != nil {
-		return err
+	var e reportedEvent
+	if err := climodel.DecodeGeneratedJSON("#Event", payload, &e); err != nil {
+		return callerror.Errorf("invalid", "report: %s", err)
 	}
-	line, err := reportLine(payload)
-	if err != nil {
-		return err
+	if e.Identity != "" {
+		if _, err := call.askedNode("report", e.Identity); err != nil {
+			return err
+		}
 	}
-	_, err = fmt.Fprintln(invocationLog{}, line)
+	_, err = fmt.Fprintln(invocationLog{}, e.line())
 	return err
 }
 
-// reportLine is an event as the invocation log shows it: the node it is about, the activity, how far it is, and
-// the message.
-func reportLine(payload []byte) (string, error) {
-	var e spec.Event
-	if err := climodel.DecodeGeneratedJSON("#Event", payload, &e); err != nil {
-		return "", callerror.Errorf("invalid", "report: %s", err)
-	}
+// reportedEvent is an event a plugin reports. An event that says nothing of how far it is has no Progress.
+type reportedEvent struct {
+	spec.Event
+	Progress *float64 `json:"progress"`
+}
+
+// line is the event as the invocation log shows it: the node it is about, the activity, how far it is, and the message.
+func (e reportedEvent) line() string {
 	line := string(e.Activity)
 	if e.Identity != "" {
 		line = string(e.Identity) + ": " + line
 	}
-	var done struct {
-		Progress *float64 `json:"progress"`
+	if e.Progress != nil {
+		line += fmt.Sprintf(" %.0f%%", *e.Progress*100)
 	}
-	if err := json.Unmarshal(payload, &done); err != nil {
-		return "", err
-	}
-	if done.Progress != nil {
-		line += fmt.Sprintf(" %.0f%%", *done.Progress*100)
-	}
-	return line + ": " + string(e.Message), nil
-}
-
-// hostAuditRow answers the `audit` host row: it appends one record to the audit log below the state root
-// (D-AUDIT-1), under the call id of the call the plugin serves.
-func hostAuditRow(ctx context.Context, payload, headerJSON []byte) error {
-	call, err := servedCall(ctx, "audit", headerJSON)
-	if err != nil {
-		return err
-	}
-	if err := call.permit("audit", spec.MethodPermits["audit"], ""); err != nil {
-		return err
-	}
-	var in spec.AuditInput
-	if err := json.Unmarshal(payload, &in); err != nil {
-		return callerror.Errorf("invalid", "audit: %s", err)
-	}
-	app, err := auditkit.OpenDefault()
-	if err != nil {
-		return fmt.Errorf("audit: open the audit log: %w", err)
-	}
-	return app.Append(call.ID, in.Event)
+	return line + ": " + string(e.Message)
 }
 
 // hostProjectRow answers the `project` host row: the resolved value of a node of the call, for the
@@ -327,10 +299,7 @@ func hostProjectRow(ctx context.Context, payload, headerJSON []byte) ([]byte, er
 	}
 	if n == nil {
 		_, err = load.value(ctx, in.Identity) // it names the nearest one
-		return nil, callerror.Errorf("denied", "project: %s", err)
-	}
-	if err := call.permit("project", spec.MethodPermits["project"], in.Identity); err != nil {
-		return nil, err
+		return nil, callerror.Errorf("not_found", "project: %s", err)
 	}
 	value, err := load.value(ctx, in.Identity)
 	if err != nil {

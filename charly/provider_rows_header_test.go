@@ -76,7 +76,7 @@ func TestCallHeaderIsTheContracts(t *testing.T) {
 	}
 }
 
-// TestCallIDsAreUnique — two calls never share an id, so one call's permissions never serve another.
+// TestCallIDsAreUnique — two calls never share an id, so what core knows of one call never serves another.
 func TestCallIDsAreUnique(t *testing.T) {
 	a, b := sendResolve(t, context.Background()), sendResolve(t, context.Background())
 	if a.header.CallID == b.header.CallID {
@@ -86,7 +86,7 @@ func TestCallIDsAreUnique(t *testing.T) {
 
 // TestAnAPINeedsNoProject (D-PLUG-5, D-ROLE-7): the candy of the caller lists it, and that is all it needs.
 func TestAnAPINeedsNoProject(t *testing.T) {
-	for listed, code := range map[spec.Word]codes.Code{"build": codes.OK, "sign": codes.PermissionDenied} {
+	for listed, code := range map[spec.Word]codes.Code{"build": codes.OK, "sign": codes.InvalidArgument} {
 		knowCaller(t, servingPlugin{Key: "plugin-web", Provide: []spec.Key{"kind:web"}, APIs: []spec.Word{listed}})
 		if err := sendResolve(t, t.Context()).answer; status.Code(callerror.Answer(err)) != code {
 			t.Errorf("a call of the api build by a plugin that lists %s: %v, want %s", listed, err, code)

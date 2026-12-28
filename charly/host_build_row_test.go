@@ -172,7 +172,7 @@ func bakery(t *testing.T, document string) (*baker, *loadedProject, func(request
 	b := &baker{t: t, key: kind.Key}
 	knowCaller(t, kind)
 	running(t, kind.Key, b, "kind:candy", opBuild)
-	ctx, header := asking(t, servingPlugin{Key: "box@v1", Provide: []spec.Key{"subcommand:box"}, Rows: []spec.Word{opBuild}}, "subcommand:box", "")
+	ctx, header := asking(t, servingPlugin{Key: "box@v1", Provide: []spec.Key{"subcommand:box"}}, "subcommand:box", "")
 	return b, load, func(request string) (spec.BuildOutput, error) {
 		var out spec.BuildOutput
 		reply, err := relayHostRow(ctx, opBuild, "kind:candy", []byte(request), header)
@@ -280,7 +280,7 @@ func TestABoxThatCannotBeBuilt(t *testing.T) {
 		`{"identity":"tool","form":"image"}`:            "unmet: build: tool has no `from:`",
 		`{"identity":"web","form":"disk"}`:              "core builds no disk yet",
 		`{"identity":"web"}`:                            "form",
-		`{"identity":"src","form":"image"}`:             "no node of the kind candy",
+		`{"identity":"src","form":"image"}`:             "is of the kind source, not candy",
 		`{"identity":"other","form":"image"}`:           "other is not for " + runtime.GOARCH,
 		`{"identity":"nowhere","form":"image"}`:         "gone: unavailable: example.org/a:b: nobody answers at example.org", // D-REF-11
 		`{"identity":"unmade","form":"image"}`:          "unmade: invalid: unmade: /a: ",
@@ -293,7 +293,7 @@ func TestABoxThatCannotBeBuilt(t *testing.T) {
 		}
 	}
 	for _, box := range []string{"checked", "oncheck"} {
-		want := `checked: unavailable: the check "it is there" looks at the artifact` // D-PROTO-22, and D-VERB-7: it writes no phase
+		want := `checked: unavailable: the check "it is there" looks at the artifact` // D-PROTO-29, and D-VERB-7: it writes no phase
 		if _, err := build(`{"identity":"` + box + `","form":"image"}`); err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("%s: %v, want %s", box, err, want)
 		}
@@ -318,7 +318,7 @@ func TestABoxIsBuiltAfterTheProjectIsValid(t *testing.T) {
 		"validates": context.WithValue(project, validatingKey{}, []*loadedProject{load}),
 	} {
 		id := t.Name() + what
-		recordCoreCall(id, hostCoreCall{Key: "subcommand:box", Method: opRun, Context: ctx})
+		recordCoreCall(id, hostCoreCall{Key: "subcommand:box", Context: ctx})
 		t.Cleanup(func() { forgetCoreCall(id) })
 		header := fmt.Appendf(nil, `{"call_id":%q}`, id)
 		_, err := relayHostRow(withHostCaller(t.Context(), "box@v1"), opBuild, "kind:candy", []byte(`{"identity":"web","form":"image"}`), header)
@@ -369,7 +369,7 @@ func TestTheUserOfABoxIsMadeByItsStack(t *testing.T) {
 	}
 }
 
-// TestAnArtifactIsADirectoryNobodyChanges (D-PROTO-22): the same one each time, read-only, and entered by the user alone.
+// TestAnArtifactIsADirectoryNobodyChanges (D-PROTO-28): the same one each time, read-only, and entered by the user alone.
 func TestAnArtifactIsADirectoryNobodyChanges(t *testing.T) {
 	_, _, build := bakery(t, boxes)
 	made, err := build(`{"identity":"base","form":"image"}`)
@@ -410,12 +410,12 @@ func TestAnArtifactIsADirectoryNobodyChanges(t *testing.T) {
 	}
 }
 
-// TestADirectoryThatHoldsNoArtifactIsInvalid (D-PROTO-22), and the store has nothing of it.
+// TestADirectoryThatHoldsNoArtifactIsInvalid (D-PROTO-29), and the store has nothing of it.
 func TestADirectoryThatHoldsNoArtifactIsInvalid(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	key := "sha256:" + spec.Digest(strings.Repeat("1", 64))
 	knowCaller(t, servingPlugin{Key: "candy@v1", Provide: []spec.Key{"kind:candy"}})
-	recordCoreCall(t.Name(), hostCoreCall{Key: "kind:candy", Method: opBuild, Context: inTheProject(t), Artifact: key})
+	recordCoreCall(t.Name(), hostCoreCall{Key: "kind:candy", Context: inTheProject(t), Artifact: key})
 	t.Cleanup(func() { forgetCoreCall(t.Name()) })
 	ctx, header := withHostCaller(t.Context(), "candy@v1"), fmt.Appendf(nil, `{"call_id":%q}`, t.Name())
 	var said *callerror.Error

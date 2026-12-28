@@ -21,20 +21,12 @@ func rowsOf(ctx context.Context, s *Server) map[string]func(header, request []by
 			_, err := s.Closure(ctx, &pb.ClosureInput{Closure: request, HeaderJson: header})
 			return err
 		},
-		"lease": func(header, request []byte) error {
-			_, err := s.Lease(ctx, &pb.LeaseInput{Lease: request, HeaderJson: header})
-			return err
-		},
 		"step": func(header, request []byte) error {
 			_, err := s.Step(ctx, &pb.StepInput{Step: request, HeaderJson: header})
 			return err
 		},
 		"report": func(header, request []byte) error {
 			_, err := s.Report(ctx, &pb.ReportInput{Report: request, HeaderJson: header})
-			return err
-		},
-		"audit": func(header, request []byte) error {
-			_, err := s.Audit(ctx, &pb.AuditInput{Audit: request, HeaderJson: header})
 			return err
 		},
 		"get": func(header, request []byte) error {
@@ -73,7 +65,7 @@ func TestAWrongMessageIsAnsweredInvalid(t *testing.T) {
 	served := false
 	serve := func(context.Context, []byte, []byte) ([]byte, error) { served = true; return []byte(`{}`), nil }
 	tell := func(context.Context, []byte, []byte) error { served = true; return nil }
-	s := &Server{OnProject: serve, OnClosure: serve, OnLease: serve, OnStep: serve, OnReport: tell, OnAudit: tell,
+	s := &Server{OnProject: serve, OnClosure: serve, OnStep: serve, OnReport: tell,
 		Relay: func(context.Context, string, string, []byte, []byte) ([]byte, error) {
 			served = true
 			return []byte(`{}`), nil

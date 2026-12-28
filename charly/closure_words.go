@@ -39,32 +39,19 @@ type servingPlugin struct {
 	Provide  []spec.Key
 	Words    []spec.Key
 	APIs     []spec.Word                 // it needs or uses
-	Rows     []spec.Word                 // of core it needs or uses
 	Secrets  map[spec.Name]spec.HostPath // it needs or uses, with the host file its candy names
 	Packages candyPackages               // the OS packages it runs on
 }
 
 // stating is p with what the document of its repository repo states.
 func (p servingPlugin) stating(repo string, doc pluginRepoDoc) servingPlugin {
-	p.Of, p.Module, p.Provide, p.Words, p.APIs, p.Rows, p.Secrets = repo, doc.Module, doc.Keys, writtenKeys(repo, doc.Keys), doc.APIs, doc.Rows, doc.Secrets
+	p.Of, p.Module, p.Provide, p.Words, p.APIs, p.Secrets = repo, doc.Module, doc.Keys, writtenKeys(repo, doc.Keys), doc.APIs, doc.Secrets
 	p.Packages = doc.Packages
 	return p
 }
 
 // firstPartyOwner owns charly's own plugins, whose words are written without a namespace.
 const firstPartyOwner = "github.com/opencharly"
-
-// mayList refuses a plugin of another owner, of the repository repo, that lists `secret`, `local_document` or `run`: every
-// secret and the whole local document are charly's own commands' to write (D-SEC-4, D-DOC-4), and a command that is
-// started has the rights of its own plugin (D-PROTO-25).
-func (p servingPlugin) mayList(repo string) error {
-	for _, row := range p.Rows {
-		if path.Dir(repo) != firstPartyOwner && slices.Contains([]spec.Word{secretStore, "local_document", opRun}, row) {
-			return fmt.Errorf("%s lists the row %s under `host`, which only charly's own plugins may", p.Key, row)
-		}
-	}
-	return nil
-}
 
 // writtenKeys are the keys a plugin serves as documents write them. A first-party repository is named for its
 // one word (D-PLUG-1), and only that word is written bare. Every other word is written under the plugin's

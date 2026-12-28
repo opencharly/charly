@@ -3,8 +3,8 @@
 //
 // It does not import charly's package main, so it is compiled and tested on its own. A Server answers from pieces the
 // contract defines: `exec` over a spec.DeployExecutor, `get`, `put` and `commit` over spec/statestore. The rows
-// `project`, `closure`, `lease`, `step`, `report` and `audit`, and every one it relays, go through a function the host
-// gives it. The rows `forward`, `list` and `delete` are answered `unimplemented`.
+// `project`, `closure`, `step` and `report`, and every one it relays, go through a function the host gives it. The row
+// `forward` is answered `unimplemented`.
 package hostsvc
 
 import (
@@ -32,14 +32,15 @@ type Server struct {
 	// Store opens the store `get`, `put` and `commit` work on. A nil callback answers them `unavailable`.
 	Store func() (*statestore.Store, error)
 	// OnVenue gives the context of the call that an `exec` on identity is made for, with which the command ends, and the
-	// venue it runs in, which is the one of the call when the request names none (D-VENUE-5). An error says that the
-	// caller may not run it there (D-ROLE-7), or that there is no such venue. A nil callback denies.
+	// venue it runs in, which is the one of the call when the request names none (D-VENUE-5). An error says that there is
+	// no such venue. A nil callback answers it `unavailable`.
 	OnVenue func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error)
-	// ScopeFor derives the state scope of a request for row from its call header (D-PROTO-12); a nil callback denies.
-	ScopeFor func(ctx context.Context, row string, headerJSON []byte) *statestore.Scope
+	// ScopeFor derives the state scope of a request for row from its call header (D-PROTO-12). identity is the
+	// deployment whose state it names, if any. An error refuses the request (D-ROLE-7).
+	ScopeFor func(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (*statestore.Scope, error)
 	// OnSecret answers the `secret` store of `get` (D-SEC-1); a nil callback answers it `unavailable`.
 	OnSecret func(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error)
-	// OnPutSecret answers the `secret` store of `put` (D-ROLE-7); a nil callback answers it `unavailable`.
+	// OnPutSecret answers the `secret` store of `put` (D-SEC-4); a nil callback answers it `unavailable`.
 	OnPutSecret func(ctx context.Context, name spec.Name, value spec.Base64, headerJSON []byte) (spec.Digest, error)
 	// OnListSecret and OnDeleteSecret answer the `secret` store of `list` and `delete` (D-PROTO-20); a nil callback
 	// answers it `unavailable`.
@@ -60,22 +61,20 @@ type Server struct {
 	// OnGetLocalDocument and OnPutLocalDocument answer the `local_document` store (D-PROTO-19).
 	OnGetLocalDocument func(ctx context.Context, headerJSON []byte) (spec.LocalDocument, error)
 	OnPutLocalDocument func(ctx context.Context, doc spec.LocalDocument, headerJSON []byte) (spec.Digest, error)
-	// OnArtifact and OnPutArtifact answer the `artifact` store (D-PROTO-22).
+	// OnArtifact and OnPutArtifact answer the `artifact` store (D-PROTO-28, D-PROTO-29).
 	OnArtifact    func(ctx context.Context, digest spec.Digest, headerJSON []byte) (spec.Directory, error)
 	OnPutArtifact func(ctx context.Context, dir spec.Directory, headerJSON []byte) (spec.Digest, error)
 	// OnPluginPackage answers the `plugin_package` store of `get` (D-PROTO-23).
 	OnPluginPackage func(ctx context.Context, headerJSON []byte) (spec.PluginPackageSet, error)
 	// Relay answers a row a plugin sent for the key of another one (relay.go).
 	Relay Relay
-	// OnProject, OnClosure, OnLease, OnStep, OnReport and OnAudit answer the six host rows core owns
+	// OnProject, OnClosure, OnStep and OnReport answer the four host rows core owns
 	// (D-PROTO-12) — never relayed. Each receives the row's payload JSON and the call header JSON;
 	// a nil callback answers the row `unavailable`.
 	OnProject func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)
 	OnClosure func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)
-	OnLease   func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)
 	OnStep    func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)
 	OnReport  func(ctx context.Context, payload, headerJSON []byte) error
-	OnAudit   func(ctx context.Context, payload, headerJSON []byte) error
 	// OnLog answers the `log` row a plugin sends for the driver of a node (D-ROLE-7, D-PROTO-10) — never relayed. It
 	// receives the key the call header names, the caller's #LogRequest and the call header; each #Stream arm goes to
 	// send and the answer is the row's output, which the stream's last frame carries alone (D-PROTO-1). A nil
@@ -144,7 +143,7 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 		return callerror.Errorf("invalid", "exec: %s", err)
 	}
 	if s.OnVenue == nil {
-		return callerror.Errorf("denied", "the host lets no plugin run a command in a venue")
+		return callerror.Errorf("unavailable", "host runs no command in a venue")
 	}
 	ctx := stream.Context()
 	call, ex, err := s.OnVenue(ctx, in.Identity, first.GetHeaderJson())
@@ -248,12 +247,15 @@ func stdinChunk(frame *pb.TerminalFrame) ([]byte, error) {
 	return data, nil
 }
 
-// state gives the store and the scope of the caller in it, nil when it has none, which the store denies. The scope
-// comes first: core learns of the request by it, also when the store does not open.
-func (s *Server) state(ctx context.Context, row string, headerJSON []byte) (*statestore.Store, *statestore.Scope, error) {
-	var scope *statestore.Scope
-	if s.ScopeFor != nil {
-		scope = s.ScopeFor(ctx, row, headerJSON)
+// state gives the store and the scope of the caller in it. The scope comes first: core learns of the request by it, also
+// when the store does not open.
+func (s *Server) state(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (*statestore.Store, *statestore.Scope, error) {
+	if s.ScopeFor == nil {
+		return nil, nil, callerror.Errorf("unavailable", "host has no scope for a caller")
+	}
+	scope, err := s.ScopeFor(ctx, row, identity, headerJSON)
+	if err != nil {
+		return nil, nil, callerror.Answer(err)
 	}
 	if s.Store == nil {
 		return nil, nil, callerror.Errorf("unavailable", "host has no state store")
@@ -302,11 +304,15 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	if key.LocalDocument != nil {
 		return s.getLocalDocument(ctx, in.GetHeaderJson())
 	}
-	store, scope, err := s.state(ctx, "get", in.GetHeaderJson())
+	var of spec.Ref
+	if key.State != nil {
+		of = key.State.Identity
+	}
+	store, scope, err := s.state(ctx, "get", of, in.GetHeaderJson())
 	if err != nil {
 		return nil, err
 	}
-	if key.Config != nil && scope != nil && s.OnConfig != nil {
+	if key.Config != nil && s.OnConfig != nil {
 		if scope.Config, err = s.OnConfig(ctx, in.GetHeaderJson()); err != nil {
 			return nil, callerror.Answer(err)
 		}
@@ -384,7 +390,15 @@ func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error
 	if put.Artifact != "" && s.OnPutArtifact != nil {
 		return stored(s.OnPutArtifact(ctx, put.Artifact, in.GetHeaderJson()))
 	}
-	store, scope, err := s.state(ctx, "put", in.GetHeaderJson())
+	var of struct {
+		Key spec.StateKey `json:"key"`
+	}
+	if put.State != nil {
+		if err := json.Unmarshal(in.GetPut(), &of); err != nil {
+			return nil, callerror.Errorf("invalid", "put: #StateKey: %s", err)
+		}
+	}
+	store, scope, err := s.state(ctx, "put", of.Key.Identity, in.GetHeaderJson())
 	if err != nil {
 		return nil, err
 	}
@@ -401,7 +415,7 @@ func (s *Server) List(ctx context.Context, in *pb.ListInput) (*pb.ListOutput, er
 		return nil, callerror.Errorf("invalid", "list: #ListInput: %s", err)
 	}
 	if list.Store != "secret" {
-		store, scope, err := s.state(ctx, "list", in.GetHeaderJson())
+		store, scope, err := s.state(ctx, "list", "", in.GetHeaderJson())
 		if err != nil {
 			return nil, err
 		}
@@ -428,7 +442,7 @@ func (s *Server) Delete(ctx context.Context, in *pb.DeleteInput) (*pb.DeleteOutp
 		return nil, callerror.Errorf("invalid", "delete: #DeleteInput: %s", err)
 	}
 	if entry.Secret == "" {
-		store, scope, err := s.state(ctx, "delete", in.GetHeaderJson())
+		store, scope, err := s.state(ctx, "delete", "", in.GetHeaderJson())
 		if err != nil {
 			return nil, err
 		}
@@ -448,7 +462,11 @@ func (s *Server) Commit(ctx context.Context, in *pb.CommitInput) (*pb.CommitOutp
 	if err := checkRequest("commit", in.GetHeaderJson(), in.GetCommit()); err != nil {
 		return nil, err
 	}
-	store, scope, err := s.state(ctx, "commit", in.GetHeaderJson())
+	var of spec.CommitInput
+	if err := json.Unmarshal(in.GetCommit(), &of); err != nil {
+		return nil, callerror.Errorf("invalid", "commit: #CommitInput: %s", err)
+	}
+	store, scope, err := s.state(ctx, "commit", of.Identity, in.GetHeaderJson())
 	if err != nil {
 		return nil, err
 	}

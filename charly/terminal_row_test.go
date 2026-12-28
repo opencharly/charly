@@ -170,7 +170,7 @@ func TestACallThatIsOverSaysHowItEnded(t *testing.T) {
 		"it ended with status 4": func(stream pb.Charly_RunServer) error {
 			return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":4}}`)})
 		},
-		"not here": func(pb.Charly_RunServer) error { return callerror.Errorf("denied", "not here") },
+		"not here": func(pb.Charly_RunServer) error { return callerror.Errorf("invalid", "not here") },
 	} {
 		client := overClient{overSocket(t, streamServer{run: run}), io.EOF}
 		err := runTerminalRow(t.Context(), client, []byte(`{}`), []byte(`{}`), terminal{input: typedInput(strings.NewReader(""), noWindow)})

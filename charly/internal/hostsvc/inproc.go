@@ -80,9 +80,6 @@ func (c *inprocClient) Write(ctx context.Context, in *pb.WriteInput, _ ...grpc.C
 func (c *inprocClient) Project(ctx context.Context, in *pb.ProjectInput, _ ...grpc.CallOption) (*pb.ProjectOutput, error) {
 	return c.srv.Project(ctx, in)
 }
-func (c *inprocClient) Lease(ctx context.Context, in *pb.LeaseInput, _ ...grpc.CallOption) (*pb.LeaseOutput, error) {
-	return c.srv.Lease(ctx, in)
-}
 
 func (c *inprocClient) Closure(ctx context.Context, in *pb.ClosureInput, _ ...grpc.CallOption) (*pb.ClosureOutput, error) {
 	return c.srv.Closure(ctx, in)
@@ -107,9 +104,6 @@ func (c *inprocClient) Erase(ctx context.Context, in *pb.EraseInput, _ ...grpc.C
 }
 func (c *inprocClient) Commit(ctx context.Context, in *pb.CommitInput, _ ...grpc.CallOption) (*pb.CommitOutput, error) {
 	return c.srv.Commit(ctx, in)
-}
-func (c *inprocClient) Audit(ctx context.Context, in *pb.AuditInput, _ ...grpc.CallOption) (*pb.AuditOutput, error) {
-	return c.srv.Audit(ctx, in)
 }
 func (c *inprocClient) Describe(ctx context.Context, in *pb.Empty, _ ...grpc.CallOption) (*pb.DescribeOutput, error) {
 	return c.srv.Describe(ctx, in)
