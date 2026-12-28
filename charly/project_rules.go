@@ -103,12 +103,10 @@ func (e providedEndpoint) address(fields ...string) string {
 func (l *projectLink) endpointsOf(stack []*stackedNode) []providedEndpoint {
 	var out []providedEndpoint
 	for _, candy := range stack {
-		if provided := field(candy.Resolved, "provide"); provided != nil {
-			if endpoints := field(provided, "endpoint"); endpoints != nil {
-				for name, body := range entries(endpoints) {
-					if body = resolved(body); field(body, "port") != nil {
-						out = append(out, providedEndpoint{l.fileOf(candy.linkedNode, name), name, body})
-					}
+		if endpoints := field(field(candy.Resolved, "provide"), "endpoint"); endpoints != nil {
+			for name, body := range entries(endpoints) {
+				if body = resolved(body); field(body, "port") != nil {
+					out = append(out, providedEndpoint{l.fileOf(candy.linkedNode, name), name, body})
 				}
 			}
 		}
