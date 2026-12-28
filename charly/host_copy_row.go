@@ -83,14 +83,14 @@ func servingDriver(ctx context.Context, row string, call hostCoreCall, identity 
 		return provider{}, spec.NodeInput{}, err
 	}
 	load, n := call.found.load, call.found.n.entered()
-	driver, in, err := load.driven(ctx, n)
+	driver, in, err := call.driven(ctx, load, n)
 	if err != nil {
 		return provider{}, spec.NodeInput{}, fmt.Errorf("%s: %s: %w", row, identity, err)
 	}
 	if !driver.serves(row) {
 		return provider{}, spec.NodeInput{}, callerror.Errorf("unmet", "%s of %q: the driver %s serves no such method (D-ROLE-1)", row, identity, driver.key)
 	}
-	_, err = load.venueAt(ctx, n, row)
+	_, err = call.venueAt(ctx, load, n, row)
 	return driver, in, err
 }
 
@@ -106,9 +106,9 @@ func reachable(call hostCoreCall, row string, identity spec.Ref) error {
 	return call.found.n.isDeployment(row, identity)
 }
 
-// driven is the driver of the deployment n (D-DRV-1), and the #NodeInput core derives for it.
-func (p *loadedProject) driven(ctx context.Context, n *linkedNode) (provider, spec.NodeInput, error) {
-	in, err := p.nodeInput(ctx, n)
+// driven is the driver of the deployment n of load (D-DRV-1), and the #NodeInput core derives for it.
+func (c hostCoreCall) driven(ctx context.Context, load *loadedProject, n *linkedNode) (provider, spec.NodeInput, error) {
+	in, err := c.nodeInput(ctx, load, n)
 	if err != nil {
 		return provider{}, spec.NodeInput{}, err
 	}
@@ -125,33 +125,33 @@ func (n *linkedNode) entered() *linkedNode {
 	return n
 }
 
-// venueAt is the venue of the deployment n for row, with the way to it in `via`: the venue of the deployment around it,
+// venueAt is the venue of the deployment n of load for row, with the way to it in `via`: the venue of the deployment around it,
 // at every depth (D-NEST-5, D-VENUE-5).
-func (p *loadedProject) venueAt(ctx context.Context, n *linkedNode, row string) (spec.VenueOutput, error) {
+func (c hostCoreCall) venueAt(ctx context.Context, load *loadedProject, n *linkedNode, row string) (spec.VenueOutput, error) {
 	n = n.entered()
-	driver, in, err := p.driven(ctx, n)
+	driver, in, err := c.driven(ctx, load, n)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %s: %w", row, p.refs[n], err)
+		return nil, fmt.Errorf("%s: %s: %w", row, load.refs[n], err)
 	}
 	venue, err := venueOf(ctx, driver, row, in.Identity, in)
 	if err != nil || venue["via"] != nil {
 		return venue, err
 	}
-	around, err := p.venueAround(ctx, n)
+	around, err := c.venueAround(ctx, load, n)
 	if around != nil {
 		venue["via"] = map[string]any(around)
 	}
 	return venue, err
 }
 
-// venueAround is the venue the deployment n is realized in and reached through: that of the deployment around it, which
+// venueAround is the venue the deployment n of load is realized in and reached through: that of the deployment around it, which
 // has to serve `exec`, and nil on the host (D-NEST-5).
-func (p *loadedProject) venueAround(ctx context.Context, n *linkedNode) (spec.VenueOutput, error) {
+func (c hostCoreCall) venueAround(ctx context.Context, load *loadedProject, n *linkedNode) (spec.VenueOutput, error) {
 	around := n.around()
 	if around == nil {
 		return nil, nil
 	}
-	return p.venueAt(ctx, around, opExec)
+	return c.venueAt(ctx, load, around, opExec)
 }
 
 // venueOf is the venue the driver resolves for the node (D-VENUE-5). A row that its `access` list lacks is refused, and

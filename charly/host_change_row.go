@@ -45,14 +45,17 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 	load, n := call.found.load, call.found.n
 	ctx, end := call.within(ctx)
 	defer end()
-	d, err := deploymentFor(ctx, load, n)
+	d, err := call.deploymentFor(ctx, load, n)
+	if err == nil && method == opRealize { // what follows acts on the volumes that realize recorded
+		d.Mounted, err = call.mountedFor(ctx, load, n, d)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s: %w", method, req.Identity, err)
 	}
 	cmd := &stage.Command{Host: newStageHost(ctx, call, load, n), Deployment: d}
 	switch method {
 	case opRealize:
-		if cmd.Deployment.Parent, err = load.venueAround(ctx, n); err != nil {
+		if cmd.Deployment.Parent, err = call.venueAround(ctx, load, n); err != nil {
 			return nil, fmt.Errorf("%s: %s: %w", method, req.Identity, err)
 		}
 		out, _, err := cmd.Realize(ctx, send)
@@ -79,11 +82,11 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 }
 
 // deploymentFor is what core derives of the deployment node n from the load for the stage sequencer (D-ROLE-7): its
-// kind key, identity, body, resolved references, the volumes its mounts name and the driver its subsystem selects
-// (D-DRV-1). The load gives no artifact, IR or bindings yet — core has no producer for them. The parent's venue is asked for
-// a realization only: no other method takes it.
-func deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (stage.Deployment, error) {
-	in, err := load.nodeInput(ctx, n)
+// kind key, identity, body, resolved references and the driver its subsystem selects (D-DRV-1). mountedFor adds what a
+// realization mounts, and venueAround the parent's venue, which no other method takes. The load gives no artifact, IR or
+// bindings yet — core has no producer for them.
+func (c hostCoreCall) deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (stage.Deployment, error) {
+	in, err := c.nodeInput(ctx, load, n)
 	if err != nil {
 		return stage.Deployment{}, err
 	}
@@ -91,12 +94,7 @@ func deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (sta
 	if err != nil {
 		return stage.Deployment{}, err
 	}
-	mounted, err := mountedFor(ctx, load, n, in.Body)
-	if err != nil {
-		return stage.Deployment{}, err
-	}
 	return stage.Deployment{
-		Mounted:   mounted,
 		Key:       spec.Key(string(ClassKind) + ":" + string(n.word())),
 		Identity:  load.refs[n],
 		Body:      in.Body,
@@ -110,8 +108,8 @@ func deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (sta
 // (D-DEF-3, D-DRV-1). A deployment written inside another is given the directory where that one mounts the same
 // volume. Any other volume has to be realized where the deployment runs, which is where the deployment runs that the
 // volume is written in, or the host for one written in none; else the mount is refused (D-VOL-8).
-func mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, body spec.Opaque) ([]stage.Mounted, error) {
-	mounts, _ := body["mount"].(map[string]any)
+func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, d stage.Deployment) ([]stage.Mounted, error) {
+	mounts, _ := d.Body["mount"].(map[string]any)
 	if len(mounts) == 0 {
 		return nil, nil
 	}
@@ -123,11 +121,11 @@ func mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, body sp
 	for _, key := range slices.Sorted(maps.Keys(mounts)) {
 		mount, _ := mounts[key].(map[string]any)
 		name, named := mount["name"].(string)
-		volume, err := volumeNode(load, n, key, name, named)
+		of, volume, err := c.volumeNode(load, n, key, name, named)
 		if err != nil {
 			return nil, err
 		}
-		in, err := load.nodeInput(ctx, volume)
+		in, err := of.nodeInput(ctx, volume)
 		if err != nil {
 			return nil, err
 		}
@@ -137,7 +135,7 @@ func mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, body sp
 		}
 		var path string
 		if around := n.around(); around != nil {
-			path = load.mountedAt(around, volume)
+			path = c.mountedAt(load, around, volume)
 		}
 		if path != "" {
 			m.Place = &spec.VolumePlace{Directory: spec.Directory(path)}
@@ -150,18 +148,27 @@ func mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, body sp
 	return out, nil
 }
 
-// volumeNode is the node of the mount key of the deployment n: the one its `name` references, else the implicit
-// inner volume the load made for it (D-VOL-2). A name that is no node yet is the top-level volume `deploy add`
-// writes (D-DOC-4), and until it is written there is nothing to realize.
-func volumeNode(load *loadedProject, n *linkedNode, key, name string, named bool) (*linkedNode, error) {
+// volumeNode is the node of the mount key of the deployment n, and the load it is in: the one its `name` references,
+// else the implicit inner volume the load made for it (D-VOL-2). A name that is no node of the project is looked up in
+// the call (D-ROLE-9), for `deploy add` writes the top-level volume of that name into the local document (D-DOC-4).
+// Until it is written there is nothing to realize.
+func (c hostCoreCall) volumeNode(load *loadedProject, n *linkedNode, key, name string, named bool) (*loadedProject, *linkedNode, error) {
 	if !named {
-		return load.named[spec.Ref(string(load.refs[n])+"."+key)], nil
+		return load, load.named[spec.Ref(string(load.refs[n])+"."+key)], nil
 	}
-	at := slices.IndexFunc(n.Refs, func(r nodeReference) bool { return r.Name == name })
-	if at < 0 {
-		return nil, callerror.Errorf("unmet", "%s: the mount %s names the volume %q, which no node is yet; `charly deploy add` writes it (D-DOC-4)", load.refs[n], key, name)
+	if at := slices.IndexFunc(n.Refs, func(r nodeReference) bool { return r.Name == name }); at >= 0 {
+		return load, n.Refs[at].To, nil
 	}
-	return n.Refs[at].To, nil
+	of, volume, err := c.node("mount", spec.Ref(name))
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case volume == nil:
+		return nil, nil, callerror.Errorf("unmet", "%s: the mount %s names the volume %q, which no node is yet; `charly deploy add` writes it (D-DOC-4)", load.refs[n], key, name)
+	case volume.kind() != "volume":
+		return nil, nil, callerror.Errorf("unmet", "%s: the mount %s names the volume %q, which is of the kind %s (D-VOL-2)", load.refs[n], key, name, volume.kind())
+	}
+	return of, volume, nil
 }
 
 // place says where what runs in the deployment around it runs, the host for none.
@@ -185,7 +192,7 @@ func (n *linkedNode) around() *linkedNode {
 
 // mountedAt is the guest path where the deployment d mounts the volume node, "" when it does not: the mount's own
 // path, or that of the declared mount point in d's box or a candy of it.
-func (p *loadedProject) mountedAt(d, volume *linkedNode) string {
+func (c hostCoreCall) mountedAt(p *loadedProject, d, volume *linkedNode) string {
 	mounts := field(d.Resolved, "mount")
 	if mounts == nil {
 		return ""
@@ -196,7 +203,7 @@ func (p *loadedProject) mountedAt(d, volume *linkedNode) string {
 		if named != nil {
 			name = named.Value
 		}
-		if at, err := volumeNode(p, d, key.Value, name, named != nil); err != nil || at != volume {
+		if _, at, err := c.volumeNode(p, d, key.Value, name, named != nil); err != nil || at != volume {
 			continue
 		}
 		if path := field(mount, "path"); path != nil {

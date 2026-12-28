@@ -2,22 +2,26 @@ package main
 
 import (
 	"context"
-	"github.com/opencharly/charly/charly/internal/stage"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
 
+	"github.com/opencharly/charly/charly/internal/stage"
+	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
+	"google.golang.org/grpc"
 )
 
 // withTheVolumePlugin is a load of root with the built-in volume plugin in the place of the schema's volume kind,
 // beside a stand-in pod driver, so that its kind judges and its driver makes what a test asks. Every other kind is
-// the stand-in of the schema.
-func withTheVolumePlugin(t *testing.T, root string) (*loadedProject, []builtinPlugin, error) {
+// the stand-in of the schema. The project that root imports as `lib` has a source, and the nodes of lib.
+func withTheVolumePlugin(t *testing.T, root string, lib ...string) (*loadedProject, []builtinPlugin, error) {
 	t.Helper()
 	var volume builtinPlugin
 	for _, b := range builtinPlugins {
@@ -38,7 +42,7 @@ func withTheVolumePlugin(t *testing.T, root string) (*loadedProject, []builtinPl
 			list = append(list, builtinOf(p))
 		}
 	}
-	dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + root, "lib/charly.yml": "base: {source: {url: 'https://example.com/x'}}\n"})
+	dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + root, "lib/charly.yml": "base: {source: {url: 'https://example.com/x'}}\n" + strings.Join(lib, "")})
 	r, err := openProject(dir, filepath.Join(dir, "none.yml"), list, repoSource{}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +172,7 @@ func TestTheVolumesOfANestedDeployment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return mountedFor(t.Context(), load, n, in.Body)
+		return hostCoreCall{Context: inTheProject(t)}.mountedFor(t.Context(), load, n, stage.Deployment{Body: in.Body, Reference: in.Reference})
 	}
 	for name, inner := range map[string]bool{"outer.own": true, "outer.next": false} {
 		if got, err := of(name); err != nil || got[0].Identity != "outer.own.made" || got[0].Place != nil || got[0].Inner != inner {
@@ -203,8 +207,8 @@ func TestTheVolumesOfANestedDeployment(t *testing.T) {
 }
 
 // TestTheVolumesOfAMountCarryWhatTheyReference (D-DEF-3, D-DRV-1, D-VOL-7): a volume with a `from:` reaches its
-// driver with what that names and with the driver the host selects for volumes, a beside deployment is its own root
-// and has its volumes, and a mount named for a volume that no node is yet is refused (D-VOL-2).
+// driver with what that names and with the driver the host selects for volumes, and a beside deployment is its own root
+// and has its volumes.
 func TestTheVolumesOfAMountCarryWhatTheyReference(t *testing.T) {
 	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: ""}))
 	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
@@ -227,7 +231,7 @@ func TestTheVolumesOfAMountCarryWhatTheyReference(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := mountedFor(t.Context(), p, n, in.Body)
+		got, err := hostCoreCall{Context: inTheProject(t)}.mountedFor(t.Context(), p, n, stage.Deployment{Body: in.Body, Reference: in.Reference})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -255,13 +259,169 @@ func TestTheVolumesOfAMountCarryWhatTheyReference(t *testing.T) {
 	if side := of("app.side"); len(side) != 2 || side[1].Identity != "app.side.own" || !side[1].Inner || side[1].Place != nil {
 		t.Errorf("the volume of a beside deployment: %+v", side)
 	}
-	n := p.named["app"]
-	in, err := p.nodeInput(t.Context(), n)
+}
+
+// TestAMountFindsTheVolumeOfTheLocalDocument (D-VOL-2, D-ROLE-9, D-DOC-4): a name that is no node of the project is the
+// top-level volume of the local document, also for a deployment written inside one that mounts it. Until `deploy add`
+// writes it, the deployment is not realized; one that runs is still taken away when the volume is no node any more.
+func TestAMountFindsTheVolumeOfTheLocalDocument(t *testing.T) {
+	data, config := t.TempDir(), writeTree(t, map[string]string{spec.UnifiedFileName: ""})
+	t.Setenv("CHARLY_DATA_HOME", data)
+	t.Setenv("CHARLY_CONFIG_HOME", config)
+	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	store := hostStateStore
+	t.Cleanup(func() { hostStateStore = store })
+	hostStateStore = statestore.OpenDefault
+	before := builtinPlugins
+	t.Cleanup(func() { builtinPlugins = before })
+	p, list, err := withTheVolumePlugin(t, "app: {pod: {description: d, from: web, mount: {data: {name: later, path: /d}},\n"+
+		"  in: {pod: {description: d, from: web, mount: {own: {name: later, path: /o}}}}}}\nweb: {description: d, from: lib.base}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	in.Body["mount"] = map[string]any{"data": map[string]any{"name": "later"}}
-	if _, err := mountedFor(t.Context(), p, n, in.Body); err == nil || !strings.Contains(err.Error(), `the volume "later", which no node is yet`) {
-		t.Errorf("a name that is no node yet: %v", err)
+	builtinPlugins = list
+	deployment := &changeDriver{}
+	running(t, pluginKey("github.com/opencharly/plugin-podman", "b0"), deployment, "driver:podman", opRealize, opTransition)
+	running(t, hostPlugin(t, "kind:source").Key, pickyKind{}, "kind:source", "validate")
+	theProject.outcome.Store(&loadOutcome{project: p})
+	t.Cleanup(func() { theProject.outcome.Store(nil) })
+	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:x"}}, "subcommand:x", "")
+	for _, c := range []struct{ local, op, payload, refused string }{
+		{"", opRealize, `{"identity":"app"}`, `names the volume "later", which no node is yet`},
+		{"later: {source: {url: 'https://example.com/x'}}\n", opRealize, `{"identity":"app"}`, `names the volume "later", which is of the kind source`},
+		{"later: {volume: {description: d}}\n", opRealize, `{"identity":"app"}`, ""},
+		{"later: {volume: {description: d}}\n", opTransition, `{"identity":"app","to":"stopped"}`, ""},
+		{"later: {source: {url: 'https://example.com/x'}}\n", opTransition, `{"identity":"app","to":"stopped"}`, ""},
+		{"", opTransition, `{"identity":"app","to":"absent"}`, ""},
+	} {
+		if err := os.WriteFile(filepath.Join(config, spec.UnifiedFileName), []byte(c.local), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := hostChangeRow(ctx, c.op, "kind:pod", []byte(c.payload), header, nil)
+		if c.refused == "" && err != nil || c.refused != "" && (err == nil || !strings.Contains(err.Error(), c.refused)) {
+			t.Errorf("%s with %q: %v, want %q", c.op, c.local, err, c.refused)
+		}
 	}
+	if len(deployment.realized) != 1 || len(deployment.moved) != 3 {
+		t.Fatalf("realized %d times, moved %d times", len(deployment.realized), len(deployment.moved))
+	}
+	for i, want := range []spec.Word{"volume", "", ""} { // every method is given the volume while there is one
+		if got := deployment.moved[i].Reference["later"].Kind; got != want {
+			t.Errorf("transition %d was given the reference later of the kind %q, want %q", i, got, want)
+		}
+	}
+	at := filepath.Join(data, "volume", "later")
+	in := deployment.realized[0]
+	if string(in.Volume["data"].Directory) != at || in.Reference["later"].Kind != "volume" {
+		t.Errorf("the driver was given %+v and %+v, want %s", in.Volume, in.Reference, at)
+	}
+	if _, err := os.Stat(at); err != nil {
+		t.Errorf("the volume of the local document goes with a deployment that mounts it: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(config, spec.UnifiedFileName), []byte("later: {volume: {description: d}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	call, n := hostCoreCall{Context: inTheProject(t)}, p.named["app.in"]
+	call.found = &foundNode{ref: "app", load: p, n: p.named["app"]}
+	if _, asked, err := call.driven(ctx, p, call.found.n); err != nil || asked.Reference["later"].Kind != "volume" {
+		t.Errorf("exec asks the driver about %+v (%v)", asked.Reference, err)
+	}
+	reader := &readDriver{answer: `{"state":"running"}`}
+	running(t, pluginKey("github.com/opencharly/plugin-podman", "b0"), reader, "driver:podman", "status")
+	if _, err := askDriver(ctx, call, "status"); err != nil || !strings.Contains(strings.Join(reader.asked, ""), `"later":{`) {
+		t.Errorf("status asks the driver about %s (%v)", reader.asked, err)
+	}
+	body, err := p.nodeInput(t.Context(), n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner, err := call.mountedFor(t.Context(), p, n, stage.Deployment{Body: body.Body, Reference: body.Reference})
+	if err != nil || len(inner) != 1 || inner[0].Place == nil || inner[0].Place.Directory != "/d" {
+		t.Errorf("the volume in the deployment inside: %+v (%v)", inner, err)
+	}
+}
+
+// unresolvedKind is a kind whose nodes have no value.
+type unresolvedKind struct{ pickyKind }
+
+func (unresolvedKind) Resolve(context.Context, *pb.ResolveInput, ...grpc.CallOption) (*pb.ResolveOutput, error) {
+	return nil, errors.New("no value")
+}
+
+// TestADeploymentWhoseVolumesAreUnknownIsNotRealized (D-VOL-2, D-ROLE-9): an error on the way to a reference ends the
+// change, and the local document is read only for a mount that names what the project does not have.
+func TestADeploymentWhoseVolumesAreUnknownIsNotRealized(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("CHARLY_CONFIG_HOME", config)
+	t.Setenv("CHARLY_DATA_HOME", t.TempDir())
+	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	before := builtinPlugins
+	t.Cleanup(func() { builtinPlugins = before })
+	p, list, err := withTheVolumePlugin(t, "app: {pod: {description: d, from: web, mount: {data: {name: later}, more: {name: other}}}}\nweb: {description: d, from: lib.base}\n"+
+		"unnamed: {pod: {description: d, from: web, mount: {own: {path: /o}}}}\nshared: {volume: {description: d, from: lib.base}}\n",
+		"shared: {volume: {description: d}}\nout: {pod: {description: d, from: base, mount: {at: {name: shared}}}}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	builtinPlugins = list
+	deployment := &changeDriver{}
+	running(t, pluginKey("github.com/opencharly/plugin-podman", "b0"), deployment, "driver:podman", opRealize)
+	theProject.outcome.Store(&loadOutcome{project: p})
+	t.Cleanup(func() { theProject.outcome.Store(nil) })
+	call := hostCoreCall{Context: inTheProject(t)}
+	local := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(config, spec.UnifiedFileName), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	local("later: {volume: {description: d}}\nother: {volume: {description: d}}\n")
+	in, err := call.nodeInput(t.Context(), p, p.named["app"])
+	if err != nil || in.Reference["later"].Kind != "volume" || in.Reference["other"].Kind != "volume" {
+		t.Errorf("both volumes are references: %+v, %v", in.Reference, err)
+	}
+	of, err := p.nodeInput(t.Context(), p.named["lib.out"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in, err := call.nodeInput(t.Context(), p, p.named["lib.out"]); err != nil || !reflect.DeepEqual(in, of) {
+		t.Errorf("a mount in an import names the volume there: %+v, %v; want %+v", in, err, of)
+	}
+
+	refused := func(node, want string) {
+		t.Helper()
+		ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:x"}}, "subcommand:x", "")
+		if _, err := hostChangeRow(ctx, opRealize, "kind:pod", []byte(`{"identity":"`+node+`"}`), header, nil); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("realize %s: %v, want %q", node, err, want)
+		}
+		if len(deployment.realized) > 0 {
+			t.Errorf("%s was realized", node)
+		}
+	}
+	local("mine: [\n")
+	refused("app", "the local document does not load")
+	if _, err := call.nodeInput(t.Context(), p, p.named["app"]); err == nil {
+		t.Error("the mount `later` was looked up in a document that does not load")
+	}
+	if _, _, err := call.volumeNode(p, p.named["app"], "data", "later", true); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
+		t.Errorf("the volume later: %v", err)
+	}
+	if _, err := call.nodeInput(t.Context(), p, p.named["unnamed"]); err != nil {
+		t.Errorf("a mount without a name needs no local document: %v", err)
+	}
+	local("later: {volume: {description: e}}\nother: {volume: {description: e}}\n")
+	running(t, hostPlugin(t, "kind:volume").Key, unresolvedKind{}, "kind:volume", "validate", "resolve")
+	refused("app", "no value")
+	builtinPlugins = before
+	if p, builtinPlugins, err = withTheVolumePlugin(t, "app: {pod: {description: d, from: lib.base}}\n"); err != nil {
+		t.Fatal(err)
+	}
+	p.ask = func(context.Context, servingPlugin, string, string, spec.Ref, any, any) error {
+		return errors.New("no box")
+	}
+	theProject.outcome.Store(&loadOutcome{project: p})
+	refused("app", "no box")
 }

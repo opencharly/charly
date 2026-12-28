@@ -134,7 +134,7 @@ func hostVenue(ctx context.Context, identity spec.Ref, headerJSON []byte) (conte
 	if err := reachable(call, opExec, identity); err != nil {
 		return nil, nil, err
 	}
-	venue, err := call.found.load.venueAt(ctx, call.found.n, opExec)
+	venue, err := call.venueAt(ctx, call.found.load, call.found.n, opExec)
 	if err != nil {
 		return nil, nil, err
 	}

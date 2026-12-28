@@ -103,9 +103,10 @@ func TestANestedDeploymentIsRealizedThroughItsParentsVenue(t *testing.T) {
 func TestTheWayToANestedDeployment(t *testing.T) {
 	driver := &nestedDriver{}
 	p, ctx, header := changeProjectOf(t, nestedDeployments, driver, opVenue, opCopy)
+	call := hostCoreCall{Context: ctx}
 	a, b := box("a", nil), box("a--b", box("a", nil))
 	for identity, want := range map[string]spec.VenueOutput{"a": a, "a.b": b, "a.here": a, "a.b.c": box("a--b--c", b), "a.b.c.in-c": box("a--b--c", b)} {
-		if got, err := p.venueAt(ctx, p.named[spec.Ref(identity)], opExec); err != nil || !reflect.DeepEqual(got, want) {
+		if got, err := call.venueAt(ctx, p, p.named[spec.Ref(identity)], opExec); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("the venue of %s: %v, %v, want %v", identity, got, err, want)
 		}
 		way, err := specexec.VenueFromOutput(want)
@@ -119,23 +120,23 @@ func TestTheWayToANestedDeployment(t *testing.T) {
 
 	// What the driver says of the way stays.
 	driver.via = `,"via":{"shell":{},"access":["exec"]}`
-	if got, err := p.venueAt(ctx, p.named["a.b"], opExec); err != nil || got["via"].(map[string]any)["shell"] == nil {
+	if got, err := call.venueAt(ctx, p, p.named["a.b"], opExec); err != nil || got["via"].(map[string]any)["shell"] == nil {
 		t.Errorf("the driver's own way: %v, %v", got, err)
 	}
 	driver.via = ""
 
 	// Each deployment on the way has to serve `exec`, and an access is that of the deployment itself.
 	driver.serves = map[string]string{"a": `["copy"]`}
-	if _, err := p.venueAt(ctx, p.named["a.b.c"], opExec); err == nil || !strings.Contains(err.Error(), "exec of a: the venue container does not serve exec; it serves copy") {
+	if _, err := call.venueAt(ctx, p, p.named["a.b.c"], opExec); err == nil || !strings.Contains(err.Error(), "exec of a: the venue container does not serve exec; it serves copy") {
 		t.Errorf("the way through a deployment without exec: %v", err)
 	}
-	if _, err := p.venueAt(ctx, p.named["a.here"], opCopy); err != nil {
+	if _, err := call.venueAt(ctx, p, p.named["a.here"], opCopy); err != nil {
 		t.Errorf("a local has the accesses of the deployment around it: %v", err)
 	}
-	if _, err := p.venueAt(ctx, p.named["a.here"], opConsole); err == nil || !strings.Contains(err.Error(), "console of a: the venue container does not serve console") {
+	if _, err := call.venueAt(ctx, p, p.named["a.here"], opConsole); err == nil || !strings.Contains(err.Error(), "console of a: the venue container does not serve console") {
 		t.Errorf("a local has no access that the deployment around it lacks: %v", err)
 	}
-	call := hostCoreCall{Context: ctx, found: &foundNode{ref: "a.b", load: p, n: p.named["a.b"]}}
+	call.found = &foundNode{ref: "a.b", load: p, n: p.named["a.b"]}
 	if _, _, err := servingDriver(ctx, opCopy, call, "a.b"); err == nil || !strings.Contains(err.Error(), "exec of a: the venue container does not serve exec") {
 		t.Errorf("a copy to a deployment that nothing reaches: %v", err)
 	}
