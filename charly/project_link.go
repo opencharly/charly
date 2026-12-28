@@ -479,8 +479,8 @@ func (l *projectLink) resolve(p *project, name string) (*linkedNode, error) {
 // mayBeUnwritten says whether a name may name no node yet. Only a mount's name does, the one field that takes a volume
 // and nothing else: without a dot it is then the top-level volume `deploy add` writes (D-VOL-2, D-VAL-2).
 func mayBeUnwritten(p *project, name string, kinds []string) bool {
-	_, path, err := locate(p, name)
-	return err == nil && slices.Equal(kinds, []string{"volume"}) && len(path) == 1 && path[0] == name
+	_, path, _ := locate(p, name)
+	return slices.Equal(kinds, []string{"volume"}) && slices.Equal(path, []string{name})
 }
 
 func names[T any](m map[string]T) map[string]bool {

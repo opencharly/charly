@@ -98,7 +98,6 @@ func (p *loadedProject) nodesOf(kinds []spec.Word, put func([]byte) (string, err
 		repo, rev := n.Project.origin()
 		if repo == "" {
 			errs = append(errs, fmt.Errorf("%s: %s: its project states no `repo:`", n.at(), name))
-			continue
 		}
 		seen := p.kindNode(n, body.Value)
 		nodes[string(name)] = spec.LoadNode{

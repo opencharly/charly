@@ -69,14 +69,15 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 			continue // core, the registry or a build gives it, and no realization
 		}
 		w := wantedCapability{capability: c, Needed: needs[c] != nil, Entry: all[c][0]}
-		if table.bound[c.Type] && table.provided[c.Type] {
-			switch seen := provides[c]; {
+		if table.provided[c.Type] {
+			seen := provides[c]
+			if len(seen) > 0 {
+				w.Provide = &seen[0]
+			}
+			switch {
 			case len(seen) > 1:
 				errs = append(errs, fmt.Errorf("%s: %s: two nodes it sees provide the %s %s: %s, and %s (D-CAP-3)", n.at(), n.Identity, c.Type, c.Name, seen[0], seen[1]))
-				continue
-			case len(seen) == 1:
-				w.Provide = &seen[0]
-			case w.Needed:
+			case w.Needed && w.Provide == nil:
 				errs = append(errs, fmt.Errorf("%s: %s: no node provides the %s %s, which %s needs; a deployment sees what its own box and candies provide, the deployments around it and those beside it (D-CAP-3)", n.at(), n.Identity, c.Type, c.Name, w.Entry))
 			}
 		}
@@ -153,7 +154,7 @@ func (n *linkedNode) innerNeeds() map[capability]capabilityEntry {
 		}
 		for word, names := range kinds[inner.Kind].host {
 			for name := range names {
-				out[capability{Type: word, Name: name}] = capabilityEntry{Of: n, By: inner, Line: inner.Line, Body: map[string]any{}}
+				out[capability{Type: word, Name: name}] = capabilityEntry{Of: n, By: inner, Line: inner.Line}
 			}
 		}
 	}
