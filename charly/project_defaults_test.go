@@ -180,6 +180,7 @@ func TestANullClearsWhatStandsBelowItsStep(t *testing.T) {
 		{"a map that is not written again", "placement: null", "", "placement", ``},
 		{"a field of a map", "placement: {namespace: null}", "placement: {priority: high}", "placement", `{"priority":"high","pull_secret":["s"]}`},
 		{"an entry", "mount: {data: null}", "mount: {data: {type: bind}}", "mount", `{"cache":{},"data":{"type":"bind"}}`},
+		{"an entry, and the entry default fills it", "mount: {data: null, default: {type: bind}}", "mount: {data: {writable: true}}", "mount", `{"cache":{"type":"bind"},"data":{"type":"bind","writable":true}}`},
 		{"a map, and the schema's own default of it", "mount: null", "mount: {data: {writable: true}}", "mount", `{"data":{"writable":true}}`},
 		{"nothing", "", "placement: {priority: high}", "placement", `{"namespace":"apps","priority":"high","pull_secret":["s"]}`},
 	} {
