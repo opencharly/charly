@@ -32,11 +32,12 @@ type fakeHost struct {
 	failReady    error
 	failClaim    error
 	failEnd      error
+	holds        bool // the deployment holds a lease from before
 	releaseErr   error
 	arms         map[string][][]byte // the arms a streaming method sends, as #Stream JSON
 	calls        []call
 	claims       [][]spec.GrantItem
-	ends         []string
+	ends         int
 	records      map[spec.Name]json.RawMessage
 	locked       int
 	unlocked     int
@@ -104,6 +105,19 @@ func (f *fakeHost) Lock(spec.Ref) (func() error, error) {
 	return func() error { f.unlocked++; return f.releaseErr }, nil
 }
 
+// Extend says that the deployment holds a lease where the items carry one or the test says it holds one, and records
+// its call only then.
+func (f *fakeHost) Extend(_ context.Context, _ spec.Ref, items []spec.GrantItem) (bool, error) {
+	if len(items) == 0 && !f.holds {
+		return false, nil
+	}
+	f.calls = append(f.calls, call{key: "lease", method: "extend"})
+	if f.failClaim != nil {
+		return false, f.failClaim
+	}
+	return true, nil
+}
+
 func (f *fakeHost) Claim(_ context.Context, _ spec.Ref, items []spec.GrantItem) error {
 	f.calls = append(f.calls, call{key: "lease", method: "claim"})
 	if f.failClaim != nil {
@@ -113,12 +127,12 @@ func (f *fakeHost) Claim(_ context.Context, _ spec.Ref, items []spec.GrantItem) 
 	return nil
 }
 
-func (f *fakeHost) End(_ context.Context, _ spec.Ref, outcome string) error {
+func (f *fakeHost) End(context.Context, spec.Ref) error {
 	f.calls = append(f.calls, call{key: "lease", method: "end"})
 	if f.failEnd != nil {
 		return f.failEnd
 	}
-	f.ends = append(f.ends, outcome)
+	f.ends++
 	return nil
 }
 
@@ -252,6 +266,10 @@ func TestTheDerivedInputsAreTheLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantTransition := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: "running"}
+	// A start of a deployment that was granted no lease claims none.
+	if len(host.calls) != 1 {
+		t.Fatalf("calls are %v, want the transition", host.methods())
+	}
 	if got, ok := host.calls[0].input.(spec.TransitionInput); !ok || !reflect.DeepEqual(got, wantTransition) {
 		t.Errorf("transition got %#v, want %#v", host.calls[0].input, wantTransition)
 	}
@@ -373,15 +391,15 @@ func TestTheGrantedItemsAreClaimedAfterGrantAndBeforeAdmit(t *testing.T) {
 	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
-	want := "grant claim bind admit realize activate"
+	want := "grant extend bind admit realize activate claim"
 	if got := strings.Join(host.methods(), " "); got != want {
 		t.Errorf("the calls are %s, want %s", got, want)
 	}
 	if len(host.claims) != 1 || len(host.claims[0]) != 1 || host.claims[0][0].Lease.Resource != "gpu0" {
 		t.Errorf("the claimed items are %#v", host.claims)
 	}
-	if len(host.ends) != 0 {
-		t.Errorf("the leases were ended on success: %v", host.ends)
+	if host.ends != 0 {
+		t.Errorf("the leases were ended on success: %d", host.ends)
 	}
 	var granted struct {
 		Item []spec.GrantItem `json:"item"`
@@ -391,7 +409,7 @@ func TestTheGrantedItemsAreClaimedAfterGrantAndBeforeAdmit(t *testing.T) {
 	}
 }
 
-func TestARefusedClaimEndsTheLeases(t *testing.T) {
+func TestARefusedClaimLeavesTheLeases(t *testing.T) {
 	host := newHost()
 	grantWithLease(host)
 	boom := errors.New("boom")
@@ -400,36 +418,43 @@ func TestARefusedClaimEndsTheLeases(t *testing.T) {
 	if _, _, err := cmd.Realize(context.Background(), nil); !errors.Is(err, boom) {
 		t.Fatalf("the error is %v, want boom", err)
 	}
-	if got := strings.Join(host.methods(), " "); got != "grant claim end" {
-		t.Errorf("the calls are %s, want the claim refused and the leases ended", got)
-	}
-	if len(host.ends) != 1 || host.ends[0] != "failure" {
-		t.Errorf("the ends are %v, want one failure", host.ends)
+	if got := strings.Join(host.methods(), " "); got != "grant extend" || host.ends != 0 {
+		t.Errorf("the calls are %s and %d ends, want the claim refused and nothing ended", got, host.ends)
 	}
 }
 
-func TestAFailureAfterTheClaimEndsTheLeasesWithFailure(t *testing.T) {
+// A failure behind the claim leaves the leases as they were extended: nothing is ended or narrowed (D-HW-12).
+func TestAFailureAfterTheClaimNarrowsNothing(t *testing.T) {
 	boom := errors.New("boom")
-	for name, tc := range map[string]struct {
-		set func(*fakeHost)
-	}{
-		"bind":     {func(h *fakeHost) { h.fail["bind"] = boom }},
-		"admit":    {func(h *fakeHost) { h.fail["admit"] = boom }},
-		"realize":  {func(h *fakeHost) { h.fail["realize"] = boom }},
-		"activate": {func(h *fakeHost) { h.fail["activate"] = boom }},
-	} {
+	for _, name := range []string{"bind", "admit", "realize", "activate"} {
 		t.Run(name, func(t *testing.T) {
 			host := newHost()
 			grantWithLease(host)
-			tc.set(host)
+			host.fail[name] = boom
 			cmd := &Command{Host: host, Deployment: deployment()}
 			if _, _, err := cmd.Realize(context.Background(), nil); !errors.Is(err, boom) {
 				t.Fatalf("the error is %v, want boom", err)
 			}
-			if len(host.ends) != 1 || host.ends[0] != "failure" {
-				t.Errorf("the ends are %v, want one failure", host.ends)
+			if len(host.claims) != 0 || host.ends != 0 {
+				t.Errorf("the claims are %v and %d ends, want neither", host.claims, host.ends)
 			}
 		})
+	}
+}
+
+// A realization that is granted no lease gives up the ones held before, after it has succeeded (D-HW-12).
+func TestARealizationWithoutALeaseGivesUpTheHeldOnes(t *testing.T) {
+	host := newHost()
+	host.holds = true
+	cmd := &Command{Host: host, Deployment: deployment()}
+	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(host.methods(), " "); got != "grant extend bind admit realize activate claim" {
+		t.Errorf("the calls are %s, want the old leases held until the end", got)
+	}
+	if len(host.claims) != 1 || len(host.claims[0]) != 0 {
+		t.Errorf("the claims are %v, want one of nothing", host.claims)
 	}
 }
 
@@ -668,8 +693,8 @@ func TestTransitionToAbsentEndsTheBindingsFirst(t *testing.T) {
 	if err := json.Unmarshal(host.records[bindings], &after); err != nil || len(after) != 0 {
 		t.Errorf("the recorded bindings are %s (%v), want none", host.records[bindings], err)
 	}
-	if len(host.ends) != 1 || host.ends[0] != "success" {
-		t.Errorf("the ends are %v, want one success", host.ends)
+	if host.ends != 1 {
+		t.Errorf("the ends are %d, want one", host.ends)
 	}
 }
 
@@ -694,8 +719,8 @@ func TestTransitionToStoppedKeepsTheBindingsAndEndsTheLeases(t *testing.T) {
 	if got := strings.Join(host.methods(), " "); got != "transition end" {
 		t.Errorf("the calls are %s, want transition and the leases ended", got)
 	}
-	if len(host.ends) != 1 || host.ends[0] != "success" {
-		t.Errorf("the ends are %v, want one success", host.ends)
+	if host.ends != 1 {
+		t.Errorf("the ends are %d, want one", host.ends)
 	}
 }
 
@@ -708,8 +733,8 @@ func TestATransitionToRunningKeepsTheLeases(t *testing.T) {
 	if got := strings.Join(host.methods(), " "); got != "transition" {
 		t.Errorf("the calls are %s, want transition alone", got)
 	}
-	if len(host.ends) != 0 {
-		t.Errorf("the leases ended on a transition to running: %v", host.ends)
+	if host.ends != 0 {
+		t.Errorf("the leases ended on a transition to running: %d", host.ends)
 	}
 }
 
@@ -982,5 +1007,34 @@ func TestTheDeploymentLockIsHeldForTheWholeCommand(t *testing.T) {
 	}
 	if err := release(); err != nil {
 		t.Errorf("the lock is not released: %v", err)
+	}
+}
+
+// A start and a restore claim the resources the realization recorded, and a refused claim stops them before the
+// driver is asked (D-HW-12).
+func TestAStartAndARestoreClaimTheRecordedResourcesFirst(t *testing.T) {
+	boom := errors.New("boom")
+	for name, run := range map[string]func(*Command) error{
+		"start": func(c *Command) error { return c.Transition(context.Background(), "running") },
+		"restore": func(c *Command) error {
+			return c.Restore(context.Background(), spec.WireArtifactRef{}, "sha256:p", nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := newHost()
+			host.served["kind:pod"]["restore"] = true
+			host.failClaim = boom
+			raw, err := json.Marshal(grantedItems{Item: []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			host.records[grants] = raw
+			if err := run(&Command{Host: host, Deployment: deployment()}); !errors.Is(err, boom) {
+				t.Fatalf("the error is %v, want the refused claim", err)
+			}
+			if got := strings.Join(host.methods(), " "); got != "claim" {
+				t.Errorf("the calls are %q, want only the claim", got)
+			}
+		})
 	}
 }

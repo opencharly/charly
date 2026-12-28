@@ -31,11 +31,13 @@ type Host interface {
 	Lock(identity spec.Ref) (release func() error, err error)
 	// Await takes the lock of a volume and waits for whoever holds it (D-VOL-4, D-LAW-5).
 	Await(identity spec.Ref) (release func() error, err error)
-	// Claim claims the lease of each granted item, right after grant and before admit (D-HW-12): the item's Lease
-	// names the resource and the mode (D-HW-8). A refused claim ends the realization.
+	// Extend adds the leases of the items to those the deployment holds, all of them or none, and reports whether it
+	// holds one (D-HW-12).
+	Extend(ctx context.Context, identity spec.Ref, items []spec.GrantItem) (bool, error)
+	// Claim records the leases of the items as those of the deployment, all of them or none (D-HW-12).
 	Claim(ctx context.Context, identity spec.Ref, items []spec.GrantItem) error
-	// End ends the claimed leases with outcome: "success" for a normal stop or removal, else "failure" (D-HW-13).
-	End(ctx context.Context, identity spec.Ref, outcome string) error
+	// End drops the leases of the deployment (D-HW-12).
+	End(ctx context.Context, identity spec.Ref) error
 	// Ready runs the node's ready checks in its venue (§16.5).
 	Ready(ctx context.Context, identity spec.Ref, venue spec.VenueOutput) error
 	// Record keeps a record of the deployment's state, and Recorded reads one; false when the state has none
@@ -116,74 +118,65 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	if err != nil {
 		return out, "", err
 	}
-	leased := make([]spec.GrantItem, 0, len(items))
-	for _, item := range items {
-		if item.Lease != nil {
-			leased = append(leased, item)
-		}
-	}
+	leased := leasedItems(items)
 
-	// claim: the lease of each granted item is claimed right after grant and before admit (D-HW-12); a failure
-	// after the claim ends its leases with failure (D-HW-13).
-	claimed := false
-	if len(leased) > 0 {
-		if err := c.Host.Claim(ctx, d.Identity, leased); err != nil {
-			return out, "", errors.Join(err, c.Host.End(ctx, d.Identity, "failure"))
-		}
-		claimed = true
+	// claim: right after grant and before admit, the leases of the granted items are added to those the deployment
+	// holds (D-HW-12). What it held stays until the realization has succeeded, because what it replaces may still run;
+	// after a failure both stay, and each counts as long as the driver's status says it does.
+	holds, err := c.Host.Extend(ctx, d.Identity, leased)
+	if err != nil {
+		return out, "", err
 	}
-	fail := func(e error) (spec.RealizeOutput, spec.Digest, error) {
-		if claimed {
-			e = errors.Join(e, c.Host.End(ctx, d.Identity, "failure"))
-		}
-		return out, "", e
-	}
-
 	// bind, admit, and the bindings settled after admit and before realize (§8.3, D-CAP-4).
 	before := map[spec.Name]held{}
 	if _, err := c.Host.Recorded(d.Identity, bindings, &before); err != nil {
-		return fail(err)
+		return out, "", err
 	}
 	now, err := c.bind(ctx, before)
 	if err != nil {
-		return fail(err)
+		return out, "", err
 	}
 	// The volumes are realized after bind and before admit, and admit gets their places (D-VOL-8).
 	places, err := c.realizeVolumes(ctx)
 	if err != nil {
-		return fail(errors.Join(err, c.undo(ctx, now, before)))
+		return out, "", errors.Join(err, c.undo(ctx, now, before))
 	}
 	r := spec.RealizeInput{
 		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: d.Driver,
 		Binding: bindingsOf(now), Reference: d.Reference, Volume: places,
 	}
 	if revision, err = c.admit(ctx, r); err != nil {
-		return fail(errors.Join(err, c.undo(ctx, now, before)))
+		return out, "", errors.Join(err, c.undo(ctx, now, before))
 	}
 	if err := c.settle(ctx, before, now, items); err != nil {
-		return fail(err)
+		return out, "", err
 	}
 
 	// realize, then the ready checks in its venue, then activate.
 	if !c.Host.Serves(d.Key, "realize") {
-		return fail(callerror.Errorf("unmet", "realize of %s: the driver has no such method", d.Identity))
+		return out, "", callerror.Errorf("unmet", "realize of %s: the driver has no such method", d.Identity)
 	}
 	raw, err := c.Host.Arms(ctx, d.Key, "realize", d.Identity, r, send)
 	if err != nil {
-		return fail(err)
+		return out, "", err
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return fail(fmt.Errorf("realize of %s: %w", d.Identity, err))
+		return out, "", fmt.Errorf("realize of %s: %w", d.Identity, err)
 	}
 	if out.Venue != nil {
 		if err := c.Host.Ready(ctx, d.Identity, out.Venue); err != nil {
-			return fail(err)
+			return out, "", err
 		}
 	}
 	if c.Host.Serves(d.Key, "activate") {
 		in := spec.ActivateInput{Identity: d.Identity, Revision: revision}
 		if _, err := c.Host.Call(ctx, d.Key, "activate", d.Identity, in); err != nil {
-			return fail(err)
+			return out, "", err
+		}
+	}
+	if holds {
+		if err := c.Host.Claim(ctx, d.Identity, leased); err != nil { // only what was granted now is left
+			return out, "", err
 		}
 	}
 	return out, revision, nil
@@ -334,6 +327,9 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 		return err
 	}
 	if to == "running" {
+		if err := c.claimRecorded(ctx); err != nil { // a start takes the resources the realization recorded (D-HW-12)
+			return err
+		}
 		for _, m := range mounted { // before every start (D-VOL-8)
 			if err := c.move(ctx, m, to); err != nil {
 				return err
@@ -357,9 +353,36 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 		}
 	}
 	if to == "stopped" || to == "absent" {
-		return c.Host.End(ctx, d.Identity, "success")
+		return c.Host.End(ctx, d.Identity)
 	}
 	return nil
+}
+
+// claimRecorded claims the leases of the items the realization recorded, when it recorded any (D-HW-12).
+func (c *Command) claimRecorded(ctx context.Context) error {
+	items, err := c.recorded()
+	if err != nil || len(leasedItems(items)) == 0 {
+		return err
+	}
+	return c.Host.Claim(ctx, c.Deployment.Identity, leasedItems(items))
+}
+
+// recorded is what the state records of the items the driver granted.
+func (c *Command) recorded() ([]spec.GrantItem, error) {
+	var granted grantedItems
+	_, err := c.Host.Recorded(c.Deployment.Identity, grants, &granted)
+	return granted.Item, err
+}
+
+// leasedItems are the items that carry a lease.
+func leasedItems(items []spec.GrantItem) []spec.GrantItem {
+	leased := make([]spec.GrantItem, 0, len(items))
+	for _, item := range items {
+		if item.Lease != nil {
+			leased = append(leased, item)
+		}
+	}
+	return leased
 }
 
 // Capture takes a capture of a realized deployment under its lock (D-CAPTURE-4, D-CAPTURE-5). capture is the scope,
@@ -398,6 +421,9 @@ func (c *Command) Restore(ctx context.Context, artifact spec.WireArtifactRef, pr
 	defer func() { err = errors.Join(err, end()) }()
 	if !c.Host.Serves(d.Key, "restore") {
 		return callerror.Errorf("unmet", "restore of %s: the driver has no such method", d.Identity)
+	}
+	if err := c.claimRecorded(ctx); err != nil { // as a restore does (D-HW-12)
+		return err
 	}
 	in := spec.RestoreInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Artifact: artifact, Process: process}
 	_, err = c.Host.Arms(ctx, d.Key, "restore", d.Identity, in, send)

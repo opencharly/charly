@@ -106,23 +106,21 @@ func (s *stageHost) Await(identity spec.Ref) (func() error, error) {
 	return holdVolume(s.ctx, identity)
 }
 
-// Claim takes the leases of a deployment (D-HW-12), which core does not do yet (opencharly/charly#1719): a grant that
-// needs one is `unavailable`.
-func (s *stageHost) Claim(_ context.Context, identity spec.Ref, items []spec.GrantItem) error {
-	leased := 0
-	for _, item := range items {
-		if item.Lease != nil {
-			leased++
-		}
-	}
-	if leased == 0 {
-		return nil
-	}
-	return callerror.Errorf("unavailable", "claim of %s: %d granted item(s) carry a lease, which core does not record yet (opencharly/charly#1719)", identity, leased)
+// Extend adds the leases of the granted items to those of the deployment, right after grant and before admit
+// (D-HW-12).
+func (s *stageHost) Extend(ctx context.Context, identity spec.Ref, items []spec.GrantItem) (bool, error) {
+	return s.extendLeases(ctx, identity, items)
 }
 
-// End gives the leases of a deployment back. Claim takes none, so there is none to give back.
-func (s *stageHost) End(context.Context, spec.Ref, string) error { return nil }
+// Claim records the leases of the items as those of the deployment (D-HW-12).
+func (s *stageHost) Claim(ctx context.Context, identity spec.Ref, items []spec.GrantItem) error {
+	return s.claimLeases(ctx, identity, items)
+}
+
+// End drops the leases of the deployment (D-HW-12).
+func (s *stageHost) End(ctx context.Context, identity spec.Ref) error {
+	return s.endLeases(ctx, identity)
+}
 
 // Ready runs the node's ready checks (§16.5): a node with none is ready, and a node with one needs core's check
 // runner, which core does not have yet.

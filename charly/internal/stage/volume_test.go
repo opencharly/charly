@@ -120,10 +120,10 @@ func TestATransitionFailsWhereAVolumeOrTheStateDoes(t *testing.T) {
 // servingHost answers the parts of the Host a transition asks before it reaches the volumes.
 type servingHost struct{ Host }
 
-func (servingHost) Serves(spec.Key, string) bool                { return true }
-func (servingHost) Lock(spec.Ref) (func() error, error)         { return func() error { return nil }, nil }
-func (servingHost) Await(spec.Ref) (func() error, error)        { return func() error { return nil }, nil }
-func (servingHost) End(context.Context, spec.Ref, string) error { return nil }
+func (servingHost) Serves(spec.Key, string) bool         { return true }
+func (servingHost) Lock(spec.Ref) (func() error, error)  { return func() error { return nil }, nil }
+func (servingHost) Await(spec.Ref) (func() error, error) { return func() error { return nil }, nil }
+func (servingHost) End(context.Context, spec.Ref) error  { return nil }
 
 // TestAVolumeIsGivenItsReferencesAndDriver (D-DEF-3, D-DRV-1): the input of a volume's realize and transition
 // carries what the volume references and the driver selected for it.
