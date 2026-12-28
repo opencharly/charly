@@ -3,14 +3,17 @@
 compiled_plugins:
   - plugin-box
   - plugin-builder
+  - plugin-cache
   - plugin-candy
   - plugin-cdp
   - plugin-command
   - plugin-cpu
   - plugin-dbus
   - plugin-device
+  - plugin-display
   - plugin-dns
   - plugin-doc
+  - plugin-doctor
   - plugin-driver-api
   - plugin-endpoint
   - plugin-env
@@ -24,6 +27,7 @@ compiled_plugins:
   - plugin-interface
   - plugin-isolation
   - plugin-kernel-param
+  - plugin-mcp
   - plugin-memory
   - plugin-mount
   - plugin-network
@@ -35,7 +39,9 @@ compiled_plugins:
   - plugin-port
   - plugin-privilege
   - plugin-process
+  - plugin-review
   - plugin-secret
+  - plugin-secret-service
   - plugin-service
   - plugin-skill
   - plugin-source

@@ -24,6 +24,9 @@ concurrency:
 
 jobs:
   go:
+    # A healthy run of this job takes minutes; go test's own 20-minute timeout cuts a hung test, and this
+    # job limit keeps a stuck step from holding a runner for hours.
+    timeout-minutes: 45
     # The fleet host's egress cannot reach proxy.golang.org module zips, so the job fetches from
     # goproxy.io, with `direct` as the fallback. go.sum and the checksum database verify every module's content.
     env:
@@ -32,11 +35,12 @@ jobs:
     # code of a fork gets, because the fleet's machines are kept and shared.
     runs-on: ${{ (github.event.pull_request.head.repo.fork == true) && 'ubuntu-latest' || (vars.CI_RUNNER_LABEL || 'ubuntu-latest') }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           submodules: recursive
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: charly/go.mod
           cache-dependency-path: charly/go.sum

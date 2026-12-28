@@ -1,0 +1,21 @@
+repo: opencharly/plugin-review
+
+plugin-review:
+    description: |-
+        The `review` command: gives a pull request to a model, with its whole diff and its threads, and
+        prints the review with its verdict, PASS or BLOCK.
+    module: github.com/opencharly/plugin-review
+    provide:
+        subcommand: {review: {}}
+    use:
+        secret:
+            ai-review-api-key: {src: $CHARLY_CONFIG_HOME/review/api-key}
+            github-token: {src: $CHARLY_CONFIG_HOME/review/github-token}
+
+review-skill:
+    skill:
+        description: Reviewing a pull request with `charly review`, and finding out from its log why it gave a verdict.
+        location: .agents/skills/review/SKILL.md
+        family: review
+        owner: plugin-review
+        trigger: ["`charly review` / review a PR / PR verdict", "why a gate run gave PASS, BLOCK or INCONCLUSIVE"]
