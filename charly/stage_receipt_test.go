@@ -14,7 +14,6 @@ import (
 	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
-	"github.com/opencharly/spec/statestore"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -139,10 +138,7 @@ func TestReadyChecksAreTheReadyPhaseOfTheResolvedValue(t *testing.T) {
 // Recorded, and a record never written answers false.
 func TestARecordLivesInTheStateRoot(t *testing.T) {
 	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
-	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
-	store := hostStateStore
-	t.Cleanup(func() { hostStateStore = store })
-	hostStateStore = statestore.OpenDefault
+	aStateRoot(t)
 	s := &stageHost{}
 	want := map[string]map[string]any{"env": {"key": "type:env", "binding": map[string]any{"name": "URL"}}}
 	if err := s.Record("db", "bindings", want); err != nil {

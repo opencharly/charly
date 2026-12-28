@@ -11,7 +11,6 @@ import (
 	"testing/fstest"
 
 	"github.com/opencharly/spec/spec"
-	"github.com/opencharly/spec/statestore"
 )
 
 // withTheVolumePlugin is a load of root with the built-in volume plugin in the place of the schema's volume kind,
@@ -63,11 +62,8 @@ func TestTheVolumesOfADeploymentAreRealizedAndRemovedWithIt(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("CHARLY_DATA_HOME", data)
 	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: ""}))
-	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
+	aStateRoot(t)
 	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
-	store := hostStateStore
-	t.Cleanup(func() { hostStateStore = store })
-	hostStateStore = statestore.OpenDefault
 	before := builtinPlugins
 	t.Cleanup(func() { builtinPlugins = before })
 	p, list, err := withTheVolumePlugin(t, "app: {pod: {description: d, from: web, mount: {data: {name: shared}, cache: {path: /cache}, site: {path: /srv, name: app.site}}, site: {volume: {description: d}}}}\n"+

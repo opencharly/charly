@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 
@@ -27,21 +28,49 @@ func (c hostCoreCall) node(row string, ref spec.Ref) (*loadedProject, *linkedNod
 			return load, n, nil
 		}
 	}
+	with, err := withLocal(c.Context, loads)
+	if err != nil {
+		return nil, nil, callerror.Errorf("unmet", "%s: %q is no node of the project, and %s", row, ref, err)
+	}
+	for _, load := range with[len(loads):] {
+		if n := load.named[ref]; n != nil {
+			return load, n, nil
+		}
+	}
+	return with[0], nil, nil
+}
+
+// withLocal are the loads and the local document as it stands, once.
+func withLocal(ctx context.Context, loads []*loadedProject) ([]*loadedProject, error) {
 	file, err := localDocument()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	if !slices.ContainsFunc(loads, func(load *loadedProject) bool { return load.Scopes[0].Project.Key == file }) {
-		local, err := standingDocument(c.Context, file)
+	if slices.ContainsFunc(loads, func(load *loadedProject) bool { return load.Scopes[0].Project.Key == file }) {
+		return loads, nil
+	}
+	local, err := standingDocument(ctx, file)
+	if err != nil {
+		return nil, fmt.Errorf("the local document does not load:\n%w", err)
+	}
+	return append(slices.Clone(loads), local), nil
+}
+
+// loadsOf are the loads whose nodes a call finds outside a validation: that of its project, and the local document.
+func loadsOf(ctx context.Context, row string) ([]*loadedProject, error) {
+	var loads []*loadedProject
+	if of := projectOf(ctx); !of.outside() {
+		project, err := of.valid(row)
 		if err != nil {
-			return nil, nil, callerror.Errorf("unmet", "%s: %q is no node of the project, and the local document does not load:\n%s", row, ref, err)
+			return nil, err
 		}
-		if n := local.named[ref]; n != nil {
-			return local, n, nil
-		}
-		loads = append(loads, local)
+		loads = append(loads, project)
 	}
-	return loads[0], nil, nil
+	loads, err := withLocal(ctx, loads)
+	if err != nil {
+		return nil, callerror.Errorf("unmet", "%s: %s", row, err)
+	}
+	return loads, nil
 }
 
 // standingDocument is the local document in file as it stands, loaded. A host without one has an empty one.

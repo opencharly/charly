@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
 	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
-	"github.com/opencharly/spec/statestore"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -21,6 +21,7 @@ import (
 // and the output it was given, transition with #Done, and records the input each call carried.
 type changeDriver struct {
 	pb.CharlyClient
+	mu       sync.Mutex
 	realized []spec.RealizeInput
 	moved    []spec.TransitionInput
 	captured []spec.CaptureInput
@@ -47,7 +48,9 @@ func (d *changeDriver) Realize(_ context.Context, in *pb.RealizeInput, _ ...grpc
 	if err := json.Unmarshal(in.GetRealize(), &got); err != nil {
 		return nil, err
 	}
+	d.mu.Lock()
 	d.realized = append(d.realized, got)
+	d.mu.Unlock()
 	reply := d.venue
 	if reply == "" {
 		reply = `{"venue":{"container":{"driver":"podman","name":"c1"},"access":["exec"]}}`
@@ -95,10 +98,7 @@ func (d *changeDriver) Restore(_ context.Context, in *pb.RestoreInput, _ ...grpc
 func changeProject(t *testing.T, driver *changeDriver, methods ...spec.Word) (*loadedProject, context.Context, []byte) {
 	t.Helper()
 	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: ""}))
-	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
-	store := hostStateStore
-	t.Cleanup(func() { hostStateStore = store })
-	hostStateStore = statestore.OpenDefault
+	aStateRoot(t)
 	before := builtinPlugins
 	t.Cleanup(func() { builtinPlugins = before })
 	podman := builtinPlugin{Repo: "github.com/opencharly/plugin-podman", Rev: "b0", Tag: "v0", Tree: fstest.MapFS{

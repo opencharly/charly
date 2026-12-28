@@ -57,6 +57,8 @@ type Server struct {
 	OnRelease  func(ctx context.Context, repo spec.Repo, headerJSON []byte) (spec.Release, error)
 	// OnHostPath answers the `host_path` store of `get` (D-PROTO-24).
 	OnHostPath func(ctx context.Context, path spec.HostPath, headerJSON []byte) (spec.Directory, error)
+	// OnPublication answers the `publication` store of `get` (D-PUB-4).
+	OnPublication func(ctx context.Context, identity spec.Ref, headerJSON []byte) (spec.PublicationSet, error)
 	// OnGetLocalDocument and OnPutLocalDocument answer the `local_document` store (D-PROTO-19).
 	OnGetLocalDocument func(ctx context.Context, headerJSON []byte) (spec.LocalDocument, error)
 	OnPutLocalDocument func(ctx context.Context, doc spec.LocalDocument, headerJSON []byte) (spec.Digest, error)
@@ -289,6 +291,9 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	case key.HostPath != "" && s.OnHostPath != nil:
 		path, err := s.OnHostPath(ctx, key.HostPath, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{HostPath: path}, err)
+	case key.Publication != nil && s.OnPublication != nil:
+		published, err := s.OnPublication(ctx, key.Publication.Identity, in.GetHeaderJson())
+		return entry(spec.StoreValueWire{Publication: &published}, err)
 	case key.PluginPackage != nil && s.OnPluginPackage != nil:
 		packages, err := s.OnPluginPackage(ctx, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{PluginPackage: &packages}, err)

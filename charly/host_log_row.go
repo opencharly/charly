@@ -44,7 +44,7 @@ func hostLogRow(ctx context.Context, key string, payload, headerJSON []byte, sen
 	if !n.deployment() {
 		return nil, callerror.Errorf("denied", "%s: %q is of kind %s, which is no deployment kind (D-ROLE-7)", opLog, req.Identity, n.word())
 	}
-	in, err := logInput(ctx, project, n, req.Follow)
+	in, err := project.deployedInput(ctx, n)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s: %w", opLog, req.Identity, err)
 	}
@@ -55,25 +55,7 @@ func hostLogRow(ctx context.Context, key string, payload, headerJSON []byte, sen
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	return callLogStream(ctx, driver, req.Identity, in, send)
-}
-
-// logInput is the driver's #LogInput for the node: its identity, its body, the resolved value of each reference
-// (D-DEF-3; DESIGN §11.1, Link), and whether the stream follows the log.
-func logInput(ctx context.Context, p *loadedProject, n *linkedNode, follow bool) (spec.LogInput, error) {
-	body, err := n.body()
-	if err != nil {
-		return spec.LogInput{}, err
-	}
-	in := spec.LogInput{Identity: p.refs[n], Body: body.Value, Reference: map[string]spec.Resolved{}, Follow: follow}
-	for _, ref := range n.Refs {
-		resolved, err := p.resolveNode(ctx, ref.To)
-		if err != nil {
-			return spec.LogInput{}, err
-		}
-		in.Reference[ref.Name] = resolved
-	}
-	return in, nil
+	return callLogStream(ctx, driver, req.Identity, spec.LogInput{Identity: in.Identity, Body: in.Body, Reference: in.Reference, Follow: req.Follow}, send)
 }
 
 // callLogStream calls the `log` row of the driver prov with the header of a call core makes, and relays each #Stream

@@ -22,6 +22,7 @@ import (
 	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/storeroot"
 )
 
 // documentCaller is a plugin that asks for the local document in one call core made for it.
@@ -497,18 +498,36 @@ func TestTheWaitForAHostLockHasNoOtherEnd(t *testing.T) {
 	}
 }
 
-// endedUnnoticed is a context that is over, and whose channel nobody has looked at yet.
-type endedUnnoticed struct{ context.Context }
+// endsUnnoticed is a context that ends after the first look at it, and whose channel nobody has looked at yet.
+type endsUnnoticed struct {
+	context.Context
+	looks int
+}
 
-func (endedUnnoticed) Done() <-chan struct{} { return nil }
-func (endedUnnoticed) Err() error            { return context.Canceled }
+func (*endsUnnoticed) Done() <-chan struct{} { return nil }
+func (c *endsUnnoticed) Err() error {
+	if c.looks++; c.looks == 1 {
+		return nil
+	}
+	return context.Canceled
+}
 
 // TestAFreeLockIsNotForACallThatIsOver (D-PROTO-8): the lock can become free just as the call ends. Then the call does
 // not go on, and keeps no lock.
 func TestAFreeLockIsNotForACallThatIsOver(t *testing.T) {
 	documentHost(t, "")
-	if release, err := lockHost(endedUnnoticed{t.Context()}, "local_document"); release != nil || status.Code(callerror.Answer(err)) != codes.Canceled {
+	if release, err := lockHost(&endsUnnoticed{Context: t.Context()}, "local_document"); release != nil || status.Code(callerror.Answer(err)) != codes.Canceled {
 		t.Fatalf("a call that is over gets the lock: %v", err)
+	}
+	over, stop := context.WithCancel(t.Context())
+	stop()
+	if release, err := lockHost(over, "never_made"); release != nil || !errors.Is(err, context.Canceled) {
+		t.Errorf("a call that is over: %v", err)
+	}
+	if state, err := storeroot.Dir(storeroot.RootState); err != nil {
+		t.Error(err)
+	} else if _, err := os.Stat(filepath.Join(state, "never_made.lock")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a call that is over makes a lock: %v", err)
 	}
 	brief, end := context.WithTimeout(inTheProject(t), 5*time.Second)
 	defer end()

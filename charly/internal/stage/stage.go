@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/opencharly/charly/charly/internal/publication"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 )
@@ -34,6 +35,10 @@ type Host interface {
 	Claim(ctx context.Context, identity spec.Ref, items []spec.GrantItem) error
 	// End ends the claimed leases with outcome: "success" for a normal stop or removal, else "failure" (D-HW-13).
 	End(ctx context.Context, identity spec.Ref, outcome string) error
+	// Publish gives each endpoint the deployment publishes its host port, holds the ports in its state, and answers
+	// the body with every port as a number (D-PUB-3). settle says that the deployment stands with them, or that
+	// nothing uses them.
+	Publish(ctx context.Context, identity spec.Ref, body spec.Opaque) (published spec.Opaque, settle func(stands bool) error, err error)
 	// Ready runs the node's ready checks in its venue (§16.5).
 	Ready(ctx context.Context, identity spec.Ref, venue spec.VenueOutput) error
 	// Record keeps a record of the deployment's state, and Recorded reads one; false when the state has none
@@ -78,6 +83,14 @@ const (
 	grants   spec.Name = "grants"
 )
 
+// Moved is the name under which the deployment's state keeps the state a command last moved it to (D-DEP-11).
+const Moved spec.Name = "moved"
+
+// MovedTo is that record; without one the deployment was never realized.
+type MovedTo struct {
+	State string `json:"state"`
+}
+
 // held is one recorded binding: the type that made it, and the binding itself.
 type held struct {
 	Key     spec.Key     `json:"key"`
@@ -96,11 +109,11 @@ type made struct {
 	held held
 }
 
-// Realize runs grant, bind, admit, realize, the ready checks and activate, in that order, for a deployment's first
-// realization and every later one alike (§14.3), and answers the row's answer (#RealizeOutput: the venue, or a
-// volume's place) and its revision. send receives each arm of the driver's realize stream as JSON (D-PROTO-10) and
-// may be nil. A method its owner does not serve is not called (D-ROLE-1); a failure ends the realization at that
-// stage (D-HW-3).
+// Realize gives the published endpoints their ports, then runs grant, bind, admit, realize, the ready checks and
+// activate, in that order, for a deployment's first realization and every later one alike (§14.3), and answers the
+// row's answer (#RealizeOutput: the venue, or a volume's place) and its revision. send receives each arm of the
+// driver's realize stream as JSON (D-PROTO-10) and may be nil. A method its owner does not serve is not called
+// (D-ROLE-1); a failure ends the realization at that stage (D-HW-3).
 func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out spec.RealizeOutput, revision spec.Digest, err error) {
 	d := c.Deployment
 	end, err := c.Host.Lock(d.Identity)
@@ -108,6 +121,20 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 		return out, "", err
 	}
 	defer func() { err = errors.Join(err, end()) }()
+
+	// publish: whatever reads the body reads its ports (D-PUB-3). They are given up when the driver has not been
+	// asked to realize them, and held when that fails, because the driver may have bound them.
+	body, settlePorts, err := c.Host.Publish(ctx, d.Identity, d.Body)
+	if err != nil {
+		return out, "", err
+	}
+	c.Deployment.Body, d.Body = body, body
+	asked := false
+	defer func() {
+		if err != nil && !asked {
+			err = errors.Join(err, settlePorts(false))
+		}
+	}()
 
 	// grant: an ungrantable need stops the realization before any effect (D-HW-3).
 	items, err := c.grant(ctx)
@@ -166,12 +193,16 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	if !c.Host.Serves(d.Key, "realize") {
 		return fail(callerror.Errorf("unmet", "realize of %s: the driver has no such method", d.Identity))
 	}
+	asked = true
 	raw, err := c.Host.Arms(ctx, d.Key, "realize", d.Identity, r, send)
 	if err != nil {
 		return fail(err)
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return fail(fmt.Errorf("realize of %s: %w", d.Identity, err))
+	}
+	if err := settlePorts(true); err != nil {
+		return fail(err)
 	}
 	if out.Venue != nil {
 		if err := c.Host.Ready(ctx, d.Identity, out.Venue); err != nil {
@@ -183,6 +214,9 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 		if _, err := c.Host.Call(ctx, d.Key, "activate", d.Identity, in); err != nil {
 			return fail(err)
 		}
+	}
+	if err := c.Host.Record(d.Identity, Moved, MovedTo{State: "running"}); err != nil {
+		return fail(err)
 	}
 	return out, revision, nil
 }
@@ -338,11 +372,21 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 			}
 		}
 	}
-	in := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: to}
+	body, err := c.published()
+	if err != nil {
+		return err
+	}
+	in := spec.TransitionInput{Identity: d.Identity, Body: body, Reference: d.Reference, To: to}
 	if _, err = c.Host.Call(ctx, d.Key, "transition", d.Identity, in); err != nil {
 		return err
 	}
+	if err := c.Host.Record(d.Identity, Moved, MovedTo{State: to}); err != nil {
+		return err
+	}
 	if to == "absent" {
+		if err := c.Host.Record(d.Identity, publication.Record, publication.Held{}); err != nil {
+			return err
+		}
 		for _, m := range mounted {
 			if m.Inner { // a node of its own stays (D-VOL-5)
 				if err := c.move(ctx, m, to); err != nil {
@@ -373,7 +417,11 @@ func (c *Command) Capture(ctx context.Context, capture string, send func(arm []b
 	if !c.Host.Serves(d.Key, "capture") {
 		return out, callerror.Errorf("unmet", "capture of %s: the driver has no such method", d.Identity)
 	}
-	in := spec.CaptureInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Capture: capture}
+	body, err := c.published()
+	if err != nil {
+		return out, err
+	}
+	in := spec.CaptureInput{Identity: d.Identity, Body: body, Reference: d.Reference, Capture: capture}
 	raw, err := c.Host.Arms(ctx, d.Key, "capture", d.Identity, in, send)
 	if err != nil {
 		return out, err
@@ -397,9 +445,22 @@ func (c *Command) Restore(ctx context.Context, artifact spec.WireArtifactRef, pr
 	if !c.Host.Serves(d.Key, "restore") {
 		return callerror.Errorf("unmet", "restore of %s: the driver has no such method", d.Identity)
 	}
-	in := spec.RestoreInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Artifact: artifact, Process: process}
+	body, err := c.published()
+	if err != nil {
+		return err
+	}
+	in := spec.RestoreInput{Identity: d.Identity, Body: body, Reference: d.Reference, Artifact: artifact, Process: process}
 	_, err = c.Host.Arms(ctx, d.Key, "restore", d.Identity, in, send)
 	return err
+}
+
+// published is the body of a deployment that is realized, with the ports it has (D-DEF-3).
+func (c *Command) published() (spec.Opaque, error) {
+	var held publication.Held
+	if _, err := c.Host.Recorded(c.Deployment.Identity, publication.Record, &held); err != nil {
+		return nil, err
+	}
+	return held.At.In(c.Deployment.Body), nil
 }
 
 // undo ends the bindings this realization made that the state did not hold before it; the state keeps what it had

@@ -109,7 +109,7 @@ func deploymentDriver(ctx context.Context, row string, call hostCoreCall, identi
 	if !n.deployment() {
 		return provider{}, spec.NodeInput{}, callerror.Errorf("denied", "%s: %q is of kind %s, which is no deployment kind (D-ROLE-7)", row, identity, n.word())
 	}
-	in, err := load.nodeInput(ctx, n)
+	in, err := load.deployedInput(ctx, n)
 	if err != nil {
 		return provider{}, spec.NodeInput{}, fmt.Errorf("%s: %s: %w", row, identity, err)
 	}

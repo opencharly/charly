@@ -1,0 +1,168 @@
+package stage
+
+import (
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/opencharly/charly/charly/internal/publication"
+	"github.com/opencharly/spec/spec"
+)
+
+// TestThePortsComeBeforeWhatReadsTheBody (D-PUB-3): grant, admit and realize all get the body Publish answered.
+func TestThePortsComeBeforeWhatReadsTheBody(t *testing.T) {
+	host := newHost()
+	host.ports = spec.Opaque{"publish": "with ports"}
+	cmd := &Command{Host: host, Deployment: deployment()}
+	if _, _, err := cmd.Realize(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]spec.Opaque{}
+	for _, c := range host.calls {
+		switch in := c.input.(type) {
+		case spec.GrantInput:
+			got["grant"] = in.Body
+		case spec.AdmitInput:
+			got["admit"] = in.Body
+		case spec.RealizeInput:
+			got["realize"] = in.Body
+		}
+	}
+	for _, method := range []string{"grant", "admit", "realize"} {
+		if got[method]["publish"] != "with ports" {
+			t.Errorf("%s got %v", method, got[method])
+		}
+	}
+	if !reflect.DeepEqual(host.settled, []bool{true}) {
+		t.Errorf("a deployment that stands: %v", host.settled)
+	}
+}
+
+// TestPortsNobodyUsesAreGivenUp: until the driver is asked to realize them, a failure leaves the deployment with what
+// it had. When the driver fails it may have bound them, and once it has succeeded the deployment has them.
+func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
+	broken := errors.New("broken")
+	for _, c := range []struct {
+		name string
+		fail func(*fakeHost)
+		want []bool
+	}{
+		{"grant", func(h *fakeHost) { h.fail["grant"] = broken }, []bool{false}},
+		{"claim", func(h *fakeHost) { h.failClaim = broken }, []bool{false}},
+		{"bind", func(h *fakeHost) { h.fail["bind"] = broken }, []bool{false}},
+		{"admit", func(h *fakeHost) { h.fail["admit"] = broken }, []bool{false}},
+		{"settling the bindings", func(h *fakeHost) { h.failRecord = broken }, []bool{false}},
+		{"realize", func(h *fakeHost) { h.fail["realize"] = broken }, nil},
+		{"settling", func(h *fakeHost) { h.failSettle = broken }, []bool{true}},
+		{"ready", func(h *fakeHost) { h.failReady = broken }, []bool{true}},
+		{"recording that it runs", func(h *fakeHost) { h.failRecord, h.failOnly = broken, Moved }, []bool{true}},
+	} {
+		host := newHost()
+		grantWithLease(host)
+		c.fail(host)
+		_, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil)
+		if !reflect.DeepEqual(host.ends, []string{"failure"}) && c.name != "grant" {
+			t.Errorf("%s: the leases ended with %v", c.name, host.ends)
+		}
+		if !errors.Is(err, broken) || !reflect.DeepEqual(host.settled, c.want) {
+			t.Errorf("%s: %v, settled with %v, want %v", c.name, err, host.settled, c.want)
+		}
+		if _, moved := host.records[Moved]; moved {
+			t.Errorf("%s: a realization that failed is recorded as running", c.name)
+		}
+	}
+	host := newHost()
+	host.failPublish = broken
+	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil); !errors.Is(err, broken) || len(host.calls) != 0 || host.unlocked != 1 {
+		t.Errorf("no port: %v after %v", err, host.methods())
+	}
+}
+
+// TestTheStateItWasMovedToIsRecorded (D-DEP-11), and no port outlives the deployment.
+func TestTheStateItWasMovedToIsRecorded(t *testing.T) {
+	host := newHost()
+	cmd := &Command{Host: host, Deployment: deployment()}
+	says := func(after, state, ports string) {
+		t.Helper()
+		if got := string(host.records[Moved]); got != `{"state":"`+state+`"}` {
+			t.Errorf("after %s: %s", after, got)
+		}
+		if got := string(host.records[publication.Record]); got != ports {
+			t.Errorf("the ports after %s: %s, want %s", after, got, ports)
+		}
+	}
+	const kept = `{"at":{"page":{"address":"127.0.0.1","port":40000,"mode":"auto"}}}`
+	host.records[publication.Record] = []byte(kept)
+	if _, _, err := cmd.Realize(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	says("realize", "running", kept)
+	for _, to := range []string{"stopped", "running", "absent"} {
+		if err := cmd.Transition(t.Context(), to); err != nil {
+			t.Fatal(err)
+		}
+		says(to, to, map[bool]string{true: `{"at":null}`, false: kept}[to == "absent"])
+	}
+	host.fail["transition"] = errors.New("broken")
+	if err := cmd.Transition(t.Context(), "running"); err == nil || !strings.Contains(string(host.records[Moved]), "absent") {
+		t.Errorf("a transition that failed: %v, recorded %s", err, host.records[Moved])
+	}
+}
+
+// TestARemovedDeploymentHasNoPort, also when one of its volumes stays, and nothing is said that could not be recorded.
+func TestARemovedDeploymentHasNoPort(t *testing.T) {
+	for _, name := range []spec.Name{Moved, publication.Record, volumes} {
+		host := newHost()
+		host.records[publication.Record] = []byte(`{"at":{"page":{"address":"127.0.0.1","port":40000,"mode":"auto"}}}`)
+		host.failRecord, host.failOnly = errors.New("broken"), name
+		err := (&Command{Host: host, Deployment: deployment()}).Transition(t.Context(), "absent")
+		if gone := string(host.records[publication.Record]) == `{"at":null}`; !errors.Is(err, host.failRecord) || gone != (name == volumes) {
+			t.Errorf("%s: %v, the ports are given back: %t", name, err, gone)
+		}
+	}
+}
+
+// TestADriverIsAlwaysGivenThePortsItHas (D-DEF-3): a transition, a capture and a restore get the ports that the last
+// realization gave the deployment, whatever its document says now.
+func TestADriverIsAlwaysGivenThePortsItHas(t *testing.T) {
+	host := newHost()
+	host.served["kind:pod"]["capture"], host.served["kind:pod"]["restore"] = true, true
+	host.outputs["capture"], host.outputs["restore"] = json.RawMessage(`{}`), json.RawMessage(`{}`)
+	host.records[publication.Record] = []byte(`{"at":{"page":{"address":"127.0.0.1","port":40000,"mode":"auto"}},"next":[{"page":{"address":"127.0.0.1","port":40001,"mode":"auto"}}]}`)
+	d := deployment()
+	d.Body = spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1", "port": "auto"}}, "other": "stays"}
+	cmd := &Command{Host: host, Deployment: d}
+	if err := cmd.Transition(t.Context(), "stopped"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cmd.Capture(t.Context(), "filesystem", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Restore(t.Context(), spec.WireArtifactRef{}, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"other":"stays","publish":{"page":{"address":"127.0.0.1","port":40000}}}`
+	seen := map[string]string{}
+	for _, c := range host.calls {
+		var in struct{ Body json.RawMessage }
+		raw, _ := json.Marshal(c.input)
+		if err := json.Unmarshal(raw, &in); err != nil {
+			t.Fatal(err)
+		}
+		seen[c.method] = string(in.Body)
+	}
+	for _, method := range []string{"transition", "capture", "restore"} {
+		if seen[method] != want {
+			t.Errorf("%s got %s, want %s", method, seen[method], want)
+		}
+	}
+	host.failRecorded = errors.New("broken")
+	if _, err := cmd.Capture(t.Context(), "filesystem", nil); !errors.Is(err, host.failRecorded) {
+		t.Errorf("a capture without the state: %v", err)
+	}
+	if err := cmd.Restore(t.Context(), spec.WireArtifactRef{}, "", nil); !errors.Is(err, host.failRecorded) {
+		t.Errorf("a restore without the state: %v", err)
+	}
+}

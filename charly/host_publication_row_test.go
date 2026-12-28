@@ -1,0 +1,617 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/opencharly/charly/charly/internal/publication"
+	"github.com/opencharly/charly/charly/internal/stage"
+	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/spec"
+)
+
+const publishedBox = "web: {description: d, from: lib.base, provide: {endpoint: {page: {port: 8080}, admin: {port: 9090}, api: {port: 7070}, voice: {port: 8080, transport: udp}}}}\n"
+
+// publishing is changeProject with a load of its own: root holds the deployments of the box `web`, and local is the
+// local document. at names the load the rows work on.
+func publishing(t *testing.T, root, local string) (driver *changeDriver, change func(method, identity, to string) error, published func(identity string) (spec.PublicationSet, error)) {
+	t.Helper()
+	driver = &changeDriver{}
+	endpoint := slices.IndexFunc(builtinPlugins, func(p builtinPlugin) bool { return p.Repo == "github.com/opencharly/plugin-endpoint" })
+	own := builtinPlugins[endpoint]
+	_, ctx, header := changeProject(t, driver, opRealize, opTransition)
+	builtinPlugins = append(builtinPlugins, own)
+	if err := os.WriteFile(filepath.Join(os.Getenv("CHARLY_CONFIG_HOME"), spec.UnifiedFileName), []byte(local), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := loadOf(t, root+publishedBox, "base: {source: {url: 'https://example.com/x'}}\n")
+	theProject.outcome.Store(&loadOutcome{project: p})
+	change = func(method, identity, to string) error {
+		request := fmt.Sprintf(`{"identity":%q}`, identity)
+		if to != "" {
+			request = fmt.Sprintf(`{"identity":%q,"to":%q}`, identity, to)
+		}
+		_, err := hostChangeRow(ctx, method, "kind:pod", []byte(request), header, nil)
+		return err
+	}
+	published = func(identity string) (spec.PublicationSet, error) {
+		return hostPublicationRow(ctx, spec.Ref(identity), header)
+	}
+	return driver, change, published
+}
+
+// ports are what the driver was last asked to publish, by the name of the endpoint.
+func ports(t *testing.T, driver *changeDriver) map[string]spec.Publication {
+	t.Helper()
+	return portsIn(t, driver.realized[len(driver.realized)-1].Body)
+}
+
+func portsIn(t *testing.T, body spec.Opaque) map[string]spec.Publication {
+	t.Helper()
+	raw, err := json.Marshal(body["publish"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]spec.Publication
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func addresses(published map[string]spec.Publication) string {
+	out := map[string]string{}
+	for name, p := range published {
+		out[name] = "derived"
+		if !p.Port.IsDerived() {
+			out[name] = fmt.Sprintf("%s:%d", p.Address, p.Port.Pinned)
+		}
+	}
+	raw, _ := json.Marshal(out)
+	return string(raw)
+}
+
+func said(set spec.PublicationSet) string {
+	raw, _ := json.Marshal(set)
+	return string(raw)
+}
+
+// TestADriverGetsEveryPortAndTheStoreSaysThem (D-PUB-3, D-PUB-4): a number for each endpoint, the same one at the next
+// realization where none is `auto`, and none once the deployment is gone.
+func TestADriverGetsEveryPortAndTheStoreSaysThem(t *testing.T) {
+	driver, change, published := publishing(t, "app: {pod: {description: d, from: web, publish: {page: {}, admin: {port: auto, address: 0.0.0.0}, api: {port: 41235}}}}\n", "")
+	is := func(when, want string) {
+		t.Helper()
+		if got, err := published("app"); err != nil || said(got) != want {
+			t.Errorf("%s: %s, %v; want %s", when, said(got), err, want)
+		}
+	}
+	do := func(method, to string) {
+		t.Helper()
+		if err := change(method, "app", to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is("never realized", "{}")
+	do(opRealize, "")
+	first := ports(t, driver)
+	if first["api"].Port.Pinned != 41235 || first["page"].Port.IsDerived() || first["admin"].Port.Auto || first["admin"].Address != "0.0.0.0" || len(first) != 3 {
+		t.Fatalf("the driver got %s", addresses(first))
+	}
+	is("running", addresses(first))
+	do(opTransition, "stopped")
+	stays := map[string]spec.Publication{"api": first["api"], "page": first["page"]}
+	is("stopped", addresses(stays))
+	if got := addresses(portsIn(t, driver.moved[len(driver.moved)-1].Body)); got != addresses(first) {
+		t.Errorf("a driver that stops it got %s", got)
+	}
+	do(opTransition, "running")
+	is("running again", addresses(first))
+	do(opRealize, "")
+	if again := ports(t, driver); addresses(map[string]spec.Publication{"api": again["api"], "page": again["page"]}) != addresses(stays) {
+		t.Errorf("%s, then %s", addresses(first), addresses(again))
+	}
+	do(opTransition, "absent")
+	is("absent", "{}")
+}
+
+// TestNoTwoDeploymentsGetOnePort: not when they are realized at one time, and not the one another pins in its document
+// or has in its state while it is stopped.
+func TestNoTwoDeploymentsGetOnePort(t *testing.T) {
+	// Inside another deployment, so that no program of the host has one of the ports.
+	var root strings.Builder
+	const deployments = 6
+	root.WriteString("on: {pod: {description: d, from: web,\n")
+	for i := range deployments {
+		fmt.Fprintf(&root, " app%d: {pod: {description: d, from: web, publish: {page: {}, admin: {port: auto}}}},\n", i)
+	}
+	root.WriteString(" late: {pod: {description: d, from: web, publish: {page: {}, admin: {port: auto}}}}}}\n")
+	root.WriteString("pinning: {pod: {description: d, from: web, publish: {api: {port: 40000}}}}\n")
+	// Room for exactly one port each.
+	_, change, published := publishing(t, root.String(), fmt.Sprintf("port_range: {from: 40000, to: %d}\n", 40000+2*deployments))
+	var all sync.WaitGroup
+	for i := range deployments {
+		all.Go(func() {
+			if err := change(opRealize, fmt.Sprintf("on.app%d", i), ""); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	all.Wait()
+	has := map[spec.Address]string{"127.0.0.1:40000": "pinning"}
+	for i := range deployments {
+		name := fmt.Sprintf("on.app%d", i)
+		set, err := published(name)
+		if err != nil || len(set) != 2 {
+			t.Fatalf("%s: %v, %v", name, set, err)
+		}
+		for _, address := range set {
+			if other := has[address]; other != "" {
+				t.Errorf("%s and %s are both at %s", other, name, address)
+			}
+			has[address] = name
+		}
+	}
+	// A stopped one keeps its ports, and one that is gone does not.
+	if err := change(opTransition, "on.app0", "stopped"); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(opRealize, "on.late", ""); err == nil || !strings.Contains(err.Error(), "on.late: no port from 40000 to 40012 is free for the endpoint page") {
+		t.Errorf("no port is left: %v", err)
+	}
+	if set, err := published("on.late"); err != nil || len(set) != 0 {
+		t.Errorf("after the refusal: %v, %v", set, err)
+	}
+	if err := change(opTransition, "on.app0", "absent"); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(opRealize, "on.late", ""); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestAPortIsKeptBeforeTheNextIsChosen: commands that choose at one time, round after round.
+func TestAPortIsKeptBeforeTheNextIsChosen(t *testing.T) {
+	const deployments = 12
+	var root strings.Builder
+	root.WriteString("on: {pod: {description: d, from: web")
+	for i := range deployments {
+		fmt.Fprintf(&root, ", app%d: {pod: {description: d, from: web, publish: {page: {port: auto}}}}", i)
+	}
+	root.WriteString("}}\n")
+	publishing(t, root.String(), fmt.Sprintf("port_range: {from: 40000, to: %d}\n", 40000+deployments-1))
+	body := spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1", "port": "auto"}}}
+	for range 8 {
+		var chosen [deployments]any
+		var all sync.WaitGroup
+		for i := range deployments {
+			host, name := receiptOf(t, fmt.Sprintf("on.app%d", i)), spec.Ref(fmt.Sprintf("on.app%d", i))
+			all.Go(func() {
+				got, _, err := host.Publish(host.ctx, name, body)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				chosen[i] = got["publish"].(map[string]any)["page"].(map[string]any)["port"]
+			})
+		}
+		all.Wait()
+		has := map[any]int{}
+		for i, port := range chosen {
+			if other, taken := has[port]; taken {
+				t.Fatalf("app%d and app%d both have the port %v", other, i, port)
+			}
+			has[port] = i
+			if err := receiptOf(t, fmt.Sprintf("on.app%d", i)).Record(spec.Ref(fmt.Sprintf("on.app%d", i)), publication.Record, publication.Held{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// TestADeploymentKeepsOrGivesBackItsPorts, as its documents and its realizations go.
+func TestADeploymentKeepsOrGivesBackItsPorts(t *testing.T) {
+	driver, change, published := publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {}, admin: {port: auto}}}}, other: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", "port_range: {from: 40000, to: 40001}\n")
+	driver.err = errors.New("the engine is broken")
+	if err := change(opRealize, "on.app", ""); err == nil {
+		t.Fatal("a driver that fails realizes it")
+	}
+	if set, err := published("on.app"); err != nil || len(set) != 0 {
+		t.Errorf("one that was never realized is reached at %v, %v", set, err)
+	}
+	driver.err = nil
+	for range 2 { // the two ports of the range are its own
+		if err := change(opRealize, "on.app", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := addresses(ports(t, driver))
+	// The checks of a first realization fail: its driver has made it, and it is not realized.
+	unready := receiptOf(t, "on.other")
+	if err := unready.Record("on.other", publication.Record, publication.Held{At: publication.Set{"page": {Address: "127.0.0.1", Port: 41235, Mode: publication.Pinned}}}); err != nil {
+		t.Fatal(err)
+	}
+	if set, err := published("on.other"); err != nil || len(set) != 0 {
+		t.Errorf("one that was never ready is reached at %v, %v", set, err)
+	}
+	is := func(when, want string) {
+		t.Helper()
+		if set, err := published("on.app"); err != nil || said(set) != want {
+			t.Errorf("%s: %s, %v; want %s", when, said(set), err, want)
+		}
+	}
+	// It is realized again and publishes nothing more. Until that has succeeded it is reached where it was.
+	host := receiptOf(t, "on.app")
+	_, settle, err := host.Publish(host.ctx, "on.app", spec.Opaque{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	is("while it is realized", first)
+	if err := change(opRealize, "on.other", ""); err == nil || !strings.Contains(err.Error(), "no port from 40000 to 40001 is free") {
+		t.Errorf("another gets a port it may still need: %v", err)
+	}
+	if err := settle(false); err != nil {
+		t.Fatal(err)
+	}
+	is("nothing changed", first)
+	if _, settle, err = host.Publish(host.ctx, "on.app", spec.Opaque{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := settle(true); err != nil {
+		t.Fatal(err)
+	}
+	is("it stands without a port", "{}")
+	if err := change(opRealize, "on.other", ""); err != nil {
+		t.Errorf("a port that is given back: %v", err)
+	}
+}
+
+// TestADriverThatFailsMayHaveTheNewPort (D-PUB-4): the deployment is said to be where it last stood, and no other one
+// gets the port that the driver may have bound.
+func TestADriverThatFailsMayHaveTheNewPort(t *testing.T) {
+	driver, change, published := publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {port: 40000}}}}, other: {pod: {description: d, from: web, publish: {page: {port: auto}}}}}}\n", "port_range: {from: 40001, to: 40001}\n")
+	if err := change(opRealize, "on.app", ""); err != nil {
+		t.Fatal(err)
+	}
+	// The one port of the range is chosen for another deployment, which is then not realized.
+	other := receiptOf(t, "on.other")
+	_, settle, err := other.Publish(other.ctx, "on.other", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := settle(false); err != nil {
+		t.Fatal(err)
+	}
+	load := theProject.outcome.Load().project
+	field(field(load.named["on.app"].Resolved, "publish"), "page").Content = nil // its document pins no port any more
+	driver.err = errors.New("the image is gone")
+	if err := change(opRealize, "on.app", ""); err == nil || addresses(ports(t, driver)) != `{"page":"127.0.0.1:40001"}` {
+		t.Fatalf("%v, with %s", err, addresses(ports(t, driver)))
+	}
+	driver.err = nil
+	if set, err := published("on.app"); err != nil || said(set) != `{"page":"127.0.0.1:40000"}` {
+		t.Errorf("it is reached at %s, %v", said(set), err)
+	}
+	if err := change(opRealize, "on.other", ""); err == nil || !strings.Contains(err.Error(), "no port from 40001 to 40001 is free") {
+		t.Errorf("another gets the port the driver may have bound: %v", err)
+	}
+}
+
+// TestAFailedChoiceIsHeldAndNeverPreferred: a port that a driver may have bound stays held over later realizations that
+// fail earlier, and is no reason to be given it again.
+func TestAFailedChoiceIsHeldAndNeverPreferred(t *testing.T) {
+	program, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := program.Addr().(*net.TCPAddr).Port
+	if err := program.Close(); err != nil {
+		t.Fatal(err)
+	}
+	publishing(t, "app: {pod: {description: d, from: web, publish: {page: {}}}}\non: {pod: {description: d, from: web, other: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", fmt.Sprintf("port_range: {from: %d, to: %d}\n", port, port))
+	body := spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}}
+	app, other := receiptOf(t, "app"), receiptOf(t, "on.other")
+	if _, _, err := app.Publish(app.ctx, "app", body); err != nil { // its driver fails: nothing is settled
+		t.Fatal(err)
+	}
+	_, settle, err := app.Publish(app.ctx, "app", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := settle(false); err != nil { // it fails before the driver
+		t.Fatal(err)
+	}
+	if _, _, err := other.Publish(other.ctx, "on.other", body); err == nil || !strings.Contains(err.Error(), "is free for the endpoint page") {
+		t.Errorf("another gets the port the first driver may have bound: %v", err)
+	}
+	if program, err = net.Listen("tcp", program.Addr().String()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = program.Close() }()
+	if _, _, err := app.Publish(app.ctx, "app", body); err == nil || !strings.Contains(err.Error(), "is free for the endpoint page") {
+		t.Errorf("it is given the port of a program again: %v", err)
+	}
+	if _, settle, err = app.Publish(app.ctx, "app", spec.Opaque{}); err != nil { // it publishes nothing any more
+		t.Fatal(err)
+	}
+	if err := settle(true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := other.Publish(other.ctx, "on.other", body); err != nil {
+		t.Errorf("nothing holds the port: %v", err)
+	}
+}
+
+// TestNoNameOfADeploymentIsInTheWay: the ports are chosen under a lock that is no file of a deployment, and what the
+// state store has not finished is no deployment.
+func TestNoNameOfADeploymentIsInTheWay(t *testing.T) {
+	_, change, published := publishing(t, "ports: {pod: {description: d, from: web, publish: {page: {port: 41235}}}}\napp: {pod: {description: d, from: web, publish: {page: {}}}}\n", "")
+	state, err := hostStateStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(state.Dir(), ".commit-1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, end := context.WithTimeout(t.Context(), 20*time.Second)
+	defer end()
+	for _, name := range []string{"ports", "app"} {
+		if err := change(opRealize, name, ""); err != nil || ctx.Err() != nil {
+			t.Fatalf("%s: %v, %v", name, err, ctx.Err())
+		}
+		if set, err := published(name); err != nil || len(set) != 1 {
+			t.Errorf("%s: %v, %v", name, set, err)
+		}
+	}
+	release, err := lockHost(t.Context(), "ports")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = release() }()
+	app := receiptOf(t, "app")
+	over, stop := context.WithCancel(app.ctx)
+	stop()
+	if _, _, err := app.Publish(over, "app", spec.Opaque{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("a call that has ended waits for another charly: %v", err)
+	}
+}
+
+// TestAPortIsNeverOneThatADocumentPins (D-PUB-3), in the project or in the local document, also through an alias, and
+// before the deployment that pins it is realized.
+func TestAPortIsNeverOneThatADocumentPins(t *testing.T) {
+	const box = "base: {source: {url: 'https://example.com/x'}}\nweb: {description: d, from: base, provide: {endpoint: {page: {port: 8080}, admin: {port: 9090}}}}\n"
+	driver, change, _ := publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {port: auto}}}}}}\nfront: {pod: {description: d, from: web, publish: {admin: &pin {port: 40000}}}}\nback: {pod: {description: d, from: web, publish: {admin: *pin}}}\n",
+		"port_range: {from: 40000, to: 40002}\n"+box+"mine: {pod: {description: d, from: web, publish: {page: {port: 40001}}}}\non: {pod: {description: d, from: web, own: {pod: {description: d, from: web, publish: {page: {port: auto}}}}}}\n")
+	for _, key := range []spec.Key{"kind:candy", "kind:source", "kind:pod"} {
+		running(t, hostPlugin(t, key).Key, pickyKind{}, key, opValidate, opResolve)
+	}
+	if err := change(opRealize, "on.app", ""); err != nil {
+		t.Fatal(err)
+	} else if ports(t, driver)["page"].Port.Pinned != 40002 {
+		t.Errorf("%v, at %s", err, addresses(ports(t, driver)))
+	}
+	if err := change(opTransition, "on.app", "absent"); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(opRealize, "on.own", ""); err != nil {
+		t.Fatal(err)
+	} else if ports(t, driver)["page"].Port.Pinned != 40002 {
+		t.Errorf("one of the local document: %v, at %s", err, addresses(ports(t, driver)))
+	}
+}
+
+// TestASecondHolderOfAPortIsRefused (D-PUB-2) before anything of it is realized, also while the first one is stopped.
+func TestASecondHolderOfAPortIsRefused(t *testing.T) {
+	driver, change, _ := publishing(t, "app: {pod: {description: d, from: web, publish: {page: {port: 41235}}}}\nother: {pod: {description: d, from: web, publish: {admin: {port: 41235}}}}\nin: {pod: {description: d, from: web, side: {pod: {description: d, from: web, publish: {page: {port: 41235}}}}}}\n", "")
+	side := receiptOf(t, "in.side")
+	if _, _, err := side.Publish(side.ctx, "in.side", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1", "port": 41235}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(opRealize, "app", ""); err != nil {
+		t.Fatalf("in.side has only chosen its port, inside another deployment: %v", err)
+	}
+	if err := change(opTransition, "app", "stopped"); err != nil {
+		t.Fatal(err)
+	}
+	err := change(opRealize, "other", "")
+	if want := "other: app holds 127.0.0.1:41235, which the endpoint admin pins (D-PUB-2)"; err == nil || !strings.Contains(err.Error(), want) || len(driver.realized) != 1 {
+		t.Errorf("%v after %d realizations, want %s", err, len(driver.realized), want)
+	}
+	if err := change(opRealize, "in.side", ""); err != nil {
+		t.Errorf("inside another deployment the address is another one: %v", err)
+	}
+	if err := change(opTransition, "app", "absent"); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(opRealize, "other", ""); err != nil {
+		t.Errorf("nothing holds it: %v", err)
+	}
+}
+
+// TestAnAddressWrittenAsANameIsTheOneItBinds (D-PUB-2, D-PUB-4): for the driver, for the store, for another deployment,
+// for another endpoint, and for the programs of this host.
+func TestAnAddressWrittenAsANameIsTheOneItBinds(t *testing.T) {
+	program, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = program.Close() }()
+	taken := program.Addr().(*net.TCPAddr).Port
+	driver, change, published := publishing(t, "app: {pod: {description: d, from: web, publish: {page: {port: 41235}}}}\nother: {pod: {description: d, from: web, publish: {admin: {port: 41235, address: localhost}}}}\nboth: {pod: {description: d, from: web, publish: {page: {port: 41236}, admin: {port: 41236, address: localhost}}}}\nauto: {pod: {description: d, from: web, publish: {page: {port: auto, address: localhost}}}}\n",
+		fmt.Sprintf("port_range: {from: %d, to: %d}\n", taken, taken))
+	if err := change(opRealize, "other", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := ports(t, driver)["admin"].Address; got != "127.0.0.1" {
+		t.Errorf("the driver got the address %s", got)
+	}
+	if set, err := published("other"); err != nil || said(set) != `{"admin":"127.0.0.1:41235"}` {
+		t.Errorf("the store: %v, %v", set, err)
+	}
+	for identity, want := range map[string]string{
+		"app":  "app: other holds 127.0.0.1:41235, which the endpoint page pins (D-PUB-2)",
+		"both": "both pin 127.0.0.1:41236",
+		"auto": "no port from ",
+	} {
+		if err := change(opRealize, identity, ""); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %s", identity, err, want)
+		}
+	}
+}
+
+// TestEveryMethodOfADriverGetsThePortsTheDeploymentHas (D-DEF-3), whatever its document says.
+func TestEveryMethodOfADriverGetsThePortsTheDeploymentHas(t *testing.T) {
+	aStateRoot(t)
+	driver := &logDriver{reply: `{}`}
+	p, ctx, header := logProject(t, driver, "log")
+	host := newStageHost(ctx, hostCoreCall{}, p, p.named["app"])
+	if err := host.Record("app", publication.Record, publication.Held{At: publication.Set{"page": {Address: "127.0.0.1", Port: 41235, Mode: publication.Auto}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hostLogRow(ctx, "kind:pod", []byte(`{"identity":"app"}`), header, nil); err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"page":{"address":"127.0.0.1","port":41235}}`
+	if got, _ := json.Marshal(driver.asked[0].Body["publish"]); string(got) != want {
+		t.Errorf("log got %s", got)
+	}
+	call := hostCoreCall{Context: ctx, found: &foundNode{ref: "app", load: p, n: p.named["app"]}}
+	if _, in, err := deploymentDriver(ctx, "copy", call, "app"); err != nil {
+		t.Error(err)
+	} else if got, _ := json.Marshal(in.Body["publish"]); string(got) != want {
+		t.Errorf("copy got %s", got)
+	}
+	reads := &readDriver{answer: `{"state":"running"}`}
+	running(t, "github.com/opencharly/plugin-podman@b0", reads, "driver:podman", opStatus)
+	if _, err := askDriver(ctx, call, opStatus); err != nil || !strings.Contains(reads.asked[0], `"publish":`+want) {
+		t.Errorf("status: %v, asked %q", err, reads.asked)
+	}
+	brokenRecord(t, "app", publication.Record)
+	if _, err := p.deployedInput(ctx, p.named["app"]); err == nil || !strings.Contains(err.Error(), "record publication") {
+		t.Errorf("without its state: %v", err)
+	}
+}
+
+// TestTheLocalDocumentIsLoadedOnce, also where it is the project of the call.
+func TestTheLocalDocumentIsLoadedOnce(t *testing.T) {
+	publishing(t, "app: {pod: {description: d, from: web}}\n", "")
+	ctx := inTheProject(t)
+	loads, err := loadsOf(ctx, "x")
+	if err != nil || len(loads) != 2 {
+		t.Fatalf("%d loads, %v; want the project and the local document", len(loads), err)
+	}
+	if again, err := withLocal(ctx, loads[1:]); err != nil || len(again) != 1 {
+		t.Errorf("%d loads, %v; want the local document alone", len(again), err)
+	}
+}
+
+// brokenRecord breaks one record of a deployment's state.
+func brokenRecord(t *testing.T, identity string, name spec.Name) {
+	t.Helper()
+	if err := receiptOf(t, identity).Record(spec.Ref(identity), name, map[string]any{"at": 1, "state": 1}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestWhatCannotBeReadIsSaid: the state of this deployment or of another one, the range, a document, and an address.
+func TestWhatCannotBeReadIsSaid(t *testing.T) {
+	const root = "app: {pod: {description: d, from: web, publish: {page: {port: auto}}}}\nother: {pod: {description: d, from: web}}\n"
+	local := func(text string) func(*testing.T) {
+		return func(t *testing.T) {
+			if err := os.WriteFile(filepath.Join(os.Getenv("CHARLY_CONFIG_HOME"), spec.UnifiedFileName), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for want, c := range map[string]struct {
+		breaks  func(*testing.T)
+		address string
+	}{
+		"other: record publication":                {func(t *testing.T) { brokenRecord(t, "other", publication.Record) }, "127.0.0.1"},
+		"app: record publication":                  {func(t *testing.T) { brokenRecord(t, "app", publication.Record) }, "127.0.0.1"},
+		"port_range: ":                             {local("port_range: {from: a}\n"), "127.0.0.1"},
+		"the local document does not load":         {local("mine: {pod: {from: nothing}}\n"), "127.0.0.1"},
+		"this host finds no IPv4 address for it: ": {func(*testing.T) {}, "a.name.invalid"},
+	} {
+		publishing(t, root, "")
+		c.breaks(t)
+		app := receiptOf(t, "app")
+		_, _, err := app.Publish(app.ctx, "app", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": c.address}}})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v, want %q", err, want)
+		}
+	}
+	for _, name := range []spec.Name{stage.Moved, publication.Record} {
+		_, _, published := publishing(t, root, "")
+		brokenRecord(t, "app", name)
+		if set, err := published("app"); err == nil || !strings.Contains(err.Error(), "app: record "+string(name)) {
+			t.Errorf("%s: %v, %v", name, set, err)
+		}
+	}
+}
+
+// receiptOf is the receipt of the stages of a deployment, in the load the test has.
+func receiptOf(t *testing.T, name string) *stageHost {
+	t.Helper()
+	load := theProject.outcome.Load().project
+	return newStageHost(inTheProject(t), hostCoreCall{}, load, load.named[spec.Ref(name)])
+}
+
+// TestOnlyADeploymentOfThisHostAvoidsItsPrograms: the ports of one inside another deployment are not those of this
+// host. A port of tcp and the same one of udp are two.
+func TestOnlyADeploymentOfThisHostAvoidsItsPrograms(t *testing.T) {
+	program, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = program.Close() }()
+	port := program.Addr().(*net.TCPAddr).Port
+	publishing(t, "app: {pod: {description: d, from: web, publish: {page: {}}}, beside: {pod: {description: d, from: web, publish: {page: {}}}}}\nouter: {pod: {description: d, from: web, inner: {pod: {description: d, from: web, publish: {page: {}}}}}}\n"+
+		"two: {pod: {description: d, from: web, publish: {page: {}, voice: {}}}}\n", fmt.Sprintf("port_range: {from: %d, to: %d}\n", port, port))
+	body := spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}}
+	for _, name := range []spec.Ref{"app", "app.beside"} {
+		host := receiptOf(t, string(name))
+		if _, _, err := host.Publish(host.ctx, name, body); err == nil || !strings.Contains(err.Error(), "is free for the endpoint page") {
+			t.Errorf("%s: the port of a program: %v", name, err)
+		}
+	}
+	inner := receiptOf(t, "outer.inner")
+	body["publish"].(map[string]any)["page"].(map[string]any)["address"] = "db.outer.invalid" // a name of the outer deployment
+	if out, _, err := inner.Publish(inner.ctx, "outer.inner", body); err != nil || !strings.Contains(fmt.Sprint(out), "address:db.outer.invalid") {
+		t.Errorf("inside another deployment: %v, %v", out, err)
+	}
+	two := receiptOf(t, "two")
+	endpoints, err := two.publishes(spec.Opaque{"publish": map[string]any{"page": map[string]any{}, "voice": map[string]any{}}})
+	if err != nil || len(endpoints) != 2 || endpoints[0].Guest != "8080" || endpoints[1].Guest != "8080" || endpoints[0].Transport == endpoints[1].Transport {
+		t.Errorf("%v, %v", endpoints, err)
+	}
+	if _, err := two.publishes(spec.Opaque{"publish": map[string]any{"other": map[string]any{}}}); err == nil || !strings.Contains(err.Error(), `provides no endpoint "other"`) {
+		t.Errorf("an endpoint nobody provides: %v", err)
+	}
+}
+
+// TestThePortsAreReadOnlyOfADeploymentOfTheCall (D-ROLE-7).
+func TestThePortsAreReadOnlyOfADeploymentOfTheCall(t *testing.T) {
+	_, _, published := publishing(t, "app: {pod: {description: d, from: web, publish: {page: {}}}}\n", "")
+	for name, want := range map[string]codes.Code{"web": codes.InvalidArgument, "elsewhere": codes.NotFound} {
+		if set, err := published(name); status.Code(callerror.Answer(err)) != want || !strings.Contains(err.Error(), "publication: ") {
+			t.Errorf("%s: %v, %v", name, set, err)
+		}
+	}
+	if _, err := hostPublicationRow(t.Context(), "app", nil); err == nil {
+		t.Error("a request of no call is answered")
+	}
+}

@@ -29,9 +29,14 @@ type fakeHost struct {
 	failLock     error
 	failRecorded error
 	failRecord   error
+	failOnly     spec.Name // the one record that failRecord is for, or none for each
 	failReady    error
 	failClaim    error
 	failEnd      error
+	failPublish  error
+	ports        spec.Opaque // the body Publish answers; nil: as it got it
+	settled      []bool      // what settle was told
+	failSettle   error
 	releaseErr   error
 	arms         map[string][][]byte // the arms a streaming method sends, as #Stream JSON
 	calls        []call
@@ -119,13 +124,23 @@ func (f *fakeHost) End(_ context.Context, _ spec.Ref, outcome string) error {
 	return nil
 }
 
+func (f *fakeHost) Publish(_ context.Context, _ spec.Ref, body spec.Opaque) (spec.Opaque, func(bool) error, error) {
+	if f.failPublish != nil {
+		return nil, nil, f.failPublish
+	}
+	if f.ports != nil {
+		body = f.ports
+	}
+	return body, func(stands bool) error { f.settled = append(f.settled, stands); return f.failSettle }, nil
+}
+
 func (f *fakeHost) Ready(_ context.Context, _ spec.Ref, _ spec.VenueOutput) error {
 	f.ready++
 	return f.failReady
 }
 
 func (f *fakeHost) Record(_ spec.Ref, name spec.Name, value any) error {
-	if f.failRecord != nil {
+	if f.failRecord != nil && (f.failOnly == "" || f.failOnly == name) {
 		return f.failRecord
 	}
 	raw, err := json.Marshal(value)
