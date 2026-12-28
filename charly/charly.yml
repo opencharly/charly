@@ -11,6 +11,7 @@ compiled_plugins:
   - plugin-device
   - plugin-dns
   - plugin-doc
+  - plugin-doctor
   - plugin-driver-api
   - plugin-endpoint
   - plugin-env
@@ -35,7 +36,9 @@ compiled_plugins:
   - plugin-port
   - plugin-privilege
   - plugin-process
+  - plugin-review
   - plugin-secret
+  - plugin-secret-service
   - plugin-service
   - plugin-skill
   - plugin-source
