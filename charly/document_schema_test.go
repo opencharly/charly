@@ -40,7 +40,6 @@ func schemaScope() []wordPlugin {
 		schemaPlugin("doc", "#Doc: {landing?: schema.#Text}\n", "kind:doc"),
 		schemaPlugin("pod", `#PodKind: {create: {schema.#MachineFields...}, top: ["create"], admit: ["pod", "local", "inlet"], beside: ["pod"], host: schema.#EngineHost}
 `, "kind:pod"),
-		schemaPlugin("volume", "#VolumeKind: {create: {description?: schema.#Text, from?: schema.#Ref @ref(source, box, volume)}, top: [\"create\"], admit: []}\n", "kind:volume"),
 		schemaPlugin("inlet", "#InletKind: {create: {}, admit: []}\n", "kind:inlet"),
 		schemaPlugin("cluster", `#ClusterKind: {create: {from?: schema.#Ref @ref(cluster), default?: schema.#NodeDefault}, top: ["create"], admit: ["pod", "inlet"], drive: ["pod"]}
 `, "kind:cluster"),
@@ -49,6 +48,7 @@ func schemaScope() []wordPlugin {
 		schemaPlugin("local", `#LocalKind: {create: {install_opt?: schema.#Text}, connect: ["shell"], top: ["connect"], admit: ["candy", "kubernetes"], content: true, connect_create: true}
 #LampDriverDriver: {}
 `, "kind:local", "driver:lamp_driver"),
+		schemaPlugin("volume", "#VolumeKind: {create: #VolumeFields, top: [\"create\"]}\n#VolumeFields: {description!: schema.#Text, from?: schema.#Ref @ref(source, box, volume)}\n", "kind:volume"),
 		schemaPlugin("lamp", "#LampType: {key: schema.#Name, need: {watt!: int}, use: {watt?: int}, provide: {watt!: int}, lease: true}\n#GlowCheck: {lit!: bool}\n", "type:lamp", "verb:glow"),
 	}
 }

@@ -1,0 +1,13 @@
+repo: opencharly/plugin-mount
+
+plugin-mount:
+    description: |-
+        The check verb `mount`: whether something is mounted on a path where the check
+        runs, its source, file system and options, and whether it can be written. It
+        needs only a shell, `cat` and `readlink` there.
+    module: github.com/opencharly/plugin-mount
+    provide:
+        verb: {mount: {}}
+    step:
+        - check: the kernel's process list is mounted
+          mount: {path: /proc, fstype: {equals: proc}}

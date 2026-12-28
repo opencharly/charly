@@ -1,0 +1,12 @@
+repo: opencharly/plugin-dns
+
+plugin-dns:
+    description: |-
+        The check verb `dns`: whether a name resolves where the check runs, and to which
+        addresses. It asks the resolver there, or the name server the check names.
+    module: github.com/opencharly/plugin-dns
+    provide:
+        verb: {dns: {}}
+    step:
+        - check: the machine knows its own name
+          dns: {name: localhost, address: {matches: '^(127\.0\.0\.1|::1)$'}}

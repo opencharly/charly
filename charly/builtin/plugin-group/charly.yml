@@ -1,0 +1,12 @@
+repo: opencharly/plugin-group
+
+plugin-group:
+    description: |-
+        The check verb `group`: whether a group exists where the check runs, its number,
+        and who is in it. It needs a shell, `getent` and `id` there.
+    module: github.com/opencharly/plugin-group
+    provide:
+        verb: {group: {}}
+    step:
+        - check: the root account is in the root group
+          group: {name: root, user: [root]}
