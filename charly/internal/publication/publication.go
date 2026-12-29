@@ -75,7 +75,7 @@ type Others map[int][]Holder
 // Holder is a deployment that has a port. One that Leaves it has stopped: its port is chosen when no other is free.
 type Holder struct {
 	By     spec.Ref
-	Mode   string
+	Mode   string // how it got the port, where its state says so
 	Leaves bool
 }
 
@@ -107,21 +107,17 @@ func (o Others) Hold(other spec.Ref, s Set, stopped bool) {
 	}
 }
 
-// Got parts the ports of a deployment: those it still has, and what is to say of each `auto` one that core has given to
-// another deployment since this one was stopped. Core gives no number twice, whatever the address. A port that another one
-// pins is none that core gave.
-func (o Others) Got(s Set) (has Set, got []string) {
-	has = Set{}
+// Got says of each `auto` port of a stopped deployment that core has given it to another one since. Core gives no number
+// twice, whatever the address. A port that another one pins is none that core gave.
+func (o Others) Got(s Set) (got []string) {
+	given := func(h Holder) bool { return !h.Leaves && h.Mode != Pinned }
 	for _, name := range slices.Sorted(maps.Keys(s)) {
 		r := s[name]
-		holds := func(h Holder) bool { return !h.Leaves && h.Mode != Pinned }
-		if by := slices.IndexFunc(o[r.Port], holds); r.Mode == Auto && by >= 0 {
+		if by := slices.IndexFunc(o[r.Port], given); r.Mode == Auto && by >= 0 {
 			got = append(got, fmt.Sprintf("%s has got the port %d of the endpoint %s", o[r.Port][by].By, r.Port, name))
-			continue
 		}
-		has[name] = r
 	}
-	return has, got
+	return got
 }
 
 // Leaves reports whether others may get a port of the set while its deployment is stopped.

@@ -384,6 +384,36 @@ func TestAnEarlierChoiceIsHeldWhileTheNextIsMade(t *testing.T) {
 	refused("when the next choice is given up")
 }
 
+// TestARealizationHoldsWhereItsDeploymentRuns beside its choice and what an earlier one may have bound, and only until it is
+// given up. A stopped one has nothing running there.
+func TestARealizationHoldsWhereItsDeploymentRuns(t *testing.T) {
+	set := func(port int, mode string) publication.Set {
+		return publication.Set{"page": {Address: "127.0.0.1", Port: port, Mode: mode}}
+	}
+	bound := publication.Set{}.And(set(41001, publication.Auto))
+	chosen := bound.And(set(45000, publication.Pinned))
+	for state, want := range map[string]publication.Set{"running": chosen.And(set(41000, publication.Auto)), "stopped": chosen} {
+		publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", "")
+		app := receiptOf(t, "on.app")
+		if err := errors.Join(app.Record("on.app", publication.Record, set(41000, publication.Auto)), app.Record("on.app", publication.Chosen, bound), app.Record("on.app", stage.Moved, spec.StatusOutput{State: state})); err != nil {
+			t.Fatal(err)
+		}
+		_, choice, err := app.Publish(app.ctx, "on.app", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1", "port": 45000}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held, want) {
+			t.Errorf("%s: %v, %v, want %v", state, held, err, want)
+		}
+		if err := choice.GiveUp(); err != nil {
+			t.Fatal(err)
+		}
+		if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held, bound) {
+			t.Errorf("%s, given up: %v, %v", state, held, err)
+		}
+	}
+}
+
 // TestAStartHasItsPortsBeforeTheDriver (D-CONC-1, D-HW-12): no other deployment gets the `auto` port of one that is being
 // started, or whose start failed. A start is refused when another one has got it while this one was stopped.
 func TestAStartHasItsPortsBeforeTheDriver(t *testing.T) {
@@ -437,7 +467,7 @@ func TestAStartHasItsPortsBeforeTheDriver(t *testing.T) {
 }
 
 // TestAnotherKeepsThePortItWasGiven: a stopped deployment whose `auto` port has gone to another one is realized, and its
-// driver fails. It holds what the driver may have bound, and not the port of the other one.
+// driver fails. It holds what the driver may have bound, and not the port of the other one, which runs or is stopped too.
 func TestAnotherKeepsThePortItWasGiven(t *testing.T) {
 	const pod = "pod: {description: d, from: web, publish: {page: {port: auto}}}"
 	driver, change, _ := publishing(t, "on: {pod: {description: d, from: web, app: {"+pod+"}, third: {"+pod+"}, other: {"+pod+"}}}\n", "port_range: {from: 41000, to: 41001}\n")
@@ -452,18 +482,21 @@ func TestAnotherKeepsThePortItWasGiven(t *testing.T) {
 	must(change(opRealize, "on.third", ""))
 	must(change(opRealize, "on.other", ""))
 	must(change(opTransition, "on.third", "absent"))
-	driver.err = errors.New("the engine is broken")
-	if err := change(opRealize, "on.app", ""); err == nil {
-		t.Fatal("a driver that fails realizes it")
+	for _, state := range []string{"running", "stopped"} {
+		must(change(opTransition, "on.other", state))
+		driver.err = errors.New("the engine is broken")
+		if err := change(opRealize, "on.app", ""); err == nil {
+			t.Fatal("a driver that fails realizes it")
+		}
+		driver.err = nil
+		must(change(opTransition, "on.other", "stopped"))
+		must(change(opTransition, "on.other", "running"))
+		must(change(opRealize, "on.other", ""))
 	}
-	driver.err = nil
-	must(change(opTransition, "on.other", "stopped"))
-	must(change(opTransition, "on.other", "running"))
-	must(change(opRealize, "on.other", ""))
 }
 
-// TestAStartHoldsWhatAnEarlierFailureMayHaveBound, while the driver starts it, when that fails, and when the start does not
-// reach the driver.
+// TestAStartHoldsWhatAnEarlierFailureMayHaveBound, while the driver starts it, and when the start does not reach the
+// driver.
 func TestAStartHoldsWhatAnEarlierFailureMayHaveBound(t *testing.T) {
 	publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", "")
 	app := receiptOf(t, "on.app")
@@ -744,6 +777,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 		"other: record publication":                {func(t *testing.T) { brokenRecord(t, "other", publication.Record) }, "127.0.0.1"},
 		"app: record publication-chosen":           {func(t *testing.T) { brokenRecord(t, "app", publication.Chosen) }, "127.0.0.1"},
 		"app: record publication":                  {func(t *testing.T) { brokenRecord(t, "app", publication.Record) }, "127.0.0.1"},
+		"app: record moved":                        {func(t *testing.T) { brokenRecord(t, "app", stage.Moved) }, "127.0.0.1"},
 		"charly.yml:1: port_range":                 {local("port_range: {from: a}\n"), "127.0.0.1"},
 		"the local document does not load":         {local("mine: {pod: {from: nothing}}\n"), "127.0.0.1"},
 		"this host finds no IPv4 address for it: ": {func(*testing.T) {}, "a.name.invalid"},

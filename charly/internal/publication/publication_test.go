@@ -245,13 +245,13 @@ func TestADeploymentHasNoPortThatAnotherWasGiven(t *testing.T) {
 		{Derived, given(Auto), 0},
 		{Pinned, given(Auto), 0},
 	} {
-		has, got := c.others.Got(Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: c.mode}, "stays": {Address: "127.0.0.1", Port: 45000, Mode: Auto}})
-		if len(got) != c.got || c.got == 1 && got[0] != "shop has got the port 41000 of the endpoint page" || len(has) != 2-c.got || has["stays"].Port != 45000 {
-			t.Errorf("%s beside %v: %v, and has %v", c.mode, c.others, got, has)
+		got := c.others.Got(Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: c.mode}, "stays": {Address: "127.0.0.1", Port: 45000, Mode: Auto}})
+		if len(got) != c.got || c.got == 1 && got[0] != "shop has got the port 41000 of the endpoint page" {
+			t.Errorf("%s beside %v: %v", c.mode, c.others, got)
 		}
 	}
 	two := Others{41000: {{By: "shop", Mode: Auto}}, 45000: {{By: "blog", Mode: Derived}}}
-	if _, got := two.Got(Set{"a": {Port: 41000, Mode: Auto}, "b": {Port: 45000, Mode: Auto}}); len(got) != 2 {
+	if got := two.Got(Set{"a": {Port: 41000, Mode: Auto}, "b": {Port: 45000, Mode: Auto}}); len(got) != 2 {
 		t.Errorf("not every holder is named: %v", got)
 	}
 }

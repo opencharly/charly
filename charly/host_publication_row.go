@@ -91,9 +91,16 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err != nil {
 		return nil, none, err
 	}
-	// Where it stands is held too: a realization that fails late leaves its former revision running there.
-	has, _ := others.Got(stands)
-	choice, err = s.hold(identity, chosen.And(has), chosen, ports)
+	// Where one that runs stands is held too: a realization that fails late leaves its former revision running there.
+	beside := chosen
+	stopped, err := isStopped(identity)
+	if err != nil {
+		return nil, none, err
+	}
+	if !stopped {
+		beside = beside.And(stands)
+	}
+	choice, err = s.hold(identity, beside, chosen, ports)
 	return ports.In(body), choice, err
 }
 
@@ -113,7 +120,7 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 	if err := s.held(others); err != nil {
 		return choice, err
 	}
-	if _, got := others.Got(stands); len(got) > 0 {
+	if got := others.Got(stands); len(got) > 0 {
 		return choice, callerror.Errorf("conflict", "%s: start: %s since this one was stopped: realize it again for another port", identity, strings.Join(got, ", "))
 	}
 	return s.hold(identity, chosen, chosen, stands)
@@ -136,6 +143,12 @@ func portsOf(identity spec.Ref) (stands, chosen publication.Set, err error) {
 	}
 	_, err = recorded(identity, publication.Chosen, &chosen)
 	return stands, chosen, err
+}
+
+func isStopped(identity spec.Ref) (bool, error) {
+	var moved spec.StatusOutput
+	_, err := recorded(identity, stage.Moved, &moved)
+	return moved.State == "stopped", err
 }
 
 // publishes are the endpoints the body of the deployment publishes, each with its port of the guest (D-VAL-13).
@@ -178,11 +191,7 @@ func (s *stageHost) held(others publication.Others) error {
 		if err := others.Of(other, func(name spec.Name) (ports publication.Set, err error) {
 			_, err = recorded(other, name, &ports)
 			return ports, err
-		}, func() (bool, error) {
-			var moved spec.StatusOutput
-			_, err := recorded(other, stage.Moved, &moved)
-			return moved.State == "stopped", err
-		}); err != nil {
+		}, func() (bool, error) { return isStopped(other) }); err != nil {
 			return err
 		}
 	}
@@ -216,7 +225,7 @@ func pinned(loads []*loadedProject, others publication.Others) {
 			for _, body := range entries(publish) {
 				var port int
 				if written := field(body, "port"); written != nil && written.Decode(&port) == nil {
-					others[port] = append(others[port], publication.Holder{By: name, Mode: publication.Pinned})
+					others[port] = append(others[port], publication.Holder{By: name})
 				}
 			}
 		}
