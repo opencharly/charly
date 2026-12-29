@@ -26,3 +26,16 @@ func TestTheLifecycleCommandsAreBuiltIn(t *testing.T) {
 		}
 	}
 }
+
+// TestTheDefaultDriverOfAPodIsBuiltIn: the binary serves the driver `podman`, which a pod has by default, with no
+// project (D-PLUG-11, D-DRV-1).
+func TestTheDefaultDriverOfAPodIsBuiltIn(t *testing.T) {
+	t.Setenv("CHARLY_REPO_OVERRIDE", "")
+	r, err := builtinsAlone(builtinPlugins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.serving("driver:podman"); err != nil {
+		t.Errorf("driver:podman is served by no built-in plugin: %v", err)
+	}
+}

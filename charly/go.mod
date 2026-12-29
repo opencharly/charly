@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	cuelang.org/go v0.18.0
 	github.com/alecthomas/kong v1.17.0
-	github.com/opencharly/plugin-alias v0.2026363.856
+	github.com/opencharly/plugin-alias v0.2026363.1221
 	github.com/opencharly/plugin-box v0.2026361.731
 	github.com/opencharly/plugin-builder v0.2026361.239
 	github.com/opencharly/plugin-cache v0.2026361.657
@@ -36,7 +36,7 @@ require (
 	github.com/opencharly/plugin-isolation v0.2026360.342
 	github.com/opencharly/plugin-kernel-param v0.2026361.801
 	github.com/opencharly/plugin-log v0.2026362.2349
-	github.com/opencharly/plugin-marketplace v0.2026362.1517
+	github.com/opencharly/plugin-marketplace v0.2026363.1236
 	github.com/opencharly/plugin-mcp v0.2026363.432
 	github.com/opencharly/plugin-memory v0.2026360.328
 	github.com/opencharly/plugin-mount v0.2026361.921
@@ -46,6 +46,7 @@ require (
 	github.com/opencharly/plugin-parameter v0.2026357.749
 	github.com/opencharly/plugin-pipeline v0.2026360.129
 	github.com/opencharly/plugin-pod v0.2026362.1808
+	github.com/opencharly/plugin-podman v0.2026363.1059
 	github.com/opencharly/plugin-port v0.2026361.1200
 	github.com/opencharly/plugin-privilege v0.2026360.329
 	github.com/opencharly/plugin-process v0.2026361.1218
@@ -81,6 +82,7 @@ require (
 	github.com/containerd/continuity v0.5.0 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
 	github.com/containerd/log v0.2.0 // indirect
+	github.com/creack/pty v1.1.24 // indirect
 	github.com/emicklei/proto v1.14.3 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect

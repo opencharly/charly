@@ -43,6 +43,7 @@ compiled_plugins:
   - plugin-package
   - plugin-parameter
   - plugin-pipeline
+  - plugin-podman
   - plugin-port
   - plugin-privilege
   - plugin-process

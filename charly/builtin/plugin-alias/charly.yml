@@ -2,7 +2,7 @@ repo: opencharly/plugin-alias
 
 # The plugin-alias repository: the one plugin candy serving the `alias` word (D-PLUG-1).
 #
-# A first-party command plugin whose candy is the repository root's charly.yml (DESIGN §4.1):
+# A first-party command plugin whose candy is the repository root's charly.yml (D-PLUG-12):
 # `module:` names the Go module that serves it, and `provide:` is its manifest (the one word `alias`,
 # D-PROTO-5).
 plugin-alias:

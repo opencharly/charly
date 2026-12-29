@@ -8,8 +8,6 @@ plugin-marketplace:
     provide:
         kind: {marketplace: {}}
         subcommand: {marketplace: {}}
-    use:
-        host: {node: {}}
     on:
         - host: {}
     step:
