@@ -2,12 +2,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/opencharly/spec/lock"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -32,7 +36,7 @@ func (p *lockingCommand) Run(stream pb.Charly_RunServer) error {
 	} else {
 		text := err.Error()
 		p.refusal.Store(&text)
-		p.held.Store(strings.Contains(text, "still held by"))
+		p.held.Store(strings.Contains(text, "held by"))
 	}
 	p.asked.Store(true)
 	return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":0}}`)})
@@ -90,7 +94,7 @@ func TestTheDeploymentLockFailsAtOnceNamingTheHolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	again, err := lockDeployment("db")
-	if again != nil || err == nil || !strings.Contains(err.Error(), "db") || !strings.Contains(err.Error(), "still held by") || !strings.Contains(err.Error(), "pid ") {
+	if again != nil || err == nil || !strings.Contains(err.Error(), "db") || !strings.Contains(err.Error(), "held by") || !strings.Contains(err.Error(), "pid ") {
 		t.Errorf("a second lock of db: %v; want it naming the holder", err)
 	}
 	other, err := lockDeployment("web")
@@ -107,6 +111,30 @@ func TestTheDeploymentLockFailsAtOnceNamingTheHolder(t *testing.T) {
 		t.Fatalf("after the release: %v", err)
 	}
 	_ = third()
+}
+
+// TestARefusedDeploymentLockLeavesNoWaiter (D-DEP-4): a try that was refused never takes the lock afterwards, so the
+// next command gets it as soon as its holder lets go.
+func TestARefusedDeploymentLockLeavesNoWaiter(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("CHARLY_STATE_HOME", state)
+	for n := range 100 {
+		release, err := lockDeployment("web")
+		if err != nil {
+			t.Fatalf("round %d: the lock nobody holds: %v", n, err)
+		}
+		if _, err := lockDeployment("web"); err == nil {
+			t.Fatal("a second holder")
+		}
+		if err := release(); err != nil {
+			t.Fatal(err)
+		}
+		next, err := lock.AcquireFileLock(filepath.Join(state, "deployments", "web.lock"), false)
+		if err != nil {
+			t.Fatalf("round %d: the refused one took the lock: %v", n, err)
+		}
+		_ = next()
+	}
 }
 
 // TestTheDeploymentLockIsOneForTheWholeCommand (D-DEP-4): a command that already holds the lock takes no second
@@ -231,4 +259,157 @@ func TestAMutatingCommandLocksTheDeploymentItsFirstPlaceArgumentNames(t *testing
 	if got, ok := callTo(t, sub, "set", "web"); !ok || got != "web" {
 		t.Errorf("the subcommand's config: %q, %v; want web", got, ok)
 	}
+}
+
+// TestAVolumeLockIsWaitedFor (D-VOL-4, D-LAW-5): while one command holds the lock of a volume, another one that
+// mounts it waits and then has it; a command that mutates the volume fails at once.
+func TestAVolumeLockIsWaitedFor(t *testing.T) {
+	t.Setenv("CHARLY_STATE_HOME", "")
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	first, err := awaitNode("shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lockDeployment("shared"); err == nil {
+		t.Fatal("a command that mutates the volume got the lock that another one holds")
+	}
+	host := &stageHost{ctx: withDeploymentLocks(t.Context())}
+	got := make(chan error, 1)
+	go func() {
+		release, err := host.Await("shared")
+		if err == nil {
+			err = release()
+		}
+		got <- err
+	}()
+	select {
+	case err := <-got:
+		t.Fatalf("the second mount did not wait: %v", err)
+	case <-time.After(500 * time.Millisecond): // a command that does not wait has failed long before
+	}
+	if err := first(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-got; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAWaitForOneLockLeavesTheOthers: while a command waits for a volume's lock, its calls still take and release
+// other locks, so it never keeps a lock another command needs behind its own wait (D-LAW-5).
+func TestAWaitForOneLockLeavesTheOthers(t *testing.T) {
+	aStateRoot(t)
+	other, err := awaitNode("shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := withDeploymentLocks(context.Background())
+	entered := make(chan struct{})
+	waited := make(chan error, 1)
+	go func() {
+		_, release, err := holdNode(ctx, "shared", func(id spec.Ref) (func() error, error) {
+			close(entered)
+			return awaitNode(id)
+		})
+		if err == nil {
+			err = release()
+		}
+		waited <- err
+	}()
+	<-entered
+	beside := make(chan error, 1)
+	go func() {
+		_, release, err := holdDeployment(ctx, "app")
+		if err == nil {
+			err = release()
+		}
+		beside <- err
+	}()
+	select {
+	case err := <-beside:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the wait for one lock holds up every other lock of the command")
+	}
+	if err := other(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-waited; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestTwoRealizationsOfOneVolumeTakeTurns (D-VOL-4): one command may realize two deployments that mount one volume
+// at once (D-FLOW-1); the second waits until the first releases the volume.
+func TestTwoRealizationsOfOneVolumeTakeTurns(t *testing.T) {
+	aStateRoot(t)
+	synctest.Test(t, func(t *testing.T) {
+		host := &stageHost{ctx: withDeploymentLocks(t.Context())}
+		first, err := host.Await("shared")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var second func() error
+		var secondErr error
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			second, secondErr = host.Await("shared")
+		}()
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Error("the second realization did not wait for the first")
+		default:
+		}
+		if err := first(); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+		if secondErr != nil {
+			t.Fatal(secondErr)
+		}
+		if err := second(); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// TestAFailedTakeFailsItsWaiter: a call that waits for another call's take gets its failure, and the lock can be
+// taken afterwards (D-LAW-5).
+func TestAFailedTakeFailsItsWaiter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := withDeploymentLocks(t.Context())
+		failed := errors.New("no lock")
+		fail := make(chan struct{})
+		errs := make(chan error, 2)
+		take := func(spec.Ref) (func() error, error) {
+			<-fail
+			return nil, failed
+		}
+		for range 2 {
+			go func() {
+				_, _, err := holdNode(ctx, "web", take)
+				errs <- err
+			}()
+			synctest.Wait()
+		}
+		close(fail)
+		for range 2 {
+			if err := <-errs; !errors.Is(err, failed) {
+				t.Errorf("a caller of the failed take got %v", err)
+			}
+		}
+		_, release, err := holdNode(ctx, "web", func(spec.Ref) (func() error, error) {
+			return func() error { return nil }, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := release(); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

@@ -93,6 +93,9 @@ func (f *fakeHost) Arms(ctx context.Context, key spec.Key, method string, identi
 	return raw, nil
 }
 
+// Await is the lock of a volume, which these tests treat as the lock of a deployment.
+func (f *fakeHost) Await(id spec.Ref) (func() error, error) { return f.Lock(id) }
+
 func (f *fakeHost) Lock(spec.Ref) (func() error, error) {
 	if f.failLock != nil {
 		return nil, f.failLock

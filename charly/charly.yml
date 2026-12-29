@@ -7,6 +7,7 @@ compiled_plugins:
   - plugin-candy
   - plugin-cdp
   - plugin-command
+  - plugin-console
   - plugin-cpu
   - plugin-dbus
   - plugin-deploy
@@ -28,6 +29,7 @@ compiled_plugins:
   - plugin-interface
   - plugin-isolation
   - plugin-kernel-param
+  - plugin-log
   - plugin-mcp
   - plugin-memory
   - plugin-mount

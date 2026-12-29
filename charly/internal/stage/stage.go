@@ -29,6 +29,8 @@ type Host interface {
 	Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error)
 	// Lock takes the deployment's lock (D-DEP-4) and answers the function that ends it.
 	Lock(identity spec.Ref) (release func() error, err error)
+	// Await takes the lock of a volume and waits for whoever holds it (D-VOL-4, D-LAW-5).
+	Await(identity spec.Ref) (release func() error, err error)
 	// Claim claims the lease of each granted item, right after grant and before admit (D-HW-12): the item's Lease
 	// names the resource and the mode (D-HW-8). A refused claim ends the realization.
 	Claim(ctx context.Context, identity spec.Ref, items []spec.GrantItem) error
@@ -174,6 +176,9 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 		return fail(fmt.Errorf("realize of %s: %w", d.Identity, err))
 	}
 	if out.Venue != nil {
+		if out.Venue["via"] == nil && d.Parent != nil {
+			out.Venue["via"] = map[string]any(d.Parent) // the venue is reached through the parent's (D-NEST-5)
+		}
 		if err := c.Host.Ready(ctx, d.Identity, out.Venue); err != nil {
 			return fail(err)
 		}

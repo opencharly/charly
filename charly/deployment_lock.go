@@ -2,10 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"cuelang.org/go/cue"
 	"github.com/opencharly/spec/callerror"
@@ -18,8 +18,17 @@ import (
 // calls runs under that one lock, so a method that asks for a lock the command already holds does not take it
 // again. A plugin's methods may call core concurrently for one command (D-PROTO-9), so the locks are guarded.
 type deploymentLocks struct {
-	mu   sync.Mutex
-	held map[spec.Ref]func() error
+	mu   sync.Mutex // never held while a lock is taken: a wait for one lock leaves the others usable
+	held map[spec.Ref]*heldLock
+	// volumes are the turns of the command's realizations of each volume: one at a time holds it.
+	volumes map[spec.Ref]chan struct{}
+}
+
+// heldLock is one lock of a command, from the start of its take: taken closes when release or err is set.
+type heldLock struct {
+	taken   chan struct{}
+	release func() error
+	err     error
 }
 
 // deploymentLocksKey is the context key of the locks a command holds.
@@ -31,19 +40,23 @@ func withDeploymentLocks(ctx context.Context) context.Context {
 	if held, _ := ctx.Value(deploymentLocksKey{}).(*deploymentLocks); held != nil {
 		return ctx
 	}
-	return context.WithValue(ctx, deploymentLocksKey{}, &deploymentLocks{held: map[spec.Ref]func() error{}})
+	return context.WithValue(ctx, deploymentLocksKey{}, &deploymentLocks{held: map[spec.Ref]*heldLock{}, volumes: map[spec.Ref]chan struct{}{}})
 }
 
-// deploymentLockWait is how long a second mutator waits for a deployment's lock before it fails naming its holder
-// (D-DEP-4). It is not zero: a zero wait's timer can fire before the kernel grants a free lock, and it leaves a
-// waiter queued behind the holder; a positive wait is granted at once on a free lock and a held one fails almost at
-// once, naming the process that holds it.
-const deploymentLockWait = 100 * time.Millisecond
-
 // lockDeployment holds a deployment's lock until release (D-DEP-4). The lock is one file of the state root
-// (D-LAW-6), keyed by the deployment's identity; a second mutator fails almost at once, naming the process that
-// holds it.
+// (D-LAW-6), keyed by the deployment's identity; a second mutator fails at once, naming the process that holds it.
 func lockDeployment(identity spec.Ref) (release func() error, err error) {
+	return lockNode(identity, func(path string) (func() error, error) { return lock.AcquireFileLock(path, false) })
+}
+
+// awaitNode holds the lock of a node until release, and waits for a command that holds it: whoever fills a volume
+// holds its lock, and every other mount waits until it is ready (D-VOL-4, D-LAW-5).
+func awaitNode(identity spec.Ref) (release func() error, err error) {
+	return lockNode(identity, func(path string) (func() error, error) { return lock.AcquireFileLock(path, true) })
+}
+
+// lockNode takes the one lock file of a node with acquire.
+func lockNode(identity spec.Ref, acquire func(path string) (func() error, error)) (release func() error, err error) {
 	if identity == "" || identity == "." || identity == ".." || strings.ContainsAny(string(identity), "/\\") {
 		return nil, callerror.Errorf("invalid", "the deployment name %q is not a name", identity)
 	}
@@ -52,7 +65,10 @@ func lockDeployment(identity spec.Ref) (release func() error, err error) {
 		return nil, err
 	}
 	path := filepath.Join(state, "deployments", string(identity)+".lock")
-	release, err = lock.AcquireFileLockWithin(path, true, deploymentLockWait)
+	release, err = acquire(path)
+	if errors.Is(err, lock.ErrLockBusy) {
+		return nil, callerror.Errorf("unavailable", "deployment %s is held by %s", identity, lock.Holder(path))
+	}
 	if err != nil {
 		return nil, callerror.Errorf("unavailable", "deployment %s: %s", identity, err)
 	}
@@ -63,29 +79,86 @@ func lockDeployment(identity spec.Ref) (release func() error, err error) {
 // and answers ctx carrying the command's locks (D-DEP-4). The release it answers ends the lock once; for a lock
 // the command already held it does nothing, and the call that took the lock ends it.
 func holdDeployment(ctx context.Context, identity spec.Ref) (context.Context, func() error, error) {
+	return holdNode(ctx, identity, lockDeployment)
+}
+
+// holdVolume holds the lock of a volume for one realization (D-VOL-4): every other realization of it, of the same
+// command or of another one, waits until release.
+func holdVolume(ctx context.Context, identity spec.Ref) (release func() error, err error) {
+	ctx = withDeploymentLocks(ctx)
+	held, _ := ctx.Value(deploymentLocksKey{}).(*deploymentLocks)
+	turn := held.turn(identity)
+	turn <- struct{}{}
+	_, unlock, err := holdNode(ctx, identity, awaitNode)
+	if err != nil {
+		<-turn
+		return nil, err
+	}
+	var once sync.Once
+	var ended error
+	return func() error {
+		once.Do(func() {
+			ended = unlock()
+			<-turn
+		})
+		return ended
+	}, nil
+}
+
+// turn is the channel whose one place a realization of the volume identity holds.
+func (l *deploymentLocks) turn(identity spec.Ref) chan struct{} {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.volumes[identity] == nil {
+		l.volumes[identity] = make(chan struct{}, 1)
+	}
+	return l.volumes[identity]
+}
+
+// holdNode is holdDeployment with the take of the lock it uses.
+func holdNode(ctx context.Context, identity spec.Ref, take func(spec.Ref) (func() error, error)) (context.Context, func() error, error) {
 	ctx = withDeploymentLocks(ctx)
 	held, _ := ctx.Value(deploymentLocksKey{}).(*deploymentLocks)
 	held.mu.Lock()
-	defer held.mu.Unlock()
-	if _, ok := held.held[identity]; ok {
+	entry, ok := held.held[identity]
+	if !ok {
+		entry = &heldLock{taken: make(chan struct{})}
+		held.held[identity] = entry
+	}
+	held.mu.Unlock()
+	if ok {
+		<-entry.taken
+		if entry.err != nil {
+			return ctx, nil, entry.err
+		}
 		return ctx, func() error { return nil }, nil
 	}
-	release, err := lockDeployment(identity)
-	if err != nil {
-		return ctx, nil, err
+	entry.release, entry.err = take(identity)
+	if entry.err != nil {
+		held.forget(identity)
 	}
-	held.held[identity] = release
+	close(entry.taken)
+	if entry.err != nil {
+		return ctx, nil, entry.err
+	}
 	var once sync.Once
 	var ended error
 	return ctx, func() error {
 		once.Do(func() {
 			held.mu.Lock()
 			defer held.mu.Unlock()
-			ended = release()
+			ended = entry.release()
 			delete(held.held, identity)
 		})
 		return ended
 	}, nil
+}
+
+// forget drops the lock of identity from the command's set.
+func (l *deploymentLocks) forget(identity spec.Ref) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.held, identity)
 }
 
 // mutatedDeployment is the deployment a command that mutates locks: the value of the first argument in `place`,

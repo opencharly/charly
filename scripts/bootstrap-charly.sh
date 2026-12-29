@@ -35,10 +35,6 @@ CALVER="$(bash scripts/calver.sh)"
 (cd charly && GOWORK="$ROOT/go.work" go build -buildvcs=false \
   -ldflags "-X main.BuildCalVer=${CALVER}" -o ../bin/.charly.next .)
 
-# A build in the workspace can write a go.work.sum when the module cache is cold. No build needs it, and
-# TestWorkspaceHasOneMemberAndNoSumFile fails while it exists.
-rm -f go.work.sum
-
 # The generated files follow from charly.yml and the pins of go.mod, so a build that changes one shows that
 # this checkout contradicts itself. Exit 2: a source export has no git history to compare with.
 guard=0

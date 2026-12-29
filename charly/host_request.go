@@ -123,7 +123,8 @@ func venueCall(ctx context.Context, identity spec.Ref, headerJSON []byte) (hostC
 }
 
 // hostVenue is the context of the call that a host `exec` is made for, and the venue it runs in: the one core made the
-// call in, and otherwise the one the driver of the deployment gives (D-VENUE-5).
+// call in, and otherwise the one the driver of the deployment gives, reached through those of the deployments around it
+// (D-VENUE-5, D-NEST-5).
 func hostVenue(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error) {
 	call, identity, err := venueCall(ctx, identity, headerJSON)
 	if err != nil {
@@ -134,11 +135,10 @@ func hostVenue(ctx context.Context, identity spec.Ref, headerJSON []byte) (conte
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	driver, in, err := deploymentDriver(ctx, opExec, call, identity)
-	if err != nil {
+	if err := reachable(call, opExec, identity); err != nil {
 		return nil, nil, err
 	}
-	venue, err := venueOf(ctx, driver, opExec, identity, in)
+	venue, err := call.venueAt(ctx, call.found.load, call.found.n, opExec)
 	if err != nil {
 		return nil, nil, err
 	}
