@@ -32,7 +32,8 @@ type fakeHost struct {
 	failReady    error
 	failClaim    error
 	failEnd      error
-	holds        bool // the deployment holds a lease from before
+	holds        bool  // the deployment holds a lease from before
+	failNarrow   error // the refusal of Claim
 	releaseErr   error
 	arms         map[string][][]byte // the arms a streaming method sends, as #Stream JSON
 	calls        []call
@@ -122,6 +123,9 @@ func (f *fakeHost) Claim(_ context.Context, _ spec.Ref, items []spec.GrantItem) 
 	f.calls = append(f.calls, call{key: "lease", method: "claim"})
 	if f.failClaim != nil {
 		return f.failClaim
+	}
+	if f.failNarrow != nil {
+		return f.failNarrow
 	}
 	f.claims = append(f.claims, items)
 	return nil
@@ -1050,6 +1054,7 @@ func TestAnExclusiveEntryLeasesExclusively(t *testing.T) {
 		"an exclusive need": {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": true}}}, want: "exclusive"},
 		"an exclusive use":  {use: spec.Use{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": true}}}, want: "exclusive"},
 		"a shared need":     {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{}}}, want: "shared"},
+		"exclusive: false":  {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": false}}}, want: "shared"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			host := newHost()
@@ -1067,5 +1072,48 @@ func TestAnExclusiveEntryLeasesExclusively(t *testing.T) {
 				t.Errorf("the granted record is %s, want %s", record, tc.want)
 			}
 		})
+	}
+}
+
+// An item without a lease stays one, however its entry is written.
+func TestAnExclusiveEntryGivesNoLeaseToAnItemWithout(t *testing.T) {
+	host := newHost()
+	host.outputs["grant"] = json.RawMessage(`{"item":[{"need":"gpu","grant":{}}]}`)
+	d := deployment()
+	d.Need = spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": true}}}
+	cmd := &Command{Host: host, Deployment: d}
+	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(host.records[grants]), "lease") {
+		t.Errorf("the granted record is %s", host.records[grants])
+	}
+}
+
+// A refused start or restore never reaches the driver, and a refused narrowing fails the realization.
+func TestARefusedClaimStopsWhatFollows(t *testing.T) {
+	boom := errors.New("boom")
+	record := json.RawMessage(`{"item":[{"need":"gpu","grant":{},"lease":{"resource":"gpu0","mode":"exclusive"}}]}`)
+	for name, run := range map[string]func(*Command) error{
+		"start":   func(c *Command) error { return c.Transition(context.Background(), "running") },
+		"restore": func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := newHost()
+			host.records[grants], host.failNarrow = record, boom
+			host.served["kind:pod"]["restore"] = true
+			if err := run(&Command{Host: host, Deployment: deployment()}); !errors.Is(err, boom) {
+				t.Fatalf("the error is %v, want boom", err)
+			}
+			if got := strings.Join(host.methods(), " "); got != "claim" {
+				t.Errorf("the calls are %s, want the refused claim alone", got)
+			}
+		})
+	}
+	host := newHost()
+	grantWithLease(host)
+	host.failNarrow = boom
+	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(context.Background(), nil); !errors.Is(err, boom) {
+		t.Errorf("the error of a realization whose narrowing is refused: %v, want boom", err)
 	}
 }

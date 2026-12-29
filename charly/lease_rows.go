@@ -102,11 +102,11 @@ func (s *stageHost) leaseCounts(ctx context.Context, identity spec.Ref) bool {
 		return true
 	}
 	load, n, err := s.call.node("lease", identity)
-	if err != nil || n == nil || !n.deployment() {
+	if err != nil || n == nil {
 		return true
 	}
 	driver, err := driverOf(ctx, n.subsystem())
-	if err != nil || !driver.serves(opStatus) {
+	if err != nil { // a driver that serves no status gives no answer, below
 		return true
 	}
 	in, err := s.call.nodeInput(ctx, load, n)

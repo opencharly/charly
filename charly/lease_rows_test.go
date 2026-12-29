@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/opencharly/spec/spec"
@@ -34,6 +36,7 @@ func TestALeaseCountsByTheStatusOfItsDriver(t *testing.T) {
 		"no answer":       {`not json`, false, "web", true},
 		"held by another": {`{"state":"stopped"}`, true, "web", true},
 		"no deployment":   {`{"state":"stopped"}`, false, "gone", true},
+		"a candy":         {`{"state":"stopped"}`, false, "base", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ownStateStore(t)
@@ -100,5 +103,96 @@ func TestARealizationExtendsTheLeasesWithListedResources(t *testing.T) {
 	}
 	if _, err := s.Extend(t.Context(), "web", lease("gpu2")); err == nil || !strings.Contains(err.Error(), "lists no gpu2 (D-HW-4)") {
 		t.Errorf("a resource the local document does not list: %v", err)
+	}
+}
+
+// Without a resource: the local document lists none, so every lease is refused (D-HW-4).
+func TestWithoutAResourceListNoLeaseIsTaken(t *testing.T) {
+	ownStateStore(t)
+	aHostWithDrivers(t, "", "podman")
+	s := &stageHost{}
+	items := []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	if err := s.Claim(t.Context(), "db", items); err == nil || !strings.Contains(err.Error(), "lists no gpu0 (D-HW-4)") {
+		t.Errorf("a claim on a host that lists nothing: %v", err)
+	}
+}
+
+// Core compares and records in one step (D-HW-12): of claims of one resource at the same moment, one is taken.
+func TestOfClaimsAtOneMomentOneIsTaken(t *testing.T) {
+	ownStateStore(t)
+	aHostWithDrivers(t, "resource: {gpu0: {}}\n", "podman")
+	s := &stageHost{ctx: t.Context()}
+	items := []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	claims := map[string]func(spec.Ref) error{
+		"claim": func(id spec.Ref) error { return s.Claim(t.Context(), id, items) },
+		"extend": func(id spec.Ref) error {
+			_, err := s.Extend(t.Context(), id, items)
+			return err
+		},
+	}
+	for name, claim := range claims {
+		t.Run(name, func(t *testing.T) {
+			for round := range 20 {
+				var taken atomic.Int32
+				var racing sync.WaitGroup
+				ids := []spec.Ref{"a", "b", "c", "d", "e", "f"}
+				start := make(chan struct{})
+				releases := make([]func() error, 0, len(ids))
+				for _, id := range ids {
+					release, err := lockDeployment(id) // each claimant is held by its command, so its leases count
+					if err != nil {
+						t.Fatal(err)
+					}
+					racing.Go(func() {
+						<-start
+						if claim(id) == nil {
+							taken.Add(1)
+						}
+					})
+					releases = append(releases, release)
+				}
+				close(start)
+				racing.Wait()
+				for _, release := range releases {
+					if err := release(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if taken.Load() != 1 {
+					t.Fatalf("round %d: %d claims were taken", round, taken.Load())
+				}
+				for _, id := range ids {
+					if err := s.End(t.Context(), id); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A driver that serves no status gives no answer, so the lease counts (D-HW-12).
+func TestALeaseCountsWhereTheDriverServesNoStatus(t *testing.T) {
+	ownStateStore(t)
+	aHostWithDrivers(t, "", "podman")
+	for _, p := range builtinPlugins {
+		if p.Repo == "github.com/opencharly/plugin-podman" {
+			running(t, pluginKey(p.Repo, string(p.Rev)), &readDriver{answer: `{"state":"stopped"}`}, "driver:podman", opVenue)
+		}
+	}
+	_, header := aProjectToRead(t)
+	var named struct {
+		CallID string `json:"call_id"`
+	}
+	if err := json.Unmarshal(header, &named); err != nil {
+		t.Fatal(err)
+	}
+	call, known := hostCoreCallByID(named.CallID)
+	if !known {
+		t.Fatalf("no call %s", named.CallID)
+	}
+	s := &stageHost{ctx: call.Context, call: call}
+	if !s.leaseCounts(call.Context, "web") {
+		t.Error("the lease of a deployment whose driver serves no status does not count")
 	}
 }

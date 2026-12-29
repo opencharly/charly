@@ -2,6 +2,7 @@ package lease
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -133,7 +134,10 @@ func TestTheConflictNamesTheNeedOfAResource(t *testing.T) {
 // The store's own directories, such as that of a commit under way, are no deployment.
 func TestADirectoryOfTheStoreIsNoDeployment(t *testing.T) {
 	s := store(t)
-	if err := os.MkdirAll(filepath.Join(s.Dir(), ".commit-1.old"), 0o700); err != nil {
+	if err := Claim(t.Context(), s, "old", asks(exclusive, "gpu0"), always); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(s.Dir(), "old"), filepath.Join(s.Dir(), ".commit-1.old")); err != nil {
 		t.Fatal(err)
 	}
 	if err := Claim(t.Context(), s, "a", asks(exclusive, "gpu0"), always); err != nil {
@@ -213,5 +217,100 @@ func TestExtendKeepsTheStricterModeOfAResource(t *testing.T) {
 				t.Errorf("a holds %v (%v), want one exclusive lease", have, err)
 			}
 		})
+	}
+}
+
+// An exclusive lease coexists with none: a shared request against it is refused, on a claim and on an extension
+// (D-HW-8).
+func TestASharedRequestIsRefusedByAnExclusiveHolder(t *testing.T) {
+	s := store(t)
+	if err := Claim(t.Context(), s, "a", asks(exclusive, "gpu0"), always); err != nil {
+		t.Fatal(err)
+	}
+	err := Claim(t.Context(), s, "b", asks("shared", "gpu0"), always)
+	if err == nil || !strings.Contains(err.Error(), "a holds gpu0") {
+		t.Errorf("a shared claim: %v, want a conflict naming a", err)
+	}
+	if _, err := Extend(t.Context(), s, "b", asks("shared", "gpu0"), always); err == nil {
+		t.Error("a shared extension was granted beside an exclusive holder")
+	}
+}
+
+// A conflict names a resource once, however often it was asked for, and without a second name where the need is the
+// resource's own.
+func TestAConflictNamesAResourceOnce(t *testing.T) {
+	s := store(t)
+	if err := Claim(t.Context(), s, "a", asks(exclusive, "gpu0"), always); err != nil {
+		t.Fatal(err)
+	}
+	item := spec.GrantItem{Need: "gpu0", Lease: &spec.Lease{Resource: "gpu0", Mode: exclusive}}
+	err := Claim(t.Context(), s, "b", []spec.GrantItem{item, item}, always)
+	if err == nil || !strings.HasSuffix(err.Error(), "a holds gpu0 (D-HW-8)") {
+		t.Errorf("the conflict is %v, want it to name gpu0 once", err)
+	}
+}
+
+// Whether a deployment's leases count is asked only of one that holds a conflicting lease, and a deployment that only
+// has other records, or a plain file beside them, is no holder.
+func TestOnlyAConflictingHolderIsAskedAbout(t *testing.T) {
+	s := store(t)
+	if err := Claim(t.Context(), s, "a", asks(exclusive, "gpu0"), always); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.Dir(), "note"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var asked []spec.Ref
+	counts := func(_ context.Context, identity spec.Ref) bool {
+		asked = append(asked, identity)
+		return true
+	}
+	if err := Claim(t.Context(), s, "b", asks(exclusive, "gpu1"), counts); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 0 {
+		t.Errorf("asked about %v for a free resource", asked)
+	}
+}
+
+// Ending the leases of a deployment that has none writes nothing, and ending them leaves an empty list.
+func TestDropWritesOnlyWhereALeaseWas(t *testing.T) {
+	s := store(t)
+	if err := Drop(s, "none"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Claim(t.Context(), s, "none", nil, always); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Get(spec.StateKey{Identity: "none", Name: recordName}); !errors.Is(err, statestore.ErrNotFound) {
+		t.Errorf("a record of a deployment that held none: %v", err)
+	}
+	if err := Claim(t.Context(), s, "a", asks(exclusive, "gpu0"), always); err != nil {
+		t.Fatal(err)
+	}
+	if err := Drop(s, "a"); err != nil {
+		t.Fatal(err)
+	}
+	opaque, err := s.Get(spec.StateKey{Identity: "a", Name: recordName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, ok := opaque["item"].([]any); !ok || len(list) != 0 {
+		t.Errorf("the record after the end: %v", opaque)
+	}
+}
+
+// An extension that asks for nothing holds a lease only where one was held.
+func TestExtendOfNothingReportsWhatIsHeld(t *testing.T) {
+	s := store(t)
+	if holds, err := Extend(t.Context(), s, "a", nil, always); err != nil || holds {
+		t.Errorf("nothing held, nothing asked: %v, %v", holds, err)
+	}
+}
+
+// A resource nobody's need is recorded for is named by itself.
+func TestAResourceWithoutANeedIsNamedByItself(t *testing.T) {
+	if got := named([]string{"gpu0"}, nil); len(got) != 1 || got[0] != "gpu0" {
+		t.Errorf("named %v", got)
 	}
 }
