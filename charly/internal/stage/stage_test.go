@@ -28,7 +28,9 @@ type call struct {
 type fakeHost struct {
 	served       map[spec.Key]map[string]bool
 	outputs      map[string]json.RawMessage
-	fail         map[string]error   // by method of a Call
+	fail         map[string]error // by method of a Call
+	failPlace    error
+	left         int                // how often a place was given up
 	failKey      map[spec.Key]error // by the key of a Call
 	failLock     error
 	failRecorded error
@@ -130,6 +132,11 @@ func (f *fakeHost) End(_ context.Context, _ spec.Ref, outcome string) error {
 	}
 	f.ends = append(f.ends, outcome)
 	return nil
+}
+
+// Place is what the test wrote into the deployment.
+func (f *fakeHost) Place(_ context.Context, d Deployment) (spec.VenueOutput, []Mounted, func() error, error) {
+	return d.Parent, d.Mounted, func() error { f.left++; return nil }, f.failPlace
 }
 
 func (f *fakeHost) Publish(_ context.Context, _ spec.Ref, body spec.Opaque) (spec.Opaque, publication.Choice, error) {
@@ -718,6 +725,9 @@ func TestTransitionToAbsentWithoutRecordedBindings(t *testing.T) {
 	}
 	if got := strings.Join(host.methods(), " "); got != "transition end" {
 		t.Errorf("the calls are %s, want transition and the leases ended", got)
+	}
+	if got := string(host.records[Placed]); got != "{}" {
+		t.Errorf("its place is %s", got)
 	}
 }
 

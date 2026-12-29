@@ -63,13 +63,11 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err != nil {
 		return nil, none, err
 	}
-	// It stays where it was realized until it is absent, wherever the document has it now (D-DRV-1).
-	free, around := func(publication.Endpoint, int) bool { return true }, s.load.refs[s.n.around()]
-	if len(stands)+len(chosen) > 0 {
-		if around, err = parentOf(identity); err != nil {
-			return nil, none, err
-		}
+	outer, err := s.load.runsIn(s.n)
+	if err != nil {
+		return nil, none, err
 	}
+	free, around := func(publication.Endpoint, int) bool { return true }, s.load.refs[outer]
 	if around == "" { // inside another deployment the names, addresses and programs are not those of this host
 		free = publication.Free
 		for i := range endpoints {
@@ -105,7 +103,7 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if !stopped {
 		beside = beside.And(stands)
 	}
-	choice, err = s.hold(identity, around, beside, chosen, ports)
+	choice, err = s.hold(identity, beside, chosen, ports)
 	return ports.In(body), choice, err
 }
 
@@ -121,7 +119,7 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 		return choice, fmt.Errorf("%s: start: %w", identity, err)
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	around, err := parentOf(identity)
+	around, _, err := placeOf(identity)
 	if err != nil {
 		return choice, err
 	}
@@ -132,12 +130,12 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 	if got := others.Got(stands); len(got) > 0 {
 		return choice, callerror.Errorf("conflict", "%s: start: %s since this one was stopped: stop that one, or realize this one again with another port", identity, strings.Join(got, ", "))
 	}
-	return s.hold(identity, around, chosen, chosen, stands)
+	return s.hold(identity, chosen, chosen, stands)
 }
 
-// hold keeps the ports for the deployment, which is inside around, beside those of a set. Given up, before is held.
-func (s *stageHost) hold(identity, around spec.Ref, beside, before, ports publication.Set) (publication.Choice, error) {
-	if err := errors.Join(s.Record(identity, publication.Parent, parentRecord(around)), s.Record(identity, publication.Chosen, beside.And(ports))); err != nil {
+// hold keeps the ports for the deployment beside those of a set. Given up, before is held.
+func (s *stageHost) hold(identity spec.Ref, beside, before, ports publication.Set) (publication.Choice, error) {
+	if err := s.Record(identity, publication.Chosen, beside.And(ports)); err != nil {
 		return publication.Choice{}, err
 	}
 	return publication.Choice{Ports: ports, Before: before, Write: func(name spec.Name, set publication.Set) error {
@@ -152,25 +150,6 @@ func portsOf(identity spec.Ref) (stands, chosen publication.Set, err error) {
 	}
 	_, err = recorded(identity, publication.Chosen, &chosen)
 	return stands, chosen, err
-}
-
-// inside is the word of the one entry that publication.Parent has for a deployment inside another one.
-const inside = "inside"
-
-// parentRecord is the record of the deployment whose addresses the published ports of another one are at.
-func parentRecord(around spec.Ref) map[string]spec.GrantKey {
-	record := map[string]spec.GrantKey{}
-	if around != "" {
-		record[inside] = spec.GrantKey{Identity: around}
-	}
-	return record
-}
-
-// parentOf is the deployment that this one has its ports inside of, and "" for none.
-func parentOf(identity spec.Ref) (spec.Ref, error) {
-	var record map[string]spec.GrantKey
-	_, err := recorded(identity, publication.Parent, &record)
-	return record[inside].Identity, err
 }
 
 func isStopped(identity spec.Ref) (bool, error) {
@@ -217,7 +196,7 @@ func (s *stageHost) held(around spec.Ref, others publication.Others) error {
 		if other == s.load.refs[s.n] {
 			continue
 		}
-		parent, err := parentOf(other)
+		parent, _, err := placeOf(other)
 		if err != nil {
 			return err
 		}

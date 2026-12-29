@@ -146,8 +146,10 @@ func TestAMountNamedLikeAWrittenInnerNodeIsRefused(t *testing.T) {
 
 // TestTheVolumesOfANestedDeployment (D-VOL-8): a deployment written inside another is given the directory where
 // that one mounts the same volume, at the mount's own path or the box's declared mount point. Its own volume, and one that
-// is written in another deployment beside it there, is realized where it runs; any other is refused.
+// is written in another deployment beside it there, is realized where it runs; any other is refused. Where they run is what
+// their state says (D-DRV-1).
 func TestTheVolumesOfANestedDeployment(t *testing.T) {
+	aStateRoot(t)
 	before := builtinPlugins
 	t.Cleanup(func() { builtinPlugins = before })
 	load, list, err := withTheVolumePlugin(t, "web: {description: d, from: lib.base, mount: {logs: {path: /log}}}\nshared: {volume: {description: d}}\nother: {volume: {description: d}}\n"+
@@ -200,6 +202,27 @@ func TestTheVolumesOfANestedDeployment(t *testing.T) {
 	}
 	if want := map[spec.Name]spec.Directory{"data": "/srv", "logs": "/log"}; !maps.Equal(places, want) {
 		t.Errorf("the places the outer deployment mounts them at: %v, want %v", places, want)
+	}
+	record := func(name spec.Ref, value any) {
+		t.Helper()
+		if err := (&stageHost{}).Record(name, stage.Placed, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record("outer.next", map[string]spec.GrantKey{"at": {Identity: "outer.next"}}) // it was realized on the host
+	const says = "outer.next runs on the host and cannot mount the volume outer.own.made, which is realized in outer"
+	if _, err := of("outer.next"); err == nil || !strings.Contains(err.Error(), says) {
+		t.Errorf("one that runs on the host: %v, want %q", err, says)
+	}
+	record("outer.own", map[string]spec.GrantKey{"at": {Identity: "outer.own"}})
+	if got, err := of("outer.next"); err != nil || got[0].Place != nil || got[1].Place != nil {
+		t.Errorf("its volumes are on the host too: %+v, %v", got, err)
+	}
+	for _, unread := range []spec.Ref{"outer.own", "outer.next"} { // that of the volume first
+		record(unread, map[string]any{"at": 1})
+		if _, err := of("outer.next"); err == nil || !strings.Contains(err.Error(), string(unread)+": record place: ") {
+			t.Errorf("the place of %s cannot be read: %v", unread, err)
+		}
 	}
 }
 

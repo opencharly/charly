@@ -37,6 +37,9 @@ type Host interface {
 	Claim(ctx context.Context, identity spec.Ref, items []spec.GrantItem) error
 	// End ends the claimed leases with outcome: "success" for a normal stop or removal, else "failure" (D-HW-13).
 	End(ctx context.Context, identity spec.Ref, outcome string) error
+	// Place says where the deployment is realized: in which venue, nil for the host, and with which volumes. It keeps that
+	// place until it is absent (D-DRV-1, D-NEST-5), and leave takes it from one that was given it by this call.
+	Place(ctx context.Context, d Deployment) (parent spec.VenueOutput, mounted []Mounted, leave func() error, err error)
 	// Publish gives each endpoint the deployment publishes its host port, holds the ports in its state, and answers
 	// the body with every port as a number (D-PUB-3). The realization takes the steps of the choice.
 	Publish(ctx context.Context, identity spec.Ref, body spec.Opaque) (published spec.Opaque, ports publication.Choice, err error)
@@ -91,6 +94,10 @@ const (
 // #StatusOutput (D-DEP-11). Without that record the deployment was never realized.
 const Moved spec.Name = "moved"
 
+// Placed is the name under which the deployment's state keeps the deployment that it runs inside, or its own identity when
+// it runs in none. It is a map of one #GrantKey, empty while the deployment has no place.
+const Placed spec.Name = "place"
+
 // held is one recorded binding: the type that made it, and the binding itself.
 type held struct {
 	Key     spec.Key     `json:"key"`
@@ -122,13 +129,18 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	}
 	defer func() { err = errors.Join(err, end()) }()
 
-	// publish: whatever reads the body reads its ports (D-PUB-3). They are given up when the driver has not been
-	// asked to realize them, and held when that fails, because the driver may have bound them.
+	// place and publish: whatever reads the body reads its ports (D-PUB-3). The place and the ports are given up when the
+	// driver has not been asked to realize them, and held when that fails, because the driver may have used them.
+	parent, mounted, leave, err := c.Host.Place(ctx, d)
+	if err != nil {
+		return out, "", err
+	}
+	c.Deployment.Parent, c.Deployment.Mounted, d.Parent, d.Mounted = parent, mounted, parent, mounted
 	body, ports, err := c.Host.Publish(ctx, d.Identity, d.Body)
 	asked := false
 	defer func() {
 		if !asked {
-			err = errors.Join(err, ports.GiveUp())
+			err = errors.Join(err, ports.GiveUp(), leave())
 		}
 	}()
 	if err != nil {
@@ -400,6 +412,9 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 		return err
 	}
 	if to == "absent" {
+		if err := c.Host.Record(d.Identity, Placed, map[string]spec.GrantKey{}); err != nil {
+			return err
+		}
 		for _, m := range mounted {
 			if m.Inner { // a node of its own stays (D-VOL-5)
 				if err := c.move(ctx, m, to); err != nil {

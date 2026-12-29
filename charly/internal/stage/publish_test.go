@@ -79,6 +79,9 @@ func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
 		if !errors.Is(err, broken) && !errors.Is(err, errSettle) || !reflect.DeepEqual(host.settled, c.want) {
 			t.Errorf("%s: %v, settled with %v, want %v", c.name, err, host.settled, c.want)
 		}
+		if left := host.left == 1; left != reflect.DeepEqual(c.want, []string{givenUp}) {
+			t.Errorf("%s: its place was given up %d times", c.name, host.left)
+		}
 		if _, moved := host.records[Moved]; moved {
 			t.Errorf("%s: a realization that failed is recorded as running", c.name)
 		}
@@ -88,6 +91,11 @@ func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
 	host.failSettle = publication.Chosen
 	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil); !errors.Is(err, errSettle) || len(host.ends) != 0 {
 		t.Errorf("one that runs, and its hold stays: %v, its leases ended with %v", err, host.ends)
+	}
+	host = newHost()
+	host.failPlace = broken
+	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil); !errors.Is(err, broken) || len(host.calls)+len(host.settled)+host.left != 0 || host.unlocked != 1 {
+		t.Errorf("no place: %v after %v, settled with %v", err, host.methods(), host.settled)
 	}
 	host = newHost()
 	host.failPublish = broken

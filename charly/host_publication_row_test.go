@@ -566,9 +566,9 @@ func TestAPlaceIsThatOfTheRealization(t *testing.T) {
 	project("a: {pod: {description: d, from: web, in: {" + pins + "}}, by: {pod: {description: d, from: web}}}\nb: {pod: {description: d, from: web, publish: {voice: {port: 41000}}}}\n" + publishedBox)
 	refused(change(opTransition, "a.by", "running"), "a.by: start: b has got the port 41000 of the endpoint page")
 	must(change(opTransition, "a.in", "stopped"), change(opTransition, "a.in", "running"))
-	for name, want := range map[spec.Ref]spec.Opaque{"a.in": {"inside": map[string]any{"identity": "a"}}, "a.by": {}, "b": {}} {
+	for name, want := range map[spec.Ref]spec.Opaque{"a.in": {"at": map[string]any{"identity": "a"}}, "a.by": {"at": map[string]any{"identity": "a.by"}}, "b": {"at": map[string]any{"identity": "b"}}} {
 		var parent spec.Opaque
-		if _, err := recorded(name, publication.Parent, &parent); err != nil || !reflect.DeepEqual(parent, want) {
+		if _, err := recorded(name, stage.Placed, &parent); err != nil || !reflect.DeepEqual(parent, want) {
 			t.Errorf("%s is recorded inside %v, %v, want %v", name, parent, err, want)
 		}
 	}
@@ -650,59 +650,97 @@ func TestAPinMeanwhile(t *testing.T) {
 	}
 }
 
-// TestADeploymentThatMovesInTheTree keeps the place of its ports until it is absent (D-DRV-1), whether its next realization
-// succeeds, fails, or does not reach the driver, and whether it is stopped: another one gets its port there never, and at
-// the place where the document has it now at once.
+// TestADeploymentThatMovesInTheTree stays where a driver was first asked to realize it, until it is absent (D-DRV-1),
+// whatever its realizations end with. Its driver, its ports and the ones they are kept from have that one place.
 func TestADeploymentThatMovesInTheTree(t *testing.T) {
-	const pins = "pod: {description: d, from: web, publish: {page: {port: 41000}}}"
-	const box = "pod: {description: d, from: web"
+	const pins, box = "pod: {description: d, from: web, publish: {page: {port: 41000}}}", "pod: {description: d, from: web"
 	beside, within := "a: {"+box+"}, x: {"+pins+"}}\n", "a: {"+box+", x: {"+pins+"}}}\n"
-	tree := func(of string) string { // a.y is always inside a
-		return strings.Replace(of, "from: web", "from: web, y: {"+pins+"}", 1) + "b: {" + pins + "}\n"
+	type step func(driver *changeDriver, change func(method, identity, to string) error) error
+	var realized step = func(_ *changeDriver, change func(method, identity, to string) error) error {
+		return change(opRealize, "a.x", "")
+	}
+	var failed step = func(driver *changeDriver, change func(method, identity, to string) error) error {
+		driver.err = errors.New("the image is gone")
+		defer func() { driver.err = nil }()
+		if change(opRealize, "a.x", "") == nil {
+			return errors.New("a driver that fails realizes it")
+		}
+		return nil
+	}
+	var givenUp step = func(*changeDriver, func(method, identity, to string) error) error {
+		x := receiptOf(t, "a.x")
+		body := spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1", "port": 41000}}}
+		_, _, leave, err := x.Place(x.ctx, stage.Deployment{Identity: "a.x", Body: body})
+		_, choice, failed := x.Publish(x.ctx, "a.x", body)
+		return errors.Join(err, failed, choice.GiveUp(), leave())
+	}
+	var startedAgain step = func(_ *changeDriver, change func(method, identity, to string) error) error {
+		return errors.Join(change(opTransition, "a.x", "stopped"), change(opTransition, "a.x", "running"))
 	}
 	for from, c := range map[string]struct{ was, is, there, elsewhere string }{
 		"from this host": {beside, within, "b", "a.y"},
 		"to this host":   {within, beside, "a.y", "b"},
 	} {
-		for how, next := range map[string]func(driver *changeDriver, change func(method, identity, to string) error) error{
-			"realized": func(_ *changeDriver, change func(method, identity, to string) error) error {
-				return change(opRealize, "a.x", "")
-			},
-			"failed": func(driver *changeDriver, change func(method, identity, to string) error) error {
-				driver.err = errors.New("the image is gone")
-				defer func() { driver.err = nil }()
-				if change(opRealize, "a.x", "") == nil {
-					return errors.New("a driver that fails realizes it")
-				}
-				return nil
-			},
-			"given up": func(*changeDriver, func(method, identity, to string) error) error {
-				x := receiptOf(t, "a.x")
-				_, choice, err := x.Publish(x.ctx, "a.x", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1", "port": 41000}}})
-				return errors.Join(err, choice.GiveUp())
-			},
-			"started again": func(_ *changeDriver, change func(method, identity, to string) error) error {
-				return errors.Join(change(opTransition, "a.x", "stopped"), change(opTransition, "a.x", "running"))
-			},
+		for how, does := range map[string]struct {
+			first, next step
+			portless    bool // it publishes nothing at first
+			moves       bool // no driver was asked, so it has no place yet
+		}{
+			"realized twice":                   {first: realized, next: realized},
+			"realized, then failed":            {first: realized, next: failed},
+			"realized, then given up":          {first: realized, next: givenUp},
+			"realized, then started again":     {first: realized, next: startedAgain},
+			"failed, then realized":            {first: failed, next: realized},
+			"without a port, then realized":    {first: realized, next: realized, portless: true},
+			"given up, then realized":          {first: givenUp, next: realized, moves: true},
+			"failed without a port, then with": {first: failed, next: realized, portless: true},
 		} {
-			driver, change, _ := publishing(t, tree(c.was), "")
-			if err := change(opRealize, "a.x", ""); err != nil {
-				t.Fatal(err)
+			tree := func(of string) string { // a.y is always inside a
+				return strings.Replace(of, "from: web", "from: web, y: {"+pins+"}", 1) + "b: {" + pins + "}\n"
+			}
+			was := c.was
+			if does.portless {
+				was = strings.Replace(was, ", publish: {page: {port: 41000}}", "", 1)
+			}
+			driver, change, _ := publishing(t, tree(was), "")
+			if err := does.first(driver, change); err != nil {
+				t.Fatalf("%s, %s: %v", from, how, err)
 			}
 			p, _ := loadOf(t, tree(c.is)+publishedBox, "base: {source: {url: 'https://example.com/x'}}\n")
 			theProject.outcome.Store(&loadOutcome{project: p})
-			if err := next(driver, change); err != nil {
+			if err := does.next(driver, change); err != nil {
 				t.Errorf("%s, %s: %v", from, how, err)
 			}
-			if err := change(opRealize, c.there, ""); err == nil || !strings.Contains(err.Error(), "which a.x has (D-PUB-2)") {
-				t.Errorf("%s, %s: %s gets the port of a.x: %v", from, how, c.there, err)
+			there, elsewhere := c.there, c.elsewhere
+			if does.moves {
+				there, elsewhere = elsewhere, there
 			}
-			if err := errors.Join(change(opRealize, c.elsewhere, ""), change(opTransition, c.elsewhere, "absent")); err != nil {
+			if inside := driver.realized[len(driver.realized)-1].Parent != nil; inside != (there == "a.y") {
+				t.Errorf("%s, %s: its driver realizes it inside another one: %v", from, how, inside)
+			}
+			if err := change(opRealize, there, ""); err == nil || !strings.Contains(err.Error(), "which a.x has (D-PUB-2)") {
+				t.Errorf("%s, %s: %s gets the port of a.x: %v", from, how, there, err)
+			}
+			if err := errors.Join(change(opRealize, elsewhere, ""), change(opTransition, elsewhere, "absent")); err != nil {
 				t.Errorf("%s, %s: %v", from, how, err)
 			}
 			if err := errors.Join(change(opTransition, "a.x", "absent"), change(opRealize, c.there, ""), change(opRealize, "a.x", "")); err != nil {
 				t.Errorf("%s, %s, then absent and realized: %v", from, how, err)
 			}
+		}
+	}
+}
+
+// TestAPlaceThatCannotBeRead is said by everything that has to know it, and is not taken for this host.
+func TestAPlaceThatCannotBeRead(t *testing.T) {
+	_, change, _ := publishing(t, "a: {pod: {description: d, from: web, x: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", "")
+	brokenRecord(t, "a.x", stage.Placed)
+	x := receiptOf(t, "a.x")
+	_, _, published := x.Publish(x.ctx, "a.x", spec.Opaque{"publish": map[string]any{"page": map[string]any{}}})
+	_, around := x.call.venueAt(x.ctx, x.load, x.n, opExec)
+	for what, err := range map[string]error{"publish": published, "venue": around, "realize": change(opRealize, "a.x", "")} {
+		if err == nil || !strings.Contains(err.Error(), "a.x: record place: ") {
+			t.Errorf("%s: %v", what, err)
 		}
 	}
 }
@@ -934,7 +972,7 @@ func TestTheLocalDocumentIsLoadedOnce(t *testing.T) {
 // brokenRecord breaks one record of a deployment's state.
 func brokenRecord(t *testing.T, identity string, name spec.Name) {
 	t.Helper()
-	if err := receiptOf(t, identity).Record(spec.Ref(identity), name, map[string]any{"at": 1, "state": 1, "inside": 1}); err != nil {
+	if err := receiptOf(t, identity).Record(spec.Ref(identity), name, map[string]any{"at": 1, "state": 1, "place": 1}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -973,7 +1011,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 		"other: record publication":                {func(t *testing.T) { brokenRecord(t, "other", publication.Record) }, "127.0.0.1"},
 		"app: record publication-chosen":           {func(t *testing.T) { brokenRecord(t, "app", publication.Chosen) }, "127.0.0.1"},
 		"app: record publication":                  {func(t *testing.T) { brokenRecord(t, "app", publication.Record) }, "127.0.0.1"},
-		"other: record publication-parent":         {func(t *testing.T) { brokenRecord(t, "other", publication.Parent) }, "127.0.0.1"},
+		"other: record place":                      {func(t *testing.T) { brokenRecord(t, "other", stage.Placed) }, "127.0.0.1"},
 		"app: record moved":                        {func(t *testing.T) { brokenRecord(t, "app", stage.Moved) }, "127.0.0.1"},
 		"charly.yml:1: port_range":                 {local("port_range: {from: a}\n"), "127.0.0.1"},
 		"charly.yml:2: port_range":                 {local("mine: {}\nport_range: {from: 41001, to: 41000}\n"), "127.0.0.1"},
@@ -1034,7 +1072,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 	for _, unread := range []struct {
 		of     string
 		record spec.Name
-	}{{"app", publication.Chosen}, {"app", publication.Parent}, {"other", publication.Chosen}} { // a start reads its own ports, and those of the others
+	}{{"app", publication.Chosen}, {"app", stage.Placed}, {"other", publication.Chosen}} { // a start reads its own ports, and those of the others
 		publishing(t, root, "")
 		app := receiptOf(t, "app")
 		if err := app.Record("app", publication.Record, onPort(41000, publication.Auto)); err != nil {
