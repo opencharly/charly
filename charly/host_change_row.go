@@ -63,6 +63,7 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 		}
 		return json.Marshal(out)
 	case opTransition:
+		cmd.Deployment.Others = load.outside(n)
 		if err := cmd.Transition(ctx, req.To); err != nil {
 			return nil, err
 		}

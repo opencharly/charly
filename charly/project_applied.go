@@ -8,6 +8,7 @@ import (
 
 	"github.com/opencharly/charly/charly/internal/stage"
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/spec"
 )
 
 // networkType is the one capability type that two deployments share through their drivers (D-CAP-9).
@@ -38,8 +39,19 @@ func (n *linkedNode) within(of *linkedNode) bool {
 	return false
 }
 
+// outside are the deployments of the load that n does not contain.
+func (p *loadedProject) outside(n *linkedNode) []spec.Ref {
+	var out []spec.Ref
+	for _, other := range p.all {
+		if !other.within(n) {
+			out = append(out, p.refs[other])
+		}
+	}
+	return out
+}
+
 // applied holds the bindings of d to what the drivers of its deployment and of its providers can apply (D-CAP-9): a use that they cannot goes
-// without, as does one of another deployment's network while core does not order the two, and d is refused for such a need, and for a network it provides that its own driver cannot make (D-VAL-32).
+// without, and d is refused for such a need, and for a network it provides that its own driver cannot make (D-VAL-32).
 func (p *loadedProject) applied(ctx context.Context, n *linkedNode, d *stage.Deployment) error {
 	host, err := hostProject(ctx)
 	if err != nil {
@@ -73,13 +85,10 @@ func (p *loadedProject) applied(ctx context.Context, n *linkedNode, d *stage.Dep
 			if err != nil {
 				return err
 			}
-			switch {
-			case !own.shares(other):
+			if !own.shares(other) {
 				why = callerror.Errorf("unmet", "%s: %s needs the network %s of %s, and the rows of their drivers %s (%s) and %s (%s) do not share a network (D-VAL-32)", d.Identity, b.Node, need.Name, provide.Node, own.Word, own.Subsystem, other.Word, other.Subsystem)
-			case !n.within(p.named[provide.Node]):
-				// The provider is realized before its users and removed after them (D-CAP-9), and core changes one
-				// deployment per request: only nesting orders two.
-				why = callerror.Errorf("unmet", "%s: %s needs the network %s of %s, and core does not yet realize the provider of a network before its users (D-CAP-9, opencharly/charly#1942)", d.Identity, b.Node, need.Name, provide.Node)
+			} else if !n.within(p.named[provide.Node]) { // nesting orders the two by itself
+				d.After = append(d.After, provide.Node)
 			}
 		}
 		switch {

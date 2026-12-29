@@ -86,9 +86,11 @@ type Deployment struct {
 	Ir        []spec.Action        // the IR it applies
 	Parent    spec.VenueOutput     // the parent's venue, for a nested deployment
 	Reference map[string]spec.Resolved
-	Mounted   []Mounted // the volume behind each mount (D-VOL-2)
-	Bind      []Bind    // the bindings its needs and uses make (D-CAP-4)
-	Need      spec.Need // its needs and uses, for grant
+	Mounted   []Mounted  // the volume behind each mount (D-VOL-2)
+	Bind      []Bind     // the bindings its needs and uses make (D-CAP-4)
+	After     []spec.Ref // the providers of its networks that do not contain it, realized before it (D-CAP-9)
+	Others    []spec.Ref // the deployments of the load that it does not contain, removed before it where they use its network
+	Need      spec.Need  // its needs and uses, for grant
 	Use       spec.Use
 	Without   []Without // its uses that nothing sets and that have no default (D-CAP-1)
 	Refused   error     // what its driver cannot apply, nil without: the realization ends with it after bind (D-VAL-32)
@@ -177,6 +179,11 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 		return out, "", err
 	}
 	d = c.Deployment
+	release, err := c.afterProviders()
+	if err != nil {
+		return out, "", err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 
 	// place and publish: whatever reads the body reads its ports (D-PUB-3). The ports are given up when the driver has not
 	// been asked to realize them, and held when that fails, because the driver may have used them.
@@ -522,6 +529,9 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 		return callerror.Errorf("unmet", "transition of %s: the driver has no such method", d.Identity)
 	}
 	if to == "absent" {
+		if err := c.usedNetwork(); err != nil {
+			return err
+		}
 		recorded := map[spec.Name]held{}
 		if had, err := c.Host.Recorded(d.Identity, bindings, &recorded); err != nil {
 			return err
@@ -782,4 +792,57 @@ func bindingsOf(made []made) []spec.Binding {
 func digest(encoded []byte) spec.Digest {
 	sum := sha256.Sum256(encoded)
 	return spec.Digest(fmt.Sprintf("sha256:%x", sum))
+}
+
+// afterProviders refuses a realization while a deployment that provides one of its networks is not realized (D-CAP-9),
+// and holds the lock of each until release, so that none is removed meanwhile.
+func (c *Command) afterProviders() (release func() error, err error) {
+	var held []func() error
+	release = func() (err error) {
+		for _, end := range slices.Backward(held) {
+			err = errors.Join(err, end())
+		}
+		return err
+	}
+	for _, provider := range slices.Compact(slices.Sorted(slices.Values(c.Deployment.After))) {
+		// Asked before the lock too: of two that provide to each other none is realized, and neither waits.
+		if err := c.realizedProvider(provider); err != nil {
+			return nil, errors.Join(err, release())
+		}
+		end, err := c.Host.Await(provider)
+		if err != nil {
+			return nil, errors.Join(err, release())
+		}
+		held = append(held, end)
+		if err := c.realizedProvider(provider); err != nil {
+			return nil, errors.Join(err, release())
+		}
+	}
+	return release, nil
+}
+
+// realizedProvider answers nil for a deployment that was realized and is not absent.
+func (c *Command) realizedProvider(provider spec.Ref) error {
+	var moved spec.StatusOutput
+	had, err := c.Host.Recorded(provider, Moved, &moved)
+	if err == nil && (!had || moved.State == "absent") {
+		err = callerror.Errorf("unmet", "realize of %s: %s provides its network and is not realized; it is realized first (D-CAP-9)", c.Deployment.Identity, provider)
+	}
+	return err
+}
+
+// usedNetwork refuses to remove a deployment while another one holds a binding to its network (D-CAP-9).
+func (c *Command) usedNetwork() error {
+	for _, other := range c.Deployment.Others {
+		recorded := map[spec.Name]held{}
+		if _, err := c.Host.Recorded(other, bindings, &recorded); err != nil {
+			return err
+		}
+		for _, was := range recorded {
+			if was.Key == "type:network" && was.From == c.Deployment.Identity {
+				return callerror.Errorf("unmet", "transition of %s to absent: %s uses its network, and is removed first (D-CAP-9)", c.Deployment.Identity, other)
+			}
+		}
+	}
+	return nil
 }
