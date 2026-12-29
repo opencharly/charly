@@ -141,6 +141,9 @@ func (o Others) Of(other, parent, around spec.Ref, read func(name spec.Name, int
 		place, there := held.Place[name] // a hold without a place has just ended, with a removal
 		o.hold(other, there && Inside(other, place) == around, over, r)
 	}
+	if len(held.Ports) > 0 { // where it stood is among that, unless another one has got it
+		return nil
+	}
 	for _, r := range stands {
 		o.hold(other, parent == around, over, r)
 	}
@@ -151,11 +154,12 @@ func (o Others) hold(other spec.Ref, here bool, over func() bool, r spec.Publica
 	o[r.Port] = append(o[r.Port], Holder{other, here, over, r})
 }
 
-// got is who has now what a deployment stood with, and "" when nobody has it: at the same address, or an `auto` one that
-// core has given it since. Core gives no number twice, whatever the address, and one that another pins is none it gave.
-func (o Others) got(r spec.PublicationRecord) spec.Ref {
+// got is who has now what a deployment stood with, and "" when nobody has it: at the same address, where that is here, or
+// an `auto` one that core has given it since. Core gives no number twice, whatever the address, and one that another pins
+// is none it gave.
+func (o Others) got(r spec.PublicationRecord, here bool) spec.Ref {
 	for _, h := range o[r.Port] {
-		if h.has(r.Address) || r.Mode == Auto && h.Mode != Pinned && !h.leaves() {
+		if here && h.has(r.Address) || r.Mode == Auto && h.Mode != Pinned && !h.leaves() {
 			return h.By
 		}
 	}
@@ -165,17 +169,20 @@ func (o Others) got(r spec.PublicationRecord) spec.Ref {
 // Got says of each port of a stopped deployment that another one has it now.
 func (o Others) Got(s Set) (got []string) {
 	for _, name := range slices.Sorted(maps.Keys(s)) {
-		if by := o.got(s[name]); by != "" {
+		if by := o.got(s[name], true); by != "" {
 			got = append(got, fmt.Sprintf("%s has got the port %d of the endpoint %s", by, s[name].Port, name))
 		}
 	}
 	return got
 }
 
-// Left is what no other deployment has got of a set.
-func (o Others) Left(s Set) Set {
-	left := maps.Clone(s)
-	maps.DeleteFunc(left, func(_ string, r spec.PublicationRecord) bool { return o.got(r) != "" })
+// Left is what is held for the deployment identity without what another one has got since. The one that chooses is
+// identity, and it runs inside around.
+func (o Others) Left(identity, around spec.Ref, held Held) Held {
+	left := Held{maps.Clone(held.Ports), held.Place}
+	maps.DeleteFunc(left.Ports, func(name string, r spec.PublicationRecord) bool {
+		return o.got(r, Inside(identity, held.Place[name]) == around) != ""
+	})
 	return left
 }
 

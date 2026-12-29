@@ -380,17 +380,37 @@ func TestOnlyTheHolderOfAWantedPortIsAsked(t *testing.T) {
 		mode := []string{Auto, Auto, Derived, Pinned, Pinned}[port-41000]
 		others.hold("api", port != 41004, func() bool { asked[port]++; return true }, spec.PublicationRecord{Address: "127.0.0.1", Port: port, Mode: mode})
 	}
-	stands := Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: Auto}, "admin": {Address: "127.0.0.2", Port: 41003, Mode: Pinned}}
-	if left := others.Left(stands); !reflect.DeepEqual(left, stands) || !reflect.DeepEqual(asked, map[int]int{41000: 2}) { // at its address, and as an `auto` port
+	stands := Held{}.And("web", "", Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: Auto}, "admin": {Address: "127.0.0.2", Port: 41003, Mode: Pinned}})
+	if left := others.Left("web", "", stands); !reflect.DeepEqual(left, stands) || !reflect.DeepEqual(asked, map[int]int{41000: 2}) { // at its address, and as an `auto` port
 		t.Errorf("left %v, asked %v", left, asked)
 	}
 	clear(asked)
 	if got, err := Assign("web", []Endpoint{published("page", "80", "41003"), published("api", "81", "")}, nil, spec.PortRange{From: 41000, To: 41005}, others, anyPort); err != nil || got["api"].Port != 41005 || !reflect.DeepEqual(asked, map[int]int{41003: 1}) {
 		t.Errorf("%v, %v, asked %v", got, err, asked)
 	}
-	others.hold("blog", true, counts, spec.PublicationRecord{Address: "0.0.0.0", Port: 41000, Mode: Pinned})
-	if left := others.Left(stands); len(left) != 1 || left["admin"].Port != 41003 || len(stands) != 2 {
-		t.Errorf("left %v of %v", left, stands)
+}
+
+// TestAnotherHasGotWhatIsHeld: that is held no more, at the place where the other one is, and an `auto` port at none.
+func TestAnotherHasGotWhatIsHeld(t *testing.T) {
+	const port = 41000
+	for name, c := range map[string]struct {
+		mine, theirs string
+		inside       spec.Ref // where mine is held
+		left         bool
+	}{
+		"a pinned one":                      {Pinned, Pinned, "", false},
+		"a pinned one inside another":       {Pinned, Pinned, "a", true},
+		"an auto one":                       {Auto, Derived, "", false},
+		"an auto one inside another":        {Auto, Derived, "a", false},
+		"an auto one that is pinned there":  {Auto, Pinned, "", false},
+		"an auto one that is pinned beside": {Auto, Pinned, "a", true},
+	} {
+		others := Others{}
+		others.hold("blog", true, counts, spec.PublicationRecord{Address: "0.0.0.0", Port: port, Mode: c.theirs})
+		held := Held{}.And("web", c.inside, Set{"page": {Address: "127.0.0.1", Port: port, Mode: c.mine}}).And("web", c.inside, Set{"free": {Address: "127.0.0.1", Port: port + 1, Mode: c.mine}})
+		if left := others.Left("web", "", held); len(left.Ports) != map[bool]int{true: 2, false: 1}[c.left] || len(held.Ports) != 2 {
+			t.Errorf("%s: left %v of %v", name, left, held)
+		}
 	}
 }
 

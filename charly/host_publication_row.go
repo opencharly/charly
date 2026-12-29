@@ -95,9 +95,13 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err != nil {
 		return nil, none, err
 	}
-	// Where it stands is held too: a realization that fails late leaves its former revision running there. While it was
-	// stopped another one may have got a port of that.
-	beside := had.And(identity, around, others.Left(stands))
+	// Where it stands is held too: a realization that fails late leaves its former revision running there. What an earlier
+	// attempt has left has that already. While its lease did not count another one may have got a port of it.
+	beside := had
+	if len(had.Ports) == 0 {
+		beside = had.And(identity, around, stands)
+	}
+	beside = others.Left(identity, around, beside)
 	choice, err = s.hold(identity, beside.And(identity, around, ports), had, ports)
 	return ports.In(body), choice, err
 }
@@ -125,7 +129,7 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 	if got := others.Got(stands); len(got) > 0 {
 		return choice, callerror.Errorf("conflict", "%s: start: %s since this one was stopped: stop that one, or realize this one again with another port", identity, strings.Join(got, ", "))
 	}
-	return s.hold(identity, had.And(identity, around, stands), had, stands)
+	return s.hold(identity, others.Left(identity, around, had.And(identity, around, stands)), had, stands)
 }
 
 // hold keeps what is held for the deployment, and its ports are among that. Given up, before is held. What says where each

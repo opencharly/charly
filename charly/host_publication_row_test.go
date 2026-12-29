@@ -416,38 +416,57 @@ func TestAnEarlierChoiceIsHeldWhileTheNextIsMade(t *testing.T) {
 	refused("when the next choice is given up")
 }
 
-// TestARealizationHoldsWhereItsDeploymentRuns beside its choice and what an earlier one may have bound, and only until it is
-// given up. What another one has got since it was stopped is not among that.
+// TestARealizationHoldsWhereItsDeploymentRuns beside its choice, and only until that is given up. What an earlier attempt
+// has left is held instead, which has that already, and what another one has got since is not.
 func TestARealizationHoldsWhereItsDeploymentRuns(t *testing.T) {
 	set := func(port int, mode string) publication.Set {
 		return publication.Set{"page": {Address: "127.0.0.1", Port: port, Mode: mode}}
 	}
 	bound := publication.Held{}.And("on.app", "on", set(41001, publication.Auto))
-	chosen := bound.And("on.app", "on", set(45000, publication.Pinned))
-	for state, want := range map[string]publication.Held{"stopped": chosen.And("on.app", "on", set(41000, publication.Auto)), "running": chosen} { // the other one
+	chosen := publication.Held{}.And("on.app", "on", set(45000, publication.Pinned))
+	for name, c := range map[string]struct {
+		other      string // the state of the one that stands with the same port, and with that of the earlier attempt
+		had, holds publication.Held
+	}{
+		"nobody has got its port":            {"stopped", publication.Held{}, chosen.And("on.app", "on", set(41000, publication.Auto))},
+		"another one has got it":             {"running", publication.Held{}, chosen},
+		"after an earlier attempt":           {"stopped", bound, chosen.And("on.app", "on", set(41001, publication.Auto))},
+		"another has got that of an attempt": {"running", bound, chosen},
+	} {
 		driver, _, _ := publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {}}}}, other: {pod: {description: d, from: web}}}}\n", "")
 		app := receiptOf(t, "on.app")
-		driver.is("on.other", state)
-		if err := errors.Join(app.Record("on.other", publication.Record, set(41000, publication.Auto)), app.Record("on.other", stage.Placed, map[string]spec.GrantKey{"at": {Identity: "on"}})); err != nil {
+		driver.is("on.other", c.other)
+		both := publication.Set{"page": set(41000, publication.Auto)["page"], "api": set(41001, publication.Auto)["page"]}
+		if err := errors.Join(app.Record("on.other", publication.Record, both), app.Record("on.other", stage.Placed, map[string]spec.GrantKey{"at": {Identity: "on"}})); err != nil {
 			t.Fatal(err)
 		}
-		if err := errors.Join(app.Record("on.app", publication.Record, set(41000, publication.Auto)), app.Record("on.app", publication.Chosen, bound.Ports), app.Record("on.app", publication.Places, bound.Place)); err != nil {
+		if err := errors.Join(app.Record("on.app", publication.Record, set(41000, publication.Auto)), app.Record("on.app", publication.Chosen, c.had.Ports), app.Record("on.app", publication.Places, c.had.Place)); err != nil {
 			t.Fatal(err)
 		}
 		_, choice, err := app.Publish(app.ctx, "on.app", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1", "port": 45000}}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held, want) {
-			t.Errorf("%s: %v, %v, want %v", state, held, err, want)
+		if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, c.holds.Ports) || !holdsAt(held, c.holds) {
+			t.Errorf("%s: %v, %v, want %v", name, held, err, c.holds)
 		}
 		if err := choice.GiveUp(); err != nil {
 			t.Fatal(err)
 		}
-		if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, bound.Ports) {
-			t.Errorf("%s, given up: %v, %v", state, held, err)
+		if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, c.had.Ports) {
+			t.Errorf("%s, given up: %v, %v", name, held, err)
 		}
 	}
+}
+
+// holdsAt reports whether each port is held where it is in want.
+func holdsAt(held, want publication.Held) bool {
+	for name := range want.Ports {
+		if held.Place[name] != want.Place[name] {
+			return false
+		}
+	}
+	return true
 }
 
 // TestAStartHasItsPortsBeforeTheDriver (D-CONC-1, D-HW-12): no other deployment gets the `auto` port of one that is being
@@ -638,9 +657,9 @@ func TestAnotherKeepsThePortItWasGiven(t *testing.T) {
 }
 
 // TestAStartHoldsWhatAnEarlierFailureMayHaveBound, while the driver starts it, and when the start does not reach the
-// driver.
+// driver. While it starts, that is without what another deployment has got since.
 func TestAStartHoldsWhatAnEarlierFailureMayHaveBound(t *testing.T) {
-	publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", "")
+	driver, _, _ := publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {}}}}, other: {pod: {description: d, from: web}}}}\n", "")
 	app := receiptOf(t, "on.app")
 	stands, bound := onPort(41000, publication.Auto), publication.Held{}.And("on.app", "on", onPort(41001, publication.Auto))
 	if err := errors.Join(app.Record("on.app", stage.Placed, map[string]spec.GrantKey{"at": {Identity: "on"}}), app.Record("on.app", publication.Record, stands), app.Record("on.app", publication.Chosen, bound.Ports), app.Record("on.app", publication.Places, bound.Place)); err != nil {
@@ -658,6 +677,16 @@ func TestAStartHoldsWhatAnEarlierFailureMayHaveBound(t *testing.T) {
 	}
 	if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, bound.Ports) {
 		t.Errorf("when the driver was not asked: %v, %v", held, err)
+	}
+	driver.is("on.other", "running")
+	if err := app.Record("on.other", publication.Record, onPort(41001, publication.Auto)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Take(app.ctx, "on.app"); err != nil {
+		t.Fatal(err)
+	}
+	if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, publication.Held{}.And("on.app", "on", stands).Ports) {
+		t.Errorf("another one has got what was bound: %v, %v", held, err)
 	}
 }
 
