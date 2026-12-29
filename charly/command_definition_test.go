@@ -100,6 +100,7 @@ const cmdDefinition = `
 // TestACommandLineIsReadByItsDefinition: every word is read as the type of its argument, a default fills in what is
 // not typed, and what the definition does not have is refused (D-CLI-8).
 func TestACommandLineIsReadByItsDefinition(t *testing.T) {
+	t.Parallel()
 	box, err := defined(t, boxDefinition)
 	if err != nil {
 		t.Fatal(err)
@@ -187,6 +188,7 @@ func TestACommandLineIsReadByItsDefinition(t *testing.T) {
 
 // TestAListIsReadByTheTypeOfItsElements, however its definition is put together.
 func TestAListIsReadByTheTypeOfItsElements(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ argument, line, want string }{
 		{"l?: [...string]", "", `{}`},
 		{"l: [...string]", "", `{"l":[]}`},
@@ -362,6 +364,7 @@ func TestALongListIsReadOnce(t *testing.T) {
 
 // TestADefinitionThatBreaksARuleIsALoadError names the command and the argument (D-CLI-8).
 func TestADefinitionThatBreaksARuleIsALoadError(t *testing.T) {
+	t.Parallel()
 	row := func(rest string) string {
 		return "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1m\", " + rest + "}\n"
 	}
