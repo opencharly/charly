@@ -185,11 +185,13 @@ func hostCallScope(ctx context.Context, row string, identity spec.Ref, headerJSO
 	if identity == "" {
 		return scope, nil
 	}
+	found := foundNode{}
+	call.found = &found
 	n, err := call.askedNode(row, identity)
 	if err != nil {
 		return nil, err
 	}
-	owned, err := call.serves(n)
+	owned, err := call.serves(found.load, n)
 	scope.OwnsKind = func(of spec.Ref) bool { return owned && of == identity }
 	return scope, err
 }
