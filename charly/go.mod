@@ -8,12 +8,12 @@ require (
 	github.com/opencharly/plugin-box v0.2026361.731
 	github.com/opencharly/plugin-builder v0.2026361.239
 	github.com/opencharly/plugin-cache v0.2026361.657
-	github.com/opencharly/plugin-candy v0.2026362.1252
+	github.com/opencharly/plugin-candy v0.2026363.29
 	github.com/opencharly/plugin-cdp v0.2026361.830
 	github.com/opencharly/plugin-command v0.2026361.821
 	github.com/opencharly/plugin-cpu v0.2026361.227
 	github.com/opencharly/plugin-dbus v0.2026361.725
-	github.com/opencharly/plugin-deploy v0.2026362.347
+	github.com/opencharly/plugin-deploy v0.2026363.16
 	github.com/opencharly/plugin-device v0.2026357.751
 	github.com/opencharly/plugin-display v0.2026361.754
 	github.com/opencharly/plugin-dns v0.2026361.1218
