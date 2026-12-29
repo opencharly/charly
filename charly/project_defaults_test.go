@@ -487,3 +487,22 @@ func TestAnEntryDefaultMergesAListByName(t *testing.T) {
 		t.Errorf("%s, %v; want %s", raw, err, want)
 	}
 }
+
+// TestAMisspelledFieldOfAnEntryDefaultIsRefused (D-DEF-4): also where an entry stands beside the default.
+func TestAMisspelledFieldOfAnEntryDefaultIsRefused(t *testing.T) {
+	const web = "w: {description: d, from: src, provide: {endpoint: {http: {port: 80, protocol: http}}}, use: {env: {DB: {}}}}\n"
+	for field, written := range map[string]string{
+		"prot": "publish: {default: {prot: 8080}, http: {}}",
+		"watt": "need: {env: {default: {watt: 3}, DB: {}}}",
+		"wat":  "use: {env: {default: {wat: 3}, DB: {default: y}}}",
+	} {
+		p, _ := loadOf(t, capabilitySource+web+"app: {pod: {description: d, from: w, "+written+"}}\n", "")
+		var errs []error
+		for _, n := range p.Order {
+			errs = append(errs, n.judge())
+		}
+		if err := errors.Join(errs...); err == nil || !strings.Contains(err.Error(), "\""+field+"\" is no field here") {
+			t.Errorf("%s: %v", written, err)
+		}
+	}
+}

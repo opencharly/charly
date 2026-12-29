@@ -372,11 +372,12 @@ func (l *projectLink) eachEntry(n *linkedNode, value, entry *yaml.Node, shapes [
 			ended := map[*yaml.Node]bool{}
 			for key, entry := range entries(value) {
 				if key.Value == "default" {
-					own = l.mergeInto(n, path, name, key, own, entry, ended)
+					own = misspelled(l.mergeInto(n, path, name, key, own, entry, ended), entry, shapesOf(l.entryFields(n, path, key)))
 				}
 			}
 		} else {
-			own = mergeValue(own, entry, shapesOf(fieldsOf(shapes, name.Value)), map[*yaml.Node]bool{})
+			forms := shapesOf(fieldsOf(shapes, name.Value))
+			own = misspelled(mergeValue(own, entry, forms, map[*yaml.Node]bool{}), entry, forms)
 		}
 		out.Content = append(out.Content, name, own)
 	}
@@ -387,6 +388,31 @@ func (l *projectLink) eachEntry(n *linkedNode, value, entry *yaml.Node, shapes [
 		}
 	}
 	return out
+}
+
+// misspelled is own with the fields of its entry default that no form has, at every depth, so that the judge refuses
+// them there: a default that fits no form as a whole is left out, and a wrong field must not go with it (D-DEF-4).
+func misspelled(own, def *yaml.Node, forms []cue.Value) *yaml.Node {
+	own, def = resolved(own), resolved(def)
+	if len(forms) == 0 || own.Kind != yaml.MappingNode || def.Kind != yaml.MappingNode {
+		return own
+	}
+	out := *own
+	out.Content = slices.Clone(own.Content)
+	for key, value := range entries(def) {
+		fields := fieldsOf(forms, key.Value)
+		at := 0
+		for at < len(out.Content) && out.Content[at].Value != key.Value {
+			at += 2
+		}
+		switch {
+		case at < len(out.Content):
+			out.Content[at+1] = misspelled(out.Content[at+1], value, shapesOf(fields))
+		case len(fields) == 0 && !slices.ContainsFunc(forms, func(f cue.Value) bool { return f.Allows(cue.Str(key.Value)) }):
+			out.Content = append(out.Content, key, value)
+		}
+	}
+	return &out
 }
 
 // declared are the names the stack of a deployment declares for what a map covers, in stack order.
