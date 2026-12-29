@@ -63,13 +63,8 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err != nil {
 		return nil, none, err
 	}
-	free := func(publication.Endpoint, int) bool { return true }
-	// Inside another deployment the names, addresses and programs are not those of this host.
-	if around := s.n.around(); around != nil {
-		for i := range endpoints {
-			endpoints[i].Around = s.load.refs[around]
-		}
-	} else {
+	free, around := func(publication.Endpoint, int) bool { return true }, s.load.refs[s.n.around()]
+	if around == "" { // inside another deployment the names, addresses and programs are not those of this host
 		free = publication.Free
 		for i := range endpoints {
 			if err := endpoints[i].Resolve(ctx, net.DefaultResolver); err != nil {
@@ -88,7 +83,7 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 		return nil, none, fmt.Errorf("%s: publish: %w", identity, err)
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	if err := s.held(others); err != nil {
+	if err := s.held(around, others); err != nil {
 		return nil, none, err
 	}
 	ports, err := publication.Assign(identity, endpoints, stands, within, others, free)
@@ -103,6 +98,9 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	}
 	if !stopped {
 		beside = beside.And(stands)
+	}
+	if err := s.Record(identity, publication.Parent, parentKey(around)); err != nil {
+		return nil, none, err
 	}
 	choice, err = s.hold(identity, beside, chosen, ports)
 	return ports.In(body), choice, err
@@ -120,8 +118,12 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 		return choice, fmt.Errorf("%s: start: %w", identity, err)
 	}
 	defer func() { err = errors.Join(err, release()) }()
+	around, err := parentOf(identity)
+	if err != nil {
+		return choice, err
+	}
 	others := publication.Others{}
-	if err := s.held(others); err != nil {
+	if err := s.held(around, others); err != nil {
 		return choice, err
 	}
 	if got := others.Got(stands); len(got) > 0 {
@@ -147,6 +149,21 @@ func portsOf(identity spec.Ref) (stands, chosen publication.Set, err error) {
 	}
 	_, err = recorded(identity, publication.Chosen, &chosen)
 	return stands, chosen, err
+}
+
+// parentKey is the record of the deployment whose addresses the published ports of another one are at.
+func parentKey(around spec.Ref) any {
+	if around == "" {
+		return spec.Opaque{}
+	}
+	return spec.GrantKey{Identity: around}
+}
+
+// parentOf is what parentKey recorded: the deployment that this one was realized inside, and "" for none.
+func parentOf(identity spec.Ref) (spec.Ref, error) {
+	var parent spec.GrantKey
+	_, err := recorded(identity, publication.Parent, &parent)
+	return parent.Identity, err
 }
 
 func isStopped(identity spec.Ref) (bool, error) {
@@ -178,8 +195,9 @@ func (s *stageHost) publishes(body spec.Opaque) ([]publication.Endpoint, error) 
 	return out, nil
 }
 
-// held adds what each other deployment has in its state, a stopped one too (D-PUB-3).
-func (s *stageHost) held(others publication.Others) error {
+// held adds what each other deployment has in its state, a stopped one too (D-PUB-3). The addresses of one that is
+// inside around are those of the deployment that chooses.
+func (s *stageHost) held(around spec.Ref, others publication.Others) error {
 	state, err := hostStateStore()
 	if err != nil {
 		return err
@@ -192,7 +210,11 @@ func (s *stageHost) held(others publication.Others) error {
 		if other == s.load.refs[s.n] {
 			continue
 		}
-		if err := others.Of(other, func(name spec.Name) (ports publication.Set, err error) {
+		parent, err := parentOf(other)
+		if err != nil {
+			return err
+		}
+		if err := others.Of(other, parent == around, func(name spec.Name) (ports publication.Set, err error) {
 			_, err = recorded(other, name, &ports)
 			return ports, err
 		}, func() (bool, error) { return isStopped(other) }); err != nil {

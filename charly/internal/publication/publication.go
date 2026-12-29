@@ -24,6 +24,7 @@ import (
 const (
 	Record spec.Name = "publication"        // where the driver last realized it
 	Chosen spec.Name = "publication-chosen" // what is held for it: a driver has it to bind, or may have bound it
+	Parent spec.Name = "publication-parent" // the #GrantKey of the deployment whose addresses they are (D-NEST-5), empty for this host
 )
 
 // The words of a record's mode.
@@ -33,41 +34,16 @@ const (
 	Auto    = "auto"
 )
 
-// Place is what an endpoint has a port of. Two endpoints that share a port have a place each.
-type Place struct {
-	Endpoint, Transport, Address string
-	Port                         int
-	Around                       spec.Ref // the deployment whose address it is (D-NEST-5), none for this host
-}
+// Set is where endpoints are published: by their names, or by the address and port what is held.
+type Set map[string]spec.PublicationRecord
 
-// MarshalText is the place as the state has it: `page tcp 127.0.0.1:41000`, with the deployment around it at the end.
-func (p Place) MarshalText() ([]byte, error) {
-	return []byte(strings.TrimSpace(p.Endpoint + " " + p.Transport + " " + at(p.Address, p.Port) + " " + string(p.Around))), nil
-}
-
-// UnmarshalText reads what MarshalText wrote.
-func (p *Place) UnmarshalText(text []byte) error {
-	var where string
-	if n, _ := fmt.Sscan(string(text), &p.Endpoint, &p.Transport, &where, &p.Around); n >= 3 {
-		if address, port, err := net.SplitHostPort(where); err == nil {
-			p.Address = address
-			if p.Port, err = strconv.Atoi(port); err == nil {
-				return nil
-			}
-		}
-	}
-	return fmt.Errorf("%q is no place of a published port", text)
-}
-
-// Set is the ports of a deployment, each by its place. No document says later what a port was a port of when it was
-// bound, so the state does.
-type Set map[Place]spec.PublicationRecord
-
-// And is the set with the places of one more choice.
+// And is the set of what is held, with the places of one more choice.
 func (s Set) And(chosen Set) Set {
 	out := Set{}
 	maps.Copy(out, s)
-	maps.Copy(out, chosen)
+	for _, r := range chosen {
+		out[at(r.Address, r.Port)] = r
+	}
 	return out
 }
 
@@ -97,31 +73,32 @@ func (c Choice) write(name spec.Name, set Set) error {
 // Others are the ports of the other deployments, whatever address they are at.
 type Others map[int][]Holder
 
-// Holder is a deployment that has a port, and where.
+// Holder is a deployment that has a port.
 type Holder struct {
 	By      spec.Ref
+	Here    bool // its addresses are those of the deployment that chooses
 	Stopped bool // it has the port no more, and wants it again unless it is an `auto` one
-	Mode    string
-	Place
+	spec.PublicationRecord
 }
 
 // leaves reports whether the port is chosen when no other is free: a stopped deployment gets an `auto` one again when
 // it is realized (D-PUB-3).
 func (h Holder) leaves() bool { return h.Stopped && h.Mode == Auto }
 
-// has reports whether the holder has the port now at the place, so that a second one is refused (D-PUB-2). A port of tcp
-// is none of udp, and an address inside one deployment none of this host (D-NEST-5). Who binds everyAddress has each.
-func (h Holder) has(p Place) bool {
-	return !h.Stopped && h.Around == p.Around && h.Transport == p.Transport &&
-		(h.Address == p.Address || h.Address == everyAddress || p.Address == everyAddress)
+// has reports whether the holder has the port at the address now, so that a second one is refused, of tcp or of udp
+// (D-PUB-2).
+func (h Holder) has(address string) bool { return h.Here && !h.Stopped && overlap(h.Address, address) }
+
+// overlap reports whether two addresses are one: who binds 0.0.0.0 has each.
+func overlap(a, b string) bool {
+	const each = "0.0.0.0"
+	return a == b || a == each || b == each
 }
 
-const everyAddress = "0.0.0.0"
-
-// at is who has the port of the place, and "" when nobody has it.
-func (o Others) at(p Place) spec.Ref {
-	for _, h := range o[p.Port] {
-		if h.has(p) {
+// at is who has the port at the address, and "" when nobody has it.
+func (o Others) at(address string, port int) spec.Ref {
+	for _, h := range o[port] {
+		if h.has(address) {
 			return h.By
 		}
 	}
@@ -130,7 +107,8 @@ func (o Others) at(p Place) spec.Ref {
 
 // Of adds the ports of another deployment from its state, which a realization or a start of it may change meanwhile. That
 // gives up its hold on them last (Choice), so the hold is read first: where there is none any more, the rest is written.
-func (o Others) Of(other spec.Ref, ports func(spec.Name) (Set, error), stopped func() (bool, error)) error {
+// It is here when its addresses are those of the deployment that chooses.
+func (o Others) Of(other spec.Ref, here bool, ports func(spec.Name) (Set, error), stopped func() (bool, error)) error {
 	chosen, err := ports(Chosen)
 	if err != nil {
 		return err
@@ -143,30 +121,31 @@ func (o Others) Of(other spec.Ref, ports func(spec.Name) (Set, error), stopped f
 	if err != nil {
 		return err
 	}
-	o.Hold(other, chosen, false)
-	o.Hold(other, stands, rests)
+	o.Hold(other, here, chosen, false)
+	o.Hold(other, here, stands, rests)
 	return nil
 }
 
 // Hold adds the ports of a set that another deployment has, or had until it was stopped.
-func (o Others) Hold(other spec.Ref, s Set, stopped bool) {
-	for p, r := range s {
-		o[p.Port] = append(o[p.Port], Holder{other, stopped, r.Mode, p})
+func (o Others) Hold(other spec.Ref, here bool, s Set, stopped bool) {
+	for _, r := range s {
+		o[r.Port] = append(o[r.Port], Holder{other, here, stopped, r})
 	}
 }
 
-// Got says of each port of a stopped deployment that another one has it now: at the same place, or an `auto` one that
-// core has given it since. Core gives no number twice, whatever the place, and one that another pins is none it gave.
+// Got says of each port of a stopped deployment that another one has it now: at the same address, or an `auto` one
+// that core has given it since. Core gives no number twice, whatever the address, and one that another pins is none it
+// gave.
 func (o Others) Got(s Set) (got []string) {
-	for p, r := range s {
-		by := slices.IndexFunc(o[p.Port], func(h Holder) bool {
-			return h.has(p) || r.Mode == Auto && !h.leaves() && h.Mode != Pinned
+	for _, name := range slices.Sorted(maps.Keys(s)) {
+		r := s[name]
+		by := slices.IndexFunc(o[r.Port], func(h Holder) bool {
+			return h.has(r.Address) || r.Mode == Auto && !h.leaves() && h.Mode != Pinned
 		})
 		if by >= 0 {
-			got = append(got, fmt.Sprintf("%s has got the port %d of the endpoint %s", o[p.Port][by].By, p.Port, p.Endpoint))
+			got = append(got, fmt.Sprintf("%s has got the port %d of the endpoint %s", o[r.Port][by].By, r.Port, name))
 		}
 	}
-	slices.Sort(got)
 	return got
 }
 
@@ -178,13 +157,7 @@ type Endpoint struct {
 	Name      string
 	Guest     string // its port of the guest
 	Transport string // tcp or udp
-	Around    spec.Ref
 	spec.Publication
-}
-
-// on is the endpoint at the port.
-func (e Endpoint) on(port int) Place {
-	return Place{Endpoint: e.Name, Transport: e.Transport, Address: e.Address, Port: port, Around: e.Around}
 }
 
 // Resolve gives the endpoint the one address that it binds, where the document has a name (D-PUB-2). It is the
@@ -237,31 +210,32 @@ func Assign(identity spec.Ref, endpoints []Endpoint, stands Set, within spec.Por
 	}
 	groups := slices.SortedFunc(maps.Values(shared), func(a, b []Endpoint) int { return stronger(a[0], b[0]) })
 
-	out, given, own := Set{}, map[int]bool{}, Others{} // own has the pins, each by the first endpoint of its group
+	out, given := Set{}, map[int]bool{}
 	give := func(group []Endpoint, port int) {
 		given[port] = true
 		for _, e := range group {
-			out[e.on(port)] = spec.PublicationRecord{Address: e.Address, Port: port, Mode: group[0].mode()}
+			out[e.Name] = spec.PublicationRecord{Address: e.Address, Port: port, Mode: group[0].mode()}
 		}
 	}
 	// What stays as it is comes before what is chosen, and a number before a port from before.
 	var choose [][]Endpoint
-	for _, group := range groups {
+	for i, group := range groups {
 		port := stands.settled(group, within)
 		switch {
 		case group[0].mode() == Pinned:
 			for _, e := range group {
-				where, place, name := at(e.Address, port), e.on(port), spec.Ref(group[0].Name)
-				if other := own.at(place); other != "" && other != name {
-					return nil, callerror.Errorf("invalid", "%s: the endpoints %s and %s both pin %s, and have two ports of the guest (D-PUB-2)", identity, other, name, where)
+				where := at(e.Address, port)
+				for _, before := range groups[:i] { // they pin theirs too
+					if before[0].Port.Pinned == port && before[0].Transport == e.Transport && slices.ContainsFunc(before, func(b Endpoint) bool { return overlap(b.Address, e.Address) }) {
+						return nil, callerror.Errorf("invalid", "%s: the endpoints %s and %s both pin %s, and have two ports of the guest (D-PUB-2)", identity, before[0].Name, group[0].Name, where)
+					}
 				}
-				own.Hold(name, Set{place: {}}, false)
-				if by := others.at(place); by != "" {
+				if by := others.at(e.Address, port); by != "" {
 					return nil, callerror.Errorf("conflict", "%s: the endpoint %s pins %s, which %s has (D-PUB-2)", identity, e.Name, where, by)
 				}
 			}
 			give(group, port)
-		case port != 0 && !given[port] && !slices.ContainsFunc(group, func(e Endpoint) bool { return others.at(e.on(port)) != "" }):
+		case port != 0 && !given[port] && !slices.ContainsFunc(group, func(e Endpoint) bool { return others.at(e.Address, port) != "" }):
 			give(group, port)
 		default:
 			choose = append(choose, group)
@@ -294,10 +268,8 @@ func (s Set) settled(group []Endpoint, within spec.PortRange) int {
 		return group[0].Port.Pinned
 	case Derived:
 		for _, e := range group {
-			for p, was := range s {
-				if p.Endpoint == e.Name && was.Mode == Derived && within.From <= p.Port && p.Port <= within.To {
-					return p.Port
-				}
+			if was := s[e.Name]; was.Mode == Derived && within.From <= was.Port && was.Port <= within.To {
+				return was.Port
 			}
 		}
 	}
@@ -310,8 +282,8 @@ func (s Set) In(body spec.Opaque) spec.Opaque {
 		return body
 	}
 	publish := map[string]any{}
-	for p := range s {
-		publish[p.Endpoint] = map[string]any{"address": p.Address, "port": p.Port}
+	for name, r := range s {
+		publish[name] = map[string]any{"address": r.Address, "port": r.Port}
 	}
 	out := maps.Clone(body)
 	if out == nil {
@@ -354,9 +326,9 @@ func Free(e Endpoint, port int) bool {
 // Reached are the addresses of the set (D-PUB-4). An `auto` port counts only while the deployment runs.
 func (s Set) Reached(running bool) spec.PublicationSet {
 	out := spec.PublicationSet{}
-	for p, r := range s {
+	for name, r := range s {
 		if running || r.Mode != Auto {
-			out[p.Endpoint] = spec.Address(p.Address + ":" + strconv.Itoa(p.Port))
+			out[name] = spec.Address(r.Address + ":" + strconv.Itoa(r.Port))
 		}
 	}
 	return out

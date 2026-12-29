@@ -419,7 +419,7 @@ func TestAnEarlierChoiceIsHeldWhileTheNextIsMade(t *testing.T) {
 // given up. A stopped one has nothing running there.
 func TestARealizationHoldsWhereItsDeploymentRuns(t *testing.T) {
 	set := func(port int, mode string) publication.Set {
-		return publication.Set{{Endpoint: "page", Transport: "tcp", Address: "127.0.0.1", Port: port, Around: "on"}: {Address: "127.0.0.1", Port: port, Mode: mode}}
+		return publication.Set{"page": {Address: "127.0.0.1", Port: port, Mode: mode}}
 	}
 	bound := publication.Set{}.And(set(41001, publication.Auto))
 	chosen := bound.And(set(45000, publication.Pinned))
@@ -530,10 +530,11 @@ func TestOneAddressAndPortHasOneHolder(t *testing.T) {
 }
 
 // TestAPlaceIsThatOfTheRealization (D-PUB-2): what a document says of the endpoint now, whether it has it at all, and
-// whether the project of a call has the deployment, change nothing at the place where the other one runs.
+// whether the project of a call has the deployment, change nothing at the place where the other one runs: on this host, or
+// inside another deployment.
 func TestAPlaceIsThatOfTheRealization(t *testing.T) {
-	const pins, udp = "pod: {description: d, from: web, publish: {page: {port: 41000}}}", "pod: {description: d, from: web, publish: {voice: {port: 41000}}}"
-	driver, change, _ := publishing(t, "a: {pod: {description: d, from: web}, by: {"+pins+"}}\nb: {"+pins+"}\nv: {"+udp+"}\n", "")
+	const pins = "pod: {description: d, from: web, publish: {page: {port: 41000}}}"
+	driver, change, _ := publishing(t, "a: {pod: {description: d, from: web, in: {"+pins+"}}, by: {"+pins+"}}\nb: {"+pins+"}\n", "")
 	refused := func(err error, want string) {
 		t.Helper()
 		if status.Code(callerror.Answer(err)) != codes.Aborted || !strings.Contains(err.Error(), want) {
@@ -550,21 +551,21 @@ func TestAPlaceIsThatOfTheRealization(t *testing.T) {
 		p, _ := loadOf(t, root, "base: {source: {url: 'https://example.com/x'}}\n")
 		theProject.outcome.Store(&loadOutcome{project: p})
 	}
+	must(change(opRealize, "a.in", ""))
 	driver.err = errors.New("the image is gone")
 	if err := change(opRealize, "a.by", ""); err == nil {
 		t.Fatal("a driver that fails realizes it")
 	}
 	driver.err = nil
 	refused(change(opRealize, "b", ""), "b: the endpoint page pins 127.0.0.1:41000, which a.by has")
-	must(change(opRealize, "v", "")) // beside a hold, and beside one that runs
-	must(change(opRealize, "a.by", ""), change(opRealize, "v", ""), change(opTransition, "v", "stopped"), change(opTransition, "v", "running"))
-	project("a: {pod: {description: d, from: web}}\nb: {" + pins + "}\n" + publishedBox) // a.by is in another project
+	must(change(opRealize, "a.by", ""))                                                  // a.in has the port inside a
+	project("a: {pod: {description: d, from: web}}\nb: {" + pins + "}\n" + publishedBox) // the others are in another project
 	refused(change(opRealize, "b", ""), "b: the endpoint page pins 127.0.0.1:41000, which a.by has")
 	project("a: {pod: {description: d, from: web}, by: {" + pins + "}}\nb: {" + pins + "}\n" + publishedBox)
 	must(change(opTransition, "a.by", "stopped"), change(opRealize, "b", ""))
-	project("a: {pod: {description: d, from: web}, by: {pod: {description: d, from: web}}}\nb: {" + pins + "}\nv: {" + udp + "}\n" + strings.ReplaceAll(publishedBox, "page: {port: 8080}", "site: {port: 8080}, page: {port: 8080, transport: udp}"))
+	project("a: {pod: {description: d, from: web, in: {" + pins + "}}, by: {pod: {description: d, from: web}}}\nb: {pod: {description: d, from: web, publish: {voice: {port: 41000}}}}\n" + publishedBox)
 	refused(change(opTransition, "a.by", "running"), "a.by: start: b has got the port 41000 of the endpoint page")
-	must(change(opTransition, "v", "stopped"), change(opTransition, "v", "running"))
+	must(change(opTransition, "a.in", "stopped"), change(opTransition, "a.in", "running"))
 }
 
 // TestAnotherKeepsThePortItWasGiven: a stopped deployment whose `auto` port has gone to another one is realized, and its
@@ -860,7 +861,7 @@ func TestTheLocalDocumentIsLoadedOnce(t *testing.T) {
 // brokenRecord breaks one record of a deployment's state.
 func brokenRecord(t *testing.T, identity string, name spec.Name) {
 	t.Helper()
-	if err := receiptOf(t, identity).Record(spec.Ref(identity), name, map[string]any{"at": 1, "state": 1}); err != nil {
+	if err := receiptOf(t, identity).Record(spec.Ref(identity), name, map[string]any{"at": 1, "state": 1, "identity": 1}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -899,6 +900,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 		"other: record publication":                {func(t *testing.T) { brokenRecord(t, "other", publication.Record) }, "127.0.0.1"},
 		"app: record publication-chosen":           {func(t *testing.T) { brokenRecord(t, "app", publication.Chosen) }, "127.0.0.1"},
 		"app: record publication":                  {func(t *testing.T) { brokenRecord(t, "app", publication.Record) }, "127.0.0.1"},
+		"other: record publication-parent":         {func(t *testing.T) { brokenRecord(t, "other", publication.Parent) }, "127.0.0.1"},
 		"app: record moved":                        {func(t *testing.T) { brokenRecord(t, "app", stage.Moved) }, "127.0.0.1"},
 		"charly.yml:1: port_range":                 {local("port_range: {from: a}\n"), "127.0.0.1"},
 		"charly.yml:2: port_range":                 {local("mine: {}\nport_range: {from: 41001, to: 41000}\n"), "127.0.0.1"},
@@ -940,7 +942,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 	if err := errors.Join(os.Chmod(own, 0o700), os.Chmod(state.Dir(), 0o300)); err != nil { // its files, and no list
 		t.Fatal(err)
 	}
-	if err := app.held(publication.Others{}); err == nil || !strings.Contains(err.Error(), "the state of the deployments: ") {
+	if err := app.held("", publication.Others{}); err == nil || !strings.Contains(err.Error(), "the state of the deployments: ") {
 		t.Errorf("without a list of the others: %v", err)
 	}
 	if err := os.Chmod(state.Dir(), 0o700); err != nil {
@@ -952,19 +954,22 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 	}
 	before, noStore := hostStateStore, errors.New("no state root")
 	hostStateStore = func() (*statestore.Store, error) { return nil, noStore }
-	err = app.held(publication.Others{})
+	err = app.held("", publication.Others{})
 	if hostStateStore = before; !errors.Is(err, noStore) {
 		t.Errorf("without the store: %v", err)
 	}
-	for _, unread := range []string{"app", "other"} { // a start reads its own ports, and those of the others
+	for _, unread := range []struct {
+		of     string
+		record spec.Name
+	}{{"app", publication.Chosen}, {"app", publication.Parent}, {"other", publication.Chosen}} { // a start reads its own ports, and those of the others
 		publishing(t, root, "")
 		app := receiptOf(t, "app")
 		if err := app.Record("app", publication.Record, onPort(41000, publication.Auto)); err != nil {
 			t.Fatal(err)
 		}
-		brokenRecord(t, unread, publication.Chosen)
-		if _, err := app.Take(app.ctx, "app"); err == nil || !strings.Contains(err.Error(), unread+": record publication-chosen") {
-			t.Errorf("a start without the state of %s: %v", unread, err)
+		brokenRecord(t, unread.of, unread.record)
+		if _, err := app.Take(app.ctx, "app"); err == nil || !strings.Contains(err.Error(), unread.of+": record "+string(unread.record)) {
+			t.Errorf("a start without the record %s of %s: %v", unread.record, unread.of, err)
 		}
 	}
 	over, end := context.WithCancel(app.ctx)
@@ -983,7 +988,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 
 // onPort is the endpoint page at the port of this host.
 func onPort(port int, mode string) publication.Set {
-	return publication.Set{{Endpoint: "page", Transport: "tcp", Address: "127.0.0.1", Port: port}: {Address: "127.0.0.1", Port: port, Mode: mode}}
+	return publication.Set{"page": {Address: "127.0.0.1", Port: port, Mode: mode}}
 }
 
 // receiptOf is the receipt of the stages of a deployment, in the load the test has.
