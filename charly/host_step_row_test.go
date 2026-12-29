@@ -176,7 +176,7 @@ func TestACommandHasCoreRunItsSteps(t *testing.T) {
 }
 
 // TestAStepHasTheVariablesOfItsStage: a run step and a check have those the request gives and those of core, as
-// environment. Charly's own names are substituted in the text, and every other name is the shell's (D-SCH-7).
+// environment. Charly's own names are substituted in the text, and every other name is the shell's (D-SCH-14).
 func TestAStepHasTheVariablesOfItsStage(t *testing.T) {
 	host, ctx := stepping(t)
 	home, err := os.UserHomeDir()
@@ -200,7 +200,7 @@ func TestAStepHasTheVariablesOfItsStage(t *testing.T) {
 	}
 }
 
-// TestAParameterMayHaveTheNameOfAFactOfTheHost (D-FLOW-1, D-SCH-7): `$ARCH` is the parameter of the stage in the
+// TestAParameterMayHaveTheNameOfAFactOfTheHost (D-FLOW-1, D-SCH-14): `$ARCH` is the parameter of the stage in the
 // environment, and `${ARCH}` is what charly writes into the text.
 func TestAParameterMayHaveTheNameOfAFactOfTheHost(t *testing.T) {
 	host, ctx := stepping(t)
@@ -237,7 +237,7 @@ func TestAVerbIsToldWhereItsStepRuns(t *testing.T) {
 	}
 }
 
-// TestCharlyKnowsItsHost (D-SCH-7): the names charly substitutes in a step are what the host itself says.
+// TestCharlyKnowsItsHost (D-SCH-14): the names charly substitutes in a step are what the host itself says.
 func TestCharlyKnowsItsHost(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -285,7 +285,7 @@ func (s saysSo) RunCapture(context.Context, string) (string, string, int, error)
 	return s.text, "", s.exit, s.err
 }
 
-// TestTheWordsOfAVenue (D-SCH-7, D-VERB-9): the name of the processor, and the words of the system, most specific first.
+// TestTheWordsOfAVenue (D-SCH-14, D-VERB-9): the name of the processor, and the words of the system, most specific first.
 func TestTheWordsOfAVenue(t *testing.T) {
 	const start = "\n" + venueAnswers + "\n"
 	for name, c := range map[string]struct {
@@ -407,7 +407,7 @@ func TestATryThatEndsInAnErrorObservesNothing(t *testing.T) {
 	}
 }
 
-// TestOnlyAShellReadsANameCharlyDoesNotGive (D-SCH-7, D-LAW-5): in the input of another verb it is refused.
+// TestOnlyAShellReadsANameCharlyDoesNotGive (D-SCH-14, D-LAW-5): in the input of another verb it is refused.
 func TestOnlyAShellReadsANameCharlyDoesNotGive(t *testing.T) {
 	venue := &stepVenue{variables: map[string]string{"HOME": "/home/me"}, commands: map[string]string{"CHARLY_BIN": "/bin/charly"}}
 	for name, c := range map[string]struct {
@@ -802,7 +802,7 @@ func otherMachine(t *testing.T, programs map[string]string) string {
 
 const boxVenue = `{"container":{"driver":"podman","name":"box"},"access":["exec","copy"]}`
 
-// TestTheStepsOfADeploymentRunInItsVenue (D-PROTO-15, D-SCH-7): core takes the venue from the driver, tells it the verb,
+// TestTheStepsOfADeploymentRunInItsVenue (D-PROTO-15, D-SCH-14): core takes the venue from the driver, tells it the verb,
 // and gives a step the names of the user and the processor there.
 func TestTheStepsOfADeploymentRunInItsVenue(t *testing.T) {
 	asked := otherMachine(t, map[string]string{

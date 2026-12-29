@@ -117,7 +117,7 @@ func eachNameIsGiven(node *linkedNode, steps []*spec.Step, venues []*stepVenue) 
 }
 
 // namesNothingGives are the names of a step that nothing gives a value in the venue. The text of a command is read by a
-// shell, which has the variables of the venue and its own. So there it is only a name charly supplies (D-SCH-7, §17.3)
+// shell, which has the variables of the venue and its own. So there it is only a name charly supplies (D-SCH-14, §17.3)
 // that the venue has no value for: the shell would read it as empty, or as something else of that name.
 func (v *stepVenue) namesNothingGives(step spec.Step) []string {
 	var unknown []string
@@ -155,7 +155,7 @@ func (p *loadedProject) filled(node *linkedNode, definition string, value, out a
 }
 
 // stepVenue is where steps run: what a verb is told of it, how core runs a command there, what charly substitutes in a
-// step (D-SCH-7), and the variables that core gives each command.
+// step (D-SCH-14), and the variables that core gives each command.
 type stepVenue struct {
 	output    spec.VenueOutput
 	executor  spec.DeployExecutor
@@ -289,10 +289,10 @@ done`
 // it. venueSystem opens the file about its system.
 const venueAnswers, venueSystem = "charly:venue", "charly:system"
 
-// processors are the names charly has for what `uname -m` prints (D-SCH-7).
+// processors are the names charly has for what `uname -m` prints (D-SCH-14).
 var processors = map[string]string{"x86_64": "amd64", "aarch64": "arm64", "armv6l": "arm", "armv7l": "arm"}
 
-// observe asks the venue for what charly substitutes in a step (D-SCH-7) and for its system. A name the venue has no
+// observe asks the venue for what charly substitutes in a step (D-SCH-14) and for its system. A name the venue has no
 // value for is left out, so a step with it is refused. A system that does not say what it is has no words, and
 // #CheckInput has `os` optional for it.
 func (v *stepVenue) observe(ctx context.Context) error {
