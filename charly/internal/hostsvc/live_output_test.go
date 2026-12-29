@@ -2,6 +2,7 @@ package hostsvc
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,6 +72,20 @@ func TestAPluginGetsTheOutputOfACommandThatIsCut(t *testing.T) {
 				t.Errorf("exit %d, error %v, stdout %q", exit, err, out.said)
 			}
 		})
+	}
+}
+
+// takesNothing is the stream of a plugin that has gone.
+type takesNothing struct{ fakeExecStream }
+
+func (takesNothing) Send(*pb.TerminalFrame) error { return errors.New("the plugin has gone") }
+
+// TestACommandWhoseOutputNobodyTakesEnds: it would write for ever.
+func TestACommandWhoseOutputNobodyTakesEnds(t *testing.T) {
+	stream := &takesNothing{fakeExecStream{ctx: aCall(t), toRecv: []*pb.TerminalFrame{inputFrame(t, "web", []string{"yes"}, "")}}}
+	err := (&Server{OnVenue: inVenue(specexec.ShellExecutor{})}).Exec(stream)
+	if err == nil || !strings.Contains(err.Error(), "the plugin has gone") {
+		t.Errorf("it ended with %v", err)
 	}
 }
 
