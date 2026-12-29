@@ -273,7 +273,7 @@ func startBidiStream(ctx context.Context, run func(s *bidiStream) error) *bidiSt
 	ended := make(chan struct{})
 	cli := &bidiStreamClient{ctx: ctx, toServer: s.toServer, toClient: s.toClient, ended: ended}
 	go func() {
-		defer close(ended) // and toClient stays open: what copies the output of a command that was cut may still send
+		defer close(ended) // and toClient stays open: a message of a command that was cut may still wait
 		defer end()
 		cli.err = run(s)
 	}()

@@ -103,12 +103,32 @@ func streamFrame(arm map[string]any) *pb.TerminalFrame {
 	return &pb.TerminalFrame{StreamJson: raw}
 }
 
-// output sends what a command writes to the plugin when it is written. The two streams of a command are written at the
-// same time, and a call's stream takes one message at a time.
+// output sends the plugin what a command writes when it is written, and how the command ended. The two streams of a
+// command are written at the same time, and a call's stream takes one message at a time.
 type output struct {
 	mu     sync.Mutex
 	stream pb.Charly_ExecServer
 	stop   context.CancelCauseFunc // ends the call when a message cannot be sent
+	late   context.Context         // over at the end of the grace of the call, when no message is waited for any more
+}
+
+func (o *output) send(arm map[string]any) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.late.Err() != nil {
+		return context.Cause(o.late) // the message before this one may still wait
+	}
+	sent := make(chan error, 1)
+	go func() { sent <- o.stream.Send(streamFrame(arm)) }() // it ends with the call when the plugin reads no more
+	select {
+	case err := <-sent:
+		if err != nil {
+			o.stop(err)
+		}
+		return err
+	case <-o.late.Done():
+		return context.Cause(o.late)
+	}
 }
 
 type outputStream struct {
@@ -119,10 +139,7 @@ type outputStream struct {
 func (o *output) of(name string) io.Writer { return outputStream{o, name} }
 
 func (s outputStream) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.stream.Send(streamFrame(map[string]any{"chunk": map[string]any{"stream": s.name, "data": p}})); err != nil {
-		s.stop(err)
+	if err := s.send(map[string]any{"chunk": map[string]any{"stream": s.name, "data": p}}); err != nil {
 		return 0, err
 	}
 	return len(p), nil
@@ -139,7 +156,7 @@ func execScript(command []spec.Text) string {
 	return strings.Join(quoted, " ")
 }
 
-// execGrace is how long a command that is cut may take to stop, and its last output to reach the plugin (D-PROTO-8).
+// execGrace is how long a plugin may take to read the last output of a command that is cut (D-PROTO-8).
 var execGrace = proc.CallGrace
 
 // Exec answers the `exec` row: the plugin's first frame carries {"identity","command","run_as"}; the host resolves
@@ -182,30 +199,18 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 		defer func() { _ = input.Close() }()
 	}
 
-	ended := make(chan error, 1)
-	go func() {
-		out := &output{stream: stream, stop: stop}
-		exit, err := specexec.RunAs(ctx, ex, script, in.Run_as, spec.Stdio{In: input, Out: out.of("stdout"), Err: out.of("stderr")})
-		switch {
-		case ctx.Err() != nil:
-			ended <- context.Cause(ctx)
-		case err != nil:
-			ended <- callerror.Errorf("unavailable", "exec: the command did not run in the venue %q: %s", in.Identity, err)
-		default:
-			ended <- stream.Send(streamFrame(map[string]any{"exit": map[string]any{"exit_status": exit}}))
-		}
-	}()
-	select {
-	case err := <-ended:
-		return err
-	case <-ctx.Done():
-	}
-	select {
-	case err := <-ended:
-		return err
-	case <-time.After(execGrace): // a plugin that reads no more holds a message back, which goes with the call
+	late, giveUp := context.WithCancelCause(context.Background())
+	defer giveUp(nil)
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(execGrace, func() { giveUp(context.Cause(ctx)) }) })()
+	out := &output{stream: stream, stop: stop, late: late}
+	exit, err := specexec.RunAs(ctx, ex, script, in.Run_as, spec.Stdio{In: input, Out: out.of("stdout"), Err: out.of("stderr")})
+	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
+	if err != nil {
+		return callerror.Errorf("unavailable", "exec: the command did not run in the venue %q: %s", in.Identity, err)
+	}
+	return out.send(map[string]any{"exit": map[string]any{"exit_status": exit}})
 }
 
 // execInput is the input of the command, up to the end of the plugin's messages, or nil when its first message has no

@@ -103,13 +103,21 @@ func (w watchedExec) Exec(stream pb.Charly_ExecServer) error {
 	return err
 }
 
-// TestACallEndsWhenThePluginReadsNoMore (D-PROTO-8): by its deadline and its grace, and its command with it.
+// TestACallEndsWhenThePluginReadsNoMore (D-PROTO-8), and not before its command has: one that writes for ever, and one
+// that writes nothing and has to be killed.
 func TestACallEndsWhenThePluginReadsNoMore(t *testing.T) {
 	was := execGrace
 	t.Cleanup(func() { execGrace = was })
-	execGrace = 2 * time.Second
-	for _, name := range []string{"over a socket", "built in"} {
+	execGrace = time.Second // much shorter than that of the command, so the order of the two ends is sure
+	for name, c := range map[string]struct {
+		socket bool
+		script string
+	}{
+		"over a socket": {true, "exec yes"}, "built in": {false, "exec yes"},
+		"over a socket, silent": {true, "while :; do sleep 0.05; done"}, "built in, silent": {false, "while :; do sleep 0.05; done"},
+	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			call, cut := context.WithCancel(t.Context())
 			defer cut()
 			server := watchedExec{&Server{OnVenue: func(context.Context, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
@@ -117,14 +125,14 @@ func TestACallEndsWhenThePluginReadsNoMore(t *testing.T) {
 			}}, make(chan error, 1)}
 			ctx := aCall(t)
 			var stream pb.Charly_ExecClient = startBidiStream(ctx, func(s *bidiStream) error { return server.Exec(s) })
-			if name == "over a socket" {
+			if c.socket {
 				var err error
 				if stream, err = overASocket(t, server).Exec(ctx); err != nil {
 					t.Fatal(err)
 				}
 			}
 			pid := filepath.Join(t.TempDir(), "pid")
-			if err := stream.Send(inputFrame(t, "web", []string{"sh", "-c", "echo $$ > " + pid + "; exec yes"}, "")); err != nil {
+			if err := stream.Send(inputFrame(t, "web", []string{"sh", "-c", "echo $$ > " + pid + "; trap '' TERM; echo ready; " + c.script}, "")); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := stream.Recv(); err != nil { // the command runs, and nobody reads after this
@@ -150,7 +158,38 @@ func TestACallEndsWhenThePluginReadsNoMore(t *testing.T) {
 	}
 }
 
-// TestAMessageAfterTheEndOfACallIsAnError: what still copies the output of a command that was cut may send one.
+// waitsForever is the stream of a plugin that reads nothing. It says each message that begins to wait.
+type waitsForever struct {
+	fakeExecStream
+	begins chan struct{}
+}
+
+func (w waitsForever) Send(*pb.TerminalFrame) error {
+	w.begins <- struct{}{}
+	<-w.ctx.Done()
+	return w.ctx.Err()
+}
+
+// TestNoMessageFollowsOneThatWaits: a stream takes one at a time, so what a command writes after the grace is not sent.
+func TestNoMessageFollowsOneThatWaits(t *testing.T) {
+	stream := &waitsForever{fakeExecStream{ctx: t.Context()}, make(chan struct{}, 2)}
+	late, giveUp := context.WithCancelCause(t.Context())
+	out := (&output{stream: stream, stop: func(error) {}, late: late}).of("stdout")
+	why := errors.New("the call is over")
+	go func() { <-stream.begins; giveUp(why) }()
+	for range 100 {
+		if n, err := out.Write([]byte("a")); n != 0 || !errors.Is(err, why) {
+			t.Fatalf("%d, %v", n, err)
+		}
+	}
+	select {
+	case <-stream.begins:
+		t.Error("a second message was sent")
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// TestAMessageAfterTheEndOfACallIsAnError: one of a command that was cut may still wait when the call ends.
 func TestAMessageAfterTheEndOfACallIsAnError(t *testing.T) {
 	late := make(chan *bidiStream, 1)
 	client := startBidiStream(t.Context(), func(s *bidiStream) error {
