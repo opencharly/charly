@@ -148,7 +148,7 @@ func (f *fakeHost) Take(context.Context, spec.Ref) (publication.Choice, error) {
 func (f *fakeHost) choice() publication.Choice {
 	choice := publication.Choice{Ports: publication.Set{{Endpoint: "new"}: {}}, Before: publication.Set{{Endpoint: "old"}: {}}}
 	choice.Write = func(name spec.Name, set publication.Set) error {
-		has := []string{}
+		has := make([]string, 0, len(set))
 		for p := range set {
 			has = append(has, p.Endpoint)
 		}
