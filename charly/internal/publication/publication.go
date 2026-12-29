@@ -56,8 +56,9 @@ func Inside(identity spec.Ref, place spec.GrantKey) spec.Ref {
 // And is what is held, with the ports of one more set, for the deployment which runs inside around, "" for none.
 func (h Held) And(identity, around spec.Ref, ports Set) Held {
 	out := Held{Set{}, map[string]spec.GrantKey{}}
-	maps.Copy(out.Ports, h.Ports)
-	maps.Copy(out.Place, h.Place)
+	for name, r := range h.Ports {
+		out.Ports[name], out.Place[name] = r, h.Place[name]
+	}
 	place := spec.GrantKey{Identity: cmp.Or(around, identity)}
 	for _, r := range ports {
 		name := string(place.Identity) + " " + at(r.Address, r.Port)
@@ -68,32 +69,26 @@ func (h Held) And(identity, around spec.Ref, ports Set) Held {
 
 // Choice is what a realization, a start or a restore holds for its deployment. The zero Choice has nothing to hold.
 type Choice struct {
-	Ports        Set                    // its ports
-	Before, Then Held                   // what it holds when they are given up, and when it stands with them
-	Stands       func(ports Set) error  // records the ports it stands with
-	Holds        func(ports Held) error // records what it holds, which is less than it does now
+	Ports        Set // its ports
+	Before, Then Set // what it holds when they are given up, and when it stands with them (Held)
+	Write        func(name spec.Name, set Set) error
 }
 
 // GiveUp ends the hold on what nobody was asked to bind.
-func (c Choice) GiveUp() error { return c.hold(c.Before) }
+func (c Choice) GiveUp() error { return c.write(Chosen, c.Before) }
 
 // Stand says that the deployment stands with the ports. What it held before stays held until Done, because it may still
 // run there.
-func (c Choice) Stand() error {
-	if c.Stands == nil {
-		return nil
-	}
-	return c.Stands(c.Ports)
-}
+func (c Choice) Stand() error { return c.write(Record, c.Ports) }
 
 // Done ends the hold on all but the ports it stands with.
-func (c Choice) Done() error { return c.hold(c.Then) }
+func (c Choice) Done() error { return c.write(Chosen, c.Then) }
 
-func (c Choice) hold(ports Held) error {
-	if c.Holds == nil {
+func (c Choice) write(name spec.Name, set Set) error {
+	if c.Write == nil {
 		return nil
 	}
-	return c.Holds(ports)
+	return c.Write(name, set)
 }
 
 // Others are the ports of the other deployments.
@@ -163,7 +158,7 @@ func (o Others) taken(port int) bool {
 func (o Others) Got(around spec.Ref, stands Set) (got []string) {
 	for _, name := range slices.Sorted(maps.Keys(stands)) {
 		if by := o.at(around, stands[name].Address, stands[name].Port); len(by) > 0 {
-			got = append(got, fmt.Sprintf("%s has got the port %d of the endpoint %s", names(by), stands[name].Port, name))
+			got = append(got, fmt.Sprintf("%s got the port %d of the endpoint %s", have(by), stands[name].Port, name))
 		}
 	}
 	return got
@@ -180,13 +175,16 @@ func (o Others) Left(identity spec.Ref, held Held) Held {
 	return left
 }
 
-// names says who they are.
-func names(by []spec.Ref) string {
+// have says who they are, with the verb.
+func have(by []spec.Ref) string {
+	if len(by) == 1 {
+		return string(by[0]) + " has"
+	}
 	out := make([]string, len(by))
 	for i, b := range by {
 		out[i] = string(b)
 	}
-	return strings.Join(out, " and ")
+	return strings.Join(out, " and ") + " have"
 }
 
 func at(address string, port int) string { return net.JoinHostPort(address, strconv.Itoa(port)) }
@@ -259,6 +257,7 @@ func Assign(identity, around spec.Ref, endpoints []Endpoint, stands Set, within 
 	}
 	// What stays as it is comes before what is chosen, and a number before a port from before.
 	var choose [][]Endpoint
+	var had []string // the pinned ones that others hold
 	for i, group := range groups {
 		port := stands.settled(group, within)
 		switch {
@@ -271,7 +270,7 @@ func Assign(identity, around spec.Ref, endpoints []Endpoint, stands Set, within 
 					}
 				}
 				if by := others.at(around, e.Address, port); len(by) > 0 {
-					return nil, callerror.Errorf("conflict", "%s: the endpoint %s pins %s, which %s has (D-PUB-2)", identity, e.Name, where, names(by))
+					had = append(had, fmt.Sprintf("the endpoint %s pins %s, which %s", e.Name, where, have(by)))
 				}
 			}
 			give(group, port)
@@ -280,6 +279,9 @@ func Assign(identity, around spec.Ref, endpoints []Endpoint, stands Set, within 
 		default:
 			choose = append(choose, group)
 		}
+	}
+	if len(had) > 0 {
+		return nil, callerror.Errorf("conflict", "%s: %s (D-PUB-2)", identity, strings.Join(had, ", and "))
 	}
 	for _, group := range choose {
 		port, found := first(identity, within, func(port int) bool {

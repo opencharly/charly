@@ -171,21 +171,21 @@ func TestASecondHolderIsRefused(t *testing.T) {
 		others          []another
 		refused, holder string
 	}{
-		"a pinned one":           {[]another{{by: "api", holds: at("127.0.0.1", Pinned), counts: true}}, "page pins 127.0.0.1", "api"},
-		"a derived one":          {[]another{{by: "api", holds: at("127.0.0.1", Derived), counts: true}}, "page pins 127.0.0.1", "api"},
-		"an auto one":            {[]another{{by: "api", holds: at("127.0.0.1", Auto), counts: true}}, "page pins 127.0.0.1", "api"},
-		"at the other address":   {[]another{{by: "api", holds: at("127.0.0.2", Derived), counts: true}}, "also pins 127.0.0.2", "api"},
-		"at every address":       {[]another{{by: "api", holds: at("0.0.0.0", Pinned), counts: true}}, " pins 127.0.0.", "api"},
+		"a pinned one":           {[]another{{by: "api", holds: at("127.0.0.1", Pinned), counts: true}}, "page pins 127.0.0.1", "api has"},
+		"a derived one":          {[]another{{by: "api", holds: at("127.0.0.1", Derived), counts: true}}, "page pins 127.0.0.1", "api has"},
+		"an auto one":            {[]another{{by: "api", holds: at("127.0.0.1", Auto), counts: true}}, "page pins 127.0.0.1", "api has"},
+		"at the other address":   {[]another{{by: "api", holds: at("127.0.0.2", Derived), counts: true}}, "also pins 127.0.0.2", "api has"},
+		"at every address":       {[]another{{by: "api", holds: at("0.0.0.0", Pinned), counts: true}}, " pins 127.0.0.", "api has"},
 		"at none of the two":     {[]another{{by: "api", holds: at("127.0.0.3", Derived), counts: true}}, "", ""},
 		"with other addresses":   {[]another{{by: "api", inside: "a", holds: at("127.0.0.1", Derived), counts: true}}, "", ""},
 		"of one that has ended":  {[]another{{by: "api", holds: at("127.0.0.1", Derived)}}, "", ""},
 		"of one that is stopped": {[]another{{by: "api", stands: at("127.0.0.1", Derived)}}, "", ""},
-		"of two at one each":     {[]another{{by: "shop", holds: at("0.0.0.0", Auto), counts: true}, {by: "api", holds: Set{"a": {Address: "127.0.0.1", Port: port}, "b": {Address: "0.0.0.0", Port: port}}, counts: true}}, " pins 127.0.0.", "api and shop"},
+		"of two at one each":     {[]another{{by: "shop", holds: at("0.0.0.0", Auto), counts: true}, {by: "api", holds: Set{"a": {Address: "127.0.0.1", Port: port}, "b": {Address: "0.0.0.0", Port: port}}, counts: true}}, " pins 127.0.0.", "api and shop have"},
 	} {
 		others := beside(t, c.others...)
 		others.Keep(port) // a document of one that has it not
 		got, err := Assign("web", "", []Endpoint{page, elsewhere}, nil, within, others, anyPort)
-		if refused := err != nil; refused != (c.refused != "") || refused && (status.Code(callerror.Answer(err)) != codes.Aborted || !strings.Contains(err.Error(), c.refused) || !strings.Contains(err.Error(), "web: the endpoint ") || !strings.Contains(err.Error(), ":40005, which "+c.holder+" has (")) {
+		if refused := err != nil; refused != (c.refused != "") || refused && (status.Code(callerror.Answer(err)) != codes.Aborted || !strings.Contains(err.Error(), c.refused) || !strings.Contains(err.Error(), "web: the endpoint ") || !strings.Contains(err.Error(), ":40005, which "+c.holder)) {
 			t.Errorf("%s: %v, %v", name, got, err)
 		}
 		derived := []Endpoint{published("was", "80", ""), published("too", "80", "")}
@@ -193,7 +193,7 @@ func TestASecondHolderIsRefused(t *testing.T) {
 		if got, err := Assign("web", "", derived, stood, within, others, anyPort); err != nil || (got["was"].Port == port) != (c.refused == "") {
 			t.Errorf("%s, a derived one: %v, %v", name, got, err)
 		}
-		if got := others.Got("", stood); (len(got) > 0) != (c.refused != "") || len(got) > 0 && !strings.HasPrefix(got[0], c.holder+" has got the port 40005 of the endpoint ") {
+		if got := others.Got("", stood); (len(got) > 0) != (c.refused != "") || len(got) > 0 && !strings.HasPrefix(got[0], c.holder+" got the port 40005 of the endpoint ") {
 			t.Errorf("%s, a start: %v", name, got)
 		}
 	}
@@ -203,6 +203,11 @@ func TestASecondHolderIsRefused(t *testing.T) {
 	}
 	if got := inside.Got("a", stood); len(got) != 1 {
 		t.Errorf("a start inside one deployment: %v", got)
+	}
+	third := published("third", "70", "40006") // each conflict is said, and not only the first
+	two := beside(t, another{by: "api", holds: at("127.0.0.1", Pinned), counts: true}, another{by: "shop", holds: Set{"a": {Address: "127.0.0.1", Port: 40006}}, counts: true})
+	if _, err := Assign("web", "", []Endpoint{page, third}, nil, within, two, anyPort); err == nil || !strings.Contains(err.Error(), "web: the endpoint page pins 127.0.0.1:40005, which api has, and the endpoint third pins 127.0.0.1:40006, which shop has (D-PUB-2)") {
+		t.Errorf("two conflicts: %v", err)
 	}
 	every, udp := page, elsewhere
 	every.Address, udp.Transport = "0.0.0.0", "udp"
@@ -346,21 +351,19 @@ func TestAChoiceOfNoPortWritesNothing(t *testing.T) {
 // TestAChoiceSaysWhatIsHeld: what was held before when it is given up, and only its own ports when it is done.
 func TestAChoiceSaysWhatIsHeld(t *testing.T) {
 	ports := Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: Auto}}
-	before, then := Held{}.And("web", "", Set{"was": {Address: "127.0.0.1", Port: 41001, Mode: Auto}}), Held{}.And("web", "", ports)
-	var stood []Set
-	var held []Held
-	broken := errors.New("broken")
-	c := Choice{Ports: ports, Before: before, Then: then,
-		Stands: func(ports Set) error { stood = append(stood, ports); return broken },
-		Holds:  func(ports Held) error { held = append(held, ports); return broken },
-	}
+	before, then := Set{"was": {Address: "127.0.0.1", Port: 41001, Mode: Auto}}, Set{"127.0.0.1:41000": ports["page"]}
+	state, broken := map[spec.Name][]Set{}, errors.New("broken")
+	c := Choice{Ports: ports, Before: before, Then: then, Write: func(name spec.Name, set Set) error {
+		state[name] = append(state[name], set)
+		return broken
+	}}
 	for _, write := range []func() error{c.GiveUp, c.Stand, c.Done} {
 		if err := write(); !errors.Is(err, broken) {
 			t.Errorf("what cannot be written is not said: %v", err)
 		}
 	}
-	if !reflect.DeepEqual(stood, []Set{ports}) || !reflect.DeepEqual(held, []Held{before, then}) {
-		t.Errorf("stands with %v, holds %v", stood, held)
+	if want := (map[spec.Name][]Set{Record: {ports}, Chosen: {before, then}}); !reflect.DeepEqual(state, want) {
+		t.Errorf("%v, want %v", state, want)
 	}
 }
 

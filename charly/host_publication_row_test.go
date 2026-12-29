@@ -914,6 +914,28 @@ func TestADeploymentThatNeverRanIsNoHolder(t *testing.T) {
 	}
 }
 
+// TestAStartHoldsItsPortsWhereItsDriverStartsIt: the state forgot the driver, because the deployment was absent, and the
+// next realization failed. It is started inside the deployment around it, and holds its port there, not on this host.
+func TestAStartHoldsItsPortsWhereItsDriverStartsIt(t *testing.T) {
+	const pins = "pod: {description: d, from: web, publish: {page: {port: 41000}}}"
+	driver, change, _ := publishing(t, "on: {pod: {description: d, from: web, app: {"+pins+"}, other: {"+pins+"}}}\nhost: {"+pins+"}\n", "")
+	if err := change(opRealize, "on.app", ""); err != nil {
+		t.Fatal(err)
+	}
+	driver.is("on.app", "absent") // somebody removed it without charly
+	driver.err = errors.New("the image is gone")
+	if change(opRealize, "on.app", "") == nil {
+		t.Fatal("a driver that fails realizes it")
+	}
+	driver.err = nil
+	if err := errors.Join(change(opTransition, "on.app", "running"), change(opRealize, "host", "")); err != nil {
+		t.Error(err)
+	}
+	if err := change(opRealize, "on.other", ""); err == nil || !strings.Contains(err.Error(), "which on.app has") {
+		t.Errorf("another gets its port inside the same deployment: %v", err)
+	}
+}
+
 // TestAPlaceThatTheStateDoesNotKnow is that of the document: a charly before this record has realized it.
 func TestAPlaceThatTheStateDoesNotKnow(t *testing.T) {
 	publishing(t, "a: {pod: {description: d, from: web, x: {pod: {description: d, from: web}}}}\n", "")
@@ -1154,7 +1176,7 @@ func TestWhatCannotBeWrittenIsSaid(t *testing.T) {
 	if err := os.Chmod(own, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	if _, choice, err := app.Publish(app.ctx, "app", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}}); !errors.Is(err, os.ErrPermission) || choice.Holds != nil {
+	if _, choice, err := app.Publish(app.ctx, "app", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}}); !errors.Is(err, os.ErrPermission) || choice.Write != nil {
 		t.Errorf("a choice that is not recorded: %v", err)
 	}
 	if err := os.Chmod(own, 0o700); err != nil {
@@ -1165,7 +1187,7 @@ func TestWhatCannotBeWrittenIsSaid(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(inTheWay, "x"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if choice, err := app.hold("app", "", publication.Held{}, nil); err == nil || !strings.Contains(err.Error(), "record "+string(name)+": ") || choice.Holds != nil {
+		if choice, err := app.hold("app", "", publication.Held{}, nil); err == nil || !strings.Contains(err.Error(), "record "+string(name)+": ") || choice.Write != nil {
 			t.Errorf("a hold whose %s is not recorded: %v", name, err)
 		}
 		if err := os.RemoveAll(inTheWay); err != nil {

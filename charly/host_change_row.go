@@ -183,33 +183,26 @@ func (n *linkedNode) around() *linkedNode {
 }
 
 // runsIn is the deployment that n runs inside, nil when it runs in none and for no node. A deployment stays where a driver
-// realized it, or a volume of its own, until both are absent, wherever a document has it by then (D-DRV-1, D-VOL-8), and
-// before that it is the one n is written inside. Its identity names each deployment that it may be inside of, so the load
-// has them.
+// realized it, or a volume of its own, until both are absent, wherever a document has it by then (D-DRV-1, D-VOL-8). Before
+// that, and where the state does not know the place, it is the one n is written inside. The identity of n names each
+// deployment that it may be inside of, so the load has them.
 func (p *loadedProject) runsIn(n *linkedNode) (around *linkedNode, err error) {
 	if n == nil {
 		return nil, nil
 	}
-	inside, placed, err := placeOf(p.refs[n])
-	if err != nil || placed {
-		return p.named[inside], err
-	}
-	return n.around(), nil
-}
-
-// placeOf is what the state says of the place of a deployment: the one it runs inside, "" for none, and whether it is
-// there and the state knows where.
-func placeOf(identity spec.Ref) (around spec.Ref, placed bool, err error) {
-	placed, err = stage.Stays(identity, recorded)
-	if err != nil || !placed {
-		return "", false, err
+	identity := p.refs[n]
+	stays, err := stage.Stays(identity, recorded)
+	if err != nil {
+		return nil, err
 	}
 	var record map[string]spec.GrantKey
 	if _, err := recorded(identity, stage.Placed, &record); err != nil {
-		return "", false, err
+		return nil, err
 	}
-	at, placed := record["at"]
-	return publication.Inside(identity, at), placed, nil
+	if at, known := record["at"]; stays && known {
+		return p.named[publication.Inside(identity, at)], nil
+	}
+	return n.around(), nil
 }
 
 // Place says where the deployment is realized, and what is there for it, and records that place.

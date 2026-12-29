@@ -111,10 +111,11 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 		return choice, fmt.Errorf("%s: start: %w", identity, err)
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	around, _, err := placeOf(identity)
+	outer, err := s.load.runsIn(s.n)
 	if err != nil {
 		return choice, err
 	}
+	around := s.load.refs[outer]
 	others := publication.NewOthers()
 	if err := s.held(ctx, others); err != nil {
 		return choice, err
@@ -126,7 +127,7 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 }
 
 // hold has the deployment, which runs inside around, hold the ports beside what it holds. What says where each is comes
-// first, and goes last, so that whoever reads the two finds the place of all that is held.
+// first, and is not written when fewer are held: it says the same of those.
 func (s *stageHost) hold(identity, around spec.Ref, before publication.Held, ports publication.Set) (publication.Choice, error) {
 	both := before.And(identity, around, ports)
 	if err := s.Record(identity, publication.Places, both.Place); err != nil {
@@ -136,14 +137,8 @@ func (s *stageHost) hold(identity, around spec.Ref, before publication.Held, por
 		return publication.Choice{}, err
 	}
 	return publication.Choice{
-		Ports: ports, Before: before, Then: publication.Held{}.And(identity, around, ports),
-		Stands: func(ports publication.Set) error { return s.Record(identity, publication.Record, ports) },
-		Holds: func(held publication.Held) error {
-			if err := s.Record(identity, publication.Chosen, held.Ports); err != nil {
-				return err
-			}
-			return s.Record(identity, publication.Places, held.Place)
-		},
+		Ports: ports, Before: before.Ports, Then: publication.Held{}.And(identity, around, ports).Ports,
+		Write: func(name spec.Name, set publication.Set) error { return s.Record(identity, name, set) },
 	}, nil
 }
 

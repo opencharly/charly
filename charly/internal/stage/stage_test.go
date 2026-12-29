@@ -184,19 +184,14 @@ func (f *fakeHost) Take(context.Context, spec.Ref) (publication.Choice, error) {
 }
 
 func (f *fakeHost) choice() publication.Choice {
-	write := func(name spec.Name, set publication.Set) error {
+	had, ports := publication.Set{"old": {}}, publication.Set{"new": {}}
+	return publication.Choice{Ports: ports, Before: had, Then: ports, Write: func(name spec.Name, set publication.Set) error {
 		f.settled = append(f.settled, fmt.Sprintf("%s has %s after %q", name, slices.Collect(maps.Keys(set)), string(f.records[Moved])))
 		if name == f.failSettle {
 			return errSettle
 		}
 		return nil
-	}
-	had, ports := publication.Set{"old": {}}, publication.Set{"new": {}}
-	return publication.Choice{
-		Ports: ports, Before: publication.Held{Ports: had}, Then: publication.Held{Ports: ports},
-		Stands: func(ports publication.Set) error { return write(publication.Record, ports) },
-		Holds:  func(held publication.Held) error { return write(publication.Chosen, held.Ports) },
-	}
+	}}
 }
 
 func (f *fakeHost) Ready(_ context.Context, _ spec.Ref, _ spec.VenueOutput) error {
