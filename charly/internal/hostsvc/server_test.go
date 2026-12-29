@@ -56,11 +56,14 @@ func (f *fakeVenue) RunWith(ctx context.Context, _ string, stdio spec.Stdio) (in
 		<-ctx.Done()
 		return -1, ctx.Err()
 	}
-	for text, w := range map[string]io.Writer{f.stdout: stdio.Out, f.stderr: stdio.Err} {
-		if text == "" {
+	for _, said := range []struct {
+		text string
+		to   io.Writer
+	}{{f.stdout, stdio.Out}, {f.stderr, stdio.Err}} {
+		if said.text == "" {
 			continue
 		}
-		if _, err := io.WriteString(w, text); err != nil {
+		if _, err := io.WriteString(said.to, said.text); err != nil {
 			return -1, err
 		}
 	}

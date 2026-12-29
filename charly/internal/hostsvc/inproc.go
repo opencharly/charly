@@ -196,6 +196,9 @@ type bidiStream struct {
 
 func (s *bidiStream) Context() context.Context { return s.ctx }
 func (s *bidiStream) Send(f *pb.TerminalFrame) error {
+	if err := s.ctx.Err(); err != nil {
+		return err // also while there is room for a message
+	}
 	select {
 	case s.toClient <- f:
 		return nil
@@ -221,8 +224,8 @@ type bidiStreamClient struct {
 	ctx      context.Context
 	toServer chan *pb.TerminalFrame
 	toClient chan *pb.TerminalFrame
-	ended    <-chan struct{} // the server method has returned, or the caller has left
-	err      chan error
+	ended    <-chan struct{} // the server method has returned
+	err      error           // what it returned, there once it has ended
 	once     sync.Once
 }
 
@@ -252,8 +255,8 @@ func (c *bidiStreamClient) Recv() (*pb.TerminalFrame, error) {
 		return f, nil
 	default:
 	}
-	if serr := <-c.err; serr != nil {
-		return nil, serr
+	if c.err != nil {
+		return nil, c.err
 	}
 	return nil, io.EOF
 }
@@ -267,11 +270,12 @@ func startBidiStream(ctx context.Context, run func(s *bidiStream) error) *bidiSt
 		toServer: make(chan *pb.TerminalFrame, 16),
 		toClient: make(chan *pb.TerminalFrame, 16),
 	}
-	cli := &bidiStreamClient{ctx: ctx, toServer: s.toServer, toClient: s.toClient, ended: served.Done(), err: make(chan error, 1)}
+	ended := make(chan struct{})
+	cli := &bidiStreamClient{ctx: ctx, toServer: s.toServer, toClient: s.toClient, ended: ended}
 	go func() {
+		defer close(ended) // and toClient stays open: what copies the output of a command that was cut may still send
 		defer end()
-		serr := run(s)
-		cli.err <- serr // toClient stays open: what copies the output of a command that was cut may still send
+		cli.err = run(s)
 	}()
 	return cli
 }

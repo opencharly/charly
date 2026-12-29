@@ -3,10 +3,12 @@ package hostsvc
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -89,9 +91,67 @@ func TestACommandWhoseOutputNobodyTakesEnds(t *testing.T) {
 	}
 }
 
-// TestOutputAfterTheEndOfACallIsDropped: what still copies the output of a command that was cut may send after the call
-// has ended.
-func TestOutputAfterTheEndOfACallIsDropped(t *testing.T) {
+// watchedExec is a server that says how its `exec` ended.
+type watchedExec struct {
+	*Server
+	ended chan error
+}
+
+func (w watchedExec) Exec(stream pb.Charly_ExecServer) error {
+	err := w.Server.Exec(stream)
+	w.ended <- err
+	return err
+}
+
+// TestACallEndsWhenThePluginReadsNoMore (D-PROTO-8): by its deadline and its grace, and its command with it.
+func TestACallEndsWhenThePluginReadsNoMore(t *testing.T) {
+	was := execGrace
+	t.Cleanup(func() { execGrace = was })
+	execGrace = 2 * time.Second
+	for _, name := range []string{"over a socket", "built in"} {
+		t.Run(name, func(t *testing.T) {
+			call, cut := context.WithCancel(t.Context())
+			defer cut()
+			server := watchedExec{&Server{OnVenue: func(context.Context, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
+				return call, specexec.ShellExecutor{}, nil
+			}}, make(chan error, 1)}
+			ctx := aCall(t)
+			var stream pb.Charly_ExecClient = startBidiStream(ctx, func(s *bidiStream) error { return server.Exec(s) })
+			if name == "over a socket" {
+				var err error
+				if stream, err = overASocket(t, server).Exec(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			pid := filepath.Join(t.TempDir(), "pid")
+			if err := stream.Send(inputFrame(t, "web", []string{"sh", "-c", "echo $$ > " + pid + "; exec yes"}, "")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := stream.Recv(); err != nil { // the command runs, and nobody reads after this
+				t.Fatal(err)
+			}
+			cut()
+			select {
+			case err := <-server.ended:
+				if status.Code(err) != codes.Canceled {
+					t.Errorf("it ended with %v", err)
+				}
+			case <-ctx.Done():
+				t.Fatal("it does not end")
+			}
+			said, err := os.ReadFile(pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat("/proc/" + strings.TrimSpace(string(said))); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("its command is still there: %v", err)
+			}
+		})
+	}
+}
+
+// TestAMessageAfterTheEndOfACallIsAnError: what still copies the output of a command that was cut may send one.
+func TestAMessageAfterTheEndOfACallIsAnError(t *testing.T) {
 	late := make(chan *bidiStream, 1)
 	client := startBidiStream(t.Context(), func(s *bidiStream) error {
 		late <- s
@@ -100,11 +160,38 @@ func TestOutputAfterTheEndOfACallIsDropped(t *testing.T) {
 	if f, err := client.Recv(); err != nil || f.GetCallId() != "sent" {
 		t.Fatalf("%v, %v", f, err)
 	}
-	if f, err := client.Recv(); err == nil {
-		t.Fatalf("a message after the end: %v", f)
-	}
 	s := <-late
 	for range 100 {
-		_ = s.Send(&pb.TerminalFrame{})
+		if f, err := client.Recv(); f != nil || !errors.Is(err, io.EOF) {
+			t.Fatalf("a message after the end: %v, %v", f, err)
+		}
+		if err := s.Send(&pb.TerminalFrame{}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("a message is taken after the end: %v", err)
+		}
+	}
+}
+
+// TestACallerThatLeavesGetsWhatWasSent: each message that was taken from the server method arrives before its end does.
+func TestACallerThatLeavesGetsWhatWasSent(t *testing.T) {
+	for range 2000 {
+		ctx, leave := context.WithCancel(t.Context())
+		sent := 0
+		client := startBidiStream(ctx, func(s *bidiStream) error {
+			go leave()
+			for s.Send(&pb.TerminalFrame{}) == nil {
+				sent++
+			}
+			return nil
+		})
+		got := 0
+		for {
+			if _, err := client.Recv(); err != nil {
+				break
+			}
+			got++
+		}
+		if got != sent {
+			t.Fatalf("%d messages were taken, and %d arrived", sent, got)
+		}
 	}
 }

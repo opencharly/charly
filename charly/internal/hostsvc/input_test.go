@@ -25,7 +25,7 @@ func aPluginOf(t *testing.T) (*specexec.Executor, context.Context) {
 }
 
 // overASocket is server as the client of a plugin process has it.
-func overASocket(t *testing.T, server *Server) pb.CharlyClient {
+func overASocket(t *testing.T, server pb.CharlyServer) pb.CharlyClient {
 	t.Helper()
 	socket := filepath.Join(t.TempDir(), "s")
 	listener, err := net.Listen("unix", socket)
