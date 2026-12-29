@@ -26,19 +26,19 @@ require (
 	github.com/opencharly/plugin-endpoint v0.2026363.1451
 	github.com/opencharly/plugin-env v0.2026363.1459
 	github.com/opencharly/plugin-file v0.2026361.1410
-	github.com/opencharly/plugin-gpu v0.2026360.411
+	github.com/opencharly/plugin-gpu v0.2026363.1459
 	github.com/opencharly/plugin-group v0.2026361.2105
 	github.com/opencharly/plugin-harness v0.2026360.352
-	github.com/opencharly/plugin-hook v0.2026357.408
+	github.com/opencharly/plugin-hook v0.2026363.1506
 	github.com/opencharly/plugin-http v0.2026361.2105
-	github.com/opencharly/plugin-init v0.2026357.356
+	github.com/opencharly/plugin-init v0.2026363.1510
 	github.com/opencharly/plugin-interface v0.2026361.1357
 	github.com/opencharly/plugin-isolation v0.2026360.342
 	github.com/opencharly/plugin-kernel-param v0.2026361.801
 	github.com/opencharly/plugin-log v0.2026362.2349
 	github.com/opencharly/plugin-marketplace v0.2026363.1236
 	github.com/opencharly/plugin-mcp v0.2026363.432
-	github.com/opencharly/plugin-memory v0.2026360.328
+	github.com/opencharly/plugin-memory v0.2026363.1519
 	github.com/opencharly/plugin-mount v0.2026361.921
 	github.com/opencharly/plugin-network v0.2026360.343
 	github.com/opencharly/plugin-os v0.2026357.411
@@ -64,7 +64,7 @@ require (
 	github.com/opencharly/plugin-user v0.2026361.1357
 	github.com/opencharly/plugin-volume v0.2026363.1003
 	github.com/opencharly/sdk v0.2026363.747
-	github.com/opencharly/spec v0.2026363.1418
+	github.com/opencharly/spec v0.2026363.1532
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0
