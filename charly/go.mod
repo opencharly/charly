@@ -57,7 +57,7 @@ require (
 	github.com/opencharly/plugin-stop v0.2026362.2105
 	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-user v0.2026361.1357
-	github.com/opencharly/plugin-volume v0.2026363.830
+	github.com/opencharly/plugin-volume v0.2026363.1003
 	github.com/opencharly/sdk v0.2026363.747
 	github.com/opencharly/spec v0.2026363.655
 	go.yaml.in/yaml/v4 v4.0.0
@@ -77,6 +77,7 @@ require (
 	github.com/containerd/continuity v0.5.0 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
 	github.com/containerd/log v0.2.0 // indirect
+	github.com/creack/pty v1.1.24 // indirect
 	github.com/emicklei/proto v1.14.3 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
@@ -89,6 +90,7 @@ require (
 	github.com/moby/sys/userns v0.2.1 // indirect
 	github.com/modelcontextprotocol/go-sdk v1.9.1 // indirect
 	github.com/openai/openai-go/v3 v3.61.0 // indirect
+	github.com/opencharly/plugin-podman v0.2026363.1059 // indirect
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect

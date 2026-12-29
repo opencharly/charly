@@ -30,6 +30,8 @@ github.com/containerd/errdefs v1.0.0 h1:tg5yIfIlQIrxYtu9ajqY42W3lpS19XqdxRQeEwYG
 github.com/containerd/errdefs v1.0.0/go.mod h1:+YBYIdtsnF4Iw6nWZhJcqGSg/dwvV7tyJ/kCkyJ2k+M=
 github.com/containerd/log v0.2.0 h1:BewD/umNgVnoczglOpX8eRMyEy5t5iPlu5AIpnWDONc=
 github.com/containerd/log v0.2.0/go.mod h1:/M7L7CXKcPTfNC74XzaK+5H5KbO5+4lJVpuVI6vRLoM=
+github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=
+github.com/creack/pty v1.1.24/go.mod h1:08sCNb52WyoAwi2QDyzUCTgcvVFhUzewun7wtTfvcwE=
 github.com/emicklei/proto v1.14.3 h1:zEhlzNkpP8kN6utonKMzlPfIvy82t5Kb9mufaJxSe1Q=
 github.com/emicklei/proto v1.14.3/go.mod h1:rn1FgRS/FANiZdD2djyH7TMA9jdRDcYQ9IEN9yvjX0A=
 github.com/go-logr/logr v1.2.2/go.mod h1:jdQByPbusPIv2/zmleS9BjJVeZ6kBagPoEUsqbVz/1A=
@@ -151,6 +153,8 @@ github.com/opencharly/plugin-parameter v0.2026357.749 h1:j2sqWOd2dWYvRnRoUmDUi/I
 github.com/opencharly/plugin-parameter v0.2026357.749/go.mod h1:rLxv39IZPc8HbKVFBw/mUEAW+nsYQgDST8lV2rYloqo=
 github.com/opencharly/plugin-pipeline v0.2026360.129 h1:vtOCREY32Ld3VL19XwWTm5OI47Blw31Rm5nDaOUAT24=
 github.com/opencharly/plugin-pipeline v0.2026360.129/go.mod h1:Nd4sZYiFbFSvHK5xaLbrP9LcOmnUNXu/Ym8U6+iapLY=
+github.com/opencharly/plugin-podman v0.2026363.1059 h1:fldj1UHmprUXOB1wto99DEE57DwkRUoDi72NALsLgwA=
+github.com/opencharly/plugin-podman v0.2026363.1059/go.mod h1:5jVaaDJHrYG64mLCoYBOPdLiRwzas0yRSrjYkxAqtPM=
 github.com/opencharly/plugin-port v0.2026361.1200 h1:f8BmfI8SxiDpZieWAEPSVMFtMV2Sfu/axFlVZkMM92Y=
 github.com/opencharly/plugin-port v0.2026361.1200/go.mod h1:mUIq/yNydxNIxo3/Y/c3FZylGsDZB3D4cGz+3omh35E=
 github.com/opencharly/plugin-privilege v0.2026360.329 h1:5Cq/02myVq7qfT/eIxzACznu5UOFhLYbRdghh6WWyOc=
@@ -181,6 +185,8 @@ github.com/opencharly/plugin-user v0.2026361.1357 h1:ZGvw2Mm9TQ5E7TwAEnetTMvyQHu
 github.com/opencharly/plugin-user v0.2026361.1357/go.mod h1:j3EiGkrhPAdLNvDhCQMxzVs7BLa6ZD85JkGp15fmJmo=
 github.com/opencharly/plugin-volume v0.2026363.830 h1:Y+uGjmx5zeabJi6fS9DsQiPFeJ4OPv6nSi1AnMP+phQ=
 github.com/opencharly/plugin-volume v0.2026363.830/go.mod h1:4iUWFSPa06Faq4iHInAx8rt338ccYu1XNm6ELzSDk60=
+github.com/opencharly/plugin-volume v0.2026363.1003 h1:tlP6eGSHYigC1hNfqstvmcnisaWx2IY0oG5qZgGoNEw=
+github.com/opencharly/plugin-volume v0.2026363.1003/go.mod h1:4iUWFSPa06Faq4iHInAx8rt338ccYu1XNm6ELzSDk60=
 github.com/opencharly/sdk v0.2026363.747 h1:P8TLe5seyVg23IZcJfqWq3d3CnDwH3JQ4bL9keaSPmk=
 github.com/opencharly/sdk v0.2026363.747/go.mod h1:UymmzDUfD5xSpG2YSrQeAFoPJGeeQscr4/lHgHbkHww=
 github.com/opencharly/spec v0.2026363.655 h1:62yNEVToonERFW+oHr7QWhKrTZ4da8ZJzt5fZLzhzyg=
