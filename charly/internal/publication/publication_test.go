@@ -327,9 +327,9 @@ func TestADeploymentHasNoPortThatAnotherWasGiven(t *testing.T) {
 
 // TestTwoEndpointsNeverPinOnePort, when they have two ports of the guest. The same port of udp is another one.
 func TestTwoEndpointsNeverPinOnePort(t *testing.T) {
-	page, admin, udp, away := published("page", "80", "41235"), published("admin", "90", "41235"), published("voice", "80", "41235"), published("away", "70", "41235")
+	page, admin, udp, away, next := published("page", "80", "41235"), published("admin", "90", "41235"), published("voice", "80", "41235"), published("away", "70", "41235"), published("next", "60", "41236")
 	udp.Transport, away.Address = "udp", "127.0.0.2"
-	if got := assign(t, "web", nil, anyPort, page, published("same", "80", "41235"), udp, away); len(got) != 4 {
+	if got := assign(t, "web", nil, anyPort, page, published("same", "80", "41235"), udp, away, next); len(got) != 5 {
 		t.Errorf("%v", got)
 	}
 	for want, at := range map[string][2]string{ // of page and admin

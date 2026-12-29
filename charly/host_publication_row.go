@@ -99,10 +99,7 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if !stopped {
 		beside = beside.And(stands)
 	}
-	if err := s.Record(identity, publication.Parent, parentKey(around)); err != nil {
-		return nil, none, err
-	}
-	choice, err = s.hold(identity, beside, chosen, ports)
+	choice, err = s.hold(identity, around, beside, chosen, ports)
 	return ports.In(body), choice, err
 }
 
@@ -129,12 +126,12 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 	if got := others.Got(stands); len(got) > 0 {
 		return choice, callerror.Errorf("conflict", "%s: start: %s since this one was stopped: stop that one, or realize this one again with another port", identity, strings.Join(got, ", "))
 	}
-	return s.hold(identity, chosen, chosen, stands)
+	return s.hold(identity, around, chosen, chosen, stands)
 }
 
-// hold keeps the ports for the deployment beside those of a set. Given up, before is held.
-func (s *stageHost) hold(identity spec.Ref, beside, before, ports publication.Set) (publication.Choice, error) {
-	if err := s.Record(identity, publication.Chosen, beside.And(ports)); err != nil {
+// hold keeps the ports for the deployment, which is inside around, beside those of a set. Given up, before is held.
+func (s *stageHost) hold(identity, around spec.Ref, beside, before, ports publication.Set) (publication.Choice, error) {
+	if err := errors.Join(s.Record(identity, publication.Parent, parentKey(around)), s.Record(identity, publication.Chosen, beside.And(ports))); err != nil {
 		return publication.Choice{}, err
 	}
 	return publication.Choice{Ports: ports, Before: before, Write: func(name spec.Name, set publication.Set) error {

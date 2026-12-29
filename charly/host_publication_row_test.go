@@ -566,6 +566,12 @@ func TestAPlaceIsThatOfTheRealization(t *testing.T) {
 	project("a: {pod: {description: d, from: web, in: {" + pins + "}}, by: {pod: {description: d, from: web}}}\nb: {pod: {description: d, from: web, publish: {voice: {port: 41000}}}}\n" + publishedBox)
 	refused(change(opTransition, "a.by", "running"), "a.by: start: b has got the port 41000 of the endpoint page")
 	must(change(opTransition, "a.in", "stopped"), change(opTransition, "a.in", "running"))
+	for name, want := range map[spec.Ref]spec.Opaque{"a.in": {"identity": "a"}, "a.by": {}, "b": {}} {
+		var parent spec.Opaque
+		if _, err := recorded(name, publication.Parent, &parent); err != nil || !reflect.DeepEqual(parent, want) {
+			t.Errorf("%s is recorded inside %v, %v, want %v", name, parent, err, want)
+		}
+	}
 }
 
 // TestAnotherKeepsThePortItWasGiven: a stopped deployment whose `auto` port has gone to another one is realized, and its
