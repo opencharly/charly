@@ -87,8 +87,8 @@ github.com/opencharly/plugin-cdp v0.2026361.830 h1:u2Ey9xTPImEsLk1cAiHHRAL4ah9G9
 github.com/opencharly/plugin-cdp v0.2026361.830/go.mod h1:uYS586RLUenhX3OzNKCuYhB7Dk0t0VmTOzcDZmWaJ3U=
 github.com/opencharly/plugin-command v0.2026361.821 h1:aQlXXPTVcM30sCrN0DOyYrZGVoYjhTortJic64H8zNE=
 github.com/opencharly/plugin-command v0.2026361.821/go.mod h1:N0O84pbeTuG+VfN7KmhhovdYTBbzMfsWwrZgF3lt7G8=
-github.com/opencharly/plugin-console v0.2026363.27 h1:/XaZM+yE1yN3L2E9Ko692ZsnKWms7+T8aJdURuO+ofk=
-github.com/opencharly/plugin-console v0.2026363.27/go.mod h1:OFPhpbvM86Vvo6wm4wB/r4ertcFHZ2/pO8WqAXqHyh4=
+github.com/opencharly/plugin-console v0.2026363.149 h1:hWWJwj7dI1U1lV44eN5IyN9CFe/bApJMosZh9jZyJk8=
+github.com/opencharly/plugin-console v0.2026363.149/go.mod h1:OFPhpbvM86Vvo6wm4wB/r4ertcFHZ2/pO8WqAXqHyh4=
 github.com/opencharly/plugin-cpu v0.2026361.227 h1:L+azC46nIlrxVjtsWZHMPCJJKwSX3nlFiC+4KPt7xwE=
 github.com/opencharly/plugin-cpu v0.2026361.227/go.mod h1:rAe1TJf8uK7qSGzV4K1udakn8z/OM42k7xjXGTTBtcs=
 github.com/opencharly/plugin-dbus v0.2026361.725 h1:Bn8RZntfKyQzownjXc1+/xY/fb2RG2LF4m3jucU9CEQ=
