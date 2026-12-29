@@ -50,7 +50,6 @@ tools:
     storage: {root: {size: 5G}}
     isolation: {userns: {}}
     privilege: {rootful: {}}
-    outbound: {internet: {}}
     gpu: {nvidia: {memory: 8G}}
   provide:
     network: {backend: {}}
@@ -68,6 +67,34 @@ tools:
       dbus: {name: {name: org.freedesktop.DBus}}
     - check: the browser names its tab
       cdp: {status: {endpoint: page}}
+    - check: a file is there
+      file: {path: /etc/hostname}
+    - check: a user exists
+      user: {name: root}
+    - check: a group exists
+      group: {name: root}
+    - check: a service runs
+      service: {name: cron}
+    - check: a process runs
+      process: {name: init}
+    - check: a port listens
+      port: {port: 8080}
+    - check: a package is installed
+      package: {name: jq}
+    - check: a kernel parameter is set
+      kernel_param: {name: kernel.hostname}
+    - check: a path is mounted
+      mount: {path: /}
+    - check: a name resolves
+      dns: {name: localhost}
+    - check: an interface is up
+      interface: {name: lo}
+    - check: the server answers
+      http: {endpoint: page, status: 200}
+    - check: the screen can be seen
+      display: {status: {}}
+    - check: the server offers a tool
+      mcp: {tool: {endpoint: page, name: stock}}
 web:
   description: A box with the tool.
   from: arch-image
@@ -125,6 +152,23 @@ if ! out=$(charly "$work/right" box validate); then
 fi
 echo "accepted: a project that is right"
 
+# A new project and a new candy, made and validated by the binary alone (D-PLUG-11).
+mkdir -p "$work/new"
+if ! out=$( (cd "$work/new" && env -i HOME="$work/home" TMPDIR="$work" PATH="$work/none" \
+  HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 "$binary" box new project shop) 2>&1); then
+  printf '%s\n' "$out" "::error::box new project failed with the binary alone" >&2
+  exit 1
+fi
+if ! out=$(charly "$work/new/shop" box new candy my-candy); then
+  printf '%s\n' "$out" "::error::box new candy failed with the binary alone" >&2
+  exit 1
+fi
+if ! out=$(charly "$work/new/shop" box validate); then
+  printf '%s\n' "$out" "::error::box validate refuses a project made by box new project and box new candy" >&2
+  exit 1
+fi
+echo "accepted: a new project and its candy made and validated with the binary alone"
+
 line() { awk -v text="$1" 'index($0, text) {print "charly.yml:" NR; exit}' "$work/right/charly.yml"; }
 refused 'a field no candy has' 's/package: \[jq\]/pakcage: [jq]/' "$(line 'package: [jq]')"
 refused 'a check with a wrong value' 's/command: jq --version/command: {command: jq}/' "$(line 'command: jq')"
@@ -139,7 +183,6 @@ refused 'an unknown kind of memory' 's/memory: {ram:/memory: {rom:/' "$(line 'me
 refused 'storage without its size' 's/{root: {size: 5G}}/{root: {}}/' "$(line 'storage: {root')"
 refused 'an unknown isolation' 's/{userns: {}}/{usrns: {}}/' "$(line 'isolation: {userns')"
 refused 'a privilege by the name of a capability' 's/{rootful: {}}/{SYS_ADMIN: {}}/' "$(line 'privilege: {rootful')"
-refused 'an outbound address' 's/{internet: {}}/{example.com: {}}/' "$(line 'outbound: {internet')"
 refused 'a network with an address' 's/network: {backend: {}}$/network: {backend: {subnet: 10.0.0.0\/8}}/' "$(line 'network: {backend')"
 refused 'an unknown maker of a graphics card' 's/gpu: {nvidia:/gpu: {nvidea:/' "$(line 'gpu: {nvidia')"
 refused 'an endpoint without its port' 's/{port: 8080, protocol: http}/{protocol: http}/' "$(line 'endpoint: {page')"
@@ -150,6 +193,8 @@ refused 'the use of a harness that does not exist' 's/harness: {clerk: {}}/harne
 refused 'a device that does not exist' 's/device: {kvm: {}}/device: {kvn: {}}/' "$(line 'device: {kvm')"
 refused 'a bus check of an unknown bus' 's/{name: org.freedesktop.DBus}/{name: org.freedesktop.DBus, bus: sesion}/' "$(line 'dbus: {name')"
 refused 'a browser check without an endpoint' 's/{endpoint: page}/{}/' "$(line 'cdp: {status')"
+refused 'a click where a check only looks' 's/display: {status: {}}/display: {click: {x: 1, y: 1}}/' "$(line 'display: {status')"
+refused 'a server check without an endpoint' 's/{endpoint: page, name: stock}/{name: stock}/' "$(line 'mcp: {tool')"
 refused 'a volume of an unknown type' 's/{description: What outlives the shop.}/{description: What outlives the shop., type: bnd}/' "$(line 'volume: {description')"
 refused 'a harness without its command' 's/, argv: \[clerk\]//' "$(line 'harness: {description')"
 refused 'a hook on an event that does not exist' 's/pre_tool_use/PreToolUse/' "$(line 'pre_tool_use')"

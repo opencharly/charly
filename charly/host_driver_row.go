@@ -9,7 +9,7 @@ import (
 )
 
 // askDriver answers a plugin's request for a method that only reads a deployment. The driver gets what core derives of
-// the node, and nothing the plugin wrote but its identity (D-ROLE-7). The node is the one permitNode looked up for
+// the node, and nothing the plugin wrote but its identity (D-ROLE-7). The node is the one startsMethod looked up for
 // the request.
 func askDriver(ctx context.Context, call hostCoreCall, row string) ([]byte, error) {
 	if whileResolving(call.Context) {
@@ -19,9 +19,6 @@ func askDriver(ctx context.Context, call hostCoreCall, row string) ([]byte, erro
 		return nil, callerror.Errorf("unmet", "%s: no deployment is read while nodes are validated (D-ROLE-8)", row)
 	}
 	asked, load, n := call.found.ref, call.found.load, call.found.n
-	if !n.deployment() {
-		return nil, callerror.Errorf("unmet", "%s: %q is no deployment", row, asked)
-	}
 	ctx, end := call.within(ctx)
 	defer end()
 	driver, err := driverOf(ctx, n.subsystem())
@@ -31,7 +28,7 @@ func askDriver(ctx context.Context, call hostCoreCall, row string) ([]byte, erro
 	if !driver.serves(row) { // an optional method, which core does not call then (D-ROLE-1)
 		return nil, callerror.Errorf("unmet", "%s of %q: the driver %s has no such method", row, asked, driver.key)
 	}
-	in, err := load.nodeInput(ctx, n)
+	in, err := call.nodeInput(ctx, load, n)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", row, err)
 	}

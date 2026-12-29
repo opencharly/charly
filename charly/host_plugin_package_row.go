@@ -28,14 +28,12 @@ func packagesOf(candy yaml.Node) (p candyPackages, err error) {
 }
 
 // on are the names of the packages on a host of the given family, nearest name first: the first name with an override
-// applies, and its packages stand in the place of the candy's own.
+// applies, and its packages come beside the candy's own (D-CANDY-6, D-SRC-2).
 func (p candyPackages) on(family []string) ([]spec.OsPackage, error) {
 	entries := p.Package
 	for _, name := range family {
 		if override, ok := p.Override[name]; ok {
-			if override.Package != nil {
-				entries = override.Package
-			}
+			entries = slices.Concat(entries, override.Package)
 			break
 		}
 	}
@@ -62,7 +60,7 @@ var hostFamily = func() ([]string, error) {
 // of the plugin, or an error and never a part of them (D-PROTO-23).
 func hostPluginPackageRow(ctx context.Context, headerJSON []byte) (spec.PluginPackageSet, error) {
 	const store = "plugin_package"
-	call, err := permitStore(ctx, store, headerJSON)
+	call, err := servedCall(ctx, "get "+store, headerJSON)
 	if err != nil {
 		return nil, err
 	}

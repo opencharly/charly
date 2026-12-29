@@ -21,15 +21,13 @@ import (
 // aPluginOf is the executor a plugin has of a venue on this machine, with core at the other end of a socket.
 func aPluginOf(t *testing.T) (*specexec.Executor, context.Context) {
 	t.Helper()
-	v := NewVenues()
-	v.Register("web", specexec.ShellExecutor{})
 	socket := filepath.Join(t.TempDir(), "s")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := grpc.NewServer()
-	pb.RegisterCharlyServer(server, &Server{Venues: v, ExecCall: anyCall})
+	pb.RegisterCharlyServer(server, &Server{OnVenue: inVenue(specexec.ShellExecutor{})})
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	conn, err := grpc.NewClient("unix:"+socket, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -111,9 +109,7 @@ func TestAMessageThatIsNoInputEndsTheCommand(t *testing.T) {
 		for _, m := range messages[1:] {
 			frames = append(frames, &pb.TerminalFrame{StreamJson: []byte(m)})
 		}
-		v := NewVenues()
-		v.Register("web", specexec.ShellExecutor{})
-		err := (&Server{Venues: v, ExecCall: anyCall}).Exec(aStream{&fakeExecStream{ctx: ctx, toRecv: frames}})
+		err := (&Server{OnVenue: inVenue(specexec.ShellExecutor{})}).Exec(aStream{&fakeExecStream{ctx: ctx, toRecv: frames}})
 		if status.Code(err) != codes.InvalidArgument || ctx.Err() != nil {
 			t.Errorf("%q: %v", messages, err)
 		}

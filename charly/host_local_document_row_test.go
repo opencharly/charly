@@ -32,13 +32,12 @@ type documentCaller struct {
 	header []byte
 }
 
-// calling records a call of method on key, served by a plugin of its own whose candy lists these rows of core, and is
-// that plugin's connection to its host service.
-func calling(t *testing.T, key, method string, rows ...spec.Word) documentCaller {
+// calling records a call of key, served by a plugin of its own, and is that plugin's connection to its host service.
+func calling(t *testing.T, key string) documentCaller {
 	t.Helper()
-	id := fmt.Sprintf("%032x", sha256.Sum256(fmt.Append(nil, t.Name(), key, method, rows, time.Now().UnixNano())))[:32]
-	knowCaller(t, servingPlugin{Key: id, Provide: []spec.Key{spec.Key(key)}, Rows: rows})
-	recordCoreCall(id, hostCoreCall{Key: key, Method: method, Context: inTheProject(t)})
+	id := fmt.Sprintf("%032x", sha256.Sum256(fmt.Append(nil, t.Name(), key, time.Now().UnixNano())))[:32]
+	knowCaller(t, servingPlugin{Key: id, Provide: []spec.Key{spec.Key(key)}})
+	recordCoreCall(id, hostCoreCall{Key: key, Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(id) })
 	header, err := json.Marshal(spec.CallHeader{
 		CallID: spec.CallId(id), Key: spec.Key(key), Project: spec.Digest(noProjectDigest), Deadline: "60s", Grace: "10s",
@@ -49,9 +48,9 @@ func calling(t *testing.T, key, method string, rows ...spec.Word) documentCaller
 	return documentCaller{t, id, overSocket(t, coreHostServerFor(id)), header}
 }
 
-// aWriter is the run of a command whose candy lists the store.
+// aWriter is the run of a command.
 func aWriter(t *testing.T) documentCaller {
-	return calling(t, "subcommand:migrate", opRun, "local_document")
+	return calling(t, "subcommand:migrate")
 }
 
 func (c documentCaller) get() (content string, read spec.Digest, err error) {
@@ -112,40 +111,47 @@ func holds(t *testing.T, file, want string) {
 	}
 }
 
-// TestOnlyACommandThatListsItReachesTheLocalDocument (D-DOC-4, D-ROLE-7).
-func TestOnlyACommandThatListsItReachesTheLocalDocument(t *testing.T) {
+// TestTheLocalDocumentIsReachedInACallOfThePlugin (D-PROTO-12, D-PROTO-19): in every call it serves, and in none of
+// another plugin.
+func TestTheLocalDocumentIsReachedInACallOfThePlugin(t *testing.T) {
 	const document = "port_range: {from: 41000, to: 42000}\n"
 	file := documentHost(t, document)
-	for name, c := range map[string]struct {
-		key, method string
-		rows        []spec.Word
-		want        codes.Code
-	}{
-		"a command that lists it":    {"subcommand:deploy", opRun, []spec.Word{"local_document"}, codes.OK},
-		"one that lists nothing":     {"subcommand:deploy", opRun, nil, codes.PermissionDenied},
-		"one that lists another row": {"subcommand:deploy", opRun, []spec.Word{"transition"}, codes.PermissionDenied},
-		"a call that is no run":      {"subcommand:deploy", "describe", []spec.Word{"local_document"}, codes.PermissionDenied},
-		"a kind that lists it":       {"kind:pod", opResolve, []spec.Word{"local_document"}, codes.PermissionDenied},
-	} {
-		caller := calling(t, c.key, c.method, c.rows...)
+	for _, key := range []string{"subcommand:deploy", "subcommand:volume"} {
+		caller := calling(t, key)
 		content, read, err := caller.get()
-		if status.Code(err) != c.want || err == nil && content != document {
-			t.Errorf("%s: get = %q, %v; want %s", name, content, err, c.want)
+		if err != nil || content != document {
+			t.Errorf("%s: get = %q, %v", key, content, err)
 		}
-		if err != nil {
-			read = spec.Digest(contentDigest([]byte(document)))
+		if _, err := caller.put(document, read); err != nil {
+			t.Errorf("%s: put: %v", key, err)
 		}
-		if _, err := caller.put(document, read); status.Code(err) != c.want {
-			t.Errorf("%s: put: %v; want %s", name, err, c.want)
-		}
+	}
+	other := calling(t, "subcommand:other")
+	other.header = aWriter(t).header
+	if _, _, err := other.get(); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("a plugin that names the call of another one: get: %v", err)
+	}
+	if _, err := other.put("mine: {}\n", spec.Digest(contentDigest([]byte(document)))); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("a plugin that names the call of another one: put: %v", err)
 	}
 	holds(t, file, document)
+}
 
-	other := calling(t, "subcommand:other", opRun, "local_document")
-	other.header = aWriter(t).header
-	if _, _, err := other.get(); status.Code(err) != codes.PermissionDenied {
-		t.Errorf("a plugin that names the call of another one: %v", err)
+// TestTheFirstPutMakesTheDirectoryOfTheLocalDocument: a machine that has no config directory yet can write its
+// local document (D-DOC-4).
+func TestTheFirstPutMakesTheDirectoryOfTheLocalDocument(t *testing.T) {
+	documentHost(t, "")
+	dir := filepath.Join(t.TempDir(), "config", "charly")
+	t.Setenv("CHARLY_CONFIG_HOME", dir)
+	c := aWriter(t)
+	_, read, err := c.get()
+	if err != nil {
+		t.Fatal(err)
 	}
+	if _, err := c.put("port_range: {from: 41000, to: 42000}\n", read); err != nil {
+		t.Fatal(err)
+	}
+	holds(t, filepath.Join(dir, "charly.yml"), "port_range: {from: 41000, to: 42000}\n")
 }
 
 // TestALocalDocumentIsReplacedWhole (D-PROTO-19): a put answers the digest its content has for the next put, one
@@ -336,7 +342,7 @@ func (c documentCaller) lasting(ctx context.Context) {
 	if err := json.Unmarshal(c.header, &header); err != nil {
 		c.t.Fatal(err)
 	}
-	recordCoreCall(string(header.CallID), hostCoreCall{Key: "subcommand:migrate", Method: opRun, Context: ctx})
+	recordCoreCall(string(header.CallID), hostCoreCall{Key: "subcommand:migrate", Context: ctx})
 }
 
 // TestAPutWritesOnlyUnderTheLock (D-PROTO-8, D-PROTO-19): a put waits for the one that holds the lock only as long as
@@ -380,15 +386,15 @@ func TestALocalDocumentThatCannotBeReadOrWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	running(t, builtinCandy(t).Key, meanwhile{do: func() { // the place of the document goes while the new one is judged
-		if err := os.RemoveAll(filepath.Dir(file)); err != nil {
+	running(t, builtinCandy(t).Key, meanwhile{do: func() { // a file takes the place of the directory while the new one is judged
+		if err := errors.Join(os.RemoveAll(filepath.Dir(file)), os.WriteFile(filepath.Dir(file), nil, 0o600)); err != nil {
 			t.Error(err)
 		}
 	}}, "kind:candy", "validate", "resolve")
 	if digest, err := c.put("mine: {description: d}\n", empty); digest != "" || status.Code(err) != codes.Unavailable {
 		t.Errorf("a put that cannot write: %q, %v", digest, err)
 	}
-	if err := os.MkdirAll(file, 0o700); err != nil { // a directory in its place
+	if err := errors.Join(os.Remove(filepath.Dir(file)), os.MkdirAll(file, 0o700)); err != nil { // a directory in its place
 		t.Fatal(err)
 	}
 	if _, _, err := c.get(); status.Code(err) != codes.Unavailable {
@@ -428,18 +434,6 @@ func TestAStalePutIsNotJudged(t *testing.T) {
 	c := aWriter(t)
 	if _, err := c.put("mine: {description: d}\n", spec.Digest(contentDigest([]byte("another one")))); status.Code(err) != codes.Aborted || judged > 0 {
 		t.Errorf("%v, judged %d times, want a conflict and no judgement", err, judged)
-	}
-	_, read, err := c.get()
-	if err != nil {
-		t.Fatal(err)
-	}
-	foreign := writeTree(t, map[string]string{
-		"cue.mod/module.cue": "module: \"github.com/acme/plugin-p@v0\"\nlanguage: {version: \"v0.18.0\"}\n", "schema/p.cue": "package schema\n#PSubcommand: {}\n",
-		"charly.yml": "repo: acme/plugin-p\np:\n  module: example.com/p\n  need: {host: {local_document: {}}}\n  provide: {subcommand: {p: {}}}\n",
-	})
-	t.Setenv("CHARLY_REPO_OVERRIDE", "acme/plugin-p="+foreign)
-	if _, err := c.put("plugin: {p: '@github.com/acme/plugin-p:0123456789012345678901234567890123456789'}\n", read); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "only charly's own plugins may") {
-		t.Errorf("a document with a plugin that may not list the row: %v", err)
 	}
 }
 

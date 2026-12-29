@@ -268,7 +268,7 @@ func TestThePackagesAreThoseOfTheProjectOfTheCall(t *testing.T) {
 	candy := builtInCandy(t)
 	documentHost(t, "") // it puts the built-in plugins back
 	builtinPlugins = []builtinPlugin{candy}
-	ctx, header := asking(t, servingPlugin{Key: "demo@v1", Provide: []spec.Key{"subcommand:demo"}, Rows: []spec.Word{"plugin_package"}}, "subcommand:demo", "")
+	ctx, header := asking(t, servingPlugin{Key: "demo@v1", Provide: []spec.Key{"subcommand:demo"}}, "subcommand:demo", "")
 	dir := writeTree(t, files(pluginTree("own", "repo: acme/plugin-own\n"+needing("acme", "own", "{verb: {own: {}}}", "  description: d\n  package: [make]\n"), "#OwnCheck: {}\n")))
 	at(t, dir)
 	t.Chdir(t.TempDir())

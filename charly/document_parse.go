@@ -27,6 +27,7 @@ type kindRow struct {
 	Drive         []string    // the inner kinds its own driver drives (D-DRV-1)
 	Deployment    bool        // it has a row in the table of the deployment kinds
 	OnlyInner     bool        // it never stands at the top or beside another node (D-NEST-6)
+	Applies       bool        // at the top it only connects, so an inner one applies to the node around it (D-NEST-6)
 	forms         []cue.Value // the body's alternatives
 	inner         []cue.Value // those of a node written inside another, which may differ (D-NEST-6)
 }
@@ -83,7 +84,6 @@ type kindTable struct {
 	document    cue.Value            // #Document
 	innerName   cue.Value            // of a candy inside a candy
 	repository  cue.Value            // #RepositoryRef
-	repo        cue.Value            // #Repo
 	name        cue.Value            // of anything
 	deployField map[string]bool      // the fields of every deployment kind, which name no node inside or beside one
 	digest      [sha256.Size]byte    // of the schema
@@ -378,7 +378,7 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 	}
 	t.document = document.LookupPath(cue.ParsePath("#Document"))
 	t.innerName = document.LookupPath(cue.ParsePath("#InnerCandyName"))
-	t.repository, t.repo = document.LookupPath(cue.ParsePath("#RepositoryRef")), document.LookupPath(cue.ParsePath("#Repo"))
+	t.repository = document.LookupPath(cue.ParsePath("#RepositoryRef"))
 	t.name, t.deployField = document.LookupPath(cue.ParsePath("#Name")), map[string]bool{}
 	if t.checkField, err = read(cue.MakePath(cue.Hid("_checkField", pkg))); err != nil {
 		return t, err
@@ -447,11 +447,12 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 			}
 		}
 		if declared, ok := rows[word]; ok {
-			var nesting struct{ Admit, Beside, Drive []string }
+			var nesting struct{ Admit, Beside, Drive, Top []string }
 			if err := declared.Decode(&nesting); err != nil {
 				return t, fmt.Errorf("document schema: kind %s: %w", word, err)
 			}
 			row.Admit, row.Beside, row.Drive, row.Deployment = nesting.Admit, nesting.Beside, nesting.Drive, true
+			row.Applies = slices.Equal(nesting.Top, []string{"connect"})
 			maps.Copy(t.deployField, row.Fields)
 		}
 		t.Kinds[word] = row

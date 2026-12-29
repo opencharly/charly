@@ -64,7 +64,7 @@ const startedDefinitions = `
 func askingForCommands(t *testing.T) (pb.CharlyClient, context.Context, string) {
 	t.Helper()
 	_, ctx := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n", "sub/readme": "", "other/charly.yml": "repo: acme/other\n"})
-	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Rows: []spec.Word{"command", "run"}})
+	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}})
 	x := builtinPlugin{Repo: "github.com/opencharly/plugin-x", Rev: "b0", Tag: "v0", Tree: filesOf(
 		withCommands(startedDefinitions, "x:\n  module: example.com/x\n  provide: {subcommand: {x: {}, part: {}, old: {}}}\n"))}
 	dir, err := os.Getwd()
@@ -186,34 +186,18 @@ func TestACommandThatCannotBeReadIsNamed(t *testing.T) {
 	}
 }
 
-// TestACommandThatNeedsTheLockOfADeploymentIsNotStarted (D-DEP-4): core holds no such lock, so neither row takes one.
-func TestACommandThatNeedsTheLockOfADeploymentIsNotStarted(t *testing.T) {
+// TestAMutatingCommandIsAcceptedAndNeedsItsProject (D-DEP-4): a command whose definition mutates a deployment named by
+// its first place reference is accepted — core holds that lock now (deployment_lock_test.go) — and started outside a
+// command it asks for its project, never for a lock it does not hold.
+func TestAMutatingCommandIsAcceptedAndNeedsItsProject(t *testing.T) {
 	served := commandServing{Plugin: servingPlugin{Key: "plugin-y", Tree: filesOf(withCommands(
 		"// Y.\n#YSubcommand: schema.#CommandRow & {deadline: \"1m\", mutates: true, place: [\"n\"], argument: close({\n// N.\nn!: schema.#Ref @ref(pod)})}\n", ""))}}
-	const want = "core holds no lock of a deployment for a command"
-	if _, err := commandReports(t.Context(), map[string]commandServing{"y": served}); err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("command: %v", err)
+	if _, err := commandReports(t.Context(), map[string]commandServing{"y": served}); err != nil {
+		t.Errorf("a mutating command: %v", err)
 	}
 	err := pluginCommand{commandServing: served, word: "y"}.start(t.Context(), spec.RunInput{Config: map[string]any{"n": "web"}, Directory: "/"})
-	if status.Code(callerror.Answer(err)) != codes.FailedPrecondition || !strings.Contains(err.Error(), want) {
-		t.Errorf("run: %v", err)
-	}
-}
-
-// TestOnlyAPluginThatListsTheRowsUsesThem (D-ROLE-7): the asker lists neither `get` nor `run`.
-func TestOnlyAPluginThatListsTheRowsUsesThem(t *testing.T) {
-	client, ctx, dir := askingForCommands(t)
-	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}})
-	made, _ := exec.CallHeaderFromContext(ctx)
-	header, err := json.Marshal(made)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.Get(t.Context(), &pb.GetInput{Get: []byte(`{"command":{}}`), HeaderJson: header}); status.Code(err) != codes.PermissionDenied {
-		t.Errorf("get: %v", err)
-	}
-	if _, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`"}`); status.Code(err) != codes.PermissionDenied {
-		t.Errorf("run: %v", err)
+	if err == nil || strings.Contains(err.Error(), "holds no lock") || !strings.Contains(err.Error(), "no command made this call") {
+		t.Errorf("run outside a command: %v", err)
 	}
 }
 
@@ -575,7 +559,7 @@ func TestACommandIsStartedByNameAndPath(t *testing.T) {
 		{made: made, key: "subcommand:x", request: `{"what":"web","near":"by"}`, code: codes.InvalidArgument, err: "near"},
 		{made: made, key: "subcommand:y", request: `{}`, code: codes.NotFound, err: `no plugin serves the command "y"$`},
 		{made: made, key: "verb:x", request: `{}`, code: codes.InvalidArgument, err: "verb:x is the key of no command"},
-		{made: other, key: "subcommand:x.part", request: `{"list":{}}`, code: codes.PermissionDenied, err: "does not serve"},
+		{made: other, key: "subcommand:x.part", request: `{"list":{}}`, code: codes.InvalidArgument, err: "does not serve"},
 	} {
 		before := plugin.runs.Load()
 		out, err := started(t, client, c.made, c.key, `{"config":`+c.request+`,"directory":"`+dir+`"}`)
@@ -625,7 +609,7 @@ func TestAStartedCommandEndsWithTheCallThatAskedForIt(t *testing.T) {
 		close(ended)
 		return stream.Context().Err()
 	}}), "subcommand:old", "run")
-	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Method: opRun, Context: call})
+	recordCoreCall(askerCall, hostCoreCall{Key: "subcommand:asker", Context: call})
 	if _, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`"}`); status.Code(err) != codes.Canceled {
 		t.Errorf("%v, want the end of the call that asked", err)
 	}
@@ -965,7 +949,7 @@ func TestACommandRunsInTheProjectOfItsDirectory(t *testing.T) {
 	const look = "github.com/opencharly/plugin-look@b0"
 	command := &lookingCommand{core: overSocket(t, coreHostServerFor(look))}
 	running(t, look, overSocket(t, command), "subcommand:look", "run")
-	knowCaller(t, servingPlugin{Key: look, Provide: []spec.Key{"subcommand:look"}, Rows: []spec.Word{"document", "command", "node"}})
+	knowCaller(t, servingPlugin{Key: look, Provide: []spec.Key{"subcommand:look"}})
 	pickyCandies(t)
 	projects := writeTree(t, map[string]string{
 		"one/charly.yml": "repo: acme/one\nfirst: {description: d}\n", "one/sub/readme": "",

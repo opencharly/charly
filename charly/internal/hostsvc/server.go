@@ -3,8 +3,8 @@
 //
 // It does not import charly's package main, so it is compiled and tested on its own. A Server answers from pieces the
 // contract defines: `exec` over a spec.DeployExecutor, `get`, `put` and `commit` over spec/statestore. The rows
-// `project`, `closure`, `lease`, `step`, `report` and `audit`, and every one it relays, go through a function the host
-// gives it. The rows `forward`, `list` and `delete` are answered `unimplemented`.
+// `project`, `closure`, `step` and `report`, and every one it relays, go through a function the host gives it. The row
+// `forward` is answered `unimplemented`.
 package hostsvc
 
 import (
@@ -13,9 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"slices"
 	"strings"
-	"sync"
 
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
@@ -26,62 +24,23 @@ import (
 	"github.com/opencharly/spec/statestore"
 )
 
-// Venues maps the identity the `exec` row names to the live executor of that venue. Core issues the identity
-// (D-PROTO-12), and a binding lasts as long as the call that made it.
-type Venues struct {
-	mu     sync.RWMutex
-	byName map[string][]*spec.DeployExecutor // several calls may have bound one identity; the newest is last
-}
-
-// NewVenues returns an empty registry.
-func NewVenues() *Venues { return &Venues{byName: map[string][]*spec.DeployExecutor{}} }
-
-// Register binds identity to its live venue executor, and returns the function that ends the binding. It leaves
-// every other binding of the same identity alone.
-func (v *Venues) Register(identity string, ex spec.DeployExecutor) (release func()) {
-	binding := &ex
-	v.mu.Lock()
-	v.byName[identity] = append(v.byName[identity], binding)
-	v.mu.Unlock()
-	return func() {
-		v.mu.Lock()
-		defer v.mu.Unlock()
-		v.byName[identity] = slices.DeleteFunc(v.byName[identity], func(other *spec.DeployExecutor) bool { return other == binding })
-		if len(v.byName[identity]) == 0 {
-			delete(v.byName, identity)
-		}
-	}
-}
-
-// Resolve returns the venue executor bound to identity last.
-func (v *Venues) Resolve(identity string) (spec.DeployExecutor, error) {
-	v.mu.RLock()
-	defer v.mu.RUnlock()
-	bindings := v.byName[identity]
-	if len(bindings) == 0 {
-		return nil, callerror.Errorf("not_found", "no venue is registered for identity %q", identity)
-	}
-	return *bindings[len(bindings)-1], nil
-}
-
 // Server answers the rows core serves to plugins. The rows it does not serve are inherited from
 // pb.UnimplementedCharlyServer and refuse loudly.
 type Server struct {
 	pb.UnimplementedCharlyServer
 
-	// Venues is the identity → live venue executor registry the `exec` row resolves against.
-	Venues *Venues
 	// Store opens the store `get`, `put` and `commit` work on. A nil callback answers them `unavailable`.
 	Store func() (*statestore.Store, error)
-	// ExecCall gives the context of the call an `exec` on identity is made for, with which the command ends, and the
-	// identity whose venue it runs in, which is the one of the call when the request names none (D-VENUE-5). An error
-	// says that the caller may not run it there (D-ROLE-7). A nil callback denies.
-	ExecCall func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.Ref, error)
-	// ScopeFor derives the state scope of a request for row from its call header (D-PROTO-12); a nil callback denies.
-	ScopeFor func(ctx context.Context, row string, headerJSON []byte) *statestore.Scope
+	// OnVenue gives the context of the call that an `exec` on identity is made for, with which the command ends, and the
+	// venue it runs in, which is the one of the call when the request names none (D-VENUE-5). An error says that there is
+	// no such venue. A nil callback answers it `unavailable`.
+	OnVenue func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error)
+	// ScopeFor derives the state scope of a request for row from its call header (D-PROTO-12). identity is the
+	// deployment whose state it names, if any. An error refuses the request (D-ROLE-7).
+	ScopeFor func(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (*statestore.Scope, error)
 	// OnSecret answers the `secret` store of `get` (D-SEC-1); a nil callback answers it `unavailable`.
 	OnSecret func(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error)
-	// OnPutSecret answers the `secret` store of `put` (D-ROLE-7); a nil callback answers it `unavailable`.
+	// OnPutSecret answers the `secret` store of `put` (D-SEC-4); a nil callback answers it `unavailable`.
 	OnPutSecret func(ctx context.Context, name spec.Name, value spec.Base64, headerJSON []byte) (spec.Digest, error)
 	// OnListSecret and OnDeleteSecret answer the `secret` store of `list` and `delete` (D-PROTO-20); a nil callback
 	// answers it `unavailable`.
@@ -106,15 +65,13 @@ type Server struct {
 	OnPluginPackage func(ctx context.Context, headerJSON []byte) (spec.PluginPackageSet, error)
 	// Relay answers a row a plugin sent for the key of another one (relay.go).
 	Relay Relay
-	// OnProject, OnClosure, OnLease, OnStep, OnReport and OnAudit answer the six host rows core owns
+	// OnProject, OnClosure, OnStep and OnReport answer the four host rows core owns
 	// (D-PROTO-12) — never relayed. Each receives the row's payload JSON and the call header JSON;
 	// a nil callback answers the row `unavailable`.
 	OnProject func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)
 	OnClosure func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)
-	OnLease   func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)
 	OnStep    func(ctx context.Context, payload, headerJSON []byte) ([]byte, error)
 	OnReport  func(ctx context.Context, payload, headerJSON []byte) error
-	OnAudit   func(ctx context.Context, payload, headerJSON []byte) error
 	// OnLog answers the `log` row a plugin sends for the driver of a node (D-ROLE-7, D-PROTO-10) — never relayed. It
 	// receives the key the call header names, the caller's #LogRequest and the call header; each #Stream arm goes to
 	// send and the answer is the row's output, which the stream's last frame carries alone (D-PROTO-1). A nil
@@ -125,6 +82,11 @@ type Server struct {
 	// call header and the plugin's terminal stream; a nil callback answers the row `unavailable`.
 	OnCopy    func(ctx context.Context, key string, payload, headerJSON []byte, term *Terminal) error
 	OnConsole func(ctx context.Context, key string, payload, headerJSON []byte, term *Terminal) error
+	// OnChange answers the rows that change a deployment: `realize`, `transition`, `capture` and `restore` (D-ROLE-7,
+	// D-PROTO-1) — never relayed. It receives the row name, the key the call header names, the caller's #CallerRequest
+	// and the call header; each #Stream arm of a streaming row goes to send, which is nil for `transition`, and the
+	// answer is the row's output. A nil callback answers these rows `unavailable`.
+	OnChange Change
 }
 
 func chunkFrame(streamName string, data []byte) (*pb.TerminalFrame, error) {
@@ -177,18 +139,11 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 	if err := json.Unmarshal(first.GetInputJson(), &in); err != nil {
 		return callerror.Errorf("invalid", "exec: %s", err)
 	}
-	if s.Venues == nil {
-		return callerror.Errorf("unavailable", "the host serves no venue")
-	}
-	if s.ExecCall == nil {
-		return callerror.Errorf("denied", "the host lets no plugin run a command in a venue")
+	if s.OnVenue == nil {
+		return callerror.Errorf("unavailable", "host runs no command in a venue")
 	}
 	ctx := stream.Context()
-	call, venue, err := s.ExecCall(ctx, in.Identity, first.GetHeaderJson())
-	if err != nil {
-		return err
-	}
-	ex, err := s.Venues.Resolve(string(venue))
+	call, ex, err := s.OnVenue(ctx, in.Identity, first.GetHeaderJson())
 	if err != nil {
 		return err
 	}
@@ -289,8 +244,16 @@ func stdinChunk(frame *pb.TerminalFrame) ([]byte, error) {
 	return data, nil
 }
 
-// state gives the store and the scope of the caller in it, nil when it has none, which the store denies.
-func (s *Server) state(ctx context.Context, row string, headerJSON []byte) (*statestore.Store, *statestore.Scope, error) {
+// state gives the store and the scope of the caller in it. The scope comes first: core learns of the request by it, also
+// when the store does not open.
+func (s *Server) state(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (*statestore.Store, *statestore.Scope, error) {
+	if s.ScopeFor == nil {
+		return nil, nil, callerror.Errorf("unavailable", "host has no scope for a caller")
+	}
+	scope, err := s.ScopeFor(ctx, row, identity, headerJSON)
+	if err != nil {
+		return nil, nil, callerror.Answer(err)
+	}
 	if s.Store == nil {
 		return nil, nil, callerror.Errorf("unavailable", "host has no state store")
 	}
@@ -298,10 +261,7 @@ func (s *Server) state(ctx context.Context, row string, headerJSON []byte) (*sta
 	if err != nil {
 		return nil, nil, callerror.Errorf("unavailable", "the state store does not open: %s", err)
 	}
-	if s.ScopeFor == nil {
-		return store, nil, nil
-	}
-	return store, s.ScopeFor(ctx, row, headerJSON), nil
+	return store, scope, nil
 }
 
 // Get answers the `get` row (D-PROTO-13): one store entry by its key, in the caller's scope.
@@ -338,11 +298,15 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	if key.LocalDocument != nil {
 		return s.getLocalDocument(ctx, in.GetHeaderJson())
 	}
-	store, scope, err := s.state(ctx, "get", in.GetHeaderJson())
+	var of spec.Ref
+	if key.State != nil {
+		of = key.State.Identity
+	}
+	store, scope, err := s.state(ctx, "get", of, in.GetHeaderJson())
 	if err != nil {
 		return nil, err
 	}
-	if key.Config != nil && scope != nil && s.OnConfig != nil {
+	if key.Config != nil && s.OnConfig != nil {
 		if scope.Config, err = s.OnConfig(ctx, in.GetHeaderJson()); err != nil {
 			return nil, callerror.Answer(err)
 		}
@@ -418,7 +382,15 @@ func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error
 	if put.LocalDocument != nil {
 		return s.putLocalDocument(ctx, *put.LocalDocument, in.GetHeaderJson())
 	}
-	store, scope, err := s.state(ctx, "put", in.GetHeaderJson())
+	var of struct {
+		Key spec.StateKey `json:"key"`
+	}
+	if put.State != nil {
+		if err := json.Unmarshal(in.GetPut(), &of); err != nil {
+			return nil, callerror.Errorf("invalid", "put: #StateKey: %s", err)
+		}
+	}
+	store, scope, err := s.state(ctx, "put", of.Key.Identity, in.GetHeaderJson())
 	if err != nil {
 		return nil, err
 	}
@@ -435,7 +407,7 @@ func (s *Server) List(ctx context.Context, in *pb.ListInput) (*pb.ListOutput, er
 		return nil, callerror.Errorf("invalid", "list: #ListInput: %s", err)
 	}
 	if list.Store != "secret" {
-		store, scope, err := s.state(ctx, "list", in.GetHeaderJson())
+		store, scope, err := s.state(ctx, "list", "", in.GetHeaderJson())
 		if err != nil {
 			return nil, err
 		}
@@ -462,7 +434,7 @@ func (s *Server) Delete(ctx context.Context, in *pb.DeleteInput) (*pb.DeleteOutp
 		return nil, callerror.Errorf("invalid", "delete: #DeleteInput: %s", err)
 	}
 	if entry.Secret == "" {
-		store, scope, err := s.state(ctx, "delete", in.GetHeaderJson())
+		store, scope, err := s.state(ctx, "delete", "", in.GetHeaderJson())
 		if err != nil {
 			return nil, err
 		}
@@ -482,7 +454,11 @@ func (s *Server) Commit(ctx context.Context, in *pb.CommitInput) (*pb.CommitOutp
 	if err := checkRequest("commit", in.GetHeaderJson(), in.GetCommit()); err != nil {
 		return nil, err
 	}
-	store, scope, err := s.state(ctx, "commit", in.GetHeaderJson())
+	var of spec.CommitInput
+	if err := json.Unmarshal(in.GetCommit(), &of); err != nil {
+		return nil, callerror.Errorf("invalid", "commit: #CommitInput: %s", err)
+	}
+	store, scope, err := s.state(ctx, "commit", of.Identity, in.GetHeaderJson())
 	if err != nil {
 		return nil, err
 	}

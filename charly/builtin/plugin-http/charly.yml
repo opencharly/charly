@@ -1,0 +1,10 @@
+repo: opencharly/plugin-http
+
+plugin-http:
+    description: |-
+        The check verb `http`: sends one HTTP request from where the check runs and
+        compares the status, the headers and the body of the answer. It needs no program
+        there, apart from a shell and `cat` for the certificates of an https address.
+    module: github.com/opencharly/plugin-http
+    provide:
+        verb: {http: {}}

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -94,6 +95,8 @@ func TestAFieldTakesTheMostSpecificStep(t *testing.T) {
 // entry default reaches the written and the covered entries (D-DEF-3, D-DEF-5, D-DEF-6).
 func TestDefaultsMergeByShape(t *testing.T) {
 	const box = `
+shared:
+  volume: {description: d}
 web:
   description: d
   from: lib.base
@@ -168,6 +171,59 @@ web:
 	t.Fatal("no node app")
 }
 
+// TestANullClearsWhatStandsBelowItsStep (D-DEF-5): what a step clears does not come back when a more specific step writes
+// the same field, and what that step writes stays.
+func TestANullClearsWhatStandsBelowItsStep(t *testing.T) {
+	const base = "a: {pod: {description: d, from: web, mount: {data: {writable: false}}, placement: {priority: low, namespace: apps}}}\n" +
+		"web: {description: d, from: lib.base, mount: {data: {path: /data}, cache: {path: /cache}}, default: {placement: {pull_secret: [s]}}}\n"
+	for _, c := range []struct{ name, middle, own, field, want string }{
+		{"a map", "placement: null", "placement: {priority: high}", "placement", `{"priority":"high"}`},
+		{"a map that is not written again", "placement: null", "", "placement", ``},
+		{"a field of a map", "placement: {namespace: null}", "placement: {priority: high}", "placement", `{"priority":"high","pull_secret":["s"]}`},
+		{"an entry", "mount: {data: null}", "mount: {data: {type: bind}}", "mount", `{"cache":{},"data":{"type":"bind"}}`},
+		{"an entry, and the entry default fills it", "mount: {data: null, default: {type: bind}}", "mount: {data: {writable: true}}", "mount", `{"cache":{"type":"bind"},"data":{"type":"bind","writable":true}}`},
+		{"a map, and the schema's own default of it", "mount: null", "mount: {data: {writable: true}}", "mount", `{"data":{"writable":true}}`},
+		{"nothing", "", "placement: {priority: high}", "placement", `{"namespace":"apps","priority":"high","pull_secret":["s"]}`},
+	} {
+		root := base + "b: {pod: {description: d, from: a, " + c.middle + "}}\nrun: {pod: {description: d, from: b, " + c.own + "}}\n"
+		l, _, err := linkedWith(t, root, defaultsLib, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := resolvedField(t, l, "run", c.field); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// TestAReferenceOverANullStaysOne (D-ROLE-8, D-DEF-5): what clears a name in a less specific step leaves the reference
+// that the node writes there.
+func TestAReferenceOverANullStaysOne(t *testing.T) {
+	const web = "shared: {volume: {description: d}}\nweb: {description: d, from: lib.base, mount: {data: {path: /data}}}\n"
+	const own = "mount: {data: {name: shared}}"
+	for name, c := range map[string]struct{ source, own, local string }{
+		"in the source":           {"mount: {data: {name: null}}", own, "{}"},
+		"in the local document":   {"", own, "{mount: {data: {name: null}}}"},
+		"in the entry default":    {"", "mount: {default: {name: null}, data: {name: shared}}", "{}"},
+		"of the map that has it":  {"mount: null", own, "{}"},
+		"nowhere, for comparison": {"", own, "{}"},
+	} {
+		root := web + "b: {pod: {description: d, from: web, " + c.source + "}}\nrun: {pod: {description: d, from: b, " + c.own + "}}\n"
+		var local yaml.Node
+		if err := yaml.Unmarshal([]byte(c.local), &local); err != nil {
+			t.Fatal(err)
+		}
+		l, _, err := linkedWith(t, root, defaultsLib, local.Content[0])
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		at := slices.IndexFunc(l.Order, func(n *linkedNode) bool { return n.Identity == "run" })
+		if !slices.ContainsFunc(l.Order[at].Refs, func(ref nodeReference) bool { return ref.To.Identity == "shared" }) {
+			t.Errorf("a null %s: run has the references %v, and none to shared", name, l.Order[at].Refs)
+		}
+	}
+}
+
 // TestANullClearsTheSchemasDefault (D-DEF-5, D-DEF-3): a null the node writes takes away the value a less specific
 // step supplied, the schema's own default included, and a field nobody writes keeps it.
 func TestANullClearsTheSchemasDefault(t *testing.T) {
@@ -220,6 +276,7 @@ copy:
 again: {pod: {description: d, from: copy}}
 web: {description: d, from: lib.base}
 tool: {description: d}
+shared: {volume: {description: d}}
 check: {description: d, step: [{check: c, command: x, on: {node: again.guest}}]}
 `
 	l, _, err := linkedWith(t, root, defaultsLib, nil)
@@ -353,6 +410,43 @@ web: {description: d, from: lib.base, mount: {data: {path: /data}, cache: {path:
 		}
 		if got := resolvedField(t, l, "app", c.field); c.refusal == "" && got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// TestAStepGivesOnlyWhatTheValueStillTakes: a step whose value has another form is left out alone, and those around it still
+// give what they have. A null ends the value it stands at, in a map and in a named element of a list, and no other (D-DEF-5).
+func TestAStepGivesOnlyWhatTheValueStillTakes(t *testing.T) {
+	form := cuecontext.New().CompileString(`#Pull: {source!: string, to?: string, note?: string} | {command!: string, guard!: string}
+#At: {x?: int, y?: int}
+#Body: {pull?: #Pull, list?: [...{name!: string, at?: #At, note?: string}], map?: [string]: #At}`).LookupPath(cue.ParsePath("#Body"))
+	for _, c := range []struct {
+		name  string
+		steps []string // most specific first
+		want  string
+	}{
+		{"another form comes last", []string{"pull: {source: a}", "pull: {to: b}", "pull: {command: c, guard: d}"}, `{"pull":{"source":"a","to":"b"}}`},
+		{"another form stands between", []string{"pull: {source: a}", "pull: {command: c, guard: d}", "pull: {to: b}"}, `{"pull":{"source":"a","to":"b"}}`},
+		{"a null stands between", []string{"pull: {source: a}", "pull: null", "pull: {to: b}"}, `{"pull":{"source":"a"}}`},
+		{"a null of a field stands between", []string{"pull: {source: a}", "pull: {to: null}", "pull: {to: b, note: n}"}, `{"pull":{"note":"n","source":"a"}}`},
+		{"a null stands in an element of a list", []string{"list: [{name: n, at: {x: 1}}]", "list: [{name: n, at: null}]", "list: [{name: n, at: {y: 2}, note: a}]"}, `{"list":[{"at":{"x":1},"name":"n","note":"a"}]}`},
+		{"a null of one entry, and both are one alias", []string{"map: {ka: &v {x: 1}, kb: *v}", "map: {ka: null}", "map: {ka: {y: 2}, kb: {y: 2}}"}, `{"map":{"ka":{"x":1},"kb":{"x":1,"y":2}}}`},
+	} {
+		var nodes []*linkedNode
+		for _, step := range c.steps {
+			var body yaml.Node
+			if err := yaml.Unmarshal([]byte(step), &body); err != nil {
+				t.Fatal(err)
+			}
+			nodes = append(nodes, &linkedNode{Project: &project{}, documentNode: &documentNode{Body: body.Content[0], forms: []cue.Value{form}}})
+		}
+		nodes[0].Source = nodes[1:]
+		var got any
+		if err := (&projectLink{}).withDefaults(nodes[0]).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		if raw, err := json.Marshal(got); err != nil || string(raw) != c.want {
+			t.Errorf("%s: %s, %v; want %s", c.name, raw, err, c.want)
 		}
 	}
 }

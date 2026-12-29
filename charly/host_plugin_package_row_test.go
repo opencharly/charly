@@ -89,7 +89,7 @@ func TestThePackagesOfEveryPluginThatRuns(t *testing.T) {
 		"opencharly/plugin-store":  {Package: []spec.OsPackage{"zstd"}},
 		"opencharly/plugin-disk":   {Package: []spec.OsPackage{"e2fsprogs"}}, // an api of an api
 		"opencharly/plugin-podman": {Package: []spec.OsPackage{"crun", "podman"}},
-		"opencharly/plugin-candy":  {Package: []spec.OsPackage{}}, // it serves a command, and needs none
+		"opencharly/plugin-candy":  {Package: []spec.OsPackage{"buildkit", "rootlesskit", "runc"}}, // it serves a command
 		"acme/plugin-tool":         {Package: []spec.OsPackage{"curl", "jq"}},
 	}
 	got, err := pluginPackages("", local, []string{"arch"}, builtin, src, nil)
@@ -108,7 +108,7 @@ func TestThePackagesOfEveryPluginThatRuns(t *testing.T) {
 }
 
 // TestTheNearestNameOfTheHostGivesThePackages: the first name of the host's family with an override applies, and its
-// packages stand in the place of the others (D-CANDY-6).
+// packages come beside the common ones (D-CANDY-6, D-SRC-2).
 func TestTheNearestNameOfTheHostGivesThePackages(t *testing.T) {
 	var candy yaml.Node
 	if err := yaml.Unmarshal([]byte("package: [redis]\nos_override: {arch: {package: [valkey]}, manjaro: {package: []}, debian: {path_append: [/opt/bin]}}\n"), &candy); err != nil {
@@ -118,7 +118,7 @@ func TestTheNearestNameOfTheHostGivesThePackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for family, want := range map[string]string{"arch": "[valkey]", "cachyos arch": "[valkey]", "manjaro arch": "[]", "fedora": "[redis]", "ubuntu debian": "[redis]", "debian arch": "[redis]"} {
+	for family, want := range map[string]string{"arch": "[redis valkey]", "cachyos arch": "[redis valkey]", "manjaro arch": "[redis]", "fedora": "[redis]", "ubuntu debian": "[redis]", "debian arch": "[redis]"} {
 		if got, err := p.on(strings.Fields(family)); err != nil || fmt.Sprint(got) != want {
 			t.Errorf("on %s: %v, %v, want %s", family, got, err, want)
 		}
@@ -159,11 +159,15 @@ func TestAnAnswerOfPackagesIsCompleteOrAnError(t *testing.T) {
 func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 	_, ctx := askingIn(t, map[string]string{"charly.yml": "repo: acme/shop\n"})
 	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
-	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Tree: schemaPlugin("asker", "").Tree, Rows: []spec.Word{"plugin_package"}})
+	knowCaller(t, servingPlugin{Key: "plugin-asker", Provide: []spec.Key{"subcommand:asker"}, Tree: schemaPlugin("asker", "").Tree})
 	store, err := statestore.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	if theProject.registered, err = builtinsAlone(builtinPlugins); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { theProject.registered = nil })
 	server := coreHostServerFor("plugin-asker")
 	store = withContentStore(store, storekit.OpenStoreDir(t.TempDir()), nil)
 	server.Store = func() (*statestore.Store, error) { return store, nil }
@@ -171,6 +175,7 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 	host := sdk.NewInProcExecutor(overSocket(t, server), "")
 	empty := &struct{}{}
 	keys := map[string]spec.StoreKeyWire{
+		"artifact":       {Artifact: spec.Digest("sha256:" + strings.Repeat("0", 64))},
 		"command":        {Command: empty},
 		"config":         {Config: empty},
 		"content":        {Content: spec.Digest("sha256:" + strings.Repeat("0", 64))},
@@ -187,7 +192,8 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 		"state":          {State: &spec.StateKey{Identity: "web", Name: "last"}},
 	}
 	var unanswered []string
-	for _, store := range slices.Sorted(maps.Keys(spec.StorePermits)) {
+	for i := range reflect.TypeFor[spec.StoreKeyWire]().NumField() {
+		store, _, _ := strings.Cut(reflect.TypeFor[spec.StoreKeyWire]().Field(i).Tag.Get("json"), ",")
 		key, ok := keys[store]
 		if !ok {
 			t.Errorf("no key to ask the store %s with", store)
@@ -198,11 +204,12 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 		}
 	}
 	for _, call := range []string{otherCall, madeUpCall} {
-		if _, err := host.Get(calledAs(call), keys["plugin_package"]); status.Code(err) != codes.PermissionDenied {
+		if _, err := host.Get(calledAs(call), keys["plugin_package"]); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("the packages in the call %s: %v", call, err)
 		}
 	}
-	if want := []string{"grant", "publication"}; !slices.Equal(unanswered, want) {
+	slices.Sort(unanswered)
+	if want := []string{"artifact", "grant", "publication"}; !slices.Equal(unanswered, want) {
 		t.Errorf("core does not answer %v, want %v", unanswered, want)
 	}
 }

@@ -1,0 +1,9 @@
+repo: opencharly/plugin-cache
+
+plugin-cache:
+    description: |-
+        The command `charly cache`: says what charly's store on this machine holds, how large it is, and how much of
+        it no entry needs. It only reads.
+    module: github.com/opencharly/plugin-cache
+    provide:
+        subcommand: {cache: {}}

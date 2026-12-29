@@ -1,0 +1,8 @@
+repo: opencharly/plugin-stop
+
+plugin-stop:
+    description: |-
+        The command `charly stop`: it ends a running deployment of any kind. What is on the deployment's disk stays.
+    module: github.com/opencharly/plugin-stop
+    provide:
+        subcommand: {stop: {}}

@@ -29,20 +29,34 @@ type terminalDriver struct {
 	from    []string // the chunks of stdout a `from` copy sends
 	echo    bool     // console: send each chunk of stdin back as a chunk of stdout
 	sendBad string   // console: a #Stream arm that is none, sent first
+	hangs   bool     // venue: give no answer, and end with the call
 	started chan struct{}
 	ended   chan error // what ended the console call: io.EOF at the end of the caller's messages, else the error
 
 	mu        sync.Mutex
 	venueAsks int
+	venueFor  string   // the deployment that the last call of venue is about
+	calledFor []string // the row and the deployment of each other call
 	copies    []spec.CopyInput
 	archives  [][]byte
 	consoles  []spec.NodeInput
 }
 
-func (d *terminalDriver) Venue(_ context.Context, _ *pb.VenueInput) (*pb.VenueOutput, error) {
+func (d *terminalDriver) Venue(ctx context.Context, in *pb.VenueInput) (*pb.VenueOutput, error) {
+	var header spec.CallHeader
+	if err := json.Unmarshal(in.GetHeaderJson(), &header); err != nil {
+		return nil, err
+	}
+	call, _ := hostCoreCallByID(string(header.CallID))
 	d.mu.Lock()
 	d.venueAsks++
+	d.venueFor = call.Identity
 	d.mu.Unlock()
+	if d.hangs {
+		close(d.started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	return &pb.VenueOutput{Venue: []byte(d.venue)}, nil
 }
 
@@ -51,6 +65,7 @@ func (d *terminalDriver) Copy(stream pb.Charly_CopyServer) error {
 	if err != nil {
 		return err
 	}
+	d.called(opCopy, first.GetHeaderJson())
 	var in spec.CopyInput
 	if err := json.Unmarshal(first.GetInputJson(), &in); err != nil {
 		return callerror.Errorf("invalid", "copy: %s", err)
@@ -94,11 +109,27 @@ func (d *terminalDriver) Copy(stream pb.Charly_CopyServer) error {
 	return nil
 }
 
+func (d *terminalDriver) Log(in *pb.LogInput, stream pb.Charly_LogServer) error {
+	d.called(opLog, in.GetHeaderJson())
+	return stream.Send(&pb.StreamFrame{ReplyJson: []byte(`{}`)})
+}
+
+// called records the row and the deployment that core's call is about.
+func (d *terminalDriver) called(row string, raw []byte) {
+	var header spec.CallHeader
+	_ = json.Unmarshal(raw, &header) // a header that is none names no call
+	call, _ := hostCoreCallByID(string(header.CallID))
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.calledFor = append(d.calledFor, row+" of "+call.Identity)
+}
+
 func (d *terminalDriver) Console(stream pb.Charly_ConsoleServer) error {
 	first, err := stream.Recv()
 	if err != nil {
 		return err
 	}
+	d.called(opConsole, first.GetHeaderJson())
 	var in spec.NodeInput
 	if err := json.Unmarshal(first.GetInputJson(), &in); err != nil {
 		return callerror.Errorf("invalid", "console: %s", err)
@@ -153,9 +184,9 @@ func aVenue(access ...string) string {
 	return string(raw)
 }
 
-// terminalProject is a project with a deployment node `app` (kind pod) and a candy `web` it is made from, the driver
+// terminalProject is a project with a deployment node `app` (kind pod), a local `here` inside it, and a candy `web` it is made from, the driver
 // plugin serving the rows of methods, and a command `cp` whose call asks core for a row.
-func terminalProject(t *testing.T, driver *terminalDriver, rows []spec.Word, methods ...spec.Word) (*loadedProject, pb.CharlyClient, []byte, string) {
+func terminalProject(t *testing.T, driver *terminalDriver, methods ...spec.Word) (*loadedProject, pb.CharlyClient, []byte, string) {
 	t.Helper()
 	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: ""}))
 	before := builtinPlugins
@@ -166,14 +197,14 @@ func terminalProject(t *testing.T, driver *terminalDriver, rows []spec.Word, met
 	builtinPlugins = append(schemaBuiltins(), podman)
 	running(t, pluginKey(podman.Repo, "b0"), overSocket(t, driver), "driver:podman", methods...)
 
-	p, _ := loadOf(t, "app: {pod: {description: d, from: web}}\nweb: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	p, _ := loadOf(t, "app: {pod: {description: d, from: web, here: {local: {description: d}}}}\nweb: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
 	theProject.outcome.Store(&loadOutcome{project: p})
 	t.Cleanup(func() { theProject.outcome.Store(nil) })
 
-	caller := servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:cp"}, Rows: rows}
+	caller := servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:cp"}, APIs: []spec.Word{"x"}}
 	knowCaller(t, caller)
 	id := fmt.Sprintf("%032x", len(t.Name()))
-	recordCoreCall(id, hostCoreCall{Key: "subcommand:cp", Method: opRun, Context: inTheProject(t)})
+	recordCoreCall(id, hostCoreCall{Key: "subcommand:cp", Context: inTheProject(t)})
 	t.Cleanup(func() { forgetCoreCall(id) })
 	header, err := json.Marshal(spec.CallHeader{
 		CallID: spec.CallId(id), Key: "kind:pod", Project: spec.Digest("sha256:" + strings.Repeat("0", 64)), Deadline: "60s", Grace: "10s",
@@ -222,7 +253,7 @@ func TestTheCopyRowCarriesTheArchiveBothWays(t *testing.T) {
 	driver := &terminalDriver{venue: aVenue("exec", "copy", "log", "console", "forward"), from: []string{
 		string(chunk("stdout", "one")), string(chunk("stdout", "two")),
 	}}
-	p, host, header, id := terminalProject(t, driver, []spec.Word{"copy"}, "venue", "copy")
+	p, host, header, id := terminalProject(t, driver, "venue", "copy")
 
 	into := openCopy(t, host, header, id, `{"identity":"app","into":"/srv/data"}`)
 	for _, part := range []string{"the archive, ", "in two chunks"} {
@@ -278,7 +309,7 @@ func TestTheCopyRowCarriesTheArchiveBothWays(t *testing.T) {
 // driver sends reaches the command; the end of the caller's messages ends the call and the deployment runs on.
 func TestTheConsoleRowStreamsBothWays(t *testing.T) {
 	driver := &terminalDriver{venue: aVenue("exec", "console"), echo: true, ended: make(chan error, 1)}
-	p, host, header, id := terminalProject(t, driver, []spec.Word{"console"}, "venue", "console")
+	p, host, header, id := terminalProject(t, driver, "venue", "console")
 	stream := openConsole(t, t.Context(), host, header, id, `{"identity":"app"}`)
 	if err := stream.Send(&pb.TerminalFrame{StreamJson: chunk("stdin", "ls\n")}); err != nil {
 		t.Fatal(err)
@@ -311,7 +342,7 @@ func TestTheConsoleRowStreamsBothWays(t *testing.T) {
 // is refused, naming the venue, and the driver is never called; a driver that serves no venue row is unmet.
 func TestTheCopyRowRefusesAVenueThatLacksTheAccess(t *testing.T) {
 	driver := &terminalDriver{venue: aVenue("exec", "log"), echo: true}
-	_, host, header, id := terminalProject(t, driver, []spec.Word{"copy", "console"}, "venue", "copy", "console")
+	_, host, header, id := terminalProject(t, driver, "venue", "copy", "console")
 	for name, c := range map[string]struct {
 		open func() error
 		want string
@@ -326,8 +357,8 @@ func TestTheCopyRowRefusesAVenueThatLacksTheAccess(t *testing.T) {
 		}, "the venue container does not serve console"},
 	} {
 		err := c.open()
-		if status.Code(err) != codes.PermissionDenied || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "(D-VENUE-2)") {
-			t.Errorf("%s: got %v, want denied: %q naming the venue", name, err, c.want)
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "(D-VENUE-2)") {
+			t.Errorf("%s: got %v, want invalid: %q naming the venue", name, err, c.want)
 		}
 	}
 	if len(driver.copies) != 0 || len(driver.consoles) != 0 {
@@ -339,7 +370,7 @@ func TestTheCopyRowRefusesAVenueThatLacksTheAccess(t *testing.T) {
 // that serves no `venue` row cannot have its access checked and the row is unmet.
 func TestTheCopyRowRefusesADriverWithoutTheVenueRow(t *testing.T) {
 	driver := &terminalDriver{echo: true}
-	_, host, header, id := terminalProject(t, driver, []spec.Word{"copy"}, "copy")
+	_, host, header, id := terminalProject(t, driver, "copy")
 	err := endOf(openCopy(t, host, header, id, `{"identity":"app","from":"/etc/hosts"}`))
 	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "serves no venue row") {
 		t.Errorf("got %v, want unmet naming the missing venue row", err)
@@ -351,7 +382,7 @@ func TestTheCopyRowRefusesADriverWithoutTheVenueRow(t *testing.T) {
 // and a driver that serves no such method are each refused, and the driver is never called.
 func TestTheCopyRowRefusesWhatItMayNotCall(t *testing.T) {
 	driver := &terminalDriver{venue: aVenue("copy", "console"), echo: true}
-	_, host, header, id := terminalProject(t, driver, []spec.Word{"copy", "console"}, "venue", "copy")
+	_, host, header, id := terminalProject(t, driver, "venue", "copy")
 
 	for name, c := range map[string]struct {
 		request string
@@ -363,14 +394,17 @@ func TestTheCopyRowRefusesWhatItMayNotCall(t *testing.T) {
 		"a relative path":              {`{"identity":"app","into":"data"}`, codes.InvalidArgument, "callerRequest.copy"},
 		"a field it has not":           {`{"identity":"app","into":"/a","force":true}`, codes.InvalidArgument, "callerRequest.copy"},
 		"no identity":                  {`{"into":"/a"}`, codes.InvalidArgument, "callerRequest.copy"},
-		"no node of the kind":          {`{"identity":"web","from":"/etc/hosts"}`, codes.PermissionDenied, "is no node of the kind pod"},
-		"another driver's key":         {`{"identity":"app","from":"/etc/hosts"}`, codes.PermissionDenied, "a plugin may not call"},
-		"a kind that is no deployment": {`{"identity":"web","from":"/etc/hosts"}`, codes.PermissionDenied, "which is no deployment kind"},
+		"no node of the kind":          {`{"identity":"web","from":"/etc/hosts"}`, codes.InvalidArgument, "is of the kind candy, not pod"},
+		"another driver's key":         {`{"identity":"app","from":"/etc/hosts"}`, codes.InvalidArgument, "a plugin may not send copy to driver:podman"},
+		"an api the candy lists":       {`{"identity":"app","from":"/etc/hosts"}`, codes.InvalidArgument, "a plugin may not send copy to api:x"},
+		"a kind that is no deployment": {`{"identity":"web","from":"/etc/hosts"}`, codes.InvalidArgument, "which is no deployment"},
 	} {
 		var err error
 		switch name {
 		case "another driver's key":
 			err = endOf(openCopyAt(t, host, header, id, "driver:podman", c.request))
+		case "an api the candy lists":
+			err = endOf(openCopyAt(t, host, header, id, "api:x", c.request))
 		case "a kind that is no deployment":
 			err = endOf(openCopyAt(t, host, header, id, "kind:candy", c.request))
 		default:
@@ -392,21 +426,21 @@ func TestTheCopyRowRefusesWhatItMayNotCall(t *testing.T) {
 	}
 }
 
-// TestTheCopyRowRefusesACallCoreDidNotMake (D-PROTO-12): a call id core never recorded is denied before any driver.
+// TestTheCopyRowRefusesACallCoreDidNotMake (D-PROTO-12): a call id core never recorded is refused before any driver.
 func TestTheCopyRowRefusesACallCoreDidNotMake(t *testing.T) {
 	driver := &terminalDriver{venue: aVenue("copy")}
-	_, host, header, id := terminalProject(t, driver, []spec.Word{"copy"}, "venue", "copy")
+	_, host, header, id := terminalProject(t, driver, "venue", "copy")
 	forgetCoreCall(id)
 	err := endOf(openCopy(t, host, header, id, `{"identity":"app","from":"/etc/hosts"}`))
-	if status.Code(err) != codes.PermissionDenied || !strings.Contains(err.Error(), "is not a core-issued call") {
-		t.Errorf("got %v, want denied: not a core-issued call", err)
+	if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "is not a core-issued call") {
+		t.Errorf("got %v, want invalid: not a core-issued call", err)
 	}
 }
 
 // TestTheCopyRowRefusesARowTheDriverDoesNotServe (D-ROLE-1): the driver is asked nothing when it leaves the row out.
 func TestTheCopyRowRefusesARowTheDriverDoesNotServe(t *testing.T) {
 	driver := &terminalDriver{venue: aVenue("copy")}
-	_, host, header, id := terminalProject(t, driver, []spec.Word{"copy"}, "venue")
+	_, host, header, id := terminalProject(t, driver, "venue")
 	err := endOf(openCopy(t, host, header, id, `{"identity":"app","from":"/etc/hosts"}`))
 	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "serves no such method") {
 		t.Errorf("got %v, want unmet: the driver serves no such method", err)
@@ -420,7 +454,7 @@ func TestTheCopyRowRefusesARowTheDriverDoesNotServe(t *testing.T) {
 // call canceled, and the deployment runs on.
 func TestTheConsoleRowPassesTheCallersCancelToTheDriver(t *testing.T) {
 	driver := &terminalDriver{venue: aVenue("console"), started: make(chan struct{}), ended: make(chan error, 1)}
-	_, host, header, id := terminalProject(t, driver, []spec.Word{"console"}, "venue", "console")
+	_, host, header, id := terminalProject(t, driver, "venue", "console")
 	ctx, cancel := context.WithCancel(inTheProject(t))
 	defer cancel()
 	stream := openConsole(t, ctx, host, header, id, `{"identity":"app"}`)
@@ -477,7 +511,7 @@ func endOf(recv interface {
 // request made while a node is resolved, or while nodes are validated, is refused before the driver is called.
 func TestTheCopyRowRefusesWhileResolvingOrValidating(t *testing.T) {
 	driver := &terminalDriver{venue: aVenue("copy"), echo: true}
-	_, host, header, id := terminalProject(t, driver, []spec.Word{"copy"}, "venue", "copy")
+	_, host, header, id := terminalProject(t, driver, "venue", "copy")
 	for name, c := range map[string]struct {
 		context context.Context
 		want    string
@@ -485,7 +519,7 @@ func TestTheCopyRowRefusesWhileResolvingOrValidating(t *testing.T) {
 		"resolving":  {context.WithValue(inTheProject(t), resolvingKey{}, true), "being resolved"},
 		"validating": {context.WithValue(inTheProject(t), validatingKey{}, []*loadedProject{{}}), "nothing runs in a venue while nodes are validated"},
 	} {
-		recordCoreCall(id, hostCoreCall{Key: "subcommand:cp", Method: opRun, Context: c.context})
+		recordCoreCall(id, hostCoreCall{Key: "subcommand:cp", Context: c.context})
 		err := endOf(openCopy(t, host, header, id, `{"identity":"app","from":"/etc/hosts"}`))
 		if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want unmet naming %q", name, err, c.want)
@@ -508,7 +542,7 @@ func TestTheConsoleRowRefusesAMalformedArmAndEndsTheDriver(t *testing.T) {
 		"a stream arm it is none":  {&pb.TerminalFrame{StreamJson: []byte(`{"bogus":{}}`)}, "its stream: invalid"},
 	} {
 		driver := &terminalDriver{venue: aVenue("console"), started: make(chan struct{}), ended: make(chan error, 1)}
-		_, host, header, id := terminalProject(t, driver, []spec.Word{"console"}, "venue", "console")
+		_, host, header, id := terminalProject(t, driver, "venue", "console")
 		stream := openConsole(t, t.Context(), host, header, id, `{"identity":"app"}`)
 		select {
 		case <-driver.started:
@@ -584,7 +618,7 @@ func TestACopyRowRefusesAMalformedCallerArm(t *testing.T) {
 		"a stream arm it is none":  {&pb.TerminalFrame{StreamJson: []byte(`{"bogus":{}}`)}, "copy driver"},
 	} {
 		driver := &terminalDriver{venue: aVenue("copy")}
-		_, host, header, id := terminalProject(t, driver, []spec.Word{"copy"}, "venue", "copy")
+		_, host, header, id := terminalProject(t, driver, "venue", "copy")
 		stream := openCopy(t, host, header, id, `{"identity":"app","into":"/srv"}`)
 		if err := stream.Send(c.frame); err != nil {
 			t.Fatal(err)
@@ -601,7 +635,7 @@ func TestACopyRowRefusesAMalformedCallerArm(t *testing.T) {
 func TestADriverMalformedArmIsRefused(t *testing.T) {
 	bad := `{"bogus":{}}`
 	copyDriver := &terminalDriver{venue: aVenue("copy"), from: []string{bad}}
-	_, host, header, id := terminalProject(t, copyDriver, []spec.Word{"copy"}, "venue", "copy")
+	_, host, header, id := terminalProject(t, copyDriver, "venue", "copy")
 	stream := openCopy(t, host, header, id, `{"identity":"app","from":"/etc/hosts"}`)
 	if err := stream.CloseSend(); err != nil {
 		t.Fatal(err)
@@ -611,7 +645,7 @@ func TestADriverMalformedArmIsRefused(t *testing.T) {
 	}
 
 	consoleDriver := &terminalDriver{venue: aVenue("console"), started: make(chan struct{}), sendBad: bad}
-	_, host, header, id = terminalProject(t, consoleDriver, []spec.Word{"console"}, "venue", "console")
+	_, host, header, id = terminalProject(t, consoleDriver, "venue", "console")
 	stream2 := openConsole(t, t.Context(), host, header, id, `{"identity":"app"}`)
 	if err := endOf(stream2); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "console driver") || !strings.Contains(err.Error(), "its stream") {
 		t.Errorf("the console's driver arm: got %v, want invalid naming its stream", err)

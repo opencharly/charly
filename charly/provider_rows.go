@@ -11,10 +11,12 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/opencharly/charly/charly/internal/hostsvc"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/transport"
 )
 
 // The methods of the method table core sends by name.
@@ -25,6 +27,9 @@ const (
 	opBuild      = "build"
 	opCheck      = "check"
 	opTransition = "transition"
+	opRealize    = "realize"
+	opCapture    = "capture"
+	opRestore    = "restore"
 	opStatus     = "status"
 	opVenue      = "venue"
 	opRun        = "run"
@@ -61,13 +66,8 @@ func callHeader(ctx context.Context, key spec.Key, deadline time.Time) (spec.Cal
 }
 
 // callProvider is a call core makes itself: of a method of a key, about the node identity where it is about one.
-// What the plugin asks of core for it is granted while the call lasts, and ends with it.
+// What the plugin asks of core for it ends with the call.
 func callProvider(ctx context.Context, prov provider, method string, identity spec.Ref, payload []byte) ([]byte, error) {
-	return callServing(ctx, nil, prov, method, identity, payload)
-}
-
-// callServing is callProvider for the call of an api, which has the permission of the call it serves (D-ROLE-7).
-func callServing(ctx context.Context, serves *hostCoreCall, prov provider, method string, identity spec.Ref, payload []byte) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -86,10 +86,77 @@ func callServing(ctx context.Context, serves *hostCoreCall, prov provider, metho
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	recordCoreCall(string(header.CallID), hostCoreCall{
-		Key: string(prov.key), Method: method, Identity: string(identity), Context: ctx, Screens: screensOf(payload), Serves: serves,
+		Key: string(prov.key), Identity: string(identity), Context: ctx,
 	})
 	defer forgetCoreCall(string(header.CallID))
 	return callProviderRow(ctx, prov, method, payload, raw)
+}
+
+// callProviderStream is callProvider for a streaming row — `realize`, `capture` and `restore`: each arm of the
+// driver's #Stream goes to send as it comes (D-PROTO-10).
+func callProviderStream(ctx context.Context, prov provider, method string, identity spec.Ref, payload []byte, send func(arm []byte) error) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	deadline, bounded := ctx.Deadline()
+	if !bounded {
+		deadline = time.Now().Add(openDeadline)
+	}
+	header, err := callHeader(ctx, prov.key, deadline)
+	if err != nil {
+		return nil, fmt.Errorf("call header of %s: %w", prov.key, err)
+	}
+	raw, err := json.Marshal(header)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	recordCoreCall(string(header.CallID), hostCoreCall{
+		Key: string(prov.key), Identity: string(identity), Context: ctx,
+	})
+	defer forgetCoreCall(string(header.CallID))
+	return callProviderRowSend(ctx, prov, method, payload, raw, send)
+}
+
+// streamReceiver is a server-streaming row's client side.
+type streamReceiver interface {
+	Recv() (*pb.StreamFrame, error)
+}
+
+// invokeRowStream sends one server-streaming row to the Charly service: each arm of the stream is held to #Stream
+// (D-PROTO-6) and handed to send, and the last frame's output is the answer (D-PROTO-10).
+func invokeRowStream(ctx context.Context, client pb.CharlyClient, row string, payload, hdr []byte, send func(arm []byte) error) (json.RawMessage, error) {
+	var (
+		stream streamReceiver
+		err    error
+	)
+	switch row {
+	case opRealize:
+		stream, err = client.Realize(ctx, &pb.RealizeInput{Realize: payload, HeaderJson: hdr})
+	case opCapture:
+		stream, err = client.Capture(ctx, &pb.CaptureInput{Capture: payload, HeaderJson: hdr})
+	case opRestore:
+		stream, err = client.Restore(ctx, &pb.RestoreInput{Restore: payload, HeaderJson: hdr})
+	default:
+		return nil, errors.New("it is no streaming method core sends")
+	}
+	if err != nil {
+		return nil, err
+	}
+	reply, err := transport.StreamReply(stream, func(arm []byte) error {
+		if err := hostsvc.CheckStream(arm); err != nil {
+			return fmt.Errorf("its stream: %w", err)
+		}
+		if send != nil {
+			return send(arm)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(reply), nil
 }
 
 // invokeUnaryRow sends one unary row to the Charly service, converting a transport error or the

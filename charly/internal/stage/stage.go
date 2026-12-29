@@ -29,6 +29,8 @@ type Host interface {
 	Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error)
 	// Lock takes the deployment's lock (D-DEP-4) and answers the function that ends it.
 	Lock(identity spec.Ref) (release func() error, err error)
+	// Await takes the lock of a volume and waits for whoever holds it (D-VOL-4, D-LAW-5).
+	Await(identity spec.Ref) (release func() error, err error)
 	// Claim claims the lease of each granted item, right after grant and before admit (D-HW-12): the item's Lease
 	// names the resource and the mode (D-HW-8). A refused claim ends the realization.
 	Claim(ctx context.Context, identity spec.Ref, items []spec.GrantItem) error
@@ -51,15 +53,15 @@ type Bind struct {
 
 // Deployment is what core derived from the load for one deployment. No plugin's request reaches the sequencer.
 type Deployment struct {
-	Key       spec.Key            // the registry key of the node's kind
-	Identity  spec.Ref            // the deployment
-	Body      spec.Opaque         // the node as the load holds it
-	Artifact  spec.ArtifactRef    // the artifact it runs, or
-	Ir        []spec.Action       // the IR it applies
-	Parent    spec.VenueOutput    // the parent's venue, for a nested deployment
-	Driver    spec.SelectedDriver // the driver the load selects for its subsystem
+	Key       spec.Key             // the registry key of the node's kind
+	Identity  spec.Ref             // the deployment
+	Body      spec.Opaque          // the node as the load holds it
+	Artifact  spec.WireArtifactRef // the artifact it runs, or
+	Ir        []spec.Action        // the IR it applies
+	Parent    spec.VenueOutput     // the parent's venue, for a nested deployment
+	Driver    spec.SelectedDriver  // the driver the load selects for its subsystem
 	Reference map[string]spec.Resolved
-	Volume    map[string]spec.VolumePlace
+	Mounted   []Mounted // the volume behind each mount (D-VOL-2)
 	Bind      []Bind    // the bindings its needs and uses make (D-CAP-4)
 	Need      spec.Need // its needs and uses, for grant
 	Use       spec.Use
@@ -146,9 +148,14 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	if err != nil {
 		return fail(err)
 	}
+	// The volumes are realized after bind and before admit, and admit gets their places (D-VOL-8).
+	places, err := c.realizeVolumes(ctx)
+	if err != nil {
+		return fail(errors.Join(err, c.undo(ctx, now, before)))
+	}
 	r := spec.RealizeInput{
 		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: d.Driver,
-		Binding: bindingsOf(now), Reference: d.Reference, Volume: d.Volume,
+		Binding: bindingsOf(now), Reference: d.Reference, Volume: places,
 	}
 	if revision, err = c.admit(ctx, r); err != nil {
 		return fail(errors.Join(err, c.undo(ctx, now, before)))
@@ -169,6 +176,9 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 		return fail(fmt.Errorf("realize of %s: %w", d.Identity, err))
 	}
 	if out.Venue != nil {
+		if out.Venue["via"] == nil && d.Parent != nil {
+			out.Venue["via"] = map[string]any(d.Parent) // the venue is reached through the parent's (D-NEST-5)
+		}
 		if err := c.Host.Ready(ctx, d.Identity, out.Venue); err != nil {
 			return fail(err)
 		}
@@ -322,9 +332,32 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 			}
 		}
 	}
+	mounted, err := c.recordedVolumes()
+	if err != nil {
+		return err
+	}
+	if to == "running" {
+		for _, m := range mounted { // before every start (D-VOL-8)
+			if err := c.move(ctx, m, to); err != nil {
+				return err
+			}
+		}
+	}
 	in := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: to}
 	if _, err = c.Host.Call(ctx, d.Key, "transition", d.Identity, in); err != nil {
 		return err
+	}
+	if to == "absent" {
+		for _, m := range mounted {
+			if m.Inner { // a node of its own stays (D-VOL-5)
+				if err := c.move(ctx, m, to); err != nil {
+					return err
+				}
+			}
+		}
+		if err := c.Host.Record(d.Identity, volumes, mountedVolumes{Item: []Mounted{}}); err != nil {
+			return err
+		}
 	}
 	if to == "stopped" || to == "absent" {
 		return c.Host.End(ctx, d.Identity, "success")
@@ -359,7 +392,7 @@ func (c *Command) Capture(ctx context.Context, capture string, send func(arm []b
 // Restore returns a realized deployment to a capture it took, under its lock (D-CAPTURE-5). artifact and process are
 // the capture's, derived by the host row from the caller's `from`; send receives each arm of the driver's stream as
 // JSON and may be nil.
-func (c *Command) Restore(ctx context.Context, artifact spec.ArtifactRef, process spec.Digest, send func(arm []byte) error) (err error) {
+func (c *Command) Restore(ctx context.Context, artifact spec.WireArtifactRef, process spec.Digest, send func(arm []byte) error) (err error) {
 	d := c.Deployment
 	end, err := c.Host.Lock(d.Identity)
 	if err != nil {

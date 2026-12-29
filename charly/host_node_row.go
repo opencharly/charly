@@ -8,7 +8,9 @@ import (
 	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
@@ -19,7 +21,7 @@ import (
 // hostNodeRow answers `get node`: every node of the asked kinds in the whole load, with the digests of the files it
 // names, whose contents it puts in the store (D-PROTO-21).
 func hostNodeRow(ctx context.Context, key spec.NodeKey, headerJSON []byte) (spec.NodeSet, error) {
-	call, err := permitStore(ctx, "node", headerJSON)
+	call, err := servedCall(ctx, "get node", headerJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +40,7 @@ func hostNodeRow(ctx context.Context, key spec.NodeKey, headerJSON []byte) (spec
 	if err != nil {
 		return nil, callerror.Errorf("unavailable", "node: %s", err)
 	}
-	nodes, err := done.project.nodesOf(key.Kind, content.PutBlob)
+	nodes, err := done.project.nodesOf(key.Kind, heldContent{content}.PutBlob)
 	if err != nil {
 		return nil, invalidLoad(err)
 	}
@@ -93,13 +95,29 @@ func (p *loadedProject) nodesOf(kinds []spec.Word, put func([]byte) (string, err
 			errs = append(errs, fmt.Errorf("%s: %s: %w", n.at(), name, err))
 			continue
 		}
+		repo, rev := n.Project.origin()
+		if repo == "" {
+			errs = append(errs, fmt.Errorf("%s: %s: its project states no `repo:`", n.at(), name))
+		}
 		seen := p.kindNode(n, body.Value)
 		nodes[string(name)] = spec.LoadNode{
 			Identity: seen.Identity, Kind: seen.Kind, Body: seen.Body, Reference: seen.Reference,
-			Image_registry: seen.Image_registry, File: files,
+			Image_registry: seen.Image_registry, File: files, Repo: repo, Rev: rev,
 		}
 	}
 	return nodes, errors.Join(errs...)
+}
+
+// origin is the repository of a project, and the rev it was read at if it was not read from a directory.
+func (p *project) origin() (spec.Repo, spec.Rev) {
+	if filepath.IsAbs(p.Key) {
+		return spec.Repo(p.Head.Repo), ""
+	}
+	repo, rev, _ := strings.Cut(p.Key, "@")
+	if rev == overrideKey {
+		rev = ""
+	}
+	return reportedRepo(repo), spec.Rev(rev)
 }
 
 // files are the files of its repository a node names, each with those below a `references/` directory next to it, by

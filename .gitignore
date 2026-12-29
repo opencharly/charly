@@ -20,8 +20,8 @@ profile.cov
 # Dependency directories (remove the comment below to include it)
 # vendor/
 
-# go.work is committed, and `charly` is its one member, so charly/go.sum holds every hash and the workspace has no
-# checksum file of its own.
+# go.work is committed, and `charly` is its one member, whose go.sum is the lock. Go writes this file for what it
+# reads of the whole module graph.
 /go.work.sum
 
 # env files and GPG-encrypted secrets

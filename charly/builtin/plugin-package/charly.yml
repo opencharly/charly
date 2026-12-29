@@ -1,0 +1,12 @@
+repo: opencharly/plugin-package
+
+plugin-package:
+    description: |-
+        The check verb `package`: whether a package of the operating system is installed
+        where the check runs, and in which version. It asks rpm, dpkg and pacman.
+    module: github.com/opencharly/plugin-package
+    provide:
+        verb: {package: {}}
+    step:
+        - check: no package has a name that nobody gave
+          package: {name: charly-absent, present: false}

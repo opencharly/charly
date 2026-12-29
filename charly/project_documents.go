@@ -16,17 +16,11 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// projectDocuments is where the documents of a project write their nodes and repository references, and every
-// repository that a document which is not refused names (D-PROTO-17, D-PROTO-18).
-type projectDocuments struct {
-	Report []spec.DocumentReport
-	Repos  map[spec.Repo]bool
-}
-
-// projectDocumentsIn reads the project in dir as it stands, whether or not it loads. An error says that core cannot tell
+// projectDocumentsIn is where the documents of the project in dir write their nodes and repository references, whether
+// or not the project loads (D-PROTO-17). An error says that core cannot tell
 // which documents the project has, or that an override is wrong: that is a fault of the invocation, and of no document.
 // It is an error too when ctx ends, since the choices of revs can be many.
-func projectDocumentsIn(ctx context.Context, dir string, builtin []builtinPlugin, src repoSource, fetch projectFetch) (projectDocuments, error) {
+func projectDocumentsIn(ctx context.Context, dir string, builtin []builtinPlugin, src repoSource, fetch projectFetch) ([]spec.DocumentReport, error) {
 	var wrong []error
 	if override := src.Override; override != nil {
 		src.Override = func(repo string) (string, bool, error) {
@@ -39,22 +33,22 @@ func projectDocumentsIn(ctx context.Context, dir string, builtin []builtinPlugin
 	}
 	r, _, err := openWhatReads(dir, builtin, src, fetch)
 	if err != nil {
-		return projectDocuments{}, err
+		return nil, err
 	}
 	scope := r.Scopes[0]
 	if err := errors.Join(scope.Project.Hidden...); err != nil {
-		return projectDocuments{}, err
+		return nil, err
 	}
 	answers := make([]*documentAnswer, len(scope.Project.Files))
 	read := map[string][]documentAnswer{} // documents share the choices that they cannot tell apart
 	for i, f := range scope.Project.Files {
 		for choice, words := range scope.Words.choices(f) {
 			if err := ctx.Err(); err != nil {
-				return projectDocuments{}, err
+				return nil, err
 			}
 			if read[choice] == nil {
 				if read[choice], err = r.answersWith(scope, words, src); err != nil {
-					return projectDocuments{}, err
+					return nil, err
 				}
 			}
 			with := read[choice][i]
@@ -65,14 +59,11 @@ func projectDocumentsIn(ctx context.Context, dir string, builtin []builtinPlugin
 		}
 	}
 	if err := errors.Join(wrong...); err != nil {
-		return projectDocuments{}, err
+		return nil, err
 	}
-	out := projectDocuments{Repos: map[spec.Repo]bool{}}
+	out := make([]spec.DocumentReport, 0, len(answers))
 	for _, a := range answers {
-		out.Report = append(out.Report, a.Report)
-		for _, repo := range a.Repos {
-			out.Repos[repo] = true
-		}
+		out = append(out, a.Report)
 	}
 	return out, nil
 }
@@ -80,9 +71,8 @@ func projectDocumentsIn(ctx context.Context, dir string, builtin []builtinPlugin
 // documentAnswer is what one document writes, as the schema of one choice of revs has it.
 type documentAnswer struct {
 	Report spec.DocumentReport
-	Repos  []spec.Repo // the ones it names, when it is not refused
-	Open   bool        // it writes a word whose schema core cannot have
-	Right  bool        // its nodes are those of a choice at which it is right
+	Open   bool // it writes a word whose schema core cannot have
+	Right  bool // its nodes are those of a choice at which it is right
 }
 
 // or is the answer of two choices of revs. The order of the two says nothing about the nodes, the references and whether
@@ -100,7 +90,6 @@ func (a documentAnswer) or(b documentAnswer) documentAnswer {
 		return b
 	case b.Report.Error == nil: // and of a too, which is before it
 		a.Report.Reference = new(inOrder(append(slices.Clip(*a.Report.Reference), *b.Report.Reference...))) // no list of slices.Concat, which is nil for two empty ones
-		a.Repos = slices.Concat(a.Repos, b.Repos)
 	}
 	return a
 }
@@ -214,11 +203,11 @@ func (r *projectRegistry) answersWith(scope *projectScope, words wordScope, src 
 		a.Report.Node = schema.Kinds.nodePlaces(doc)
 		if a.Report.Error, a.Open = r.refusal(scope, words, doc, scope.Project.Words[i], broken); a.Report.Error == nil {
 			a.Right = true
-			places, repos, err := schema.Kinds.repositories(doc, src)
+			places, err := schema.Kinds.repositories(doc, src)
 			if err != nil {
 				return nil, err
 			}
-			a.Report.Reference, a.Repos = &places, repos
+			a.Report.Reference = &places
 		}
 		out[i] = a
 	}
@@ -401,22 +390,14 @@ func (t kindTable) nodePlaces(doc *parsedDocument) []spec.NodePlace {
 	return places
 }
 
-// repositories is every repository reference a document writes, where its value starts, and every repository it
-// names, in a reference or in a field.
-func (t kindTable) repositories(doc *parsedDocument, src repoSource) ([]spec.ReferencePlace, []spec.Repo, error) {
+// repositories is every repository reference a document writes, where its value starts.
+func (t kindTable) repositories(doc *parsedDocument, src repoSource) ([]spec.ReferencePlace, error) {
 	places := []spec.ReferencePlace{}
-	var repos []spec.Repo
 	var errs []error
 	walk := schemaWalk{table: t, scalar: func(value *yaml.Node, fields []cue.Value) {
-		// A field takes one or the other, and a value that has not its form names no repository (D-REF-3).
-		writes := func(definition string, form cue.Value) bool {
-			return slices.ContainsFunc(fields, func(f cue.Value) bool { return admits(f, definition) }) &&
-				form.Unify(t.ctx.Encode(value.Value)).Validate() == nil
-		}
-		if writes("#Repo", t.repo) {
-			repos = append(repos, spec.Repo(value.Value))
-		}
-		if !writes("#RepositoryRef", t.repository) {
+		// A value that has not the form names no repository (D-REF-3).
+		if !slices.ContainsFunc(fields, func(f cue.Value) bool { return admits(f, "#RepositoryRef") }) ||
+			t.repository.Unify(t.ctx.Encode(value.Value)).Validate() != nil {
 			return
 		}
 		repo, at, err := parseReference(spec.RepositoryRef(value.Value))
@@ -437,7 +418,7 @@ func (t kindTable) repositories(doc *parsedDocument, src repoSource) ([]spec.Ref
 				place.Override = spec.Directory(dir)
 			}
 		}
-		repos, places = append(repos, place.Repo), append(places, place)
+		places = append(places, place)
 	}}
 	for name, value := range doc.Directives {
 		walk.field = name
@@ -448,7 +429,7 @@ func (t kindTable) repositories(doc *parsedDocument, src repoSource) ([]spec.Ref
 			walk.mapping(n.Body, n.forms)
 		}
 	}
-	return inOrder(places), repos, errors.Join(errs...)
+	return inOrder(places), errors.Join(errs...)
 }
 
 // lineEnd is what the parser counts as the end of a line.

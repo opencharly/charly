@@ -1,0 +1,12 @@
+repo: opencharly/plugin-mcp
+
+plugin-mcp:
+    description: |-
+        The check verb `mcp` observes an MCP server through the endpoint its stack provides: whether it answers, the
+        tools it has, or what one of them answers. The command `charly mcp serve` offers charly's own commands as the
+        tools of such a server.
+    module: github.com/opencharly/plugin-mcp
+    provide:
+        subcommand: {mcp: {}}
+        verb: {mcp: {}}
+    # `charly mcp serve` offers every command of its call and starts the one that is asked for.

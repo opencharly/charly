@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/spec"
@@ -59,14 +58,14 @@ func refusalOf(documents []spec.DocumentReport, file string) string {
 
 // documentsOf is the documents of the project of files. Its imports and its plugins are read from repos, by
 // `repo:tag`; one that is not there cannot be had.
-func documentsOf(t *testing.T, files map[string]string, repos map[string]map[string]string) projectDocuments {
+func documentsOf(t *testing.T, files map[string]string, repos map[string]map[string]string) []spec.DocumentReport {
 	t.Helper()
 	documents, _ := documentsAndLoad(t, files, repos)
 	return documents
 }
 
 // documentsAndLoad gives the load of the project too, which costs as much again as the store.
-func documentsAndLoad(t *testing.T, files map[string]string, repos map[string]map[string]string) (documents projectDocuments, load func() error) {
+func documentsAndLoad(t *testing.T, files map[string]string, repos map[string]map[string]string) (documents []spec.DocumentReport, load func() error) {
 	t.Helper()
 	dir := writeTree(t, files)
 	src := wordSource(t, repos)
@@ -84,7 +83,7 @@ func documentsAndLoad(t *testing.T, files map[string]string, repos map[string]ma
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer, err := json.Marshal(spec.StoreValueWire{Document: &documents.Report})
+	answer, err := json.Marshal(spec.StoreValueWire{Document: &documents})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,13 +141,8 @@ box/text/charly.yml
   1:72 @acme/same v1
   1:106 @acme/back v1
 `
-	if got := reported(t, documents.Report); got != want {
-		t.Errorf("the documents:\n%s\nwant:\n%s\n%s", got, want, refusalOf(documents.Report, "box/first/charly.yml"))
-	}
-	for _, repo := range []spec.Repo{"acme/old", "acme/new", "acme/both", "acme/same", "acme/back"} {
-		if !documents.Repos[repo] {
-			t.Errorf("%s is named by no document", repo)
-		}
+	if got := reported(t, documents); got != want {
+		t.Errorf("the documents:\n%s\nwant:\n%s\n%s", got, want, refusalOf(documents, "box/first/charly.yml"))
 	}
 }
 
@@ -188,15 +182,29 @@ func TestADocumentIsReadWithEveryChoiceOfRevs(t *testing.T) {
 		"box/two/charly.yml": "c: {beam: {description: d, new: '@github.com/acme/c:v1'}}\nd: {\"r\\x61y\": {description: d, old: '@github.com/acme/d:v1'}}\n",
 	}, repos)
 	for _, file := range []string{"box/one/charly.yml", "box/two/charly.yml"} {
-		if said := refusalOf(documents.Report, file); said != "" {
+		if said := refusalOf(documents, file); said != "" {
 			t.Errorf("%s is refused: %s", file, said)
 		}
 	}
-	for _, repo := range []spec.Repo{"acme/a", "acme/b", "acme/c", "acme/d"} {
-		if !documents.Repos[repo] {
-			t.Errorf("%s is named by no document", repo)
+	for _, repo := range []string{"acme/a", "acme/b", "acme/c", "acme/d"} {
+		if !strings.Contains(reported(t, documents), "@"+repo+" v1\n") {
+			t.Errorf("%s is in no document", repo)
 		}
 	}
+}
+
+// choiceLimit ends after a number of choices. A read asks before each choice whether its request has ended.
+type choiceLimit struct {
+	context.Context
+	left int
+}
+
+func (c *choiceLimit) Err() error {
+	if c.left == 0 {
+		return errors.New("one choice too many")
+	}
+	c.left--
+	return c.Context.Err()
 }
 
 // TestManyPluginsAtTwoRevsAreRead: a document is read with the revs of the plugins it names, or twelve plugins at two revs
@@ -213,19 +221,22 @@ func TestManyPluginsAtTwoRevsAreRead(t *testing.T) {
 	}
 	files["charly.yml"] = "repo: acme/shop\ndiscover: [box]\nplugin: {" + plugins + "}\n"
 	dir, src := writeTree(t, files), wordSource(t, repos)
-	ctx, end := context.WithTimeout(t.Context(), 2*time.Minute)
-	defer end()
+	ctx := &choiceLimit{Context: t.Context(), left: 12*2 + 1} // two for each document in box, one for that of the root
 	documents, err := projectDocumentsIn(ctx, dir, schemaBuiltins(), src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range documents.Report {
+	for _, d := range documents {
 		if d.Error != nil {
 			t.Errorf("%s is refused: %s", d.File, d.Error.Message)
 		}
 	}
+	if ctx.left != 0 {
+		t.Errorf("%d choices were not read", ctx.left)
+	}
+	ended, end := context.WithCancel(t.Context())
 	end()
-	if _, err := projectDocumentsIn(ctx, dir, schemaBuiltins(), src, nil); !errors.Is(err, context.Canceled) {
+	if _, err := projectDocumentsIn(ended, dir, schemaBuiltins(), src, nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("a request that has ended: %v", err)
 	}
 }
@@ -244,13 +255,13 @@ func TestADocumentWithAWordOfABrokenRevIsRefused(t *testing.T) {
 				"box/writes/charly.yml": "a: {beam: {description: d, old: '@github.com/acme/a:v1'}}\n",
 				"box/other/charly.yml":  "b: {description: d}\n",
 			}, repos)
-			if said := refusalOf(documents.Report, "box/writes/charly.yml"); !strings.Contains(said, "NoSuchThing") {
+			if said := refusalOf(documents, "box/writes/charly.yml"); !strings.Contains(said, "NoSuchThing") {
 				t.Errorf("%v: the refusal is %q", revs, said)
 			}
-			if got := reported(t, documents.Report); !strings.Contains(got, "box/writes/charly.yml refused invalid\n  1:1 a beam\n") {
+			if got := reported(t, documents); !strings.Contains(got, "box/writes/charly.yml refused invalid\n  1:1 a beam\n") {
 				t.Errorf("%v: the documents:\n%s", revs, got)
 			}
-			if said := refusalOf(documents.Report, "box/other/charly.yml"); said != "" {
+			if said := refusalOf(documents, "box/other/charly.yml"); said != "" {
 				t.Errorf("%v: a document without the word is refused: %s", revs, said)
 			}
 		})
@@ -263,7 +274,7 @@ func TestADocumentSaysWhyTheKindCandyIsMissing(t *testing.T) {
 	documents := documentsOf(t, map[string]string{
 		"charly.yml": "repo: acme/shop\nplugin: {candy: '@github.com/opencharly/plugin-candy:v9'}\nweb: {description: d}\n",
 	}, nil)
-	if said := refusalOf(documents.Report, "charly.yml"); !strings.Contains(said, "plugin candy: file does not exist") {
+	if said := refusalOf(documents, "charly.yml"); !strings.Contains(said, "plugin candy: file does not exist") {
 		t.Errorf("the refusal is %q", said)
 	}
 }
@@ -275,19 +286,12 @@ func TestAReferenceAMergeKeyBringsInIsOne(t *testing.T) {
 		"charly.yml": "repo: acme/shop\nimport:\n  <<: {lib: '@github.com/acme/lib:v1'}\nplugin:\n  <<: [{one: '@github.com/acme/plugin-one:v1'}, {two: '@github.com/acme/plugin-two:v1'}]\n",
 	}, map[string]map[string]string{"github.com/acme/lib:v1": {"charly.yml": "repo: acme/lib\n"}})
 	const want = "charly.yml\n  3:13 @acme/lib v1\n  5:14 @acme/plugin-one v1\n  5:55 @acme/plugin-two v1\n"
-	if got := reported(t, documents.Report); got != want {
-		t.Errorf("the document:\n%s\nwant:\n%s%s", got, want, refusalOf(documents.Report, "charly.yml"))
-	}
-	// What a step is can come by a merge key too.
-	documents = documentsOf(t, map[string]string{
-		"charly.yml": "repo: acme/shop\nwork: {description: d, step: [&s {harness_run: r, harness: a}, {<<: *s, checkout: [acme/outer]}, {<<: [*s], checkout: [acme/listed]}]}\n",
-	}, nil)
-	if !documents.Repos["acme/outer"] || !documents.Repos["acme/listed"] {
-		t.Errorf("the repositories are %v\n%s", documents.Repos, refusalOf(documents.Report, "charly.yml"))
+	if got := reported(t, documents); got != want {
+		t.Errorf("the document:\n%s\nwant:\n%s%s", got, want, refusalOf(documents, "charly.yml"))
 	}
 	// One that brings in itself is no YAML a load accepts, and is refused in place of being followed for ever.
 	documents = documentsOf(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: &a\n  <<: *a\n"}, nil)
-	if said := refusalOf(documents.Report, "charly.yml"); !strings.Contains(said, "cyclic merge") {
+	if said := refusalOf(documents, "charly.yml"); !strings.Contains(said, "cyclic merge") {
 		t.Errorf("a merge key that brings in itself: the refusal is %q", said)
 	}
 }
@@ -301,7 +305,7 @@ func TestAMergeKeyIsNoDirective(t *testing.T) {
 		"<<: {repo: acme/shop, plugin: {tool: '@github.com/acme/plugin-tool:v1'}}\n",
 	} {
 		documents := documentsOf(t, map[string]string{"charly.yml": doc}, nil)
-		if got := reported(t, documents.Report); !strings.HasPrefix(got, "charly.yml refused invalid\n") {
+		if got := reported(t, documents); !strings.HasPrefix(got, "charly.yml refused invalid\n") {
 			t.Errorf("%s\nis answered:\n%s", doc, got)
 		}
 	}
@@ -338,7 +342,7 @@ func TestTheProjectOfADocumentThatCannotBeRead(t *testing.T) {
 // and no answer.
 func TestAnAnswerLacksNoDocument(t *testing.T) {
 	const pod = "app: {pod: {description: d, from: web}}\n"
-	read := func(files map[string]string, hide string) (projectDocuments, error) {
+	read := func(files map[string]string, hide string) ([]spec.DocumentReport, error) {
 		dir := writeTree(t, files)
 		if hide != "" {
 			at := filepath.Join(dir, hide)
@@ -357,12 +361,12 @@ func TestAnAnswerLacksNoDocument(t *testing.T) {
 	files["box/b/c/charly.yml"] = "deep: {description: d}\n"
 	for _, hidden := range []string{"box/b/charly.yml", "box/b"} {
 		if documents, err := read(files, hidden); err == nil || !strings.Contains(err.Error(), "permission denied") {
-			t.Errorf("beside %s, which cannot be read: %v\n%s", hidden, err, reported(t, documents.Report))
+			t.Errorf("beside %s, which cannot be read: %v\n%s", hidden, err, reported(t, documents))
 		}
 	}
 	files["charly.yml"] = "repo: acme/shop\ndiscover: [box/b/c]\n"
 	if documents, err := read(files, "box/b/charly.yml"); err == nil || !strings.Contains(err.Error(), "permission denied") {
-		t.Errorf("below a file that cannot be read: %v\n%s", err, reported(t, documents.Report))
+		t.Errorf("below a file that cannot be read: %v\n%s", err, reported(t, documents))
 	}
 	for wrong, said := range map[string]string{
 		"discover: {box: 1}\n":                        "discover",
@@ -371,19 +375,19 @@ func TestAnAnswerLacksNoDocument(t *testing.T) {
 	} {
 		files["charly.yml"] = "repo: acme/shop\n" + wrong
 		if documents, err := read(files, ""); err == nil || !strings.Contains(err.Error(), said) {
-			t.Errorf("with %q: %v\n%s", wrong, err, reported(t, documents.Report))
+			t.Errorf("with %q: %v\n%s", wrong, err, reported(t, documents))
 		}
 	}
 	files["charly.yml"] = "repo: acme/shop\ndiscover: [box]\nweb: {description: d}\nweb: {description: d}\n"
-	if documents, err := read(files, ""); err != nil || len(documents.Report) != 4 {
-		t.Errorf("a name that is written twice hides no document: %v\n%s", err, reported(t, documents.Report))
+	if documents, err := read(files, ""); err != nil || len(documents) != 4 {
+		t.Errorf("a name that is written twice hides no document: %v\n%s", err, reported(t, documents))
 	}
 	// Whatever is wrong with the `repo:` of a document, its directory is the root of another project (D-LOAD-7).
 	for _, repo := range []string{"repo: [acme/other]\n", "repo:\n"} {
 		documents, err := read(map[string]string{"charly.yml": "repo: acme/shop\ndiscover: [box]\n", "box/a/charly.yml": pod,
 			"box/b/charly.yml": repo, "box/b/sub/charly.yml": "web: {description: d}\n"}, "")
-		if err != nil || len(documents.Report) != 2 {
-			t.Errorf("beside a project with %q: %v\n%s", repo, err, reported(t, documents.Report))
+		if err != nil || len(documents) != 2 {
+			t.Errorf("beside a project with %q: %v\n%s", repo, err, reported(t, documents))
 		}
 	}
 }
@@ -399,14 +403,14 @@ func TestADirectiveWrittenTwiceLeavesAWordOpen(t *testing.T) {
 		documents := documentsOf(t, map[string]string{
 			"charly.yml": "repo: acme/shop\ndiscover: [box]\nimport: {lib: '@github.com/acme/lib:v1'}\n", "box/charly.yml": glow,
 		}, map[string]map[string]string{"github.com/acme/lib:v1": {"charly.yml": "repo: acme/lib\n" + twice}})
-		if said := refusalOf(documents.Report, "box/charly.yml"); !strings.Contains(said, `import "lib"`) {
+		if said := refusalOf(documents, "box/charly.yml"); !strings.Contains(said, `import "lib"`) {
 			t.Errorf("beside an import that writes %q, the document is refused with %q", twice, said)
 		}
 		if strings.Contains(twice, "---") {
 			continue // that is no answer: TestAnAnswerLacksNoDocument
 		}
 		documents = documentsOf(t, map[string]string{"charly.yml": "repo: acme/shop\ndiscover: [box]\n" + twice, "box/charly.yml": glow}, nil)
-		if said := refusalOf(documents.Report, "box/charly.yml"); !strings.Contains(said, "is already written") {
+		if said := refusalOf(documents, "box/charly.yml"); !strings.Contains(said, "is already written") {
 			t.Errorf("in a project that writes %q, the document is refused with %q", twice, said)
 		}
 	}
@@ -433,17 +437,17 @@ func TestAnImportLeavesAWordOpenOnlyByItsRootDocument(t *testing.T) {
 			t.Errorf("the load beside %s, which cannot be read: %v", hidden, err)
 		}
 		documents, err := projectDocumentsIn(t.Context(), dir, schemaBuiltins(), wordSource(t, nil), nil)
-		if err != nil || len(documents.Report) != 1 {
-			t.Fatalf("%v\n%s", err, reported(t, documents.Report))
+		if err != nil || len(documents) != 1 {
+			t.Fatalf("%v\n%s", err, reported(t, documents))
 		}
-		if said := refusalOf(documents.Report, "charly.yml"); (said != "") != refused || refused && !strings.Contains(said, `import "lib"`) {
+		if said := refusalOf(documents, "charly.yml"); (said != "") != refused || refused && !strings.Contains(said, `import "lib"`) {
 			t.Errorf("beside %s, which cannot be read, the root document is refused with %q", hidden, said)
 		}
 	}
 	// One that writes `plugin:` all the same declares nothing: the load refuses it (TestParseDocumentDirectives).
 	documents := documentsOf(t, map[string]string{"charly.yml": "repo: acme/shop\nimport: {lib: '@github.com/acme/lib:v1'}\n" + pod}, map[string]map[string]string{
 		"github.com/acme/lib:v1": {"charly.yml": "repo: acme/lib\ndiscover: [box]\n", "box/x/charly.yml": "plugin: {tool: '@github.com/acme/plugin-tool:v9'}\n"}})
-	if said := refusalOf(documents.Report, "charly.yml"); said != "" {
+	if said := refusalOf(documents, "charly.yml"); said != "" {
 		t.Errorf("the root document is refused with %q", said)
 	}
 }
@@ -515,17 +519,10 @@ box/d/charly.yml
   1:1 foo 
   2:1 bar 
 `
-	if got := reported(t, documents.Report); got != want {
-		t.Errorf("the documents:\n%s\nwant:\n%s\n%s", got, want, refusalOf(documents.Report, "box/a/charly.yml"))
+	if got := reported(t, documents); got != want {
+		t.Errorf("the documents:\n%s\nwant:\n%s\n%s", got, want, refusalOf(documents, "box/a/charly.yml"))
 	}
-	for repo, named := range map[spec.Repo]bool{
-		"acme/shop": true, "acme/lib": true, "git.example.org/acme/forge": true, "acme/checked-out": true,
-		"nonsense": false, "github.com/acme/twice": false, "": false, "acme/text": false, "acme/refused": false, "acme/loose": false, "acme/plugin-of-lib": false,
-	} {
-		if documents.Repos[repo] != named {
-			t.Errorf("%s is named by a document: %t", repo, !named)
-		}
-	}
+
 }
 
 // TestADocumentIsRefusedForWhatItWrites (D-PROTO-17): one that is not YAML, one Parse refuses, and one with a word
@@ -593,11 +590,6 @@ func TestADocumentIsRefusedForWhatItWrites(t *testing.T) {
 		"a `plugin:` that is no mapping": {
 			root: "plugin: 7\n",
 			docs: map[string]string{"writes": pod, "good": "web: {description: d}\n"}, want: map[string]string{"writes": "plugin: "},
-		},
-		"a plugin that may not list what it lists": {
-			root:  "plugin: {tool: '@github.com/acme/plugin-tool:v1'}\n",
-			repos: map[string]map[string]string{"github.com/acme/plugin-tool:v1": {"charly.yml": "it: {module: m, need: {host: {secret: {}}}, provide: {subcommand: {tool: {}}}}\n"}},
-			docs:  map[string]string{"good": pod},
 		},
 		"the project's own plugin in a document that is no YAML": {
 			own:  "opencharly/plugin-beam",
@@ -681,13 +673,13 @@ func TestADocumentIsRefusedForWhatItWrites(t *testing.T) {
 			all := len(files)
 			maps.Copy(files, c.files)
 			documents := documentsOf(t, files, c.repos)
-			reported(t, documents.Report)
-			if len(documents.Report) != all {
-				t.Errorf("%d documents of %d", len(documents.Report), all)
+			reported(t, documents)
+			if len(documents) != all {
+				t.Errorf("%d documents of %d", len(documents), all)
 			}
-			for _, d := range documents.Report {
+			for _, d := range documents {
 				doc := strings.TrimSuffix(strings.TrimPrefix(string(d.File), "box/"), "/charly.yml")
-				said := refusalOf(documents.Report, string(d.File))
+				said := refusalOf(documents, string(d.File))
 				if want := c.want[doc]; want == "" && said != "" || !strings.Contains(said, want) {
 					t.Errorf("%s is refused with %q; want %q", doc, said, want)
 				}
@@ -703,17 +695,15 @@ func TestADocumentIsRefusedForWhatItWrites(t *testing.T) {
 func TestAnErrorOfAProjectIsSaidOnce(t *testing.T) {
 	t.Parallel()
 	_, load := documentsAndLoad(t, map[string]string{
-		"charly.yml":       "repo: acme/shop\ndiscover: [box]\nimport: {lib: '@github.com/acme/lib:v9'}\nplugin: {tool: '@github.com/acme/plugin-tool:v1', pod: [1]}\nweb: {description: d}\nweb: {description: d}\n",
+		"charly.yml":       "repo: acme/shop\ndiscover: [box]\nimport: {lib: '@github.com/acme/lib:v9'}\nplugin: {pod: [1]}\nweb: {description: d}\nweb: {description: d}\n",
 		"box/a/charly.yml": "a: [\n",
 		"box/b/charly.yml": "b: {description: d}\nb: {description: d}\n",
-	}, map[string]map[string]string{
-		"github.com/acme/plugin-tool:v1": {"charly.yml": "it: {module: m, need: {host: {secret: {}}}, provide: {subcommand: {tool: {}}}}\n"},
-	})
+	}, nil)
 	err := load()
 	if err == nil {
 		t.Fatal("the project opens")
 	}
-	for _, part := range []string{"lib has no v9", "lists the row secret", `"[1]" is not a repository reference`, `"web" is already written`, `"b" is already written`, filepath.Join("box", "a", "charly.yml")} {
+	for _, part := range []string{"lib has no v9", `"[1]" is not a repository reference`, `"web" is already written`, `"b" is already written`, filepath.Join("box", "a", "charly.yml")} {
 		if got := strings.Count(err.Error(), part); got != 1 {
 			t.Errorf("%q is said %d times in:\n%v", part, got, err)
 		}
@@ -727,13 +717,13 @@ func TestAPlaceIsTheSameWhateverEndsALine(t *testing.T) {
 	for _, end := range []string{"\n", "\r\n", "\r", "\u0085", "\u2028", "\u2029"} {
 		text := strings.ReplaceAll(doc, "\n", end)
 		documents := documentsOf(t, map[string]string{"charly.yml": text}, nil)
-		if got := reported(t, documents.Report); got != "charly.yml\n  5:5 @acme/none v1\n" {
+		if got := reported(t, documents); got != "charly.yml\n  5:5 @acme/none v1\n" {
 			t.Errorf("%q: %s", text, got)
 		}
 	}
 	// The tag `!` is no part of what it stands before, and a byte order mark is no column.
 	documents := documentsOf(t, map[string]string{"charly.yml": "\uFEFFplugin: {none: &a '@github.com/acme/none:v1', more: ! '@github.com/acme/more:v1'}\nrepo: acme/shop\n! web: {description: d}\n"}, nil)
-	if got := reported(t, documents.Report); got != "charly.yml\n  3:3 web \n  1:19 @acme/none v1\n  1:55 @acme/more v1\n" {
+	if got := reported(t, documents); got != "charly.yml\n  3:3 web \n  1:19 @acme/none v1\n  1:55 @acme/more v1\n" {
 		t.Error(got)
 	}
 }
@@ -749,8 +739,8 @@ func TestAnOverrideThatIsWrongIsSaidOnce(t *testing.T) {
 		}
 		// No document is wrong, and where the reference leads cannot be told.
 		documents, err := projectDocumentsIn(t.Context(), dir, schemaBuiltins(), gitRepoSource(t.Context()), fetchProject(t.Context()))
-		if err == nil || strings.Count(err.Error(), "CHARLY_REPO_OVERRIDE") != 1 || documents.Report != nil {
-			t.Errorf("%s: the documents are %v, %v", value, documents.Report, err)
+		if err == nil || strings.Count(err.Error(), "CHARLY_REPO_OVERRIDE") != 1 || documents != nil {
+			t.Errorf("%s: the documents are %v, %v", value, documents, err)
 		}
 	}
 }
@@ -764,7 +754,7 @@ func verbPlugin() map[string]string {
 	}
 }
 
-// TestAVerbNamesRepositories (D-PROTO-17, D-PROTO-18): what stands in the input of a verb counts like what stands in a kind,
+// TestAVerbNamesRepositories (D-PROTO-17): what stands in the input of a verb counts like what stands in a kind,
 // also when a merge key brings the verb in. A value under a name the schema does not have is no reference, whatever the
 // fields beside it are.
 func TestAVerbNamesRepositories(t *testing.T) {
@@ -775,16 +765,14 @@ func TestAVerbNamesRepositories(t *testing.T) {
 		"box/merge/charly.yml": "two: {description: d, step: [{check: lit, <<: {glow: {src: '@github.com/acme/merged:v1'}}}, {<<: {check: lit, glow: {from: acme/all}}}]}\n",
 		"box/other/charly.yml": "three: {description: d, step: [{check: lit, glow: {sub: {zzz: '@github.com/acme/not:v1'}}}]}\n",
 	}, map[string]map[string]string{"github.com/opencharly/plugin-glow:v1": verbPlugin()})
-	got := reported(t, documents.Report)
+	got := reported(t, documents)
 	for _, line := range []string{"  1:55 @acme/src v1\n", " @acme/merged v1\n"} {
 		if !strings.Contains(got, line) {
 			t.Errorf("the documents lack %q:\n%s", line, got)
 		}
 	}
-	for repo, named := range map[spec.Repo]bool{"acme/src": true, "acme/from": true, "acme/merged": true, "acme/all": true, "acme/not": false} {
-		if documents.Repos[repo] != named {
-			t.Errorf("%s is named by a document: %t\n%s", repo, !named, got)
-		}
+	if strings.Contains(got, "acme/not") {
+		t.Errorf("a value under a name the schema does not have is a reference:\n%s", got)
 	}
 	// Without the plugin, a merged verb refuses its document as a written one does.
 	documents = documentsOf(t, map[string]string{
@@ -794,7 +782,7 @@ func TestAVerbNamesRepositories(t *testing.T) {
 		"box/all/charly.yml":   "three: {description: d, step: [{<<: {check: lit, glow: {}}}]}\n",
 	}, nil)
 	for _, file := range []string{"box/plain/charly.yml", "box/merge/charly.yml", "box/all/charly.yml"} {
-		if said := refusalOf(documents.Report, file); !strings.Contains(said, "plugin glow") {
+		if said := refusalOf(documents, file); !strings.Contains(said, "plugin glow") {
 			t.Errorf("%s: the refusal is %q", file, said)
 		}
 	}
@@ -813,8 +801,8 @@ func TestTheOrderOfTheRevsSaysNothing(t *testing.T) {
 			"box/b/charly.yml": "b: {beam: {description: d}}\nbad: 1\n",
 			"box/c/charly.yml": "c: {beam: {description: d, more: 1}}\n",
 		}, repos)
-		if got := reported(t, documents.Report); !strings.Contains(got, "  1:1 a beam\n") || !strings.Contains(got, "  1:1 b beam\n") || strings.Contains(got, ".beam") ||
-			!slices.Contains(revs, broken) && !strings.Contains(refusalOf(documents.Report, "box/c/charly.yml"), "no field of the kind beam") {
+		if got := reported(t, documents); !strings.Contains(got, "  1:1 a beam\n") || !strings.Contains(got, "  1:1 b beam\n") || strings.Contains(got, ".beam") ||
+			!slices.Contains(revs, broken) && !strings.Contains(refusalOf(documents, "box/c/charly.yml"), "no field of the kind beam") {
 			t.Errorf("%q: the documents:\n%s", revs, got)
 		}
 	}
@@ -831,7 +819,7 @@ func TestTheKindOfANodeHasNoNamespace(t *testing.T) {
 		"cue.mod/module.cue": "module: \"example.com/strata@v0\"\nlanguage: version: \"v0.18.0\"\n",
 		"schema/a.cue":       "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#Status: {description!: schema.#Text}\n",
 	}})
-	if got := reported(t, documents.Report); refusalOf(documents.Report, "charly.yml") != "" || !strings.Contains(got, "  3:1 w status\n") {
+	if got := reported(t, documents); refusalOf(documents, "charly.yml") != "" || !strings.Contains(got, "  3:1 w status\n") {
 		t.Errorf("the documents:\n%s", got)
 	}
 }
@@ -855,10 +843,10 @@ func TestADocumentIsTheOnlyOneOfItsFile(t *testing.T) {
 		"charly.yml":       "---\nrepo: acme/shop\ndiscover: [box]\n",
 		"box/a/charly.yml": "a: {description: d}\n---\nb: {description: d}\n",
 	}, nil)
-	if said := refusalOf(documents.Report, "box/a/charly.yml"); !strings.Contains(said, "a second document begins") {
+	if said := refusalOf(documents, "box/a/charly.yml"); !strings.Contains(said, "a second document begins") {
 		t.Errorf("two documents: the refusal is %q", said)
 	}
-	if said := refusalOf(documents.Report, "charly.yml"); said != "" {
+	if said := refusalOf(documents, "charly.yml"); said != "" {
 		t.Errorf("one document after its mark is refused: %s", said)
 	}
 }
@@ -870,7 +858,7 @@ func TestAWrongDiscoverHidesNoDocument(t *testing.T) {
 	documents, load := documentsAndLoad(t, map[string]string{
 		"charly.yml": "repo: acme/shop\ndiscover: [note.txt/x, box]\n", "note.txt": "n", "box/a/charly.yml": "a: {description: d}\n",
 	}, nil)
-	if got := reported(t, documents.Report); !strings.Contains(got, "  1:1 a \n") {
+	if got := reported(t, documents); !strings.Contains(got, "  1:1 a \n") {
 		t.Errorf("the documents:\n%s", got)
 	}
 	if err := load(); err == nil || !strings.Contains(err.Error(), "discover \"note.txt/x\": reaches no charly.yml") {

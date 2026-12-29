@@ -22,7 +22,11 @@ func TestAPluginKeepsItsRecordsWhenItMovesToAnotherRelease(t *testing.T) {
 	t.Cleanup(func() { forgetCoreCall("c-record") })
 	as := func(key string) *statestore.Scope {
 		knowCaller(t, servingPlugin{Key: key, Provide: []spec.Key{"kind:ask"}})
-		return hostCallScope(withHostCaller(t.Context(), key), "get", header)
+		scope, err := hostCallScope(withHostCaller(t.Context(), key), "get", "", header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return scope
 	}
 	put := &pb.PutInput{Put: []byte(`{"record":{"n":1},"key":"last"}`), HeaderJson: header}
 	if _, err := store.ServePut(as(pluginKey(repo, "a1")), put); err != nil {

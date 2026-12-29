@@ -3,30 +3,54 @@
 compiled_plugins:
   - plugin-box
   - plugin-builder
+  - plugin-cache
   - plugin-candy
   - plugin-cdp
   - plugin-command
+  - plugin-console
+  - plugin-cp
   - plugin-cpu
   - plugin-dbus
+  - plugin-deploy
   - plugin-device
+  - plugin-display
+  - plugin-dns
   - plugin-doc
+  - plugin-doctor
   - plugin-driver-api
   - plugin-endpoint
   - plugin-env
+  - plugin-file
   - plugin-gpu
+  - plugin-group
   - plugin-harness
   - plugin-hook
+  - plugin-http
   - plugin-init
+  - plugin-interface
   - plugin-isolation
+  - plugin-kernel-param
+  - plugin-log
+  - plugin-mcp
   - plugin-memory
+  - plugin-mount
   - plugin-network
   - plugin-os
-  - plugin-outbound
+  - plugin-package
   - plugin-parameter
   - plugin-pipeline
+  - plugin-port
   - plugin-privilege
+  - plugin-process
+  - plugin-restart
+  - plugin-review
   - plugin-secret
+  - plugin-secret-service
+  - plugin-service
   - plugin-skill
   - plugin-source
+  - plugin-start
+  - plugin-stop
   - plugin-storage
+  - plugin-user
   - plugin-volume

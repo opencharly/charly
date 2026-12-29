@@ -93,6 +93,9 @@ func (f *fakeHost) Arms(ctx context.Context, key spec.Key, method string, identi
 	return raw, nil
 }
 
+// Await is the lock of a volume, which these tests treat as the lock of a deployment.
+func (f *fakeHost) Await(id spec.Ref) (func() error, error) { return f.Lock(id) }
+
 func (f *fakeHost) Lock(spec.Ref) (func() error, error) {
 	if f.failLock != nil {
 		return nil, f.failLock
@@ -174,7 +177,6 @@ func deployment() Deployment {
 		Key:      "kind:pod",
 		Identity: "web",
 		Body:     spec.Opaque{"description": "The web."},
-		Volume:   map[string]spec.VolumePlace{"data": {Directory: "/srv/data"}},
 		Reference: map[string]spec.Resolved{
 			"box": {Kind: "candy", Digest: "sha256:box"},
 		},
@@ -216,7 +218,7 @@ func TestARealizationRunsTheStagesInTheirOrder(t *testing.T) {
 func TestTheDerivedInputsAreTheLoads(t *testing.T) {
 	host := newHost()
 	d := deployment()
-	d.Artifact = spec.ArtifactRef{HostPath: "/x"}
+	d.Artifact = spec.WireArtifactRef{Form: "image", Digest: "sha256:aa"}
 	d.Ir = []spec.Action{{"file": map[string]any{"/a": "b"}}}
 	d.Parent = spec.VenueOutput{"address": "10.0.0.1"}
 	d.Driver = spec.SelectedDriver{"driver": "podman"}
@@ -233,7 +235,7 @@ func TestTheDerivedInputsAreTheLoads(t *testing.T) {
 	}
 	wantRealize := spec.RealizeInput{
 		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: d.Driver,
-		Binding: []spec.Binding{{"env": "A=1"}}, Reference: d.Reference, Volume: d.Volume,
+		Binding: []spec.Binding{{"env": "A=1"}}, Reference: d.Reference,
 	}
 	if got, ok := host.calls[2].input.(spec.AdmitInput); !ok || !reflect.DeepEqual(got, spec.AdmitInput(wantRealize)) {
 		t.Errorf("admit got %#v, want %#v", host.calls[2].input, spec.AdmitInput(wantRealize))
@@ -850,7 +852,7 @@ func TestRestoreReturnsToACaptureUnderTheLock(t *testing.T) {
 	host := newHost()
 	host.served["kind:pod"]["restore"] = true
 	cmd := &Command{Host: host, Deployment: deployment()}
-	artifact := spec.ArtifactRef{HostPath: "/cap"}
+	artifact := spec.WireArtifactRef{Form: "image", Digest: "sha256:cap"}
 	if err := cmd.Restore(context.Background(), artifact, "sha256:p", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -869,7 +871,7 @@ func TestCaptureAndRestoreAreRefusedWhereTheDriverHasNoSuchMethod(t *testing.T) 
 	if _, err := cmd.Capture(context.Background(), "filesystem", nil); err == nil || !strings.Contains(err.Error(), "no such method") {
 		t.Errorf("capture: the error is %v", err)
 	}
-	if err := cmd.Restore(context.Background(), spec.ArtifactRef{}, "", nil); err == nil || !strings.Contains(err.Error(), "no such method") {
+	if err := cmd.Restore(context.Background(), spec.WireArtifactRef{}, "", nil); err == nil || !strings.Contains(err.Error(), "no such method") {
 		t.Errorf("restore: the error is %v", err)
 	}
 	if len(host.calls) != 0 {
@@ -890,9 +892,9 @@ func TestCaptureAndRestoreStopAtTheirError(t *testing.T) {
 			h.releaseErr = boom
 			h.outputs["capture"] = json.RawMessage(`{}`)
 		}, func(c *Command) error { _, err := c.Capture(context.Background(), "filesystem", nil); return err }},
-		"restore lock":    {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.failLock = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.ArtifactRef{}, "", nil) }},
-		"restore call":    {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.fail["restore"] = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.ArtifactRef{}, "", nil) }},
-		"restore release": {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.releaseErr = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.ArtifactRef{}, "", nil) }},
+		"restore lock":    {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.failLock = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
+		"restore call":    {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.fail["restore"] = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
+		"restore release": {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.releaseErr = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			host := newHost()
@@ -966,7 +968,7 @@ func TestTheDeploymentLockIsHeldForTheWholeCommand(t *testing.T) {
 	if _, err := cmd.Capture(context.Background(), "filesystem", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Restore(context.Background(), spec.ArtifactRef{}, "", nil); err != nil {
+	if err := cmd.Restore(context.Background(), spec.WireArtifactRef{}, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, where := range []string{"grant", "bind", "admit", "realize", "activate", "ready", "transition", "capture", "restore"} {

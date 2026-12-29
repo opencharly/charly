@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/opencharly/sdk/auditkit"
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
@@ -18,17 +17,6 @@ import (
 
 	"github.com/opencharly/charly/charly/internal/hostsvc"
 )
-
-var (
-	hostVenuesOnce sync.Once
-	hostVenuesInst *hostsvc.Venues
-)
-
-// hostVenues is the process-wide identity → live venue executor registry.
-func hostVenues() *hostsvc.Venues {
-	hostVenuesOnce.Do(func() { hostVenuesInst = hostsvc.NewVenues() })
-	return hostVenuesInst
-}
 
 // hostStateStore is the store of the deployments' state, below the state root, with the content store of the cache
 // root (D-STORE-3). Both are opened at the first request for one.
@@ -48,7 +36,7 @@ func withContentStore(state *statestore.Store, content *storekit.Store, err erro
 	if err != nil {
 		return state.WithContent(closedContentStore{fmt.Errorf("%w: %w", statestore.ErrContentUnavailable, err)})
 	}
-	return state.WithContent(content)
+	return state.WithContent(heldContent{content})
 }
 
 // closedContentStore answers every request with why the store did not open.
@@ -61,13 +49,12 @@ func (s closedContentStore) ReadBlob(string) ([]byte, error) { return nil, s.err
 func coreHostServerFor(caller string) *hostsvc.Server {
 	by := func(ctx context.Context) context.Context { return withHostCaller(ctx, caller) }
 	return &hostsvc.Server{
-		Venues: hostVenues(),
-		Store:  hostStateStore,
-		ExecCall: func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.Ref, error) {
-			return hostExecCall(by(ctx), identity, headerJSON)
+		Store: hostStateStore,
+		OnVenue: func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error) {
+			return hostVenue(by(ctx), identity, headerJSON)
 		},
-		ScopeFor: func(ctx context.Context, row string, headerJSON []byte) *statestore.Scope {
-			return hostCallScope(by(ctx), row, headerJSON)
+		ScopeFor: func(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (*statestore.Scope, error) {
+			return hostCallScope(by(ctx), row, identity, headerJSON)
 		},
 		OnSecret: func(ctx context.Context, name spec.Name, headerJSON []byte) (spec.Base64, error) {
 			return hostSecretRow(by(ctx), name, headerJSON)
@@ -123,11 +110,11 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnReport: func(ctx context.Context, payload, headerJSON []byte) error {
 			return hostReportRow(by(ctx), payload, headerJSON)
 		},
-		OnAudit: func(ctx context.Context, payload, headerJSON []byte) error {
-			return hostAuditRow(by(ctx), payload, headerJSON)
-		},
 		OnLog: func(ctx context.Context, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
 			return hostLogRow(by(ctx), key, payload, headerJSON, send)
+		},
+		OnChange: func(ctx context.Context, method, key string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
+			return hostChangeRow(by(ctx), method, key, payload, headerJSON, send)
 		},
 		OnCopy: func(ctx context.Context, key string, payload, headerJSON []byte, term *hostsvc.Terminal) error {
 			return hostCopyRow(by(ctx), key, payload, headerJSON, term)
@@ -164,12 +151,18 @@ func relayHostRow(ctx context.Context, row, key string, payload, headerJSON []by
 	if err != nil {
 		return nil, fmt.Errorf("relay: %w", err)
 	}
-	return callServing(ctx, &call, prov, row, "", payload)
+	return callProvider(ctx, prov, row, spec.Ref(call.Identity), payload) // for the deployment of the caller's own call
 }
 
 // callProviderRow sends one row to the plugin that serves its key, with the header as it is. The request and the
 // answer are what the method table says, and those of an api what its owner's module says, whoever wrote them (D-PROTO-6).
 func callProviderRow(ctx context.Context, prov provider, row string, payload, headerJSON []byte) ([]byte, error) {
+	return callProviderRowSend(ctx, prov, row, payload, headerJSON, nil)
+}
+
+// callProviderRowSend is callProviderRow with send: the arms of a streaming row (`realize`, `capture`, `restore`) go
+// to send as they come (D-PROTO-10); send may be nil.
+func callProviderRowSend(ctx context.Context, prov provider, row string, payload, headerJSON []byte, send func(arm []byte) error) ([]byte, error) {
 	what := row + " " + string(prov.key) + " of plugin " + prov.plugin
 	if !prov.serves(row) {
 		return nil, fmt.Errorf("%s: the plugin serves no such method", what)
@@ -188,7 +181,14 @@ func callProviderRow(ctx context.Context, prov provider, row string, payload, he
 		Identity spec.Ref `json:"identity"`
 	}
 	_ = json.Unmarshal(payload, &node) // the payload of most rows names no node
-	raw, err := invokeRowRaw(prov.callContext(ctx, node.Identity), prov.client, row, payload, headerJSON)
+	var raw json.RawMessage
+	var err error
+	switch row {
+	case opRealize, opCapture, opRestore:
+		raw, err = invokeRowStream(prov.callContext(ctx, node.Identity), prov.client, row, payload, headerJSON, send)
+	default:
+		raw, err = invokeRowRaw(prov.callContext(ctx, node.Identity), prov.client, row, payload, headerJSON)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
@@ -233,59 +233,35 @@ func hostReportRow(ctx context.Context, payload, headerJSON []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := call.permit("report", spec.MethodPermits["report"], ""); err != nil {
-		return err
+	var e reportedEvent
+	if err := climodel.DecodeGeneratedJSON("#Event", payload, &e); err != nil {
+		return callerror.Errorf("invalid", "report: %s", err)
 	}
-	line, err := reportLine(payload)
-	if err != nil {
-		return err
+	if e.Identity != "" {
+		if _, err := call.askedNode("report", e.Identity); err != nil {
+			return err
+		}
 	}
-	_, err = fmt.Fprintln(invocationLog{}, line)
+	_, err = fmt.Fprintln(invocationLog{}, e.line())
 	return err
 }
 
-// reportLine is an event as the invocation log shows it: the node it is about, the activity, how far it is, and
-// the message.
-func reportLine(payload []byte) (string, error) {
-	var e spec.Event
-	if err := climodel.DecodeGeneratedJSON("#Event", payload, &e); err != nil {
-		return "", callerror.Errorf("invalid", "report: %s", err)
-	}
+// reportedEvent is an event a plugin reports. An event that says nothing of how far it is has no Progress.
+type reportedEvent struct {
+	spec.Event
+	Progress *float64 `json:"progress"`
+}
+
+// line is the event as the invocation log shows it: the node it is about, the activity, how far it is, and the message.
+func (e reportedEvent) line() string {
 	line := string(e.Activity)
 	if e.Identity != "" {
 		line = string(e.Identity) + ": " + line
 	}
-	var done struct {
-		Progress *float64 `json:"progress"`
+	if e.Progress != nil {
+		line += fmt.Sprintf(" %.0f%%", *e.Progress*100)
 	}
-	if err := json.Unmarshal(payload, &done); err != nil {
-		return "", err
-	}
-	if done.Progress != nil {
-		line += fmt.Sprintf(" %.0f%%", *done.Progress*100)
-	}
-	return line + ": " + string(e.Message), nil
-}
-
-// hostAuditRow answers the `audit` host row: it appends one record to the audit log below the state root
-// (D-AUDIT-1), under the call id of the call the plugin serves.
-func hostAuditRow(ctx context.Context, payload, headerJSON []byte) error {
-	call, err := servedCall(ctx, "audit", headerJSON)
-	if err != nil {
-		return err
-	}
-	if err := call.permit("audit", spec.MethodPermits["audit"], ""); err != nil {
-		return err
-	}
-	var in spec.AuditInput
-	if err := json.Unmarshal(payload, &in); err != nil {
-		return callerror.Errorf("invalid", "audit: %s", err)
-	}
-	app, err := auditkit.OpenDefault()
-	if err != nil {
-		return fmt.Errorf("audit: open the audit log: %w", err)
-	}
-	return app.Append(call.ID, in.Event)
+	return line + ": " + string(e.Message)
 }
 
 // hostProjectRow answers the `project` host row: the resolved value of a node of the call, for the
@@ -315,10 +291,7 @@ func hostProjectRow(ctx context.Context, payload, headerJSON []byte) ([]byte, er
 	}
 	if n == nil {
 		_, err = load.value(ctx, in.Identity) // it names the nearest one
-		return nil, callerror.Errorf("denied", "project: %s", err)
-	}
-	if err := call.permit("project", spec.MethodPermits["project"], in.Identity); err != nil {
-		return nil, err
+		return nil, callerror.Errorf("not_found", "project: %s", err)
 	}
 	value, err := load.value(ctx, in.Identity)
 	if err != nil {

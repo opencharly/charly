@@ -128,15 +128,15 @@ func arms(t *testing.T, frames []*pb.TerminalFrame) (stdout, stderr string, exit
 	return
 }
 
-// anyCall lets every caller exec, for a call that goes on.
-func anyCall(_ context.Context, identity spec.Ref, _ []byte) (context.Context, spec.Ref, error) {
-	return context.Background(), identity, nil
+// inVenue lets every caller into ex, for a call that goes on.
+func inVenue(ex spec.DeployExecutor) func(context.Context, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
+	return func(context.Context, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
+		return context.Background(), ex, nil
+	}
 }
 
 func TestExecStreamsOutputAndExit(t *testing.T) {
-	v := NewVenues()
-	v.Register("web", &fakeVenue{stdout: "hello\n", stderr: "warn\n", exit: 0})
-	s := &Server{Venues: v, ExecCall: anyCall}
+	s := &Server{OnVenue: inVenue(&fakeVenue{stdout: "hello\n", stderr: "warn\n", exit: 0})}
 	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "web", []string{"sh", "-c", "echo hello"}, "")}}
 	if err := s.Exec(st); err != nil {
 		t.Fatalf("Exec: %v", err)
@@ -147,56 +147,96 @@ func TestExecStreamsOutputAndExit(t *testing.T) {
 	}
 }
 
-func TestExecRefusesUnauthorizedVenue(t *testing.T) {
-	v := NewVenues()
-	v.Register("web", &fakeVenue{stdout: "should-not-run\n"})
-	s := &Server{Venues: v, ExecCall: func(ctx context.Context, identity spec.Ref, _ []byte) (context.Context, spec.Ref, error) {
-		return ctx, identity, callerror.Errorf("denied", "no command in %s", identity)
+func TestExecRunsInNoVenueItIsNotGiven(t *testing.T) {
+	s := &Server{OnVenue: func(_ context.Context, identity spec.Ref, _ []byte) (context.Context, spec.DeployExecutor, error) {
+		return nil, nil, callerror.Errorf("not_found", "no command in %s", identity)
 	}}
 	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "web", []string{"sh", "-c", "echo bad"}, "")}}
-	if err := s.Exec(st); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("Exec in a venue the caller may not use: %v", err)
+	if err := s.Exec(st); status.Code(err) != codes.NotFound {
+		t.Fatalf("Exec in a venue that is not there: %v", err)
 	}
 	if len(st.sent) != 0 {
-		t.Fatalf("denied Exec sent frames: %v", st.sent)
+		t.Fatalf("refused Exec sent frames: %v", st.sent)
 	}
-	if err := (&Server{Venues: v}).Exec(&fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "web", []string{"sh", "-c", "echo bad"}, "")}}); err == nil {
-		t.Fatal("Exec ran a venue with no ExecCall policy")
-	}
-}
-
-func TestExecRefusesUnknownIdentity(t *testing.T) {
-	s := &Server{Venues: NewVenues(), ExecCall: anyCall}
-	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "none", []string{"sh", "-c", "true"}, "")}}
-	if err := s.Exec(st); status.Code(err) != codes.NotFound {
-		t.Fatalf("an identity with no registered venue: %v", err)
+	if err := (&Server{}).Exec(&fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "web", []string{"sh", "-c", "echo bad"}, "")}}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("Exec of a host that gives no venue: %v", err)
 	}
 }
 
-func TestGetDeniesWithoutOwnership(t *testing.T) {
-	store, err := statestore.Open(t.TempDir())
+// TestAStateRowIsJudgedByItsDeployment (D-ROLE-7): the host learns which deployment's state a request is about, and none
+// of a request about something else. What it refuses reaches no store.
+func TestAStateRowIsJudgedByItsDeployment(t *testing.T) {
+	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
+	store, err := statestore.OpenDefault()
 	if err != nil {
 		t.Fatal(err)
 	}
+	var row string
+	var about spec.Ref
+	scope, refusal := &statestore.Scope{RecordPlugin: "asker", OwnsKind: func(spec.Ref) bool { return false }}, error(nil)
 	s := &Server{
 		Store: func() (*statestore.Store, error) { return store, nil },
-		ScopeFor: func(context.Context, string, []byte) *statestore.Scope {
-			return &statestore.Scope{OwnsKind: func(spec.Ref) bool { return false }}
+		ScopeFor: func(_ context.Context, asked string, identity spec.Ref, _ []byte) (*statestore.Scope, error) {
+			row, about = asked, identity
+			return scope, refusal
 		},
 	}
-	key, _ := json.Marshal(map[string]any{"state": map[string]any{"identity": "web", "name": "port"}})
-	_, gerr := s.Get(context.Background(), &pb.GetInput{Get: key, HeaderJson: []byte(aHeader)})
-	if status.Code(gerr) != codes.PermissionDenied {
-		t.Fatalf("get without ownership: %v", gerr)
+	header := []byte(aHeader)
+	get := func(request string) error {
+		_, err := s.Get(t.Context(), &pb.GetInput{Get: []byte(request), HeaderJson: header})
+		return err
+	}
+	put := func(request string) error {
+		_, err := s.Put(t.Context(), &pb.PutInput{Put: []byte(request), HeaderJson: header})
+		return err
+	}
+	rows := map[string]struct {
+		row   string
+		about spec.Ref
+		ask   func() error
+		code  codes.Code
+	}{
+		"get state":                        {"get", "web", func() error { return get(`{"state":{"identity":"web","name":"port"}}`) }, codes.InvalidArgument},
+		"put state":                        {"put", "web", func() error { return put(`{"state":{},"key":{"identity":"web","name":"port"}}`) }, codes.InvalidArgument},
+		"get record":                       {"get", "", func() error { return get(`{"record":"port"}`) }, codes.NotFound},
+		"get config of a host without one": {"get", "", func() error { return get(`{"config":{}}`) }, codes.OK},
+		"put record":                       {"put", "", func() error { return put(`{"record":{},"key":"last"}`) }, codes.OK},
+		"list": {"list", "", func() error {
+			_, err := s.List(t.Context(), &pb.ListInput{List: []byte(`{"store":"record"}`), HeaderJson: header})
+			return err
+		}, codes.OK},
+		"delete": {"delete", "", func() error {
+			_, err := s.Delete(t.Context(), &pb.DeleteInput{Delete: []byte(`{"record":"never"}`), HeaderJson: header})
+			return err
+		}, codes.NotFound},
+		"commit": {"commit", "web", func() error {
+			_, err := s.Commit(t.Context(), &pb.CommitInput{Commit: []byte(`{"identity":"web","revision":"sha256:0000000000000000000000000000000000000000000000000000000000000000","record":[]}`), HeaderJson: header})
+			return err
+		}, codes.InvalidArgument},
+	}
+	for name, c := range rows {
+		if err := c.ask(); status.Code(err) != c.code || row != c.row || about != c.about {
+			t.Errorf("%s: %v, as %s about %q; want %s, as %s about %q", name, err, row, about, c.code, c.row, c.about)
+		}
+	}
+	refusal = callerror.Errorf("not_found", "no node of the call")
+	for name, c := range rows {
+		if err := c.ask(); status.Code(err) != codes.NotFound || !strings.Contains(err.Error(), "no node of the call") {
+			t.Errorf("%s, which the host refuses: %v", name, err)
+		}
+	}
+	s.ScopeFor = nil
+	for name, c := range rows {
+		if err := c.ask(); status.Code(err) != codes.Unavailable {
+			t.Errorf("%s of a host without a scope: %v", name, err)
+		}
 	}
 }
 
 // execIn runs one command in the venue ex, with the frames after the request.
 func execIn(t *testing.T, ctx context.Context, ex spec.DeployExecutor, more ...*pb.TerminalFrame) (*fakeExecStream, error) {
 	t.Helper()
-	v := NewVenues()
-	v.Register("web", ex)
-	s := &Server{Venues: v, ExecCall: anyCall}
+	s := &Server{OnVenue: inVenue(ex)}
 	st := &fakeExecStream{ctx: ctx, toRecv: append([]*pb.TerminalFrame{inputFrame(t, "web", []string{"true"}, "")}, more...)}
 	return st, s.Exec(st)
 }
@@ -214,11 +254,11 @@ func TestACommandThatDidNotRunIsAnError(t *testing.T) {
 
 // TestACommandEndsWithTheCallItRunsFor (D-PROTO-8), also when the stream goes on.
 func TestACommandEndsWithTheCallItRunsFor(t *testing.T) {
-	v := NewVenues()
-	v.Register("web", &fakeVenue{waits: true})
 	call, end := context.WithTimeout(t.Context(), 10*time.Millisecond)
 	defer end()
-	s := &Server{Venues: v, ExecCall: func(context.Context, spec.Ref, []byte) (context.Context, spec.Ref, error) { return call, "web", nil }}
+	s := &Server{OnVenue: func(context.Context, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
+		return call, &fakeVenue{waits: true}, nil
+	}}
 	stream, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	err := s.Exec(&fakeExecStream{ctx: stream, toRecv: []*pb.TerminalFrame{inputFrame(t, "", []string{"true"}, "")}})
@@ -227,30 +267,14 @@ func TestACommandEndsWithTheCallItRunsFor(t *testing.T) {
 	}
 }
 
-// TestAReleaseEndsItsOwnBinding: whichever of two bindings of one identity ends first, the other one stays. The
-// newest is the one that is used.
-func TestAReleaseEndsItsOwnBinding(t *testing.T) {
-	for _, endFirst := range []int{0, 1} {
-		v := NewVenues()
-		venue := []*fakeVenue{{stdout: "0"}, {stdout: "1"}}
-		release := []func(){v.Register("web", venue[0]), v.Register("web", venue[1])}
-		if got, err := v.Resolve("web"); got != venue[1] || err != nil {
-			t.Errorf("of both: %v, %v", got, err)
-		}
-		release[endFirst]()
-		if got, err := v.Resolve("web"); got != venue[1-endFirst] || err != nil {
-			t.Errorf("without %d: %v, %v", endFirst, got, err)
-		}
-		release[1-endFirst]()
-		if _, err := v.Resolve("web"); err == nil {
-			t.Error("a released binding is still there")
-		}
-	}
-}
-
 // TestAStoreThatDoesNotOpenSaysWhy.
 func TestAStoreThatDoesNotOpenSaysWhy(t *testing.T) {
-	s := &Server{Store: func() (*statestore.Store, error) { return nil, errors.New("read-only file system") }}
+	s := &Server{
+		ScopeFor: func(context.Context, string, spec.Ref, []byte) (*statestore.Scope, error) {
+			return &statestore.Scope{}, nil
+		},
+		Store: func() (*statestore.Store, error) { return nil, errors.New("read-only file system") },
+	}
 	_, err := s.Get(t.Context(), &pb.GetInput{Get: []byte(`{"state":{"identity":"web","name":"port"}}`), HeaderJson: []byte(aHeader)})
 	if status.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), "read-only file system") {
 		t.Errorf("%v", err)
