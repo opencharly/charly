@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -8,7 +9,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -20,6 +24,7 @@ import (
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/exitcode"
 	pb "github.com/opencharly/spec/proto"
+	"golang.org/x/term"
 	"google.golang.org/grpc"
 )
 
@@ -218,32 +223,63 @@ type readerFunc func([]byte) (int, error)
 
 func (f readerFunc) Read(buf []byte) (int, error) { return f(buf) }
 
-// The size is that of the window of the output, and there is none where the output is no terminal or has no size.
-func TestTheWindowIsThatOfTheOutput(t *testing.T) {
-	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+// openTerminal is a terminal: the side of the person, and that of the programs. It has no size yet.
+func openTerminal(t *testing.T) (person, programs *os.File) {
+	t.Helper()
+	person, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = master.Close() }()
+	t.Cleanup(func() { _ = person.Close() })
+	var number, locked int32
+	terminalControl(t, person, syscall.TIOCGPTN, unsafe.Pointer(&number))
+	terminalControl(t, person, syscall.TIOCSPTLCK, unsafe.Pointer(&locked))
+	if programs, err = os.OpenFile(fmt.Sprintf("/dev/pts/%d", number), os.O_RDWR|syscall.O_NOCTTY, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = programs.Close() })
+	return person, programs
+}
+
+// terminalSize is the size of a window as the kernel has it.
+type terminalSize struct{ Row, Col, X, Y uint16 }
+
+func terminalControl(t *testing.T, of *os.File, request uintptr, value unsafe.Pointer) {
+	t.Helper()
+	if _, _, failed := syscall.Syscall(syscall.SYS_IOCTL, of.Fd(), request, uintptr(value)); failed != 0 {
+		t.Fatal(failed)
+	}
+}
+
+// standardFiles makes in and out the input and the output of this process for the test.
+func standardFiles(t *testing.T, in, out *os.File) {
+	t.Helper()
+	wasIn, wasOut := os.Stdin, os.Stdout
+	t.Cleanup(func() { os.Stdin, os.Stdout = wasIn, wasOut })
+	os.Stdin, os.Stdout = in, out
+}
+
+// The size is that of the window of the output, and there is none where the input or the output is no terminal, or it has
+// no size (D-PROTO-26).
+func TestTheWindowIsThatOfTheOutput(t *testing.T) {
+	_, window := openTerminal(t)
 	file, err := os.Create(filepath.Join(t.TempDir(), "out"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = file.Close() }()
-	was := os.Stdout
-	defer func() { os.Stdout = was }()
-	os.Stdout = file
-	if got := windowSize(); got != nil {
-		t.Errorf("the window of a file: %v", got)
-	}
-	os.Stdout = master
-	for _, size := range []struct{ Row, Col, X, Y uint16 }{{}, {Row: 24}, {Col: 80}, {Row: 24, Col: 80}} {
-		if _, _, failed := syscall.Syscall(syscall.SYS_IOCTL, master.Fd(), syscall.TIOCSWINSZ, uintptr(unsafe.Pointer(&size))); failed != 0 {
-			t.Fatal(failed)
-		}
+	standardFiles(t, window, window)
+	for _, size := range []terminalSize{{}, {Row: 24}, {Col: 80}, {Row: 24, Col: 80}} {
+		terminalControl(t, window, syscall.TIOCSWINSZ, unsafe.Pointer(&size))
 		got := windowSize()
 		if whole := size.Row > 0 && size.Col > 0; whole != (got != nil) || whole && *got != (terminalResize{Height: 24, Width: 80}) {
 			t.Errorf("the window of %v: %v", size, got)
+		}
+	}
+	for name, files := range map[string][2]*os.File{"output": {window, file}, "input": {file, window}} {
+		os.Stdin, os.Stdout = files[0], files[1]
+		if got := windowSize(); got != nil {
+			t.Errorf("the window where the %s is a file: %v", name, got)
 		}
 	}
 	if here := hostTerminal(); here.out != io.Writer(os.Stdout) || here.err != io.Writer(os.Stderr) {
@@ -300,4 +336,360 @@ func TestAChangedWindowReachesTheCommand(t *testing.T) {
 		sizes <- *arm.Resize
 		return true
 	})
+}
+
+// keysPlugin is the command x, whose row says whether it is interactive. It sends what it gets to got, says it is there,
+// and ends with a chunk of input that holds something.
+func keysPlugin(t *testing.T, interactive bool, got chan<- string) pluginCommand {
+	t.Helper()
+	src := wordSource(t, map[string]map[string]string{
+		"github.com/opencharly/plugin-x:v1": withCommands(fmt.Sprintf("// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"30s\", interactive: %t, argument: close({})}\n", interactive), "x:\n  module: example.com/x\n  provide: {subcommand: {x: {}}}\n"),
+	})
+	dir := writeTree(t, map[string]string{"charly.yml": "repo: acme/shop\nplugin: {x: '@github.com/opencharly/plugin-x:v1'}\n"})
+	r, err := openProject(dir, filepath.Join(t.TempDir(), "charly.yml"), nil, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	running(t, "github.com/opencharly/plugin-x@v1", overSocket(t, streamServer{run: func(stream pb.Charly_RunServer) error {
+		for {
+			frame, err := stream.Recv()
+			if err != nil {
+				return err
+			}
+			var arm terminalArm
+			if len(frame.GetStreamJson()) == 0 {
+				continue // the request
+			}
+			if err := json.Unmarshal(frame.GetStreamJson(), &arm); err != nil {
+				return err
+			}
+			got <- string(frame.GetStreamJson())
+			if arm.Chunk != nil && len(arm.Chunk.Data) > 0 {
+				for _, frame := range []string{`{"chunk":{"stream":"stdout","data":"YQpi"}}`, `{"exit":{"exit_status":0}}`} { // "a\nb"
+					if err := stream.Send(&pb.TerminalFrame{StreamJson: []byte(frame)}); err != nil {
+						return err
+					}
+				}
+				return nil
+			}
+		}
+	}}), "subcommand:x", "run")
+	command, ok := parsedCommand(t, r, "x")
+	if !ok {
+		t.Fatal("x is not in the grammar")
+	}
+	return command
+}
+
+// inOwnSession runs the test once more, as a process that can control a terminal, and says whether this is that process.
+func inOwnSession(t *testing.T) bool {
+	t.Helper()
+	const here = "CHARLY_TEST_OWN_SESSION"
+	if os.Getenv(here) != "" {
+		signal.Ignore(syscall.SIGHUP) // from the terminal it lets go of at its end
+		return true
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	defer cancel()
+	again := exec.CommandContext(ctx, os.Args[0], "-test.v", "-test.run=^"+strings.ReplaceAll(t.Name(), "/", "$/^")+"$")
+	again.Env = append(os.Environ(), here+"=1", "TMPDIR="+t.TempDir())
+	again.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if out, err := again.CombinedOutput(); err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()) {
+		t.Errorf("%v\n%s", err, out)
+	}
+	return false
+}
+
+// controlledTerminal is a terminal of 24 lines and 80 columns that this process controls.
+func controlledTerminal(t *testing.T) (person, window *os.File) {
+	t.Helper()
+	person, window = sizedTerminal(t)
+	terminalControl(t, window, syscall.TIOCSCTTY, nil)
+	return person, window
+}
+
+// sizedTerminal is a terminal of 24 lines and 80 columns that controls no process.
+func sizedTerminal(t *testing.T) (person, window *os.File) {
+	t.Helper()
+	person, window = openTerminal(t)
+	terminalControl(t, window, syscall.TIOCSWINSZ, unsafe.Pointer(&terminalSize{Row: 24, Col: 80}))
+	return person, window
+}
+
+// toTheBackground gives the terminal that controls this process to another process group.
+func toTheBackground(t *testing.T, window *os.File) {
+	t.Helper()
+	other := exec.CommandContext(t.Context(), "sleep", "60")
+	other.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Process.Kill(); _ = other.Wait() })
+	group := int32(other.Process.Pid)
+	terminalControl(t, window, syscall.TIOCSPGRP, unsafe.Pointer(&group))
+}
+
+// stateOf is how window treats what is typed.
+func stateOf(t *testing.T, window *os.File) *term.State {
+	t.Helper()
+	is, err := term.GetState(int(window.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return is
+}
+
+// TestACommandGetsTheKeysOfItsTerminal (D-PROTO-26): one that says so gets each key at once, Ctrl-C too, none is shown,
+// and what it writes is passed on unchanged. Any other gets a line when it is complete. Without a terminal both get an
+// empty chunk first. The terminal is afterwards what it was.
+func TestACommandGetsTheKeysOfItsTerminal(t *testing.T) {
+	const size, none = `{"resize":{"height":24,"width":80}}`, `{"chunk":{"stream":"stdin","data":""}}`
+	const keys, line = `{"chunk":{"stream":"stdin","data":"A2E="}}`, `{"chunk":{"stream":"stdin","data":"bHMK"}}` // Ctrl-C and a; ls and Enter
+	for name, c := range map[string]struct {
+		interactive, piped, foreign bool // foreign is a terminal that does not control charly, as under `su -c`
+		types                       string
+		first, then, shown          string
+	}{
+		"it takes keys":                     {true, false, false, "\x03a", size, keys, "a\nb"},
+		"it takes keys of a foreign window": {true, false, true, "\x03a", size, keys, "a\nb"},
+		"it takes lines":                    {false, false, false, "ls\n", size, line, "ls\r\na\r\nb"},
+		"it takes keys from a pipe":         {true, true, false, "\x03a", none, keys, "a\r\nb"},
+		"it takes lines from a pipe":        {false, true, false, "\x03a", none, keys, "a\r\nb"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if !inOwnSession(t) {
+				return
+			}
+			got := make(chan string, 8)
+			command := keysPlugin(t, c.interactive, got)
+			open := controlledTerminal
+			if c.foreign {
+				open = sizedTerminal
+			}
+			person, window := open(t)
+			in, types := window, person
+			if c.piped {
+				var err error
+				if in, types, err = os.Pipe(); err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _, _ = in.Close(), types.Close() }()
+			}
+			standardFiles(t, in, window)
+			was := stateOf(t, window)
+			ctx, cancel := context.WithTimeout(typedHere(t), 20*time.Second)
+			defer cancel()
+			ended := make(chan error, 1)
+			go func() { ended <- dispatchCommand(ctx, command, "text") }()
+			select {
+			case first := <-got:
+				if first != c.first {
+					t.Errorf("the first message is %s, want %s", first, c.first)
+				}
+			case err := <-ended:
+				t.Fatalf("it ended before it got anything: %v", err)
+			}
+			if _, err := io.WriteString(types, c.types); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-ended; err != nil {
+				t.Fatal(err)
+			}
+			if then := <-got; then != c.then {
+				t.Errorf("then it got %s, want %s", then, c.then)
+			}
+			if _, err := io.WriteString(window, "$"); err != nil { // the end of what is shown
+				t.Fatal(err)
+			}
+			if shown, err := bufio.NewReader(person).ReadString('$'); err != nil || shown != c.shown+"$" {
+				t.Errorf("the person sees %q, %v, want %q", shown, err, c.shown)
+			}
+			if is := stateOf(t, window); !reflect.DeepEqual(is, was) {
+				t.Errorf("the terminal is %v, and was %v", is, was)
+			}
+		})
+	}
+}
+
+// TestACommandThatWritesToAFileHasNoKeys (D-PROTO-26): it has no window, so it gets lines, and they are shown.
+func TestACommandThatWritesToAFileHasNoKeys(t *testing.T) {
+	if !inOwnSession(t) {
+		return
+	}
+	got := make(chan string, 8)
+	command := keysPlugin(t, true, got)
+	person, window := controlledTerminal(t)
+	file, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	standardFiles(t, window, file)
+	ctx, cancel := context.WithTimeout(typedHere(t), 20*time.Second)
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() { ended <- dispatchCommand(ctx, command, "text") }()
+	first := <-got
+	if _, err := io.WriteString(person, "ls\r"); err != nil { // Enter, which a line ends with as \n
+		t.Fatal(err)
+	}
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+	then := <-got
+	if wrote, err := os.ReadFile(file.Name()); err != nil || first != `{"chunk":{"stream":"stdin","data":""}}` || then != `{"chunk":{"stream":"stdin","data":"bHMK"}}` || string(wrote) != "a\nb" {
+		t.Errorf("it got %s and %s, and wrote %q, %v", first, then, wrote, err)
+	}
+}
+
+// TestACommandInTheBackgroundLeavesTheTerminalAlone (D-PROTO-26): the kernel stops a process that changes it from there.
+func TestACommandInTheBackgroundLeavesTheTerminalAlone(t *testing.T) {
+	if !inOwnSession(t) {
+		return
+	}
+	got := make(chan string, 8)
+	command := keysPlugin(t, true, got)
+	_, window := controlledTerminal(t)
+	standardFiles(t, window, window)
+	toTheBackground(t, window)
+	was := stateOf(t, window)
+	err := dispatchCommand(typedHere(t), command, "text") // its input ends at once
+	if first := <-got; first != `{"resize":{"height":24,"width":80}}` {
+		t.Errorf("the first message is %s; it ended with %v", first, err)
+	}
+	if is := stateOf(t, window); !reflect.DeepEqual(is, was) {
+		t.Errorf("the terminal is %v and was %v", is, was)
+	}
+}
+
+// TestAStartedCommandHasNoKeysOfThisTerminal (D-PROTO-26): the terminal of a command that a plugin started is its caller.
+func TestAStartedCommandHasNoKeysOfThisTerminal(t *testing.T) {
+	if !inOwnSession(t) {
+		return
+	}
+	got := make(chan string, 1)
+	command := keysPlugin(t, true, got)
+	_, window := controlledTerminal(t)
+	standardFiles(t, window, window)
+	was := stateOf(t, window)
+	var out bytes.Buffer
+	caller := terminal{input: func(_ context.Context, send func(terminalArm) bool) {
+		if is, err := term.GetState(int(window.Fd())); err != nil || !reflect.DeepEqual(is, was) {
+			t.Errorf("while it runs, the terminal of this process is %v, %v, and was %v", is, err, was)
+		}
+		send(terminalArm{Chunk: &terminalChunk{Stream: "stdin", Data: []byte("a")}})
+	}, out: &out, err: &out}
+	ctx, cancel := context.WithTimeout(context.WithValue(typedHere(t), terminalKey{}, caller), 20*time.Second)
+	defer cancel()
+	if err := dispatchCommand(ctx, command, "text"); err != nil {
+		t.Fatal(err)
+	}
+	if first := <-got; first != `{"chunk":{"stream":"stdin","data":"YQ=="}}` || out.String() != "a\nb" {
+		t.Errorf("it got %s and wrote %q", first, &out)
+	}
+}
+
+// TestTheKeysAreGivenBack (D-PROTO-26): also after a panic, and never taken once a signal ends charly, in whichever order
+// the two come.
+func TestTheKeysAreGivenBack(t *testing.T) {
+	_, window := sizedTerminal(t)
+	standardFiles(t, window, window)
+	was := stateOf(t, window)
+	asItWas := func(when string) {
+		t.Helper()
+		if is := stateOf(t, window); !reflect.DeepEqual(is, was) {
+			t.Fatalf("%s the terminal is %v, and was %v", when, is, was)
+		}
+	}
+	func() {
+		defer func() { _ = recover() }()
+		_ = new(keysOfTerminal).during(t.Context(), func() error {
+			if reflect.DeepEqual(stateOf(t, window), was) {
+				t.Error("it does not have the keys")
+			}
+			panic("the call")
+		})
+	}()
+	asItWas("after a panic")
+	for range 500 {
+		var keys keysOfTerminal
+		ended := make(chan struct{})
+		go func() { keys.end(); close(ended) }()
+		if err := keys.take(); err != nil {
+			t.Fatal(err)
+		}
+		<-ended
+		asItWas("after its end")
+		if err := keys.take(); err != nil {
+			t.Fatal(err)
+		}
+		asItWas("taken after its end")
+		if err := keys.giveBack(); err != nil { // as the call does that the signal ended
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestAShellKeepsTheTerminalItTook (D-PROTO-26): a call that ends in the background changes nothing, and is not stopped.
+func TestAShellKeepsTheTerminalItTook(t *testing.T) {
+	if !inOwnSession(t) {
+		return
+	}
+	_, window := controlledTerminal(t)
+	standardFiles(t, window, window)
+	var shells *term.State
+	if err := new(keysOfTerminal).during(t.Context(), func() error {
+		toTheBackground(t, window)
+		shells = stateOf(t, window)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if is := stateOf(t, window); !reflect.DeepEqual(is, shells) {
+		t.Errorf("the terminal is %v, and the shell has it as %v", is, shells)
+	}
+}
+
+// TestASignalLeavesTheTerminalAsItWas (D-PROTO-26): charly that is ended while a command takes the keys gives them back.
+func TestASignalLeavesTheTerminalAsItWas(t *testing.T) {
+	const child = "CHARLY_TEST_TAKES_KEYS"
+	if os.Getenv(child) != "" {
+		endAtSignals()
+		got := make(chan string, 1)
+		command := keysPlugin(t, true, got)
+		go func() { <-got; _ = os.NewFile(3, "ready").Close() }()
+		t.Fatal(dispatchCommand(typedHere(t), command, "text"))
+	}
+	_, window := sizedTerminal(t)
+	was := stateOf(t, window)
+	taken, ready, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = taken.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	charly := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+t.Name()+"$")
+	charly.Env = append(os.Environ(), child+"=1", "TMPDIR="+t.TempDir())
+	charly.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	charly.Stdin, charly.Stdout, charly.Stderr, charly.ExtraFiles = window, window, t.Output(), []*os.File{ready}
+	if err := charly.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_ = ready.Close()
+	_, _ = io.ReadAll(taken) // until the command has its terminal, or charly has ended
+	if reflect.DeepEqual(stateOf(t, window), was) {
+		t.Error("the command does not have the keys")
+	}
+	if err := charly.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	_ = charly.Wait()
+	if how, ok := charly.ProcessState.Sys().(syscall.WaitStatus); !ok || how.Signal() != syscall.SIGTERM {
+		t.Errorf("charly ended with %v, want SIGTERM", charly.ProcessState)
+	}
+	if is := stateOf(t, window); !reflect.DeepEqual(is, was) {
+		t.Errorf("the terminal is %v and was %v", is, was)
+	}
 }

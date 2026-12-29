@@ -497,6 +497,11 @@ func TestACallerSendsOnlyInput(t *testing.T) {
 			t.Errorf("%s: %v", frame, err)
 		}
 	}
+	// The first message says that there is no terminal (D-PROTO-26).
+	if _, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`"}`,
+		`{"chunk":{"stream":"stdin","data":""}}`, `{"resize":{"height":24,"width":80}}`); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "the caller has no terminal") {
+		t.Errorf("a size after a first message without one: %v", err)
+	}
 	made.Key = "subcommand:x.old"
 	stream, err := client.Run(t.Context())
 	if err != nil {

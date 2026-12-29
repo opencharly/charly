@@ -65,8 +65,8 @@ require (
 	github.com/opencharly/plugin-udev v0.2026361.1220
 	github.com/opencharly/plugin-user v0.2026361.1357
 	github.com/opencharly/plugin-volume v0.2026363.1003
-	github.com/opencharly/sdk v0.2026363.1759
-	github.com/opencharly/spec v0.2026363.1815
+	github.com/opencharly/sdk v0.2026363.2046
+	github.com/opencharly/spec v0.2026363.2048
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247
 	github.com/opencontainers/image-spec v1.1.1
 	go.yaml.in/yaml/v4 v4.0.0

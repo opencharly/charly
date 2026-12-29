@@ -29,15 +29,16 @@ type commandDefinition struct {
 
 // commandRow is one command: the word itself, or a subcommand of it.
 type commandRow struct {
-	Path     []string // the words typed after the command word; none for a word that is one command
-	Text     string
-	Deadline time.Duration
-	Mutates  bool
-	Argument cue.Value
-	Schema   spec.Opaque       // the JSON Schema of Argument
-	Fields   []commandArgument // in the order of the definition
-	Place    []string
-	Rest     string
+	Path        []string // the words typed after the command word; none for a word that is one command
+	Text        string
+	Deadline    time.Duration
+	Mutates     bool
+	Interactive bool // it takes each key of its terminal (D-PROTO-26)
+	Argument    cue.Value
+	Schema      spec.Opaque       // the JSON Schema of Argument
+	Fields      []commandArgument // in the order of the definition
+	Place       []string
+	Rest        string
 }
 
 // commandArgument is an argument of a command.
@@ -194,7 +195,7 @@ func comment(v cue.Value) string {
 
 func commandRowOf(v, argumentName cue.Value, path []string, text string) (commandRow, error) {
 	row := commandRow{Path: path, Text: text, Argument: v.LookupPath(cue.ParsePath("argument"))}
-	for name, to := range map[string]any{"place": &row.Place, "rest": &row.Rest, "mutates": &row.Mutates} {
+	for name, to := range map[string]any{"place": &row.Place, "rest": &row.Rest, "mutates": &row.Mutates, "interactive": &row.Interactive} {
 		if field := v.LookupPath(cue.ParsePath(name)); field.Exists() {
 			if err := field.Decode(to); err != nil {
 				return row, err

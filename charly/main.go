@@ -50,6 +50,14 @@ func reapPlugins() {
 	plugins.Close()
 }
 
+// endAtSignals has SIGTERM, SIGINT and SIGHUP give the terminal back and stop every plugin process. The terminal comes
+// first, because a plugin may take its time to stop.
+func endAtSignals() {
+	proc.RegisterShutdownHook(typedKeys.end)
+	proc.RegisterShutdownHook(reapPlugins)
+	proc.InstallSignalHandler()
+}
+
 func main() { os.Exit(run()) }
 
 // run is the program, and gives its exit code. Every plugin process is stopped however it ends: by the hook for
@@ -64,8 +72,7 @@ func run() int {
 
 	// First of all, because plugins start before the command does: SIGTERM, SIGINT and SIGHUP stop every plugin
 	// process and remove the temporary files this process registered.
-	proc.RegisterShutdownHook(reapPlugins)
-	proc.InstallSignalHandler()
+	endAtSignals()
 
 	// Everything below runs as if charly had been started in the directory `-C` names. Where it does not
 	// exist, `--host` can still send the command to the machine that has it.

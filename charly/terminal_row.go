@@ -14,6 +14,7 @@ import (
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/exitcode"
+	"github.com/opencharly/spec/proc"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"golang.org/x/term"
@@ -21,7 +22,8 @@ import (
 
 // terminal is where the input of a command comes from and its output goes (D-PROTO-10).
 type terminal struct {
-	// input sends what is typed and the window's size, in their order, and returns when the input has ended.
+	// input sends what is typed and the window's size, in their order, and returns when the input has ended. Its first
+	// message says whether there is a window (D-PROTO-26).
 	input    func(ctx context.Context, send func(terminalArm) bool)
 	out, err io.Writer
 }
@@ -37,6 +39,65 @@ func terminalOf(ctx context.Context) terminal {
 	return hostTerminal()
 }
 
+// keysOfTerminal hands each key of the terminal of this process on as it is typed, Ctrl-C too, and shows none
+// (D-PROTO-26).
+type keysOfTerminal struct {
+	mu   sync.Mutex
+	was  *term.State // how the terminal was before its keys were taken; nil while they are not
+	over bool        // a signal ends this process, so nobody takes them any more
+}
+
+// typedKeys are taken for the command that somebody typed. endAtSignals gives them back when a signal ends charly.
+var typedKeys keysOfTerminal
+
+// during takes the keys for as long as call runs, and leaves the terminal as it was. For a command that a plugin
+// started it takes none, because the caller hands on what it gets, and none where there is no window.
+func (k *keysOfTerminal) during(ctx context.Context, call func() error) (err error) {
+	if _, called := ctx.Value(terminalKey{}).(terminal); !called && windowSize() != nil {
+		if err := k.take(); err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, k.giveBack()) }()
+	}
+	return call()
+}
+
+// take changes nothing in the background, because the kernel stops a process that changes its terminal from there.
+func (k *keysOfTerminal) take() (err error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.over || proc.IsBackgroundTerminal(os.Stdin) {
+		return nil
+	}
+	if k.was, err = term.MakeRaw(int(os.Stdin.Fd())); err != nil {
+		return fmt.Errorf("the terminal: %w", err)
+	}
+	return nil
+}
+
+// giveBack leaves the terminal to a shell that has taken it meanwhile and set it up for itself.
+func (k *keysOfTerminal) giveBack() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	was := k.was
+	k.was = nil
+	if was == nil || proc.IsBackgroundTerminal(os.Stdin) {
+		return nil
+	}
+	if err := term.Restore(int(os.Stdin.Fd()), was); err != nil {
+		return fmt.Errorf("the terminal: %w", err)
+	}
+	return nil
+}
+
+// end gives the keys back for good.
+func (k *keysOfTerminal) end() {
+	k.mu.Lock()
+	k.over = true
+	k.mu.Unlock()
+	_ = k.giveBack()
+}
+
 // hostTerminal is the terminal of this process. A read from the terminal by a process in its background fails
 // instead of stopping the process, so such a command gets no input.
 func hostTerminal() terminal {
@@ -44,8 +105,12 @@ func hostTerminal() terminal {
 	return terminal{input: typedInput(os.Stdin, windowSize), out: os.Stdout, err: os.Stderr}
 }
 
-// windowSize is the size of the window of this process, nil when there is no window.
+// windowSize is the size of the window of this process, nil when there is none: its input and its output are both one
+// (D-PROTO-26).
 func windowSize() *terminalResize {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return nil
+	}
 	width, height, _ := term.GetSize(int(os.Stdout.Fd())) // none where it fails
 	if width == 0 || height == 0 {
 		return nil
@@ -53,7 +118,8 @@ func windowSize() *terminalResize {
 	return &terminalResize{Height: height, Width: width}
 }
 
-// typedInput is the input of a terminal: the size of its window, each change of it, and what is read from in.
+// typedInput is the input of a command that somebody types: the size of its window and each change of it, or an empty
+// chunk where there is no window, and then what is read from in.
 func typedInput(in io.Reader, size func() *terminalResize) func(context.Context, func(terminalArm) bool) {
 	return func(ctx context.Context, send func(terminalArm) bool) {
 		if now := size(); now != nil {
@@ -73,6 +139,8 @@ func typedInput(in io.Reader, size func() *terminalResize) func(context.Context,
 					}
 				}
 			}()
+		} else if !send(terminalArm{Chunk: &terminalChunk{Stream: "stdin", Data: []byte{}}}) {
+			return
 		}
 		buf := make([]byte, 32<<10)
 		for {
