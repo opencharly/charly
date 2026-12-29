@@ -46,6 +46,7 @@ import (
 	cp_plugin_package "github.com/opencharly/plugin-package"
 	cp_plugin_parameter "github.com/opencharly/plugin-parameter"
 	cp_plugin_pipeline "github.com/opencharly/plugin-pipeline"
+	cp_plugin_podman "github.com/opencharly/plugin-podman"
 	cp_plugin_port "github.com/opencharly/plugin-port"
 	cp_plugin_privilege "github.com/opencharly/plugin-privilege"
 	cp_plugin_process "github.com/opencharly/plugin-process"
@@ -102,6 +103,7 @@ func init() {
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-package", Rev: "890a04c127bb8ad109096ce297c9c302ae103f66", Tag: "v2026.361.0923", Tree: builtinTree("plugin-package")}, cp_plugin_package.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-parameter", Rev: "603136f9744715826debc422e56d8f50448a11f0", Tag: "v2026.357.0749", Tree: builtinTree("plugin-parameter")}, cp_plugin_parameter.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-pipeline", Rev: "6a58670aa388eb83e8ebac9da8983917e762efed", Tag: "v2026.360.0129", Tree: builtinTree("plugin-pipeline")}, cp_plugin_pipeline.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-podman", Rev: "afdce0a004f4aa0c63413dac36b9dd944d22d878", Tag: "v2026.363.1059", Tree: builtinTree("plugin-podman")}, cp_plugin_podman.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-port", Rev: "2ee4122791ba17f34e5de102bf63d2113baad64b", Tag: "v2026.361.1200", Tree: builtinTree("plugin-port")}, cp_plugin_port.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-privilege", Rev: "e6a5fc068a48d6cbca37f53665c27e68c96eebe3", Tag: "v2026.360.0329", Tree: builtinTree("plugin-privilege")}, cp_plugin_privilege.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-process", Rev: "dad19fa5b23520e25ee9d2d93863cc30c1783f6e", Tag: "v2026.361.1218", Tree: builtinTree("plugin-process")}, cp_plugin_process.NewServer())
