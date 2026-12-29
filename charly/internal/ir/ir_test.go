@@ -520,3 +520,17 @@ func TestACapabilityIsAsTheMostSpecificCandyWritesIt(t *testing.T) {
 		}
 	}
 }
+
+// TestAnEntryACandyDidNotWriteStaysAsItsBodyHasIt: the other form has the kind, and not this name of it.
+func TestAnEntryACandyDidNotWriteStaysAsItsBodyHasIt(t *testing.T) {
+	s := stack(t, `{use: {env: {X: {}}}}`, `{need: {env: {Y: {}}}}`)
+	s.Candy[1].Written = map[string]any{} // the entry is one of a default
+	label, err := Label(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(label.Need)
+	if got := string(data); err != nil || got != `{"env":{"Y":{}}}` {
+		t.Errorf("need is %s, %v", got, err)
+	}
+}

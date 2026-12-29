@@ -25,10 +25,9 @@ func Label(s Stack) (spec.Labels, error) {
 		// A capability is needed or used as the most specific candy that writes it says (D-CAP-6); of one candy that
 		// says both, needed.
 		for _, field := range []string{"service", "use", "need", "provide", "alias", "mount"} {
-			if other := map[string]string{"need": "use", "use": "need"}[field]; other != "" {
-				move(done, other, field, body[field])
-				move(wrote, other, field, body[field])
-			}
+			other := map[string]string{"need": "use", "use": "need"}[field] // none of the other fields
+			move(done, other, field, body[field])
+			move(wrote, other, field, body[field])
 			if body[field] != nil {
 				done[field] = union(done[field], body[field])
 			}
@@ -74,9 +73,6 @@ func Label(s Stack) (spec.Labels, error) {
 func move(all map[string]any, from, to string, written any) {
 	for kind, entries := range object(written) {
 		had := object(object(all[from])[kind])
-		if had == nil {
-			continue
-		}
 		for name := range object(entries) {
 			if value, ok := had[name]; ok {
 				all[to] = union(all[to], map[string]any{kind: map[string]any{name: value}})
