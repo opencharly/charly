@@ -146,19 +146,22 @@ func configOf(word string, entries []capabilityEntry) (spec.Opaque, error) {
 
 // capabilities are the entries that deployments have under `need:`, `use:` or `provide:`, by what an entry names. The
 // resolved body of a deployment has those of its box and of all their candies (D-DEF-7). One that nothing is granted to
-// has none: it runs nothing, and what a volume is from is its content (D-VAL-31, D-VOL-7).
+// has what it writes itself: what a volume is from is its content (D-VOL-7).
 func (l *projectLink) capabilities(under string, deployments ...*linkedNode) map[capability][]capabilityEntry {
 	out := map[capability][]capabilityEntry{}
 	for _, of := range deployments {
-		if of.Project.kinds.Kinds[of.Kind].ungranted {
-			continue
-		}
+		// Nothing is granted to a volume, and the box it starts from is only its content (D-VOL-7), so it has what it
+		// writes itself.
+		ungranted := of.Project.kinds.Kinds[of.Kind].ungranted
 		types := field(of.Resolved, under)
 		if types == nil {
 			continue
 		}
 		entry := func(at *yaml.Node, c capability, under, name string) {
 			writer, file := l.writerOf(of, at)
+			if ungranted && writer != of {
+				return
+			}
 			out[c] = append(out[c], capabilityEntry{Of: of, By: l.holder(of, at), Writer: writer, Under: under, Name: name, File: file, Line: at.Line})
 		}
 		for word, names := range entries(types) {
@@ -177,6 +180,9 @@ func (l *projectLink) capabilities(under string, deployments ...*linkedNode) map
 
 // holder is the node of the stack of a deployment that writes an entry in its own body, or the deployment itself.
 func (l *projectLink) holder(of *linkedNode, key *yaml.Node) *linkedNode {
+	if written := l.renamed[key]; written != nil { // the load's name of a referenced node stands for the written key
+		key = written
+	}
 	for _, s := range l.stacks[of] {
 		for _, m := range s.made() {
 			if writes(capabilitiesWritten(m.Body), key) {

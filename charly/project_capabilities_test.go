@@ -213,6 +213,57 @@ func TestAnInnerNodeNeedsATypeWithoutAName(t *testing.T) {
 	}
 }
 
+// TestAnEntryNamedByAReferenceHasItsWriter: the load names the node an entry references by its name in the load, and
+// the entry is still that of the candy that writes it (D-CAP-3, D-REF-6).
+func TestAnEntryNamedByAReferenceHasItsWriter(t *testing.T) {
+	p, _ := loadOf(t, capabilitySource+"codex: {harness: {}}\nweb: {description: d, from: src, need: {harness: {codex: {}}}}\nrun: {pod: {description: d, from: web}}\n", "")
+	var d stage.Deployment
+	if err := p.capabilitiesOf(p.named["run"], &d); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Bind) != 1 || d.Bind[0].Node != "web" {
+		t.Errorf("the bindings %+v, want the one that web writes", d.Bind)
+	}
+}
+
+// TestAVolumeHasTheNeedsItWrites: a volume is a deployment, so what it writes itself is solved; what the box it starts
+// from writes is that box's, and the volume has only its content (D-CAP-3, D-CAP-6, D-VOL-7).
+func TestAVolumeHasTheNeedsItWrites(t *testing.T) {
+	const box = "web: {description: d, from: src, need: {env: {DB: {}}}, default: {need: {device: {kvm: {}}}}}\n"
+	for doc, want := range map[string]string{
+		"data: {volume: {description: d, from: web}}\n":                 "{}",
+		"data: {volume: {description: d, need: {device: {tun: {}}}}}\n": `{"device":{"tun":{"exclusive":false}}}`,
+		"data: {volume: {description: d, need: {env: {TOKEN: {}}}}}\n":  "no node provides the env TOKEN",
+	} {
+		p, err := tryLoad(t, capabilitySource+box+doc)
+		var d stage.Deployment
+		if err == nil {
+			err = p.capabilitiesOf(p.named["data"], &d)
+		}
+		if err != nil {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: %v, want %s", doc, err, want)
+			}
+			continue
+		}
+		if got := jsonOf(t, d.Need); got != want {
+			t.Errorf("%s: need %s, want %s", doc, got, want)
+		}
+	}
+}
+
+// tryLoad loads one document of a project.
+func tryLoad(t *testing.T, root string) (*loadedProject, error) {
+	t.Helper()
+	dir := writeTree(t, map[string]string{"charly.yml": root})
+	r, err := openProject(dir, dir+"/none.yml", schemaBuiltins(), repoSource{}, nil)
+	if err != nil {
+		return nil, err
+	}
+	asked := &askedKinds{validate: map[string]spec.ValidateInput{}, resolve: map[string]spec.NodeInput{}, say: map[string][]spec.Diagnostic{}}
+	return r.load(dir+"/none.yml", asked.call)
+}
+
 // TestAnInnerNodesNeedNamesThatNode: an error about it leads to the node that adds it (D-NEST-7).
 func TestAnInnerNodesNeedNamesThatNode(t *testing.T) {
 	p, _ := loadOf(t, capabilitySource+"run: {pod: {description: d, from: plain, in: {pod: {description: d, from: plain}}}}\n", "")
