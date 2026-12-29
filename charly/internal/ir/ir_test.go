@@ -490,3 +490,33 @@ func TestACandyWithoutServicesBetweenTwoKeepsBoth(t *testing.T) {
 		t.Error(err, lerr, merr)
 	}
 }
+
+// what both write of it is one (D-CAP-6, D-DEF-7). A need has no `default` (D-CAP-1).
+func TestACapabilityIsAsTheMostSpecificCandyWritesIt(t *testing.T) {
+	for _, c := range []struct {
+		earlier, later, need, use string
+	}{
+		{`{need: {env: {X: {}}, gpu: {}}}`, `{use: {env: {X: {default: d}}, gpu: {}}}`, `{}`, `{"env":{"X":{"default":"d"}},"gpu":{}}`},
+		{`{use: {env: {X: {default: d}, Y: {}}}}`, `{need: {env: {X: {}}}}`, `{"env":{"X":{}}}`, `{"env":{"Y":{}}}`},
+		{`{need: {memory: {ram: {size: 1G}}}}`, `{use: {memory: {ram: {exclusive: true}}}}`, `{}`, `{"memory":{"ram":{"exclusive":true,"size":"1G"}}}`},
+		{`{use: {env: {X: {}}}}`, `{need: {env: {X: {}}}, use: {env: {X: {}}}}`, `{"env":{"X":{}}}`, `{}`},
+	} {
+		s := stack(t, c.earlier, c.later)
+		label, err := Label(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for field, is := range map[string]struct {
+			got  any
+			want string
+		}{"need": {label.Need, c.need}, "use": {label.Use, c.use}} {
+			data, err := json.Marshal(is.got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := string(data); got != is.want && !(is.want == `{}` && got == `null`) {
+				t.Errorf("%s then %s: %s is %s, want %s", c.earlier, c.later, field, got, is.want)
+			}
+		}
+	}
+}

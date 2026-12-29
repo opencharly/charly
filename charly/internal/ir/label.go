@@ -22,7 +22,13 @@ func Label(s Stack) (spec.Labels, error) {
 		body, written := object(clone(one.body)), object(clone(one.Written))
 		errs = append(errs, c.names(one, body))
 		_ = c.names(one, written) // the same texts, so the same errors
-		for _, field := range []string{"service", "need", "use", "provide", "alias", "mount"} {
+		// A capability is needed or used as the most specific candy that writes it says (D-CAP-6); of one candy that
+		// says both, needed.
+		for _, field := range []string{"service", "use", "need", "provide", "alias", "mount"} {
+			if other := map[string]string{"need": "use", "use": "need"}[field]; other != "" {
+				move(done, other, field, body[field])
+				move(wrote, other, field, body[field])
+			}
 			if body[field] != nil {
 				done[field] = union(done[field], body[field])
 			}
@@ -52,21 +58,35 @@ func Label(s Stack) (spec.Labels, error) {
 		}
 		mount = append(mount, point)
 	}
-	// What one candy of the stack needs, no other uses (D-CAP-6).
-	use := object(all["use"])
-	for kind, needed := range object(all["need"]) {
-		used := object(use[kind])
-		for name := range object(needed) {
-			delete(used, name)
-		}
-		if len(used) == 0 {
-			delete(use, kind)
+	for _, kind := range object(all["need"]) {
+		for _, entry := range object(kind) {
+			delete(object(entry), "default") // only a `use:` entry carries one (D-CAP-1)
 		}
 	}
 	all["step"], all["mount"] = step, mount
 	var out spec.Labels
 	data, err := json.Marshal(all)
 	return out, errors.Join(errors.Join(errs...), err, json.Unmarshal(data, &out))
+}
+
+// move takes from one form to the other the entries of the capabilities that written names, so that what two candies
+// write of one is merged (D-DEF-7). A kind left without an entry goes.
+func move(all map[string]any, from, to string, written any) {
+	for kind, entries := range object(written) {
+		had := object(object(all[from])[kind])
+		if had == nil {
+			continue
+		}
+		for name := range object(entries) {
+			if value, ok := had[name]; ok {
+				all[to] = union(all[to], map[string]any{kind: map[string]any{name: value}})
+				delete(had, name)
+			}
+		}
+		if len(had) == 0 {
+			delete(object(all[from]), kind)
+		}
+	}
 }
 
 // names substitutes in the fields of a body that a label has and that may name what charly supplies (D-SCH-14).
