@@ -84,7 +84,7 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 		return nil, none, fmt.Errorf("%s: publish: %w", identity, err)
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	if err := s.held(others); err != nil {
+	if err := s.held(loads, others); err != nil {
 		return nil, none, err
 	}
 	ports, err := publication.Assign(identity, endpoints, stands, within, others, free)
@@ -105,10 +105,14 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 }
 
 // Take holds the ports that a deployment stands with, for its start (D-HW-12). The start is refused when another
-// deployment has got an `auto` one since this one was stopped.
+// deployment has got one since this one was stopped.
 func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publication.Choice, err error) {
 	stands, chosen, err := portsOf(identity)
-	if err != nil || !stands.Leaves() {
+	if err != nil || len(stands) == 0 {
+		return choice, err
+	}
+	loads, err := loadsOf(ctx, string(identity)+": start")
+	if err != nil {
 		return choice, err
 	}
 	release, err := lockHost(ctx, "ports")
@@ -117,11 +121,11 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 	}
 	defer func() { err = errors.Join(err, release()) }()
 	others := publication.Others{}
-	if err := s.held(others); err != nil {
+	if err := s.held(loads, others); err != nil {
 		return choice, err
 	}
-	if got := others.Got(stands); len(got) > 0 {
-		return choice, callerror.Errorf("conflict", "%s: start: %s since this one was stopped: realize it again for another port", identity, strings.Join(got, ", "))
+	if got := others.Got(stands, s.load.transports(s.n)); len(got) > 0 {
+		return choice, callerror.Errorf("conflict", "%s: start: %s since this one was stopped: stop it, or realize this one again for another port", identity, strings.Join(got, ", "))
 	}
 	return s.hold(identity, chosen, chosen, stands)
 }
@@ -175,7 +179,7 @@ func (s *stageHost) publishes(body spec.Opaque) ([]publication.Endpoint, error) 
 }
 
 // held adds what each other deployment has in its state, a stopped one too (D-PUB-3).
-func (s *stageHost) held(others publication.Others) error {
+func (s *stageHost) held(loads []*loadedProject, others publication.Others) error {
 	state, err := hostStateStore()
 	if err != nil {
 		return err
@@ -188,7 +192,11 @@ func (s *stageHost) held(others publication.Others) error {
 		if other == s.load.refs[s.n] {
 			continue
 		}
-		if err := others.Of(other, func(name spec.Name) (ports publication.Set, err error) {
+		around, transports := placeOf(loads, known, other)
+		if around != s.load.refs[s.n.around()] {
+			transports = nil
+		}
+		if err := others.Of(other, transports, func(name spec.Name) (ports publication.Set, err error) {
 			_, err = recorded(other, name, &ports)
 			return ports, err
 		}, func() (bool, error) { return isStopped(other) }); err != nil {
@@ -196,6 +204,34 @@ func (s *stageHost) held(others publication.Others) error {
 		}
 	}
 	return nil
+}
+
+// transports says which transport an endpoint has that the stack of n provides, and "" of any other name.
+func (p *loadedProject) transports(n *linkedNode) func(endpoint string) string {
+	provided := p.providedBy(n)
+	return func(name string) string {
+		if e, ok := provided[name]; ok {
+			return strings.TrimSpace(e.address("transport"))
+		}
+		return ""
+	}
+}
+
+// placeOf is the deployment that other is inside of, whose addresses it has, and none for one on this host, with the
+// transports of its endpoints. Where no load has other, its identity says it as far as it can: that of a node beside a
+// deployment looks like one inside.
+func placeOf(loads []*loadedProject, known []spec.Ref, other spec.Ref) (around spec.Ref, transports func(string) string) {
+	for _, load := range loads {
+		if n := load.named[other]; n != nil {
+			return load.refs[n.around()], load.transports(n)
+		}
+	}
+	for _, k := range known {
+		if strings.HasPrefix(string(other), string(k)+".") && len(k) > len(around) {
+			around = k
+		}
+	}
+	return around, func(string) string { return "" }
 }
 
 // deploymentsIn are the deployments that the directory of the state store knows, by the lock it keeps for each. The
@@ -246,10 +282,7 @@ func portRange(ctx context.Context) (spec.PortRange, error) {
 		return spec.DefaultPortRange, nil
 	}
 	var within spec.PortRange
-	if err := written.Decode(&within); err != nil {
-		return spec.PortRange{}, callerror.Errorf("invalid", "%s: port_range: %s", host.Scopes[0].Project.Key, err)
-	}
-	return within, nil
+	return within, written.Decode(&within)
 }
 
 // deployedInput is nodeInput for a method of a deployment's driver: the ports are those the deployment has, whatever its

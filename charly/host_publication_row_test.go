@@ -497,6 +497,58 @@ func TestAStartHasItsPortsBeforeTheDriver(t *testing.T) {
 	}
 }
 
+// TestOneAddressAndPortHasOneHolder (D-PUB-2): a second deployment is refused before its driver is asked, and named with
+// the first, at its realization and at its start. Inside another deployment the address is another one.
+func TestOneAddressAndPortHasOneHolder(t *testing.T) {
+	const pins = "pod: {description: d, from: web, publish: {page: {port: 41000}}}"
+	driver, change, _ := publishing(t, "a: {"+pins+"}\nb: {"+pins+"}\non: {pod: {description: d, from: web, c: {"+pins+"}, d: {"+pins+"}}}\n", "")
+	for _, step := range []struct{ method, identity, to, refused string }{
+		{opRealize, "a", "", ""},
+		{opRealize, "b", "", "b: the endpoint page pins 127.0.0.1:41000, which a has"},
+		{opRealize, "a", "", ""}, // again
+		{opRealize, "on.c", "", ""},
+		{opRealize, "on.d", "", "on.d: the endpoint page pins 127.0.0.1:41000, which on.c has"},
+		{opTransition, "a", "stopped", ""},
+		{opRealize, "b", "", ""},
+		{opTransition, "a", "running", "a: start: b has got the port 41000 of the endpoint page since this one was stopped"},
+		{opTransition, "b", "stopped", ""},
+		{opTransition, "a", "running", ""},
+		{opTransition, "b", "running", "b: start: a has got the port 41000 "},
+	} {
+		asked := len(driver.realized) + len(driver.moved)
+		err := change(step.method, step.identity, step.to)
+		if step.refused == "" {
+			if err != nil {
+				t.Fatalf("%v: %v", step, err)
+			}
+			continue
+		}
+		if status.Code(callerror.Answer(err)) != codes.Aborted || !strings.Contains(err.Error(), step.refused) || len(driver.realized)+len(driver.moved) != asked {
+			t.Errorf("%v: %v", step, err)
+		}
+	}
+}
+
+// TestADeploymentIsWhereItsNodeSays, and where no document has it any more, inside the nearest one that its name has.
+func TestADeploymentIsWhereItsNodeSays(t *testing.T) {
+	publishing(t, "a: {pod: {description: d, from: web, in: {pod: {description: d, from: web}}}, by: {pod: {description: d, from: web}}}\n", "")
+	load := theProject.outcome.Load().project
+	known := []spec.Ref{"a", "a.in", "a.in.deep", "ab"}
+	for other, want := range map[spec.Ref]spec.Ref{"a": "", "a.in": "a", "a.by": "", "a.gone": "a", "a.in.deep": "a.in", "a.in.gone": "a.in", "abc": "", "gone": ""} {
+		got, transports := placeOf([]*loadedProject{load}, known, other)
+		if got != want {
+			t.Errorf("%s is inside of %q, want %q", other, got, want)
+		}
+		page, voice := "tcp", "udp"
+		if load.named[other] == nil { // nobody knows
+			page, voice = "", ""
+		}
+		if transports("page") != page || transports("voice") != voice || transports("none") != "" {
+			t.Errorf("%s: the page is of %q, the voice of %q", other, transports("page"), transports("voice"))
+		}
+	}
+}
+
 // TestAnotherKeepsThePortItWasGiven: a stopped deployment whose `auto` port has gone to another one is realized, and its
 // driver fails. It holds what the driver may have bound, and not the port of the other one, which runs or is stopped too.
 func TestAnotherKeepsThePortItWasGiven(t *testing.T) {
@@ -768,6 +820,10 @@ func TestTheLocalDocumentIsLoadedOnce(t *testing.T) {
 	if again, err := withLocal(ctx, loads[1:]); err != nil || len(again) != 1 {
 		t.Errorf("%d loads, %v; want the local document alone", len(again), err)
 	}
+	shared := append(make([]*loadedProject, 0, 2), loads[0]) // of the call, whose rows use it at the same time
+	if with, err := withLocal(ctx, shared); err != nil || len(with) != 2 || shared[:2][1] != nil {
+		t.Errorf("%d loads, %v; the shared ones have %v", len(with), err, shared[:2][1])
+	}
 	others := publication.Others{}
 	if pinned(loads, others); len(others) != 0 {
 		t.Errorf("the documents pin %v", others)
@@ -849,7 +905,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 	if err := errors.Join(os.Chmod(own, 0o700), os.Chmod(state.Dir(), 0o300)); err != nil { // its files, and no list
 		t.Fatal(err)
 	}
-	if err := app.held(publication.Others{}); err == nil || !strings.Contains(err.Error(), "the state of the deployments: ") {
+	if err := app.held(nil, publication.Others{}); err == nil || !strings.Contains(err.Error(), "the state of the deployments: ") {
 		t.Errorf("without a list of the others: %v", err)
 	}
 	if err := os.Chmod(state.Dir(), 0o700); err != nil {
@@ -861,7 +917,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 	}
 	before, noStore := hostStateStore, errors.New("no state root")
 	hostStateStore = func() (*statestore.Store, error) { return nil, noStore }
-	err = app.held(publication.Others{})
+	err = app.held(nil, publication.Others{})
 	if hostStateStore = before; !errors.Is(err, noStore) {
 		t.Errorf("without the store: %v", err)
 	}
@@ -932,13 +988,9 @@ func TestOnlyADeploymentOfThisHostAvoidsItsPrograms(t *testing.T) {
 	}
 }
 
-// TestADeploymentWithoutPortsWaitsForNobody: it is realized while another command chooses ports, and has no record. One
-// that pins its ports has none that core may give to another one, so its start does not wait either.
+// TestADeploymentWithoutPortsWaitsForNobody: it is realized while another command chooses ports, and has no record.
 func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
-	driver, change, _ := publishing(t, "app: {pod: {description: d, from: web}}\npinned: {pod: {description: d, from: web, publish: {page: {port: 45000}}}}\n", "")
-	if err := errors.Join(change(opRealize, "pinned", ""), change(opTransition, "pinned", "stopped")); err != nil {
-		t.Fatal(err)
-	}
+	driver, change, _ := publishing(t, "app: {pod: {description: d, from: web}}\n", "")
 	release, err := lockHost(t.Context(), "ports")
 	if err != nil {
 		t.Fatal(err)
@@ -950,11 +1002,11 @@ func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
 	}()
 	done := make(chan error, 1)
 	go func() {
-		done <- errors.Join(change(opRealize, "app", ""), change(opTransition, "app", "stopped"), change(opTransition, "app", "running"), change(opTransition, "pinned", "running"))
+		done <- errors.Join(change(opRealize, "app", ""), change(opTransition, "app", "stopped"), change(opTransition, "app", "running"))
 	}()
 	select {
 	case err := <-done:
-		if err != nil || len(driver.realized) != 2 {
+		if err != nil || len(driver.realized) != 1 {
 			t.Fatalf("%v, realized %d times", err, len(driver.realized))
 		}
 	case <-time.After(30 * time.Second):

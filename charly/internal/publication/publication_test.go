@@ -122,7 +122,7 @@ func TestAPortOfAnotherDeploymentIsNeverChosen(t *testing.T) {
 	first := assign(t, "web", nil, anyPort, published("page", "80", ""))
 	port := first["page"].Port
 	others := Others{}
-	others.Hold("api", Set{"admin": {Address: "127.0.0.2", Port: port, Mode: Auto}}, false)
+	others.Hold("api", Set{"admin": {Address: "127.0.0.2", Port: port, Mode: Auto}}, tcp, false)
 	for _, c := range []struct {
 		written string
 		stands  Set
@@ -131,6 +131,51 @@ func TestAPortOfAnotherDeploymentIsNeverChosen(t *testing.T) {
 		got, err := Assign("web", []Endpoint{published("page", "80", c.written)}, c.stands, within, others, anyPort)
 		if err != nil || (got["page"].Port == port) != c.stays {
 			t.Errorf("%q beside %v: %v, %v", c.written, c.stands, got, err)
+		}
+	}
+}
+
+// tcp is what each endpoint of another deployment is.
+func tcp(string) string { return "tcp" }
+
+// TestASecondHolderIsRefused, and named (D-PUB-2): of one that runs in the same place and has the address and the port. A
+// derived port is another one then.
+func TestASecondHolderIsRefused(t *testing.T) {
+	const port = 40005
+	pins := strconv.Itoa(port)
+	page, elsewhere := published("page", "80", pins), published("also", "80", pins)
+	elsewhere.Address = "127.0.0.2"
+	stood := Set{"page": {Address: "127.0.0.1", Port: port, Mode: Derived}, "also": {Address: "127.0.0.2", Port: port, Mode: Derived}}
+	in := func(transport string) func(string) string { return func(string) string { return transport } }
+	for name, c := range map[string]struct {
+		address, mode string
+		transports    func(string) string
+		stopped       bool
+		refused       string
+	}{
+		"a pinned one":         {"127.0.0.1", Pinned, tcp, false, "page pins 127.0.0.1:40005"},
+		"a derived one":        {"127.0.0.1", Derived, tcp, false, "page pins 127.0.0.1:40005"},
+		"an auto one":          {"127.0.0.1", Auto, tcp, false, "page pins 127.0.0.1:40005"},
+		"at the other address": {"127.0.0.2", Derived, tcp, false, "also pins 127.0.0.2:40005"},
+		"of no known kind":     {"127.0.0.1", Derived, in(""), false, "page pins 127.0.0.1:40005"},
+		"of udp":               {"127.0.0.1", Derived, in("udp"), false, ""},
+		"at none of the two":   {"127.0.0.3", Derived, tcp, false, ""},
+		"in another place":     {"127.0.0.1", Derived, nil, false, ""},
+		"of one that stopped":  {"127.0.0.1", Derived, tcp, true, ""},
+	} {
+		others := Others{port: {{By: "blog"}}} // whose document pins it, and that has it not
+		others.Hold("api", Set{"admin": {Address: c.address, Port: port, Mode: c.mode}}, c.transports, c.stopped)
+		got, err := Assign("web", []Endpoint{page, elsewhere}, nil, within, others, anyPort)
+		if refused := err != nil; refused != (c.refused != "") || refused && (status.Code(callerror.Answer(err)) != codes.Aborted || !strings.Contains(err.Error(), "web: the endpoint "+c.refused+", which api has")) {
+			t.Errorf("%s: %v, %v", name, got, err)
+		}
+		derived := []Endpoint{published("page", "80", ""), published("also", "80", "")}
+		derived[1].Address = "127.0.0.2"
+		if got, err := Assign("web", derived, stood, within, others, anyPort); err != nil || (got["page"].Port == port) != (c.refused == "") {
+			t.Errorf("%s, a derived one: %v, %v", name, got, err)
+		}
+		if got := others.Got(stood, tcp); (len(got) > 0) != (c.refused != "") || len(got) > 0 && !strings.HasPrefix(got[0], "api has got the port 40005 of the endpoint ") {
+			t.Errorf("%s, a start: %v", name, got)
 		}
 	}
 }
@@ -162,10 +207,10 @@ func TestNoReadMissesAPortThatIsSettled(t *testing.T) {
 					reads++
 				}
 				others := Others{}
-				if err := others.Of("api", func(name spec.Name) (Set, error) { until(); return state[name], nil }, func() (bool, error) { until(); return stopped, nil }); err != nil {
+				if err := others.Of("api", tcp, func(name spec.Name) (Set, error) { until(); return state[name], nil }, func() (bool, error) { until(); return stopped, nil }); err != nil {
 					t.Fatal(err)
 				}
-				if !slices.Contains(others[port], Holder{By: "api", Mode: Auto}) {
+				if !slices.Contains(others[port], Holder{By: "api", Mode: Auto, Address: "127.0.0.1", Transport: "tcp"}) {
 					t.Errorf("reads after %v of the writes: the port is there: %v", at, others)
 				}
 			}
@@ -178,7 +223,7 @@ func TestAStateThatCannotBeReadIsNoFreePort(t *testing.T) {
 	broken := errors.New("broken")
 	for _, part := range []spec.Name{Chosen, Record, "stopped"} {
 		others := Others{}
-		err := others.Of("api", func(name spec.Name) (Set, error) {
+		err := others.Of("api", tcp, func(name spec.Name) (Set, error) {
 			if name == part {
 				return nil, broken
 			}
@@ -210,12 +255,15 @@ func TestAPortOfAStoppedDeploymentIsChosenLast(t *testing.T) {
 		hold func(Others)
 		want int
 	}{
-		"another port is free": {func(o Others) { o.Hold("api", place(41000, Auto), true) }, 41001},
-		"no other port is":     {func(o Others) { o.Hold("api", place(41000, Auto), true); o.Hold("api", place(41001, Derived), true) }, 41000},
+		"another port is free": {func(o Others) { o.Hold("api", place(41000, Auto), tcp, true) }, 41001},
+		"no other port is": {func(o Others) {
+			o.Hold("api", place(41000, Auto), tcp, true)
+			o.Hold("api", place(41001, Derived), tcp, true)
+		}, 41000},
 		"one that runs has it": {func(o Others) {
-			o.Hold("api", place(41000, Auto), false)
-			o.Hold("api", place(41000, Auto), true)
-			o.Hold("api", place(41001, Pinned), true)
+			o.Hold("api", place(41000, Auto), tcp, false)
+			o.Hold("api", place(41000, Auto), tcp, true)
+			o.Hold("api", place(41001, Pinned), tcp, true)
 		}, 0},
 	} {
 		others := Others{}
@@ -245,13 +293,13 @@ func TestADeploymentHasNoPortThatAnotherWasGiven(t *testing.T) {
 		{Derived, given(Auto), 0},
 		{Pinned, given(Auto), 0},
 	} {
-		got := c.others.Got(Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: c.mode}, "stays": {Address: "127.0.0.1", Port: 45000, Mode: Auto}})
+		got := c.others.Got(Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: c.mode}, "stays": {Address: "127.0.0.1", Port: 45000, Mode: Auto}}, tcp)
 		if len(got) != c.got || c.got == 1 && got[0] != "shop has got the port 41000 of the endpoint page" {
 			t.Errorf("%s beside %v: %v", c.mode, c.others, got)
 		}
 	}
 	two := Others{41000: {{By: "shop", Mode: Auto}}, 45000: {{By: "blog", Mode: Derived}}}
-	if got := two.Got(Set{"a": {Port: 41000, Mode: Auto}, "b": {Port: 45000, Mode: Auto}}); len(got) != 2 {
+	if got := two.Got(Set{"a": {Port: 41000, Mode: Auto}, "b": {Port: 45000, Mode: Auto}}, tcp); len(got) != 2 {
 		t.Errorf("not every holder is named: %v", got)
 	}
 }

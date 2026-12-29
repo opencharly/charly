@@ -74,14 +74,33 @@ type Others map[int][]Holder
 
 // Holder is a deployment that has a port. One that Leaves it has stopped: its port is chosen when no other is free.
 type Holder struct {
-	By     spec.Ref
-	Mode   string // how it got the port, where its state says so
-	Leaves bool
+	By        spec.Ref
+	Mode      string // how it got the port, where its state says so
+	Leaves    bool
+	Address   string // where it has the port now, for one whose addresses are those of the deployment that chooses
+	Transport string // tcp or udp, where that is known
+}
+
+// has reports whether the holder has the port at the address now, so that a second one is refused (D-PUB-2). A port of
+// tcp is none of udp.
+func (h Holder) has(address, transport string) bool {
+	return h.Address == address && (h.Transport == transport || h.Transport == "")
+}
+
+// at is who has the port of the endpoint now, and "" when nobody has it.
+func (o Others) at(e Endpoint, port int) spec.Ref {
+	for _, h := range o[port] {
+		if h.has(e.Address, e.Transport) {
+			return h.By
+		}
+	}
+	return ""
 }
 
 // Of adds the ports of another deployment from its state, which a realization or a start of it may change meanwhile. That
 // gives up its hold on them last (Choice), so the hold is read first: where there is none any more, the rest is written.
-func (o Others) Of(other spec.Ref, ports func(spec.Name) (Set, error), stopped func() (bool, error)) error {
+// One with the same addresses has transports: they say it of its endpoints, by their names.
+func (o Others) Of(other spec.Ref, transports func(string) string, ports func(spec.Name) (Set, error), stopped func() (bool, error)) error {
 	chosen, err := ports(Chosen)
 	if err != nil {
 		return err
@@ -94,35 +113,36 @@ func (o Others) Of(other spec.Ref, ports func(spec.Name) (Set, error), stopped f
 	if err != nil {
 		return err
 	}
-	o.Hold(other, chosen, false)
-	o.Hold(other, stands, leaves)
+	o.Hold(other, chosen, transports, false)
+	o.Hold(other, stands, transports, leaves)
 	return nil
 }
 
 // Hold adds the ports of a set that another deployment has. A stopped one gets an `auto` port again when it is
 // realized, so its port is a free one (D-PUB-3).
-func (o Others) Hold(other spec.Ref, s Set, stopped bool) {
-	for _, r := range s {
-		o[r.Port] = append(o[r.Port], Holder{By: other, Mode: r.Mode, Leaves: stopped && r.Mode == Auto})
+func (o Others) Hold(other spec.Ref, s Set, transports func(string) string, stopped bool) {
+	for name, r := range s {
+		h := Holder{By: other, Mode: r.Mode, Leaves: stopped && r.Mode == Auto}
+		if transports != nil && !stopped {
+			h.Address, h.Transport = r.Address, transports(name)
+		}
+		o[r.Port] = append(o[r.Port], h)
 	}
 }
 
-// Got says of each `auto` port of a stopped deployment that core has given it to another one since. Core gives no number
-// twice, whatever the address. A port that another one pins is none that core gave.
-func (o Others) Got(s Set) (got []string) {
-	given := func(h Holder) bool { return !h.Leaves && h.Mode != Pinned }
+// Got says of each port of a stopped deployment that another one has it now: at the same address, or an `auto` one that
+// core has given it since. Core gives no number twice, whatever the address, and one that another pins is none it gave.
+func (o Others) Got(s Set, transports func(string) string) (got []string) {
 	for _, name := range slices.Sorted(maps.Keys(s)) {
 		r := s[name]
-		if by := slices.IndexFunc(o[r.Port], given); r.Mode == Auto && by >= 0 {
+		by := slices.IndexFunc(o[r.Port], func(h Holder) bool {
+			return h.has(r.Address, transports(name)) || r.Mode == Auto && !h.Leaves && h.Mode != Pinned
+		})
+		if by >= 0 {
 			got = append(got, fmt.Sprintf("%s has got the port %d of the endpoint %s", o[r.Port][by].By, r.Port, name))
 		}
 	}
 	return got
-}
-
-// Leaves reports whether others may get a port of the set while its deployment is stopped.
-func (s Set) Leaves() bool {
-	return slices.ContainsFunc(slices.Collect(maps.Values(s)), func(r spec.PublicationRecord) bool { return r.Mode == Auto })
 }
 
 func at(address string, port int) string { return net.JoinHostPort(address, strconv.Itoa(port)) }
@@ -168,7 +188,8 @@ func (e Endpoint) mode() string {
 
 // Assign gives each endpoint of the deployment its host port (D-PUB-3): the pinned one, the derived one that the
 // deployment stands with, or the first of the range within, from the place the identity gives, that is free and that
-// neither the others nor another endpoint of the deployment have.
+// neither the others nor another endpoint of the deployment have. A pinned one that another has now is a conflict, and
+// for a derived one the choice begins again.
 func Assign(identity spec.Ref, endpoints []Endpoint, stands Set, within spec.PortRange, others Others, free func(e Endpoint, port int) bool) (Set, error) {
 	shared := map[string][]Endpoint{}
 	for _, e := range endpoints {
@@ -204,9 +225,12 @@ func Assign(identity spec.Ref, endpoints []Endpoint, stands Set, within spec.Por
 					return nil, callerror.Errorf("invalid", "%s: the endpoints %s and %s both pin %s, and have two ports of the guest (D-PUB-2)", identity, other, group[0].Name, where)
 				}
 				pins[where+"/"+e.Transport] = group[0].Name
+				if by := others.at(e, port); by != "" {
+					return nil, callerror.Errorf("conflict", "%s: the endpoint %s pins %s, which %s has (D-PUB-2)", identity, e.Name, where, by)
+				}
 			}
 			give(group, port)
-		case port != 0 && !given[port]:
+		case port != 0 && !given[port] && !slices.ContainsFunc(group, func(e Endpoint) bool { return others.at(e, port) != "" }):
 			give(group, port)
 		default:
 			choose = append(choose, group)
