@@ -15,17 +15,26 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/opencharly/charly/charly/internal/publication"
 	"github.com/opencharly/charly/charly/internal/stage"
 	"github.com/opencharly/spec/callerror"
+	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
 )
 
 const publishedBox = "web: {description: d, from: lib.base, provide: {endpoint: {page: {port: 8080}, admin: {port: 9090}, api: {port: 7070}, voice: {port: 8080, transport: udp}}}}\n"
+
+// aroundDriver is a changeDriver whose deployments others can run in.
+type aroundDriver struct{ *changeDriver }
+
+func (aroundDriver) Venue(context.Context, *pb.VenueInput, ...grpc.CallOption) (*pb.VenueOutput, error) {
+	return &pb.VenueOutput{Venue: []byte(aVenue(opExec))}, nil
+}
 
 // publishing is changeProject with a load of its own: root holds the deployments of the box `web`, and local is the
 // local document.
@@ -34,7 +43,7 @@ func publishing(t *testing.T, root, local string) (driver *changeDriver, change 
 	driver = &changeDriver{}
 	endpoint := slices.IndexFunc(builtinPlugins, func(p builtinPlugin) bool { return p.Repo == "github.com/opencharly/plugin-endpoint" })
 	own := builtinPlugins[endpoint]
-	_, ctx, header := changeProject(t, driver, opRealize, opTransition)
+	_, ctx, header := changeProjectOf(t, "app: {pod: {description: d, from: web}}\n", aroundDriver{driver}, opRealize, opTransition, opVenue)
 	builtinPlugins = append(builtinPlugins, own)
 	if err := os.WriteFile(filepath.Join(os.Getenv("CHARLY_CONFIG_HOME"), spec.UnifiedFileName), []byte(local), 0o600); err != nil {
 		t.Fatal(err)
@@ -709,7 +718,7 @@ func TestEveryMethodOfADriverGetsThePortsTheDeploymentHas(t *testing.T) {
 		t.Errorf("log got %s", got)
 	}
 	call := hostCoreCall{Context: ctx, found: &foundNode{ref: "app", load: p, n: p.named["app"]}}
-	if _, in, err := deploymentDriver(ctx, "copy", call, "app"); err != nil {
+	if _, in, err := call.driven(ctx, p, p.named["app"]); err != nil {
 		t.Error(err)
 	} else if got, _ := json.Marshal(in.Body["publish"]); string(got) != want {
 		t.Errorf("copy got %s", got)

@@ -145,14 +145,23 @@ func TestAMountNamedLikeAWrittenInnerNodeIsRefused(t *testing.T) {
 }
 
 // TestTheVolumesOfANestedDeployment (D-VOL-8): a deployment written inside another is given the directory where
-// that one mounts the same volume, at the mount's own path or the box's declared mount point; a volume that would be
-// realized in that one's venue is refused by name, because core derives no such venue yet.
+// that one mounts the same volume, at the mount's own path or the box's declared mount point. Its own volume, and one that
+// is written in another deployment beside it there, is realized where it runs; any other is refused.
 func TestTheVolumesOfANestedDeployment(t *testing.T) {
-	load, _ := loadOf(t, "web: {description: d, from: lib.base, mount: {logs: {path: /log}}}\nshared: {volume: {description: d}}\nother: {volume: {description: d}}\n"+
+	before := builtinPlugins
+	t.Cleanup(func() { builtinPlugins = before })
+	load, list, err := withTheVolumePlugin(t, "web: {description: d, from: lib.base, mount: {logs: {path: /log}}}\nshared: {volume: {description: d}}\nother: {volume: {description: d}}\n"+
 		"outer: {pod: {description: d, from: web, mount: {data: {path: /srv, name: shared}, logs: {name: other}},\n"+
 		"  given: {pod: {description: d, from: web, mount: {data: {name: shared}, logs: {name: other}}}},\n"+
-		"  own: {pod: {description: d, from: web, mount: {data: {path: /d}}}}}}\n",
-		"base: {source: {url: 'https://example.com/x'}}\n")
+		"  own: {pod: {description: d, from: web, mount: {data: {path: /d, name: outer.own.made}, logs: {name: other}, more: {path: /m}}, made: {volume: {description: d}}}},\n"+
+		"  next: {pod: {description: d, from: web, mount: {data: {path: /d, name: outer.own.made}, logs: {name: other}}}},\n"+
+		"  far: {pod: {description: d, from: web, mount: {data: {path: /d, name: spare}, logs: {name: other}}}}}}\n"+
+		"spare: {volume: {description: d}}\n"+
+		"top: {pod: {description: d, from: web, mount: {data: {path: /d, name: outer.own.made}}}}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	builtinPlugins = list
 	of := func(name string) ([]stage.Mounted, error) {
 		t.Helper()
 		n := load.named[spec.Ref(name)]
@@ -162,8 +171,21 @@ func TestTheVolumesOfANestedDeployment(t *testing.T) {
 		}
 		return hostCoreCall{Context: inTheProject(t)}.mountedFor(t.Context(), load, n, stage.Deployment{Body: in.Body, Reference: in.Reference})
 	}
-	if _, err := of("outer.own"); err == nil || !strings.Contains(err.Error(), "the volume outer.own.data is realized where this deployment runs") {
-		t.Errorf("a nested deployment's own volume: %v", err)
+	for name, inner := range map[string]bool{"outer.own": true, "outer.next": false} {
+		if got, err := of(name); err != nil || got[0].Identity != "outer.own.made" || got[0].Place != nil || got[0].Inner != inner {
+			t.Errorf("%s mounts a volume that is realized where it runs: %+v, %v", name, got, err)
+		}
+	}
+	if got, err := of("outer.own"); err != nil || len(got) != 3 || got[2].Identity != "outer.own.more" || got[2].Place != nil {
+		t.Errorf("the implicit volume of a nested deployment: %+v, %v", got, err)
+	}
+	for name, says := range map[string]string{
+		"outer.far": "outer.far runs in outer and cannot mount the volume spare, which is realized on the host",
+		"top":       "top runs on the host and cannot mount the volume outer.own.made, which is realized in outer",
+	} {
+		if _, err := of(name); err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("%s: %v, want it to say %q", name, err, says)
+		}
 	}
 	got, err := of("outer.given")
 	if err != nil {
@@ -299,7 +321,7 @@ func TestAMountFindsTheVolumeOfTheLocalDocument(t *testing.T) {
 	}
 	call, n := hostCoreCall{Context: inTheProject(t)}, p.named["app.in"]
 	call.found = &foundNode{ref: "app", load: p, n: p.named["app"]}
-	if _, asked, err := deploymentDriver(ctx, opExec, call, "app"); err != nil || asked.Reference["later"].Kind != "volume" {
+	if _, asked, err := call.driven(ctx, p, call.found.n); err != nil || asked.Reference["later"].Kind != "volume" {
 		t.Errorf("exec asks the driver about %+v (%v)", asked.Reference, err)
 	}
 	reader := &readDriver{answer: `{"state":"running"}`}

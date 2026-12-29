@@ -35,7 +35,8 @@ type terminalDriver struct {
 
 	mu        sync.Mutex
 	venueAsks int
-	venueFor  string // the deployment that the last call of venue is about
+	venueFor  string   // the deployment that the last call of venue is about
+	calledFor []string // the row and the deployment of each other call
 	copies    []spec.CopyInput
 	archives  [][]byte
 	consoles  []spec.NodeInput
@@ -64,6 +65,7 @@ func (d *terminalDriver) Copy(stream pb.Charly_CopyServer) error {
 	if err != nil {
 		return err
 	}
+	d.called(opCopy, first.GetHeaderJson())
 	var in spec.CopyInput
 	if err := json.Unmarshal(first.GetInputJson(), &in); err != nil {
 		return callerror.Errorf("invalid", "copy: %s", err)
@@ -107,11 +109,27 @@ func (d *terminalDriver) Copy(stream pb.Charly_CopyServer) error {
 	return nil
 }
 
+func (d *terminalDriver) Log(in *pb.LogInput, stream pb.Charly_LogServer) error {
+	d.called(opLog, in.GetHeaderJson())
+	return stream.Send(&pb.StreamFrame{ReplyJson: []byte(`{}`)})
+}
+
+// called records the row and the deployment that core's call is about.
+func (d *terminalDriver) called(row string, raw []byte) {
+	var header spec.CallHeader
+	_ = json.Unmarshal(raw, &header) // a header that is none names no call
+	call, _ := hostCoreCallByID(string(header.CallID))
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.calledFor = append(d.calledFor, row+" of "+call.Identity)
+}
+
 func (d *terminalDriver) Console(stream pb.Charly_ConsoleServer) error {
 	first, err := stream.Recv()
 	if err != nil {
 		return err
 	}
+	d.called(opConsole, first.GetHeaderJson())
 	var in spec.NodeInput
 	if err := json.Unmarshal(first.GetInputJson(), &in); err != nil {
 		return callerror.Errorf("invalid", "console: %s", err)
@@ -166,7 +184,7 @@ func aVenue(access ...string) string {
 	return string(raw)
 }
 
-// terminalProject is a project with a deployment node `app` (kind pod) and a candy `web` it is made from, the driver
+// terminalProject is a project with a deployment node `app` (kind pod), a local `here` inside it, and a candy `web` it is made from, the driver
 // plugin serving the rows of methods, and a command `cp` whose call asks core for a row.
 func terminalProject(t *testing.T, driver *terminalDriver, methods ...spec.Word) (*loadedProject, pb.CharlyClient, []byte, string) {
 	t.Helper()
@@ -179,7 +197,7 @@ func terminalProject(t *testing.T, driver *terminalDriver, methods ...spec.Word)
 	builtinPlugins = append(schemaBuiltins(), podman)
 	running(t, pluginKey(podman.Repo, "b0"), overSocket(t, driver), "driver:podman", methods...)
 
-	p, _ := loadOf(t, "app: {pod: {description: d, from: web}}\nweb: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	p, _ := loadOf(t, "app: {pod: {description: d, from: web, here: {local: {description: d}}}}\nweb: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
 	theProject.outcome.Store(&loadOutcome{project: p})
 	t.Cleanup(func() { theProject.outcome.Store(nil) })
 
