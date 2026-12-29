@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/opencharly/spec/callerror"
+	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/spec"
 )
 
@@ -72,8 +73,8 @@ func hostListSecrets(ctx context.Context, headerJSON []byte) ([]spec.Name, error
 		return nil, err
 	}
 	var held spec.NameList
-	if err := json.Unmarshal(reply, &held); err != nil {
-		return nil, fmt.Errorf("list secret: the driver's answer: %w", err)
+	if err := climodel.DecodeReceivedJSON("#NameList", reply, &held); err != nil {
+		return nil, callerror.Errorf("invalid", "list secret: the driver's answer: %v", err)
 	}
 	slices.Sort(held.Name)
 	return held.Name, nil

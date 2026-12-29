@@ -89,7 +89,7 @@ func (a documentAnswer) or(b documentAnswer) documentAnswer {
 		b.Report.Node, b.Right = a.Report.Node, a.Right
 		return b
 	case b.Report.Error == nil: // and of a too, which is before it
-		a.Report.Reference = new(inOrder(slices.Concat(*a.Report.Reference, *b.Report.Reference)))
+		a.Report.Reference = new(inOrder(append(slices.Clip(*a.Report.Reference), *b.Report.Reference...))) // no list of slices.Concat, which is nil for two empty ones
 	}
 	return a
 }
@@ -374,7 +374,7 @@ func (t kindTable) nodePlaces(doc *parsedDocument) []spec.NodePlace {
 		at := doc.placeOf(n.Key)
 		node := spec.NodePlace{Name: spec.Ref(within + n.Name), Line: at.Line, Column: at.Column}
 		if n.Kind != defaultKind {
-			node.Kind = spec.Word(n.Kind)
+			node.Kind = bareWord(n.Kind)
 		}
 		places = append(places, node)
 		for _, placed := range slices.Concat(n.Inner, n.Beside) {
