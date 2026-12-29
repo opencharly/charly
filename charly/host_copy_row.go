@@ -124,8 +124,8 @@ func (c hostCoreCall) driven(ctx context.Context, load *loadedProject, n *linked
 // that one (D-NEST-6, D-VENUE-2).
 func (p *loadedProject) entered(n *linkedNode) (*linkedNode, error) {
 	for n.Project.kinds.Kinds[n.Kind].Applies {
-		around, err := p.runsIn(n)
-		if around == nil || err != nil {
+		around, _, err := p.runsIn(n)
+		if around == nil {
 			return n, err
 		}
 		n = around
@@ -148,19 +148,22 @@ func (c hostCoreCall) venueAt(ctx context.Context, load *loadedProject, n *linke
 	if err != nil || venue["via"] != nil {
 		return venue, err
 	}
-	around, err := c.venueAround(ctx, load, n)
-	if around != nil {
-		venue["via"] = map[string]any(around)
+	around, _, err := load.runsIn(n)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", row, err)
+	}
+	via, err := c.venueInside(ctx, load, around)
+	if via != nil {
+		venue["via"] = map[string]any(via)
 	}
 	return venue, err
 }
 
-// venueAround is the venue the deployment n of load is realized in and reached through: that of the deployment around it, which
-// has to serve `exec`, and nil on the host (D-NEST-5).
-func (c hostCoreCall) venueAround(ctx context.Context, load *loadedProject, n *linkedNode) (spec.VenueOutput, error) {
-	around, err := load.runsIn(n)
-	if around == nil || err != nil {
-		return nil, err
+// venueInside is the venue of what runs inside the deployment around, which has to serve `exec`: it is realized in it and
+// reached through it (D-NEST-5). It is nil on the host.
+func (c hostCoreCall) venueInside(ctx context.Context, load *loadedProject, around *linkedNode) (spec.VenueOutput, error) {
+	if around == nil {
+		return nil, nil
 	}
 	return c.venueAt(ctx, load, around, opExec)
 }

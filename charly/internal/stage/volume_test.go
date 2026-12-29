@@ -118,6 +118,9 @@ func TestADeploymentIsWhereItsVolumeIs(t *testing.T) {
 		host.fail["admit"] = errVolume
 		d := deployment()
 		d.Mounted = []Mounted{{Mount: "data", Identity: "web.data", Inner: c.inner}}
+		if c.arms == `{"volume":{"directory":"/v"}}` {
+			d.Mounted = append(d.Mounted, Mounted{Mount: "more", Identity: "shared"})
+		}
 		if _, _, err := (&Command{Host: host, Deployment: d}).Realize(t.Context(), nil); err == nil || host.left != c.left {
 			t.Errorf("%s: %v, its place was given up %d times, want %d", c.name, err, host.left, c.left)
 		}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -97,21 +98,17 @@ func (c hostCoreCall) deploymentFor(ctx context.Context, load *loadedProject, n 
 	}, nil
 }
 
-// mountedFor is the volume behind each mount of the deployment n: the node its `name` references, or the implicit
+// mountedFor is the volume behind each mount of the deployment n, which runs inside runs: the node its `name` references, or the implicit
 // inner volume of the mount (D-VOL-2), each with its references and the driver the host selects for volumes
 // (D-DEF-3, D-DRV-1). A deployment written inside another is given the directory where that one mounts the same
 // volume. Any other volume has to be realized where the deployment runs, which is where the deployment runs that the
 // volume is written in, or the host for one written in none; else the mount is refused (D-VOL-8).
-func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, d stage.Deployment) ([]stage.Mounted, error) {
+func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n, runs *linkedNode, d stage.Deployment) ([]stage.Mounted, error) {
 	mounts, _ := d.Body["mount"].(map[string]any)
 	if len(mounts) == 0 {
 		return nil, nil
 	}
 	_, word, err := selectedPlugin(ctx, "volume")
-	if err != nil {
-		return nil, err
-	}
-	runs, err := load.runsIn(n)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +132,7 @@ func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n *li
 		if runs != nil {
 			path = c.mountedAt(load, runs, volume)
 		}
-		at, err := of.runsIn(volume.around())
+		at, _, err := of.runsIn(volume.around())
 		if err != nil {
 			return nil, err
 		}
@@ -194,16 +191,16 @@ func (n *linkedNode) around() *linkedNode {
 
 // runsIn is the deployment that n runs inside, nil when it runs in none and for no node. A deployment stays where a driver
 // realized it, or a volume of its own, until both are absent, wherever a document has it by then (D-DRV-1, D-VOL-8), and
-// before that it is the one n is written inside. Its identity names each deployment that it may be inside of, so the load has them.
-func (p *loadedProject) runsIn(n *linkedNode) (*linkedNode, error) {
+// before that it is the one n is written inside: placed says which. Its identity names each deployment that it may be inside of, so the load has them.
+func (p *loadedProject) runsIn(n *linkedNode) (around *linkedNode, placed bool, err error) {
 	if n == nil {
-		return nil, nil
+		return nil, false, nil
 	}
-	around, placed, err := placeOf(p.refs[n])
+	inside, placed, err := placeOf(p.refs[n])
 	if err != nil || placed {
-		return p.named[around], err
+		return p.named[inside], placed, err
 	}
-	return n.around(), nil
+	return n.around(), false, nil
 }
 
 // placeOf is what the state says of the place of a deployment: the one it runs inside, "" for none, and whether it has a
@@ -223,20 +220,20 @@ func placeOf(identity spec.Ref) (around spec.Ref, placed bool, err error) {
 // Place gives the deployment its place in its state, where it has none, and says what is there for it.
 func (s *stageHost) Place(ctx context.Context, d stage.Deployment) (parent spec.VenueOutput, mounted []stage.Mounted, leave func() error, err error) {
 	leave = func() error { return nil }
-	parent, err = s.call.venueAround(ctx, s.load, s.n)
+	around, placed, err := s.load.runsIn(s.n)
 	if err == nil {
-		mounted, err = s.call.mountedFor(ctx, s.load, s.n, d)
+		parent, err = s.call.venueInside(ctx, s.load, around)
+	}
+	if err == nil {
+		mounted, err = s.call.mountedFor(ctx, s.load, s.n, around, d)
 	}
 	if err != nil {
 		return nil, nil, leave, fmt.Errorf("realize: %s: %w", d.Identity, err)
 	}
-	if _, placed, err := placeOf(d.Identity); err != nil || placed {
-		return parent, mounted, leave, err
+	if placed {
+		return parent, mounted, leave, nil
 	}
-	at := d.Identity
-	if around := s.n.around(); around != nil {
-		at = s.load.refs[around]
-	}
+	at := cmp.Or(s.load.refs[around], d.Identity)
 	leave = func() error { return s.Record(d.Identity, stage.Placed, map[string]spec.GrantKey{}) }
 	return parent, mounted, leave, s.Record(d.Identity, stage.Placed, map[string]spec.GrantKey{"at": {Identity: at}})
 }

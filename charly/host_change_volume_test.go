@@ -60,6 +60,16 @@ func withTheVolumePlugin(t *testing.T, root string, lib ...string) (*loadedProje
 	return p, list, nil
 }
 
+// mountsOf are the volumes of the deployment n where it runs.
+func mountsOf(t *testing.T, call hostCoreCall, load *loadedProject, n *linkedNode, d stage.Deployment) ([]stage.Mounted, error) {
+	t.Helper()
+	runs, _, err := load.runsIn(n)
+	if err != nil {
+		return nil, err
+	}
+	return call.mountedFor(t.Context(), load, n, runs, d)
+}
+
 // TestTheVolumesOfADeploymentAreRealizedAndRemovedWithIt (D-VOL-8, D-VOL-2, D-VOL-5): core makes the volume of each
 // mount with the volume driver, a named node and an implicit inner one, gives the deployment's driver the places by
 // mount name, and takes only the implicit one away with the deployment.
@@ -171,7 +181,7 @@ func TestTheVolumesOfANestedDeployment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return hostCoreCall{Context: inTheProject(t)}.mountedFor(t.Context(), load, n, stage.Deployment{Body: in.Body, Reference: in.Reference})
+		return mountsOf(t, hostCoreCall{Context: inTheProject(t)}, load, n, stage.Deployment{Body: in.Body, Reference: in.Reference})
 	}
 	for name, inner := range map[string]bool{"outer.own": true, "outer.next": false} {
 		if got, err := of(name); err != nil || got[0].Identity != "outer.own.made" || got[0].Place != nil || got[0].Inner != inner {
@@ -251,7 +261,7 @@ func TestTheVolumesOfAMountCarryWhatTheyReference(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := hostCoreCall{Context: inTheProject(t)}.mountedFor(t.Context(), p, n, stage.Deployment{Body: in.Body, Reference: in.Reference})
+		got, err := mountsOf(t, hostCoreCall{Context: inTheProject(t)}, p, n, stage.Deployment{Body: in.Body, Reference: in.Reference})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -356,7 +366,7 @@ func TestAMountFindsTheVolumeOfTheLocalDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inner, err := call.mountedFor(t.Context(), p, n, stage.Deployment{Body: body.Body, Reference: body.Reference})
+	inner, err := mountsOf(t, call, p, n, stage.Deployment{Body: body.Body, Reference: body.Reference})
 	if err != nil || len(inner) != 1 || inner[0].Place == nil || inner[0].Place.Directory != "/d" {
 		t.Errorf("the volume in the deployment inside: %+v (%v)", inner, err)
 	}

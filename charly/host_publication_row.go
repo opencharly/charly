@@ -63,7 +63,7 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err != nil {
 		return nil, none, err
 	}
-	outer, err := s.load.runsIn(s.n)
+	outer, _, err := s.load.runsIn(s.n)
 	if err != nil {
 		return nil, none, err
 	}
@@ -111,7 +111,7 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 // deployment has got one since this one was stopped.
 func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publication.Choice, err error) {
 	stands, had, err := portsOf(identity)
-	if err != nil || len(stands) == 0 {
+	if len(stands) == 0 {
 		return choice, err
 	}
 	release, err := lockHost(ctx, "ports")
