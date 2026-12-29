@@ -193,9 +193,13 @@ func TestASkillGoesToEachHarnessOfTheStack(t *testing.T) {
 // A skill goes below the directory the service has in the stack, once, however many candies say something of it.
 func TestASkillGoesBelowTheDirectoryOfTheMergedService(t *testing.T) {
 	bodies := []string{`{service: {pi: {exec: pi, skill_dir: /a}}}`, `{service: {pi: {skill_dir: /b}}}`, `{service: {pi: {env: {X: y}}}}`}
-	for has, want := range []string{"/b/s.md", "/b/s.md", "", ""} {
+	// The skill of the last candy is not in a start artifact that has only the others.
+	for has, want := range []string{"/b/s.md /b/t.md", "/b/s.md /b/t.md", "/b/t.md", ""} {
 		s := stack(t, bodies...)
-		s.Skill, s.Has = []Skill{{Owner: "candy0", File: map[string]spec.Digest{"s.md": "sha256:" + spec.Digest(strings.Repeat("a", 64))}}}, has
+		s.Skill, s.Has = []Skill{
+			{Owner: "candy0", File: map[string]spec.Digest{"s.md": "sha256:" + spec.Digest(strings.Repeat("a", 64))}},
+			{Owner: "candy2", File: map[string]spec.Digest{"t.md": "sha256:" + spec.Digest(strings.Repeat("b", 64))}},
+		}, has
 		ir, err := Compile(s)
 		if err != nil {
 			t.Fatal(err)
