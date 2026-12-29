@@ -165,10 +165,7 @@ func (p *loadedProject) skillsOf(box *linkedNode) []*linkedNode {
 	var skills []*linkedNode
 	for _, name := range slices.Sorted(maps.Keys(p.named)) {
 		n := p.named[name]
-		if n.kind() != "skill" {
-			continue
-		}
-		owner := p.refersTo(n, "owner")
+		owner := p.refersTo(n, "owner") // only a skill and an agent definition name one (D-CANDY-8)
 		if slices.ContainsFunc(p.stacks[box], func(s *stackedNode) bool { return s.linkedNode == owner }) {
 			skills = append(skills, n)
 		}
