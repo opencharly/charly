@@ -196,6 +196,23 @@ func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 	}
 }
 
+// TestAnInnerNodeNeedsATypeWithoutAName: a `host` row can need any entry of a type (D-NEST-7, D-HW-9).
+func TestAnInnerNodeNeedsATypeWithoutAName(t *testing.T) {
+	p, _ := loadOf(t, capabilitySource+"run: {pod: {description: d, from: plain, in: {pod: {description: d, from: plain}}}}\n", "")
+	kinds := p.named["run"].Placed["in"].Project.kinds.Kinds
+	row, was := kinds["pod"], kinds["pod"]
+	row.host = map[string]map[string]map[string]any{"gpu": {}}
+	kinds["pod"] = row
+	t.Cleanup(func() { kinds["pod"] = was }) // the table is shared between loads
+	var d stage.Deployment
+	if err := p.capabilitiesOf(p.named["run"], &d); err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonOf(t, d.Need); got != `{"gpu":{}}` {
+		t.Errorf("need %s", got)
+	}
+}
+
 // TestAnInnerNodesNeedNamesThatNode: an error about it leads to the node that adds it (D-NEST-7).
 func TestAnInnerNodesNeedNamesThatNode(t *testing.T) {
 	p, _ := loadOf(t, capabilitySource+"run: {pod: {description: d, from: plain, in: {pod: {description: d, from: plain}}}}\n", "")

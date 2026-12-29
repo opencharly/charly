@@ -266,6 +266,9 @@ func (n *linkedNode) innerNeeds() map[capability][]capabilityEntry {
 			continue
 		}
 		for word, names := range inner.Project.kinds.Kinds[inner.Kind].host { // of the project that writes the inner node (D-REF-6)
+			if len(names) == 0 { // written without a name: any entry of the type
+				names = map[string]map[string]any{"": {}}
+			}
 			for name, derived := range names {
 				c := capability{Type: word, Name: name}
 				out[c] = append(out[c], capabilityEntry{Of: n, By: inner, Writer: inner, File: inner.File, Line: inner.Line, Derived: derived})
