@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// TestWorkspaceHasOneMemberAndNoLock: go.work has the one member ./charly, whose go.sum is the lock of its build. A
-// committed go.work.sum would be a second one that no tool keeps clean. Go writes that file by itself, with what else it
-// looks up in the workspace, so it may be there.
-func TestWorkspaceHasOneMemberAndNoLock(t *testing.T) {
+// TestWorkspaceHasOneMemberAndCommitsNoSumFile: go.work has the one member ./charly, and its go.sum is the one lock.
+// Go writes a go.work.sum for what it reads of the whole module graph, which go.sum does not have. No tool takes an old
+// line out of that file, so it is never committed.
+func TestWorkspaceHasOneMemberAndCommitsNoSumFile(t *testing.T) {
 	root := ".."
 	work, err := os.ReadFile(filepath.Join(root, "go.work"))
 	if err != nil {
@@ -24,17 +24,15 @@ func TestWorkspaceHasOneMemberAndNoLock(t *testing.T) {
 		}
 	}
 	if len(members) != 1 {
-		t.Fatalf("go.work has %d member(s) (%v), want exactly 1 — a second member needs a go.work.sum, which nothing keeps clean", len(members), members)
+		t.Fatalf("go.work has %d member(s) (%v), want exactly 1 — go.sum of the one is the lock", len(members), members)
 	}
 	if want := "./charly"; members[0] != want {
 		t.Errorf("go.work's member is %q, want %q", members[0], want)
 	}
-	if tracked, err := exec.Command("git", "-C", root, "ls-files", "go.work.sum").Output(); err != nil {
-		t.Fatalf("ask git for go.work.sum: %v", err)
-	} else if len(tracked) > 0 {
-		t.Error("go.work.sum is committed: charly/go.sum is the lock of the build, so take it out of git")
-	}
-	if out, err := exec.Command("git", "-C", root, "check-ignore", "--no-index", "go.work.sum").CombinedOutput(); err != nil {
-		t.Errorf("git does not ignore the go.work.sum that Go writes: %v %s", err, out)
+	// A path that is committed is not ignored, whatever .gitignore says.
+	check := exec.Command("git", "check-ignore", "--quiet", "go.work.sum")
+	check.Dir = root
+	if out, err := check.CombinedOutput(); err != nil {
+		t.Errorf("go.work.sum is committed, or .gitignore does not name it: %v %s", err, out)
 	}
 }
