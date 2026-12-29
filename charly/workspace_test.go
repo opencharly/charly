@@ -2,14 +2,16 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// TestWorkspaceHasOneMemberAndNoSumFile: go.work has the one member ./charly, and its go.sum carries every
-// checksum the build needs. A go.work.sum beside it would be a second lock that no tool keeps clean.
-func TestWorkspaceHasOneMemberAndNoSumFile(t *testing.T) {
+// TestWorkspaceHasOneMemberAndCommitsNoSumFile: go.work has the one member ./charly, and its go.sum is the one lock.
+// Go writes a go.work.sum for what it reads of the whole module graph, which go.sum does not have. No tool takes an old
+// line out of that file, so it is never committed.
+func TestWorkspaceHasOneMemberAndCommitsNoSumFile(t *testing.T) {
 	root := ".."
 	work, err := os.ReadFile(filepath.Join(root, "go.work"))
 	if err != nil {
@@ -22,15 +24,15 @@ func TestWorkspaceHasOneMemberAndNoSumFile(t *testing.T) {
 		}
 	}
 	if len(members) != 1 {
-		t.Fatalf("go.work has %d member(s) (%v), want exactly 1 — a second member needs a go.work.sum, which nothing keeps clean", len(members), members)
+		t.Fatalf("go.work has %d member(s) (%v), want exactly 1 — go.sum of the one is the lock", len(members), members)
 	}
 	if want := "./charly"; members[0] != want {
 		t.Errorf("go.work's member is %q, want %q", members[0], want)
 	}
-	sum := filepath.Join(root, "go.work.sum")
-	if _, err := os.Stat(sum); err == nil {
-		t.Errorf("%s sits beside go.work — the single member's go.sum carries every hash the build needs, so the workspace has no checksum lock of its own. Delete it.", sum)
-	} else if !os.IsNotExist(err) {
-		t.Fatalf("stat %s: %v", sum, err)
+	// A path that is committed is not ignored, whatever .gitignore says.
+	check := exec.Command("git", "check-ignore", "--quiet", "go.work.sum")
+	check.Dir = root
+	if out, err := check.CombinedOutput(); err != nil {
+		t.Errorf("go.work.sum is committed, or .gitignore does not name it: %v %s", err, out)
 	}
 }
