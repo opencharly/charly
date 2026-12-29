@@ -248,24 +248,24 @@ func TestNoReadMissesAPortThatIsSettled(t *testing.T) {
 		func() { stopped = false },
 		func() { _ = choice.Done() },
 	}
-	for first := 1; first <= len(writes); first++ {
-		for second := first; second <= len(writes); second++ {
-			for third := second; third <= len(writes); third++ {
-				done, reads, at := 0, 0, []int{first, first, second, third}
-				until := func() {
-					for ; done < at[reads]; done++ {
-						writes[done]()
-					}
-					reads++
-				}
-				others := Others{}
-				if err := others.Of("api", "", "", func(name spec.Name, into any) error { until(); return stateOf(state)(name, into) }, func() (bool, error) { until(); return stopped, nil }); err != nil {
-					t.Fatal(err)
-				}
-				if !slices.Contains(others[port], Holder{"api", true, false, choice.Ports["page"]}) {
-					t.Errorf("reads after %v of the writes: the port is there: %v", at, others)
-				}
+	for order := range 256 { // after how many of the writes each of the four reads comes, one to four in two bits
+		at := []int{1 + order>>6, 1 + order>>4&3, 1 + order>>2&3, 1 + order&3}
+		if !slices.IsSorted(at) {
+			continue
+		}
+		done, reads := 0, 0
+		until := func() {
+			for ; done < at[reads]; done++ {
+				writes[done]()
 			}
+			reads++
+		}
+		others := Others{}
+		if err := others.Of("api", "", "", func(name spec.Name, into any) error { until(); return stateOf(state)(name, into) }, func() (bool, error) { until(); return stopped, nil }); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(others[port], Holder{"api", true, false, choice.Ports["page"]}) {
+			t.Errorf("reads after %v of the writes: the port is there: %v", at, others)
 		}
 	}
 }

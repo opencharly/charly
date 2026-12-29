@@ -229,12 +229,16 @@ func TestAbsentClearsTheRecordAndSaysWhatFailed(t *testing.T) {
 	} {
 		h := &volumeHost{fail: c.fail, state: recorded(), Host: servingHost{}}
 		h.state[Placed] = json.RawMessage(`{"at":{"identity":"a"}}`)
+		h.state[publication.Places] = json.RawMessage(`{"127.0.0.1:41000":{"identity":"a"}}`)
 		err := (&Command{Host: h, Deployment: Deployment{Key: "kind:pod", Identity: "web"}}).Transition(t.Context(), "absent")
 		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%q: %v, want %q", c.fail, err, c.want)
 		}
 		if kept := string(h.state[Placed]) != "{}"; kept != (c.fail != "") { // while a volume is left, it is where that is
 			t.Errorf("%q: its place is %s", c.fail, h.state[Placed])
+		}
+		if held := string(h.state[publication.Places]) != "{}"; held != (c.fail == "record") {
+			t.Errorf("%q: the places of its holds are %s", c.fail, h.state[publication.Places])
 		}
 		if c.fail == "" && string(h.state[volumes]) != `{"item":[]}` {
 			t.Errorf("the record after absent is %s", h.state[volumes])
