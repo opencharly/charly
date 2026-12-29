@@ -214,7 +214,7 @@ func TestWhatIsHeldIsHeldAtItsAddress(t *testing.T) {
 		}
 	}
 	here := map[spec.Ref]int{}
-	for _, around := range []spec.Ref{"", "a", "b"} { // it runs inside b, and has no port there
+	for _, around := range []spec.Ref{"", "a", "b", "web"} { // it runs inside b and has no port there, nor inside itself
 		others := Others{}
 		if err := others.Of("web", "b", around, stateOf(map[spec.Name]any{Chosen: held.Ports, Places: held.Place}), func() (bool, error) { return false, nil }); err != nil {
 			t.Fatal(err)
@@ -227,6 +227,10 @@ func TestWhatIsHeldIsHeldAtItsAddress(t *testing.T) {
 	}
 	if want := (map[spec.Ref]int{"": 3, "a": 3}); !reflect.DeepEqual(here, want) {
 		t.Errorf("the ports held at each place: %v, want %v", here, want)
+	}
+	others := Others{} // it is being removed
+	if err := others.Of("web", "b", "", stateOf(map[spec.Name]any{Chosen: held.Ports}), func() (bool, error) { return false, nil }); err != nil || others.at("127.0.0.1", 41001) != "" {
+		t.Errorf("a hold that has ended is here: %v, %v", others, err)
 	}
 }
 

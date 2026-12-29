@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/opencharly/charly/charly/internal/publication"
 	"github.com/opencharly/charly/charly/internal/stage"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
@@ -211,10 +212,7 @@ func placeOf(identity spec.Ref) (around spec.Ref, placed bool, err error) {
 		return "", false, err
 	}
 	at, placed := record["at"]
-	if around = at.Identity; around == identity {
-		around = ""
-	}
-	return around, placed, nil
+	return publication.Inside(identity, at), placed, nil
 }
 
 // Place gives the deployment its place in its state, where it has none, and says what is there for it.

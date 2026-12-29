@@ -44,15 +44,24 @@ type Held struct {
 	Place map[string]spec.GrantKey
 }
 
+// Inside is the deployment around that a place of a deployment names, "" for this host.
+func Inside(identity spec.Ref, place spec.GrantKey) spec.Ref {
+	if place.Identity == identity {
+		return ""
+	}
+	return place.Identity
+}
+
 // And is what is held, with the ports of one more set, for the deployment which runs inside around, "" for none.
 func (h Held) And(identity, around spec.Ref, ports Set) Held {
 	out := Held{Set{}, map[string]spec.GrantKey{}}
 	for name, r := range h.Ports {
 		out.Ports[name], out.Place[name] = r, h.Place[name]
 	}
+	place := spec.GrantKey{Identity: cmp.Or(around, identity)}
 	for _, r := range ports {
-		name := strings.TrimSpace(string(around) + " " + at(r.Address, r.Port))
-		out.Ports[name], out.Place[name] = r, spec.GrantKey{Identity: cmp.Or(around, identity)}
+		name := string(place.Identity) + " " + at(r.Address, r.Port)
+		out.Ports[name], out.Place[name] = r, place
 	}
 	return out
 }
@@ -130,7 +139,8 @@ func (o Others) Of(other, parent, around spec.Ref, read func(name spec.Name, int
 		return err
 	}
 	for name, r := range held.Ports {
-		o.hold(other, held.Place[name].Identity == cmp.Or(around, other), false, r)
+		place, there := held.Place[name] // a hold without a place has just ended, with a removal
+		o.hold(other, there && Inside(other, place) == around, false, r)
 	}
 	for _, r := range stands {
 		o.hold(other, parent == around, rests, r)

@@ -529,6 +529,35 @@ func TestOneAddressAndPortHasOneHolder(t *testing.T) {
 	}
 }
 
+// TestWhatRunsInsideAHolderHasItsOwnAddresses (D-PUB-2, D-NEST-5): the outer deployment may have bound its port on this
+// host, and the inner one is realized and started with the same one inside it.
+func TestWhatRunsInsideAHolderHasItsOwnAddresses(t *testing.T) {
+	const pins = "description: d, from: web, publish: {page: {port: 41000}}"
+	driver, change, _ := publishing(t, "a: {pod: {"+pins+", y: {pod: {"+pins+"}}}}\nb: {pod: {"+pins+"}}\n", "")
+	fails := func() {
+		t.Helper()
+		driver.err = errors.New("the engine is broken")
+		defer func() { driver.err = nil }()
+		if change(opRealize, "a", "") == nil {
+			t.Fatal("a driver that fails realizes it")
+		}
+	}
+	for _, history := range []string{"it was never realized", "it runs"} {
+		if history == "it runs" {
+			if err := change(opRealize, "a", ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fails()
+		if err := errors.Join(change(opRealize, "a.y", ""), change(opTransition, "a.y", "stopped"), change(opTransition, "a.y", "running")); err != nil {
+			t.Errorf("%s: %v", history, err)
+		}
+		if err := change(opRealize, "b", ""); err == nil || !strings.Contains(err.Error(), "which a has (D-PUB-2)") {
+			t.Errorf("%s, and one on this host gets the port: %v", history, err)
+		}
+	}
+}
+
 // TestAPlaceIsThatOfTheRealization (D-PUB-2): what a document says of the endpoint now, whether it has it at all, and
 // whether the project of a call has the deployment, change nothing at the place where the other one runs: on this host, or
 // inside another deployment.
@@ -650,8 +679,8 @@ func TestAPinMeanwhile(t *testing.T) {
 	}
 }
 
-// TestADeploymentThatMovesInTheTree stays where a driver was first asked to realize it, until it is absent (D-DRV-1),
-// whatever its realizations end with. Its driver, its ports and the ones they are kept from have that one place.
+// TestADeploymentThatMovesInTheTree stays where a driver realized it, until it is absent (D-DRV-1), whatever its later
+// realizations end with. One that no driver has realized goes where the document has it. Its driver, its ports and the ones they are kept from have that one place.
 func TestADeploymentThatMovesInTheTree(t *testing.T) {
 	const pins, box = "pod: {description: d, from: web, publish: {page: {port: 41000}}}", "pod: {description: d, from: web"
 	beside, within := "a: {"+box+"}, x: {"+pins+"}}\n", "a: {"+box+", x: {"+pins+"}}}\n"
