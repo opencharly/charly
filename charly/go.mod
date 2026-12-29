@@ -35,7 +35,7 @@ require (
 	github.com/opencharly/plugin-isolation v0.2026360.342
 	github.com/opencharly/plugin-kernel-param v0.2026361.801
 	github.com/opencharly/plugin-log v0.2026362.2349
-	github.com/opencharly/plugin-mcp v0.2026362.2222
+	github.com/opencharly/plugin-mcp v0.2026363.432
 	github.com/opencharly/plugin-memory v0.2026360.328
 	github.com/opencharly/plugin-mount v0.2026361.921
 	github.com/opencharly/plugin-network v0.2026360.343
@@ -57,7 +57,7 @@ require (
 	github.com/opencharly/plugin-stop v0.2026362.2105
 	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-user v0.2026361.1357
-	github.com/opencharly/plugin-volume v0.2026363.318
+	github.com/opencharly/plugin-volume v0.2026363.408
 	github.com/opencharly/sdk v0.2026362.2347
 	github.com/opencharly/spec v0.2026362.1625
 	go.yaml.in/yaml/v4 v4.0.0
