@@ -8,12 +8,12 @@ require (
 	github.com/opencharly/plugin-box v0.2026361.731
 	github.com/opencharly/plugin-builder v0.2026361.239
 	github.com/opencharly/plugin-cache v0.2026361.657
-	github.com/opencharly/plugin-candy v0.2026362.1252
+	github.com/opencharly/plugin-candy v0.2026363.29
 	github.com/opencharly/plugin-cdp v0.2026361.830
 	github.com/opencharly/plugin-command v0.2026361.821
 	github.com/opencharly/plugin-cpu v0.2026361.227
 	github.com/opencharly/plugin-dbus v0.2026361.725
-	github.com/opencharly/plugin-deploy v0.2026362.347
+	github.com/opencharly/plugin-deploy v0.2026363.16
 	github.com/opencharly/plugin-device v0.2026357.751
 	github.com/opencharly/plugin-display v0.2026361.754
 	github.com/opencharly/plugin-dns v0.2026361.1218
@@ -55,7 +55,7 @@ require (
 	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-user v0.2026361.1357
 	github.com/opencharly/plugin-volume v0.2026362.2251
-	github.com/opencharly/sdk v0.2026362.2103
+	github.com/opencharly/sdk v0.2026362.2347
 	github.com/opencharly/spec v0.2026362.1625
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
