@@ -612,6 +612,8 @@ func TestTheKeysAreGivenBack(t *testing.T) {
 		})
 	}()
 	asItWas("after a panic")
+	new(keysOfTerminal).end()
+	asItWas("when nobody took the keys")
 	for range 500 {
 		var keys keysOfTerminal
 		ended := make(chan struct{})
