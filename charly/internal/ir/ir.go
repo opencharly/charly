@@ -56,16 +56,23 @@ func Compile(s Stack) ([]spec.Action, error) {
 	}
 	bodies := make([]candy, len(s.Candy))
 	var errs []error
+	var start map[string]map[string]string // the directories of the services in the start artifact
 	for i, one := range s.Merged() {
+		if i == s.Has {
+			start = c.directories()
+		}
 		bodies[i] = candy{Candy: one, body: one.Body}
 		errs = append(errs, c.serviceOnce(bodies[i]), c.services(bodies[i]))
+	}
+	if s.Has == len(bodies) {
+		start = c.directories()
 	}
 	for i, one := range bodies {
 		if i >= s.Has {
 			errs = append(errs, c.candy(one))
 		}
 	}
-	c.skills(bodies)
+	c.skills(start)
 	return c.out, errors.Join(errs...)
 }
 
@@ -354,28 +361,36 @@ func (c *compiler) step(one candy, step map[string]any) error {
 	return nil
 }
 
-// skills copies each skill of the stack into the directory of each harness of the stack, where the start artifact does
-// not have both already.
-func (c *compiler) skills(candies []candy) {
+// directories are where the services the stack has so far keep their skills and agents, by service and field.
+func (c *compiler) directories() map[string]map[string]string {
+	out := map[string]map[string]string{}
+	for name, service := range object(overlaid(c.done, c.wrote)) {
+		out[name] = map[string]string{"skill_dir": text(object(service)["skill_dir"]), "agent_dir": text(object(service)["agent_dir"])}
+	}
+	return out
+}
+
+// skills adds the files of each skill whose owner the stack composes, below the directory of each service that has one
+// (D-KIND-10). The start artifact has those of an owner it composes where the directory is as it was there.
+func (c *compiler) skills(start map[string]map[string]string) {
 	at := map[spec.Ref]int{}
-	for i, one := range candies {
+	for i, one := range c.stack.Candy {
 		at[one.Identity] = i
 	}
-	for i, one := range candies {
-		services := object(one.body["service"])
-		for _, name := range slices.Sorted(maps.Keys(services)) {
-			for _, skill := range c.stack.Skill {
-				dir := "skill_dir"
-				if skill.Agent {
-					dir = "agent_dir"
-				}
-				service := map[string]any{dir: object(services[name])[dir]}
-				if owner, ok := at[skill.Owner]; !ok || max(i, owner) < c.stack.Has || c.place(one, service, dir) != nil || service[dir] == nil {
-					continue
-				}
-				for _, file := range slices.Sorted(maps.Keys(skill.File)) {
-					c.add("file", map[string]any{"path": path.Join(text(service[dir]), file), "copy": string(skill.File[file])}, nil)
-				}
+	services := c.directories()
+	for _, name := range slices.Sorted(maps.Keys(services)) {
+		for _, skill := range c.stack.Skill {
+			field := "skill_dir"
+			if skill.Agent {
+				field = "agent_dir"
+			}
+			owner, ok := at[skill.Owner]
+			dir := services[name][field]
+			if !ok || dir == "" || owner < c.stack.Has && dir == start[name][field] {
+				continue
+			}
+			for _, file := range slices.Sorted(maps.Keys(skill.File)) {
+				c.add("file", map[string]any{"path": path.Join(dir, file), "copy": string(skill.File[file])}, nil)
 			}
 		}
 	}
