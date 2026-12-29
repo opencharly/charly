@@ -99,8 +99,8 @@ github.com/opencharly/plugin-cpu v0.2026361.227 h1:L+azC46nIlrxVjtsWZHMPCJJKwSX3
 github.com/opencharly/plugin-cpu v0.2026361.227/go.mod h1:rAe1TJf8uK7qSGzV4K1udakn8z/OM42k7xjXGTTBtcs=
 github.com/opencharly/plugin-dbus v0.2026361.725 h1:Bn8RZntfKyQzownjXc1+/xY/fb2RG2LF4m3jucU9CEQ=
 github.com/opencharly/plugin-dbus v0.2026361.725/go.mod h1:C3DqBwzPnTJBnq1Y/yEzGHNki3h/3K+KEUKr99ErISM=
-github.com/opencharly/plugin-deploy v0.2026363.16 h1:yhlxK6x9e46547PNvcmXGwZPAW2Dg5kP16Z/5hGV6So=
-github.com/opencharly/plugin-deploy v0.2026363.16/go.mod h1:dMd/TwOu2nuuDWe7NUcHzWYS+ZyR3FxVWqbep7KQ9OE=
+github.com/opencharly/plugin-deploy v0.2026363.2136 h1:kGR2GJ/kyIEqqx9vDCrv//mcwHrfXllgH0TUdZbMqtk=
+github.com/opencharly/plugin-deploy v0.2026363.2136/go.mod h1:Xx94IoFWIRrYyOU1e4aMfR/aOP6hYuB0HuqF9bPuEo0=
 github.com/opencharly/plugin-device v0.2026363.1450 h1:w3SFhddkkW70PzFw+IdDfQ5xqj210avtS5vSarEZApY=
 github.com/opencharly/plugin-device v0.2026363.1450/go.mod h1:0EZtbqvFlI4O+ifyI9TwSU0T2zs50yP/Al4pzizCiRE=
 github.com/opencharly/plugin-display v0.2026363.2119 h1:O0AO2dGcCB9yk5tXbYCbBIHBU/5YQcu2LEvwGPv0+pw=
@@ -123,8 +123,8 @@ github.com/opencharly/plugin-gpu v0.2026363.1459 h1:ZIiPWbzOXVn48jkOc3DfRq87gHQ5
 github.com/opencharly/plugin-gpu v0.2026363.1459/go.mod h1:VR9+dYhi9jHjbyRt9Hthz3q1i3R9GdH8lgzJPzBw6c8=
 github.com/opencharly/plugin-group v0.2026361.2105 h1:A6ArKhHK/0qWHkDuS6SMI5E8Ymf6jN+KYg07DQ+Gi7M=
 github.com/opencharly/plugin-group v0.2026361.2105/go.mod h1:UBpC78L9/tJJEoCUWJLrDXyZSQ6oeZ0NoNJRAFnp8mM=
-github.com/opencharly/plugin-harness v0.2026360.352 h1:+d1Iu2OGk2rG+VsMrnj/YTiMItOr0R7OEwfGxAYuHwo=
-github.com/opencharly/plugin-harness v0.2026360.352/go.mod h1:d6HuApGWkjF8sUx64yPb9SL3vhmOmWDd/IN8lzNzxNI=
+github.com/opencharly/plugin-harness v0.2026363.2135 h1:UeOSwTrHKP6MWDclMYg9buzt/JcEk9u2pForBo5bgnU=
+github.com/opencharly/plugin-harness v0.2026363.2135/go.mod h1:jx4twBX2w0KHRFF3KCGbVjCgXHx7iwRcuwJLDVPIZnQ=
 github.com/opencharly/plugin-hook v0.2026363.1506 h1:Ibn7Ttuu+vywT+VrStPi13CGV9/56t23avM+3KYyq8w=
 github.com/opencharly/plugin-hook v0.2026363.1506/go.mod h1:yAqweQOMAWYiICI6OZa5oqDQuonRkNIgqy/ujeXNK9w=
 github.com/opencharly/plugin-http v0.2026361.2105 h1:1ftbsthZ3tBd0iTjWWK36unzGIoRA6PPrV8fLDdF9hY=
@@ -141,8 +141,8 @@ github.com/opencharly/plugin-log v0.2026362.2349 h1:zS1wXbQ/GHyPxzan/l8MHOyhDH7S
 github.com/opencharly/plugin-log v0.2026362.2349/go.mod h1:ShWiiVM7VHe/zKw9Nizp/Gj+A0zJPdt7pQ1Ukl3b40k=
 github.com/opencharly/plugin-marketplace v0.2026363.1236 h1:+dn9CZCH3RbOwQ8WOE7su8um87pTNuo03Ht1slwP95E=
 github.com/opencharly/plugin-marketplace v0.2026363.1236/go.mod h1:5VHP0tdZwLYDe9TXHwojTyJIbODTHakLbthN3FiIX9U=
-github.com/opencharly/plugin-mcp v0.2026363.432 h1:l61xOKjKPX8hY5510S+c9sv+OC3TJkFgt0hfVgU3uT8=
-github.com/opencharly/plugin-mcp v0.2026363.432/go.mod h1:s3s1lkhJLeWuaqSUNDYdVYQiOaf3VKdVfYaWP1/LBlo=
+github.com/opencharly/plugin-mcp v0.2026363.2129 h1:/+UfrAV2G2m/Ru86pZ8+EkKYr8VGojDRMZzPZFxJv5g=
+github.com/opencharly/plugin-mcp v0.2026363.2129/go.mod h1:rRHbiYXc/cPp0fVzNIQIWWqQhXd/VM9PfKv+1kDFZ2s=
 github.com/opencharly/plugin-memory v0.2026363.1519 h1:1gCSkiSBUbqdlFc3xM+F9s5kKn8ueaTrhl5n92jWSkw=
 github.com/opencharly/plugin-memory v0.2026363.1519/go.mod h1:PMNuRgDT/AXMBPQ021IANFE61GuEwVSMxE9R/X0FFRA=
 github.com/opencharly/plugin-mount v0.2026361.921 h1:PnH0IDeIzScrber/kcb3PV3ramJ6mqD5ueHwF1W27sM=

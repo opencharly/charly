@@ -86,7 +86,7 @@ func (takesNothing) Send(*pb.TerminalFrame) error { return errors.New("the plugi
 func TestACommandWhoseOutputNobodyTakesEnds(t *testing.T) {
 	stream := &takesNothing{fakeExecStream{ctx: aCall(t), toRecv: []*pb.TerminalFrame{inputFrame(t, "web", []string{"yes"}, "")}}}
 	err := (&Server{OnVenue: inVenue(specexec.ShellExecutor{})}).Exec(stream)
-	if err == nil || !strings.Contains(err.Error(), "the plugin has gone") {
+	if err == nil || !strings.Contains(err.Error(), "the plugin has gone") || strings.Contains(err.Error(), "did not run") {
 		t.Errorf("it ended with %v", err)
 	}
 }
