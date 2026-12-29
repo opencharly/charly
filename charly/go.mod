@@ -17,28 +17,28 @@ require (
 	github.com/opencharly/plugin-cpu v0.2026361.227
 	github.com/opencharly/plugin-dbus v0.2026361.725
 	github.com/opencharly/plugin-deploy v0.2026363.16
-	github.com/opencharly/plugin-device v0.2026357.751
+	github.com/opencharly/plugin-device v0.2026363.1450
 	github.com/opencharly/plugin-display v0.2026361.754
 	github.com/opencharly/plugin-dns v0.2026361.1218
 	github.com/opencharly/plugin-doc v0.2026361.427
 	github.com/opencharly/plugin-doctor v0.2026361.712
-	github.com/opencharly/plugin-driver-api v0.2026360.342
-	github.com/opencharly/plugin-endpoint v0.2026360.341
-	github.com/opencharly/plugin-env v0.2026360.336
+	github.com/opencharly/plugin-driver-api v0.2026363.1453
+	github.com/opencharly/plugin-endpoint v0.2026363.1451
+	github.com/opencharly/plugin-env v0.2026363.1459
 	github.com/opencharly/plugin-file v0.2026361.1410
-	github.com/opencharly/plugin-gpu v0.2026360.411
+	github.com/opencharly/plugin-gpu v0.2026363.1459
 	github.com/opencharly/plugin-group v0.2026361.2105
 	github.com/opencharly/plugin-harness v0.2026360.352
-	github.com/opencharly/plugin-hook v0.2026357.408
+	github.com/opencharly/plugin-hook v0.2026363.1506
 	github.com/opencharly/plugin-http v0.2026361.2105
-	github.com/opencharly/plugin-init v0.2026357.356
+	github.com/opencharly/plugin-init v0.2026363.1510
 	github.com/opencharly/plugin-interface v0.2026361.1357
 	github.com/opencharly/plugin-isolation v0.2026360.342
 	github.com/opencharly/plugin-kernel-param v0.2026361.801
 	github.com/opencharly/plugin-log v0.2026362.2349
 	github.com/opencharly/plugin-marketplace v0.2026363.1236
 	github.com/opencharly/plugin-mcp v0.2026363.432
-	github.com/opencharly/plugin-memory v0.2026360.328
+	github.com/opencharly/plugin-memory v0.2026363.1519
 	github.com/opencharly/plugin-mount v0.2026361.921
 	github.com/opencharly/plugin-network v0.2026360.343
 	github.com/opencharly/plugin-os v0.2026357.411
