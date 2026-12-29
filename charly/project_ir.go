@@ -97,7 +97,7 @@ func (p *loadedProject) osNamed(n *linkedNode, name spec.Name) *linkedNode {
 	return nil
 }
 
-// buildArch is what `uname -m` prints on a processor (D-SCH-7).
+// buildArch is what `uname -m` prints on a processor (D-SCH-14).
 var buildArch = map[string]string{"amd64": "x86_64", "arm64": "aarch64", "arm": "armv7l"}
 
 // stackFor is what a box is compiled from, its start artifact in the directory start.
@@ -200,7 +200,7 @@ func (p *loadedProject) skillFiles(box *linkedNode, put func([]byte) (string, er
 	return skills, nil
 }
 
-// nameOf is the value of a name charly supplies (D-SCH-7): of the box's user as the start artifact has the account, or
+// nameOf is the value of a name charly supplies (D-SCH-14): of the box's user as the start artifact has the account, or
 // as the stack makes it, and of the processor charly runs on.
 func (p *loadedProject) nameOf(user string, stack []ir.Candy, start string) func(string) (string, error) {
 	account := sync.OnceValues(func() (registry.Account, error) {

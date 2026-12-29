@@ -329,7 +329,7 @@ func TestAStepOfAnOverrideAdds(t *testing.T) {
 	}
 }
 
-// TestARepositoryOfPackagesHasTheNamesInItsAddresses (D-SCH-7), and no address is a file of the host that builds.
+// TestARepositoryOfPackagesHasTheNamesInItsAddresses (D-SCH-14), and no address is a file of the host that builds.
 func TestARepositoryOfPackagesHasTheNamesInItsAddresses(t *testing.T) {
 	got, err := Compile(stack(t, `{package_repo: {r: {url: 'https://e/${ARCH}', gpgkey: 'https://e/${BUILD_ARCH}.gpg'}}}`))
 	if out := lines(t, got); err != nil || !strings.Contains(out, `"url":"https://e/amd64"`) || !strings.Contains(out, `"gpgkey":"https://e/x86_64.gpg"`) {
@@ -395,7 +395,7 @@ func TestADefaultOfALaterCandyReplacesNothing(t *testing.T) {
 	}
 }
 
-// TestEveryFieldThatMayNameWhatCharlySuppliesDoes (D-SCH-7), except in a check that runs elsewhere.
+// TestEveryFieldThatMayNameWhatCharlySuppliesDoes (D-SCH-14), except in a check that runs elsewhere.
 func TestEveryFieldThatMayNameWhatCharlySuppliesDoes(t *testing.T) {
 	s := stack(t, `{user: {bob: {shell: '${HOME}/sh'}}, provide: {endpoint: {web: {port: 1, path: '${HOME}/i'}}}, use: {env: {K: {default: '${USER}'}}},
   step: [{check: here, command: 'ls ${HOME}'}, {check: there, on: {host: {}}, command: 'ls ${HOME} ${TOP}'}], var: {TOP: /top}}`)

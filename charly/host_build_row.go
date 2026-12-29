@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/storeroot"
 )
 
 const formImage = "image"
@@ -91,9 +94,12 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 	if err != nil {
 		return none, err
 	}
-	staging := "staging/" + rand.Text()
-	defer func() { _, _ = store.DeleteEntry(staging) }() // what a call that failed put is nobody's
-	reply, err := callMaking(ctx, prov, opBuild, in.Identity, payload, key, staging)
+	holding, discard, err := holdingDir()
+	if err != nil {
+		return none, err
+	}
+	defer discard() // what a call that failed put is nobody's
+	reply, err := callMaking(ctx, prov, opBuild, in.Identity, payload, key, holding)
 	if err != nil {
 		return none, err
 	}
@@ -104,7 +110,29 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 	if out.Artifact != made {
 		return none, callerror.Errorf("internal", "plugin %s answers the %s %s, and not the one core asked it to make", n.Plugin.Key, out.Artifact.Form, out.Artifact.Digest)
 	}
-	return made, p.whole(n, keepArtifact(store, staging, key))
+	return made, p.whole(n, keepArtifact(store, holding, key))
+}
+
+// holdingDir is a new directory below the cache root for what one call makes, and what removes it.
+func holdingDir() (string, func(), error) {
+	cache, err := storeroot.Dir(storeroot.RootCache)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		return "", nil, err
+	}
+	dir, err := os.MkdirTemp(cache, "build-*")
+	return dir, func() {
+		// A view of the store has directories nobody can write in, its owner too until it says otherwise.
+		_ = filepath.WalkDir(dir, func(at string, of fs.DirEntry, err error) error {
+			if err == nil && of.IsDir() {
+				_ = os.Chmod(at, 0o700)
+			}
+			return nil
+		})
+		_ = os.RemoveAll(dir)
+	}, err
 }
 
 // whole is an error of core about a node as one #Error with all its text. A call ends with the innermost #Error only, as

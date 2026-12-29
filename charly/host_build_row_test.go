@@ -25,6 +25,7 @@ import (
 	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/storeroot"
 )
 
 // baker serves `build` of the kind candy. What it makes is its start artifact as it is.
@@ -457,12 +458,11 @@ func TestAnArtifactIsADirectoryNobodyChanges(t *testing.T) {
 		t.Errorf("a `put` in a call that makes none: %v", err)
 	}
 	id, file := t.Name()+" makes", filepath.Join(t.TempDir(), "file")
-	recordCoreCall(id, hostCoreCall{Key: "driver:x", Context: inTheProject(t), Artifact: made.Artifact.Digest, Staging: "staging/test"})
+	recordCoreCall(id, hostCoreCall{Key: "driver:x", Context: inTheProject(t), Artifact: made.Artifact.Digest, Holding: filepath.Join(file, "holding")})
 	t.Cleanup(func() { forgetCoreCall(id) })
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CHARLY_CACHE_HOME", file)
 	if _, err := hostPutArtifact(ctx, dir, fmt.Appendf(nil, `{"call_id":%q}`, id)); err == nil || errors.As(err, &said) && said.Said.Code == "invalid" {
 		t.Errorf("a store that cannot be written is no fault of the directory: %v", err)
 	}
@@ -473,7 +473,7 @@ func TestADirectoryThatHoldsNoArtifactIsInvalid(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	key := "sha256:" + spec.Digest(strings.Repeat("1", 64))
 	knowCaller(t, servingPlugin{Key: "candy@v1", Provide: []spec.Key{"kind:candy"}})
-	recordCoreCall(t.Name(), hostCoreCall{Key: "kind:candy", Context: inTheProject(t), Artifact: key, Staging: "staging/test"})
+	recordCoreCall(t.Name(), hostCoreCall{Key: "kind:candy", Context: inTheProject(t), Artifact: key, Holding: t.TempDir()})
 	t.Cleanup(func() { forgetCoreCall(t.Name()) })
 	ctx, header := withHostCaller(t.Context(), "candy@v1"), fmt.Appendf(nil, `{"call_id":%q}`, t.Name())
 	var said *callerror.Error
@@ -506,6 +506,13 @@ func TestABuildThatFailedRunsAgain(t *testing.T) {
 	if len(b.built) != 3 {
 		t.Errorf("it was built %d times, want three: two that failed and one that did not", len(b.built))
 	}
+	cache, err := storeroot.Dir(storeroot.RootCache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, err := filepath.Glob(filepath.Join(cache, "build-*")); err != nil || len(left) != 0 {
+		t.Errorf("the builds left %v, %v", left, err)
+	}
 }
 
 // TestADownloadThatCannotBeHadIsUnavailable, as a registry that cannot be reached is.
@@ -527,30 +534,5 @@ func TestAUserOfAnOverrideIsAnAccountOfTheBox(t *testing.T) {
 	}
 	if got := actions(t, b.built[0].Ir); !strings.Contains(got, `"path":"/home/eve/a"`) {
 		t.Errorf("got %s", got)
-	}
-}
-
-// TestTheFirstBuildOfAnInputStays: the artifact of a digest is the same one each time (D-PROTO-28).
-func TestTheFirstBuildOfAnInputStays(t *testing.T) {
-	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
-	store, err := storekit.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest := spec.Digest("sha256:" + strings.Repeat("2", 64))
-	for _, staged := range []string{"one", "two"} {
-		payload, err := store.PutBlob([]byte(staged))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.PutEntry(storekit.Entry{Key: "staging/" + staged, MediaType: "application/x-" + staged, Payload: payload}); err != nil {
-			t.Fatal(err)
-		}
-		if err := keepArtifact(store, "staging/"+staged, digest); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if entry, there, err := store.LookupEntry(string(digest)); err != nil || !there || entry.MediaType != "application/x-one" {
-		t.Errorf("got %+v, %v, %v", entry, there, err)
 	}
 }

@@ -41,7 +41,7 @@ type Stack struct {
 	// Override are the keys of `os_override:` that match, the most specific first (D-SRC-2).
 	Override []spec.Name
 	Package  []any // those every build of the system gets
-	// Name is the value of a name charly supplies (D-SCH-7).
+	// Name is the value of a name charly supplies (D-SCH-14).
 	Name func(string) (string, error)
 	// Resolve is the sha256 of a download that carries none (D-STORE-5).
 	Resolve func(address string) (string, error)
@@ -385,7 +385,7 @@ var variable = regexp.MustCompile(`\$\{([A-Z_][A-Z0-9_]*)\}`)
 
 var supplied = []string{"HOME", "USER", "UID", "GID", "ARCH", "BUILD_ARCH"}
 
-// substitute replaces each `${NAME}` by its value (D-SCH-7). One that is no variable of the candy and no name charly
+// substitute replaces each `${NAME}` by its value (D-SCH-14). One that is no variable of the candy and no name charly
 // supplies stays: in a script it is a variable of the shell.
 func (c *compiler) substitute(one candy, text string) (string, error) {
 	var errs []error

@@ -69,7 +69,7 @@ func Label(s Stack) (spec.Labels, error) {
 	return out, errors.Join(errors.Join(errs...), err, json.Unmarshal(data, &out))
 }
 
-// names substitutes in the fields of a body that a label has and that may name what charly supplies (D-SCH-7).
+// names substitutes in the fields of a body that a label has and that may name what charly supplies (D-SCH-14).
 func (c *compiler) names(one candy, body map[string]any) error {
 	var errs []error
 	each := func(of any, change func(entry map[string]any) error) {

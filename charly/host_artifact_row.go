@@ -50,31 +50,27 @@ func artifactIn(store *storekit.Store, digest spec.Digest) (dir string, there bo
 	return dir, true, store.ViewTree(entry.Tree, dir)
 }
 
-// keepArtifact gives the artifact that a call put under its staging key the key core derived for it. Only a call that
-// succeeded comes here, so an artifact under its digest is a built one, and the first one stays.
-func keepArtifact(store *storekit.Store, staging string, digest spec.Digest) error {
-	entry, there, err := store.LookupEntry(staging)
+// keepArtifact takes into the store the artifact that a call put into its holding store, under the digest of its
+// input. Only a call that succeeded comes here, so what the store holds under a digest is a built artifact, and the
+// first one of a key stays.
+func keepArtifact(store *storekit.Store, holding string, digest spec.Digest) error {
+	held := storekit.OpenStoreDir(holding)
+	entry, there, err := held.LookupEntry(string(digest))
 	if err != nil {
 		return err
 	}
 	if !there {
 		return callerror.Errorf("internal", "the build answers an artifact it did not put into the store")
 	}
-	written, err := store.Writing()
-	if err != nil {
+	view := filepath.Join(holding, "view")
+	if err := held.ViewTree(entry.Tree, view); err != nil {
 		return err
 	}
-	defer func() { _ = written() }()
-	if _, kept, err := store.LookupEntry(string(digest)); err != nil || kept {
-		return err
-	}
-	entry.Key = string(digest)
-	_, err = store.PutEntry(*entry)
-	return err
+	return store.PutArtifact(string(digest), view)
 }
 
 // hostPutArtifact answers `put artifact`: it takes in what a plugin made in the call of a method that makes one, under
-// the staging key of that call (D-PROTO-29).
+// that core derived for the call, in a store of the call's own until the call has succeeded (D-PROTO-29).
 func hostPutArtifact(ctx context.Context, dir spec.Directory, headerJSON []byte) (spec.Digest, error) {
 	call, err := servedCall(ctx, "put artifact", headerJSON)
 	if err != nil {
@@ -83,11 +79,7 @@ func hostPutArtifact(ctx context.Context, dir spec.Directory, headerJSON []byte)
 	if call.Artifact == "" {
 		return "", callerror.Errorf("unmet", "artifact: the call of %s makes none (D-PROTO-29)", call.Key)
 	}
-	store, err := storekit.Open()
-	if err != nil {
-		return "", callerror.Errorf("unavailable", "artifact: %s", err)
-	}
-	if err := store.PutArtifact(call.Staging, string(dir)); err != nil {
+	if err := storekit.OpenStoreDir(call.Holding).PutArtifact(string(call.Artifact), string(dir)); err != nil {
 		if errors.Is(err, storekit.ErrInvalidArtifact) {
 			return "", callerror.Errorf("invalid", "%s", err)
 		}
