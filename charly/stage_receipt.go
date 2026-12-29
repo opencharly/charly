@@ -213,6 +213,11 @@ func (s *stageHost) Record(identity spec.Ref, name spec.Name, value any) error {
 
 // Recorded reads one state record of a deployment into into, and answers false where none is kept.
 func (s *stageHost) Recorded(identity spec.Ref, name spec.Name, into any) (bool, error) {
+	return recorded(identity, name, into)
+}
+
+// recorded is Recorded for a reader without a receipt.
+func recorded(identity spec.Ref, name spec.Name, into any) (bool, error) {
 	store, err := hostStateStore()
 	if err != nil {
 		return false, err

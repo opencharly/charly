@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opencharly/charly/charly/internal/publication"
 	"github.com/opencharly/spec/lock"
 	"github.com/opencharly/spec/spec"
 )
@@ -27,19 +28,28 @@ type call struct {
 type fakeHost struct {
 	served       map[spec.Key]map[string]bool
 	outputs      map[string]json.RawMessage
-	fail         map[string]error   // by method of a Call
+	fail         map[string]error // by method of a Call
+	failPlace    error
+	volume       string             // what the driver of the volumes answers, which fails without
 	failKey      map[spec.Key]error // by the key of a Call
 	failServes   map[string]error   // by method, of a plugin that does not start
 	failLock     error
 	failRecorded error
 	failRecord   error
+	failName     spec.Name // the one record that failRecord and failRecorded are for, or none for each
+	failAfter    string    // failRecord is for what is recorded when this method was called, or for all
 	failReady    error
 	failClaim    error
 	failEnd      error
-	holds        bool  // the deployment holds a lease from before
-	failNarrow   error // the refusal of Claim
+	failPublish  error
+	failTake     error
+	ports        spec.Opaque // the body Publish answers; nil: as it got it
+	settled      []string    // the steps of the choice, and what the state had moved to
+	failSettle   spec.Name   // the step that fails with errSettle, by the record it writes
+	failStands   bool        // so does the one that says the deployment stands
+	holds        bool        // the deployment holds a lease from before
+	failNarrow   error       // the refusal of Claim
 	failDriver   error
-	failName     spec.Name // the record that fails, when failRecord is set; "" for every one
 	releaseErr   error
 	arms         map[string][][]byte // the arms a streaming method sends, as #Stream JSON
 	calls        []call
@@ -91,6 +101,12 @@ func (f *fakeHost) Call(_ context.Context, key spec.Key, by spec.Ref, method str
 }
 
 func (f *fakeHost) Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error) {
+	if key == VolumeKey {
+		if f.volume == "" {
+			return nil, errVolume
+		}
+		return json.RawMessage(f.volume), nil
+	}
 	raw, err := f.Call(ctx, key, identity, method, identity, input)
 	if err != nil {
 		return nil, err
@@ -155,6 +171,37 @@ func (f *fakeHost) End(context.Context, spec.Ref) error {
 	return nil
 }
 
+// Place is what the test wrote into the deployment.
+func (f *fakeHost) Place(_ context.Context, d Deployment) (spec.VenueOutput, []Mounted, error) {
+	return d.Parent, d.Mounted, f.failPlace
+}
+
+func (f *fakeHost) Publish(_ context.Context, _ spec.Ref, body spec.Opaque) (spec.Opaque, publication.Choice, error) {
+	if f.failPublish != nil {
+		return nil, f.choice(), f.failPublish
+	}
+	if f.ports != nil {
+		body = f.ports
+	}
+	return body, f.choice(), nil
+}
+
+func (f *fakeHost) Take(context.Context, spec.Ref) (publication.Choice, error) {
+	f.calls = append(f.calls, call{method: "take"})
+	return f.choice(), f.failTake
+}
+
+func (f *fakeHost) choice() publication.Choice {
+	had, ports := publication.Set{"old": {}}, publication.Set{"new": {}}
+	return publication.Choice{Ports: ports, Before: had, Then: ports, Sure: publication.Set{"sure": {}}, Claims: publication.Set{"both": {}}, Write: func(name spec.Name, set publication.Set) error {
+		f.settled = append(f.settled, fmt.Sprintf("%s has %s after %q", name, slices.Collect(maps.Keys(set)), string(f.records[Moved])))
+		if _, own := set["new"]; name == f.failSettle || f.failStands && name == publication.Record && own {
+			return errSettle
+		}
+		return nil
+	}}
+}
+
 func (f *fakeHost) Ready(_ context.Context, _ spec.Ref, _ spec.VenueOutput) error {
 	f.ready++
 	return f.failReady
@@ -163,7 +210,7 @@ func (f *fakeHost) Ready(_ context.Context, _ spec.Ref, _ spec.VenueOutput) erro
 func (f *fakeHost) Apply(context.Context, *Deployment) error { return nil }
 
 func (f *fakeHost) Record(_ spec.Ref, name spec.Name, value any) error {
-	if f.failRecord != nil && (f.failName == "" || f.failName == name) {
+	if f.failRecord != nil && (f.failName == "" || f.failName == name) && (f.failAfter == "" || slices.Contains(f.methods(), f.failAfter)) {
 		return f.failRecord
 	}
 	raw, err := json.Marshal(value)
@@ -175,7 +222,7 @@ func (f *fakeHost) Record(_ spec.Ref, name spec.Name, value any) error {
 }
 
 func (f *fakeHost) Recorded(_ spec.Ref, name spec.Name, into any) (bool, error) {
-	if f.failRecorded != nil {
+	if f.failRecorded != nil && (f.failName == "" || f.failName == name) {
 		return false, f.failRecorded
 	}
 	raw, ok := f.records[name]
@@ -288,11 +335,11 @@ func TestTheDerivedInputsAreTheLoads(t *testing.T) {
 	}
 	wantTransition := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: "running"}
 	// A start of a deployment that was granted no lease claims none.
-	if len(host.calls) != 1 {
-		t.Fatalf("calls are %v, want the transition", host.methods())
+	if len(host.calls) != 2 {
+		t.Fatalf("calls are %v, want its ports taken and the transition", host.methods())
 	}
-	if got, ok := host.calls[0].input.(spec.TransitionInput); !ok || !reflect.DeepEqual(got, wantTransition) {
-		t.Errorf("transition got %#v, want %#v", host.calls[0].input, wantTransition)
+	if got, ok := host.calls[1].input.(spec.TransitionInput); !ok || !reflect.DeepEqual(got, wantTransition) {
+		t.Errorf("transition got %#v, want %#v", host.calls[1].input, wantTransition)
 	}
 }
 
@@ -796,6 +843,7 @@ func TestAnErrorEndsTheRealizationAtItsStage(t *testing.T) {
 		"record":                             {func(h *fakeHost) { h.failRecord = boom }, "grant bind admit"},
 		"record of the uses that go without": {func(h *fakeHost) { h.failRecord, h.failName = boom, without }, "grant bind admit"},
 		"realize":                            {func(h *fakeHost) { h.fail["realize"] = boom }, "grant bind admit realize"},
+		"claims":                             {func(h *fakeHost) { h.failRecord, h.failName, h.failAfter = boom, claims, "realize" }, "grant bind admit realize"},
 		"ready":                              {func(h *fakeHost) { h.failReady = boom }, "grant bind admit realize"},
 		"activate":                           {func(h *fakeHost) { h.fail["activate"] = boom }, "grant bind admit realize activate"},
 		"no start for grant":                 {func(h *fakeHost) { h.failServes = map[string]error{"grant": boom} }, ""},
@@ -881,8 +929,8 @@ func TestATransitionToRunningKeepsTheLeases(t *testing.T) {
 	if err := cmd.Transition(context.Background(), "running"); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(host.methods(), " "); got != "transition" {
-		t.Errorf("the calls are %s, want transition alone", got)
+	if got := strings.Join(host.methods(), " "); got != "take transition" {
+		t.Errorf("the calls are %s, want its ports taken before the transition", got)
 	}
 	if host.ends != 0 {
 		t.Errorf("the leases ended on a transition to running: %d", host.ends)
@@ -986,7 +1034,9 @@ func TestATransitionStopsAtItsError(t *testing.T) {
 		}, "absent", ""},
 		"record":     {func(h *fakeHost) { h.record(t, recorded); h.failRecord = boom }, "absent", "unbind"},
 		"transition": {func(h *fakeHost) { h.fail["transition"] = boom }, "absent", "transition"},
+		"take":       {func(h *fakeHost) { h.failTake = boom }, "running", "take"},
 		"end":        {func(h *fakeHost) { h.failEnd = boom }, "stopped", "transition end"},
+		"volumes":    {func(h *fakeHost) { h.failRecord, h.failName = boom, volumes }, "absent", "transition end"},
 		"release":    {func(h *fakeHost) { h.releaseErr = boom }, "stopped", "transition end"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1084,8 +1134,11 @@ func TestRestoreReturnsToACaptureUnderTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := spec.RestoreInput{Identity: "web", Body: spec.Opaque{"description": "The web."}, Reference: map[string]spec.Resolved{"box": {Kind: "candy", Digest: "sha256:box"}}, Artifact: artifact, Process: "sha256:p"}
-	if in, ok := host.calls[0].input.(spec.RestoreInput); !ok || !reflect.DeepEqual(in, want) || host.calls[0].method != "restore" {
-		t.Errorf("restore got %s %#v", host.calls[0].method, host.calls[0].input)
+	if got := strings.Join(host.methods(), " "); got != "take restore" {
+		t.Fatalf("the calls are %s, want its ports taken before the restore", got)
+	}
+	if in, ok := host.calls[1].input.(spec.RestoreInput); !ok || !reflect.DeepEqual(in, want) {
+		t.Errorf("restore got %#v", host.calls[1].input)
 	}
 	if host.locked != 1 || host.unlocked != 1 {
 		t.Errorf("the lock was taken %d times and released %d times", host.locked, host.unlocked)
@@ -1121,7 +1174,11 @@ func TestCaptureAndRestoreStopAtTheirError(t *testing.T) {
 			h.releaseErr = boom
 			h.outputs["capture"] = json.RawMessage(`{}`)
 		}, func(c *Command) error { _, err := c.Capture(context.Background(), "filesystem", nil); return err }},
-		"restore lock":    {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.failLock = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
+		"restore lock": {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.failLock = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
+		"restore ports": {func(h *fakeHost) {
+			h.served["kind:pod"]["restore"] = true
+			h.failRecorded, h.failName = boom, publication.Record
+		}, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
 		"restore call":    {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.fail["restore"] = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
 		"restore release": {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.releaseErr = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
 	} {
@@ -1236,8 +1293,8 @@ func TestAStartAndARestoreClaimTheRecordedResourcesFirst(t *testing.T) {
 			if err := run(&Command{Host: host, Deployment: deployment()}); !errors.Is(err, boom) {
 				t.Fatalf("the error is %v, want the refused claim", err)
 			}
-			if got := strings.Join(host.methods(), " "); got != "claim" {
-				t.Errorf("the calls are %q, want only the claim", got)
+			if got := strings.Join(host.methods(), " "); got != "take claim" {
+				t.Errorf("the calls are %q, want only what it takes", got)
 			}
 		})
 	}
@@ -1342,8 +1399,8 @@ func TestARefusedClaimStopsWhatFollows(t *testing.T) {
 			if err := run(&Command{Host: host, Deployment: deployment()}); !errors.Is(err, boom) {
 				t.Fatalf("the error is %v, want boom", err)
 			}
-			if got := strings.Join(host.methods(), " "); got != "claim" {
-				t.Errorf("the calls are %s, want the refused claim alone", got)
+			if got := strings.Join(host.methods(), " "); got != "take claim" {
+				t.Errorf("the calls are %s, want nothing after the refused claim", got)
 			}
 		})
 	}

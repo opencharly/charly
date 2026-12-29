@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/opencharly/charly/charly/internal/publication"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 )
@@ -49,6 +50,15 @@ type Host interface {
 	Claim(ctx context.Context, identity spec.Ref, items []spec.GrantItem) error
 	// End drops the leases of the deployment (D-HW-12).
 	End(ctx context.Context, identity spec.Ref) error
+	// Place says where the deployment is realized: in which venue, nil for the host, and with which volumes. Once
+	// something was realized there, it stays there until that is absent (Stays).
+	Place(ctx context.Context, d Deployment) (parent spec.VenueOutput, mounted []Mounted, err error)
+	// Publish gives each endpoint the deployment publishes its host port, holds the ports in its state, and answers
+	// the body with every port as a number (D-PUB-3). The realization takes the steps of the choice.
+	Publish(ctx context.Context, identity spec.Ref, body spec.Opaque) (published spec.Opaque, ports publication.Choice, err error)
+	// Take holds the ports that a start of the deployment takes: those of its last realization, and of each that failed
+	// since. It refuses one that another deployment has got (D-HW-12).
+	Take(ctx context.Context, identity spec.Ref) (ports publication.Choice, err error)
 	// Ready runs the node's ready checks in its venue (§16.5).
 	Ready(ctx context.Context, identity spec.Ref, venue spec.VenueOutput) error
 	// Record keeps a record of the deployment's state, and Recorded reads one; false when the state has none
@@ -108,6 +118,14 @@ const (
 	without  spec.Name = "without"
 )
 
+// Moved is the name under which the deployment's state keeps the state a command last moved it to, as a
+// #StatusOutput (D-DEP-11). Without that record the deployment was never realized.
+const Moved spec.Name = "moved"
+
+// Placed is the name under which the deployment's state keeps the deployment that it runs inside, or its own identity when
+// it runs in none. It is a map of one #GrantKey, empty while the deployment has no place.
+const Placed spec.Name = "place"
+
 // DriverRecord is the name under which the state keeps the driver that realized a deployment, its subsystem and
 // word as #SelectedDriver writes them. Every later method of the deployment goes to it until it is absent (D-DRV-1).
 const DriverRecord spec.Name = "driver"
@@ -138,11 +156,11 @@ type made struct {
 	held held
 }
 
-// Realize runs grant, bind, admit, realize, the ready checks and activate, in that order, for a deployment's first
-// realization and every later one alike (§14.3), and answers the row's answer (#RealizeOutput: the venue, or a
-// volume's place) and its revision. send receives each arm of the driver's realize stream as JSON (D-PROTO-10) and
-// may be nil. A method its owner does not serve is not called (D-ROLE-1); a failure ends the realization at that
-// stage (D-HW-3).
+// Realize gives the published endpoints their ports, then runs grant, bind, admit, realize, the ready checks and
+// activate, in that order, for a deployment's first realization and every later one alike (§14.3), and answers the
+// row's answer (#RealizeOutput: the venue, or a volume's place) and its revision. send receives each arm of the
+// driver's realize stream as JSON (D-PROTO-10) and may be nil. A method its owner does not serve is not called
+// (D-ROLE-1); a failure ends the realization at that stage (D-HW-3).
 func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out spec.RealizeOutput, revision spec.Digest, err error) {
 	d := c.Deployment
 	end, err := c.Host.Lock(d.Identity)
@@ -159,6 +177,25 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	}
 	d = c.Deployment
 
+	// place and publish: whatever reads the body reads its ports (D-PUB-3). The ports are given up when the driver has not
+	// been asked to realize them, and held when that fails, because the driver may have used them.
+	parent, mounted, err := c.Host.Place(ctx, d)
+	if err != nil {
+		return out, "", err
+	}
+	c.Deployment.Parent, c.Deployment.Mounted, d.Parent, d.Mounted = parent, mounted, parent, mounted
+	body, ports, err := c.Host.Publish(ctx, d.Identity, d.Body)
+	asked := false
+	defer func() {
+		if !asked {
+			err = errors.Join(err, ports.GiveUp())
+		}
+	}()
+	if err != nil {
+		return out, "", err
+	}
+	c.Deployment.Body, d.Body = body, body
+
 	// grant: an ungrantable need stops the realization before any effect (D-HW-3).
 	items, err := c.grant(ctx)
 	if err != nil {
@@ -173,34 +210,8 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	if err != nil {
 		return out, "", err
 	}
-	// bind, admit, and the bindings settled after admit and before realize (§8.3, D-CAP-11).
-	before := map[spec.Name]held{}
-	if _, err := c.Host.Recorded(d.Identity, bindings, &before); err != nil {
-		return out, "", err
-	}
-	now, unbound, err := c.bind(ctx, before)
+	r, revision, err := c.bindAndAdmit(ctx, driver, items)
 	if err != nil {
-		return out, "", err
-	}
-	if d.Refused != nil {
-		return out, "", errors.Join(d.Refused, c.undo(ctx, now, before))
-	}
-	// The volumes are realized after bind and before admit, and admit gets their places (D-VOL-8).
-	places, err := c.realizeVolumes(ctx)
-	if err != nil {
-		return out, "", errors.Join(err, c.undo(ctx, now, before))
-	}
-	r := spec.RealizeInput{
-		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: driver,
-		Binding: bindingsOf(now), Reference: d.Reference, Volume: places,
-	}
-	if revision, err = c.admit(ctx, r); err != nil {
-		return out, "", errors.Join(err, c.undo(ctx, now, before))
-	}
-	ungranted := slices.DeleteFunc(slices.Clone(d.Granted), func(u Without) bool {
-		return slices.ContainsFunc(items, entry{word: string(u.Type), name: string(u.Name)}.has)
-	})
-	if err := c.settle(ctx, before, now, items, slices.Concat(d.Without, unbound, ungranted)); err != nil {
 		return out, "", err
 	}
 
@@ -219,18 +230,19 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	if err := c.Host.Record(d.Identity, claims, grantedItems{Item: union(leased, was)}); err != nil {
 		return out, "", err
 	}
+	if err := ports.Ask(); err != nil {
+		return out, "", err
+	}
+	asked = true
 	raw, err := c.Host.Arms(ctx, d.Key, "realize", d.Identity, r, send)
 	if err != nil {
 		return out, "", err
 	}
+	if err := c.realized(driver, leased, ports); err != nil {
+		return out, "", err
+	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return out, "", fmt.Errorf("realize of %s: %w", d.Identity, err)
-	}
-	if err := c.Host.Record(d.Identity, DriverRecord, driver); err != nil {
-		return out, "", err
-	}
-	if err := c.Host.Record(d.Identity, claims, grantedItems{Item: leased}); err != nil {
-		return out, "", err
 	}
 	if out.Venue != nil {
 		if out.Venue["via"] == nil && d.Parent != nil {
@@ -253,7 +265,58 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 			return out, "", err
 		}
 	}
-	return out, revision, nil
+	if err := c.Host.Record(d.Identity, Moved, spec.StatusOutput{State: "running"}); err != nil {
+		return out, "", err
+	}
+	return out, revision, ports.Done() // it runs, whatever becomes of this
+}
+
+// bindAndAdmit is bind, admit, and the bindings settled after admit and before realize (§8.3, D-CAP-11). It answers what
+// realize is asked for and the revision that admit gave; a failure ends what was bound.
+func (c *Command) bindAndAdmit(ctx context.Context, driver spec.SelectedDriver, items []spec.GrantItem) (r spec.RealizeInput, revision spec.Digest, err error) {
+	d := c.Deployment
+	before := map[spec.Name]held{}
+	if _, err := c.Host.Recorded(d.Identity, bindings, &before); err != nil {
+		return r, "", err
+	}
+	now, unbound, err := c.bind(ctx, before)
+	if err != nil {
+		return r, "", err
+	}
+	if d.Refused != nil {
+		return r, "", errors.Join(d.Refused, c.undo(ctx, now, before))
+	}
+	// The volumes are realized after bind and before admit, and admit gets their places (D-VOL-8).
+	places, err := c.realizeVolumes(ctx)
+	if err != nil {
+		return r, "", errors.Join(err, c.undo(ctx, now, before))
+	}
+	r = spec.RealizeInput{
+		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: driver,
+		Binding: bindingsOf(now), Reference: d.Reference, Volume: places,
+	}
+	if revision, err = c.admit(ctx, r); err != nil {
+		return r, "", errors.Join(err, c.undo(ctx, now, before))
+	}
+	ungranted := slices.DeleteFunc(slices.Clone(d.Granted), func(u Without) bool {
+		return slices.ContainsFunc(items, entry{word: string(u.Type), name: string(u.Name)}.has)
+	})
+	if err := c.settle(ctx, before, now, items, slices.Concat(d.Without, unbound, ungranted)); err != nil {
+		return r, "", err
+	}
+	return r, revision, nil
+}
+
+// realized records what the driver has realized: who it is (D-DRV-1), and the leases and the ports that a start takes
+// (D-HW-12).
+func (c *Command) realized(driver spec.SelectedDriver, leased []spec.GrantItem, ports publication.Choice) error {
+	if err := c.Host.Record(c.Deployment.Identity, DriverRecord, driver); err != nil {
+		return err
+	}
+	if err := c.Host.Record(c.Deployment.Identity, claims, grantedItems{Item: leased}); err != nil {
+		return err
+	}
+	return ports.Stand()
 }
 
 // grant calls the driver's grant and answers the items it granted (D-HW-3, D-HW-8). A deployment with a need must
@@ -476,47 +539,91 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 	if err != nil {
 		return err
 	}
+	body, err := publication.Deployed(d.Identity, d.Body, c.Host.Recorded)
+	if err != nil {
+		return err
+	}
+	var ports publication.Choice
 	if to == "running" {
-		if err := c.claimRecorded(ctx); err != nil { // a start takes the resources the realization recorded (D-HW-12)
+		if ports, err = c.take(ctx); err != nil {
 			return err
 		}
 		for _, m := range mounted { // before every start (D-VOL-8)
 			if err := c.move(ctx, m, to); err != nil {
+				return errors.Join(err, ports.GiveUp())
+			}
+		}
+	}
+	in := spec.TransitionInput{Identity: d.Identity, Body: body, Reference: d.Reference, To: to}
+	if _, err = c.Host.Call(ctx, d.Key, d.Identity, "transition", d.Identity, in); err != nil {
+		return err
+	}
+	if err := c.Host.Record(d.Identity, Moved, spec.StatusOutput{State: to}); err != nil {
+		return err
+	}
+	switch to {
+	case "running": // what it held at another place has ended
+		return ports.Done()
+	case "stopped", "absent":
+		if err := c.giveBack(ctx); err != nil || to == "stopped" {
+			return err
+		}
+		return c.leave(ctx, mounted)
+	}
+	return nil
+}
+
+// giveBack ends the leases of a deployment that its driver has stopped or removed, and its hold on its ports (D-HW-12).
+func (c *Command) giveBack(ctx context.Context) error {
+	if err := c.Host.Record(c.Deployment.Identity, publication.Chosen, publication.Set{}); err != nil {
+		return err
+	}
+	if err := c.Host.Record(c.Deployment.Identity, publication.Places, map[string]spec.GrantKey{}); err != nil {
+		return err
+	}
+	return c.Host.End(ctx, c.Deployment.Identity)
+}
+
+// leave removes the volumes made for a deployment that is absent, and what the state records of its ports, its driver and
+// the leases it was granted.
+func (c *Command) leave(ctx context.Context, mounted []Mounted) error {
+	identity := c.Deployment.Identity
+	for _, name := range []spec.Name{publication.Record, publication.Last, publication.Claims} {
+		if err := c.Host.Record(identity, name, publication.Set{}); err != nil {
+			return err
+		}
+	}
+	for _, m := range mounted {
+		if m.Inner { // a node of its own stays (D-VOL-5)
+			if err := c.move(ctx, m, "absent"); err != nil {
 				return err
 			}
 		}
 	}
-	in := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: to}
-	if _, err = c.Host.Call(ctx, d.Key, d.Identity, "transition", d.Identity, in); err != nil {
+	if err := c.Host.Record(identity, volumes, mountedVolumes{Item: []Mounted{}}); err != nil {
 		return err
 	}
-	if to == "absent" {
-		for _, m := range mounted {
-			if m.Inner { // a node of its own stays (D-VOL-5)
-				if err := c.move(ctx, m, to); err != nil {
-					return err
-				}
-			}
-		}
-		if err := c.Host.Record(d.Identity, volumes, mountedVolumes{Item: []Mounted{}}); err != nil {
-			return err
-		}
-		if err := c.forgetDriver(d.Identity); err != nil {
-			return err
-		}
-		if err := c.Host.Record(d.Identity, claims, grantedItems{Item: []spec.GrantItem{}}); err != nil {
-			return err
-		}
+	if err := c.forgetDriver(identity); err != nil {
+		return err
 	}
-	if to == "stopped" || to == "absent" {
-		return c.Host.End(ctx, d.Identity)
-	}
-	return nil
+	return c.Host.Record(identity, claims, grantedItems{Item: []spec.GrantItem{}})
 }
 
 // forgetDriver gives the next realization of an absent deployment the selection again (D-DRV-1).
 func (c *Command) forgetDriver(identity spec.Ref) error {
 	return c.Host.Record(identity, DriverRecord, spec.SelectedDriver{})
+}
+
+// take takes the resources that the realization recorded, for a start or a restore: the leases and the ports (D-HW-12).
+func (c *Command) take(ctx context.Context) (publication.Choice, error) {
+	ports, err := c.Host.Take(ctx, c.Deployment.Identity)
+	if err == nil {
+		err = c.claimRecorded(ctx)
+	}
+	if err != nil {
+		err = errors.Join(err, ports.GiveUp())
+	}
+	return ports, err
 }
 
 // claimRecorded claims the leases the realization recorded, when it recorded any (D-HW-12).
@@ -575,7 +682,11 @@ func (c *Command) Capture(ctx context.Context, capture string, send func(arm []b
 	} else if !serves {
 		return out, callerror.Errorf("unmet", "capture of %s: the driver has no such method", d.Identity)
 	}
-	in := spec.CaptureInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Capture: capture}
+	body, err := publication.Deployed(d.Identity, d.Body, c.Host.Recorded)
+	if err != nil {
+		return out, err
+	}
+	in := spec.CaptureInput{Identity: d.Identity, Body: body, Reference: d.Reference, Capture: capture}
 	raw, err := c.Host.Arms(ctx, d.Key, "capture", d.Identity, in, send)
 	if err != nil {
 		return out, err
@@ -601,12 +712,19 @@ func (c *Command) Restore(ctx context.Context, artifact spec.WireArtifactRef, pr
 	} else if !serves {
 		return callerror.Errorf("unmet", "restore of %s: the driver has no such method", d.Identity)
 	}
-	if err := c.claimRecorded(ctx); err != nil { // as a restore does (D-HW-12)
+	body, err := publication.Deployed(d.Identity, d.Body, c.Host.Recorded)
+	if err != nil {
 		return err
 	}
-	in := spec.RestoreInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, Artifact: artifact, Process: process}
-	_, err = c.Host.Arms(ctx, d.Key, "restore", d.Identity, in, send)
-	return err
+	ports, err := c.take(ctx)
+	if err != nil {
+		return err
+	}
+	in := spec.RestoreInput{Identity: d.Identity, Body: body, Reference: d.Reference, Artifact: artifact, Process: process}
+	if _, err = c.Host.Arms(ctx, d.Key, "restore", d.Identity, in, send); err != nil {
+		return err // the driver may have bound them
+	}
+	return ports.Done()
 }
 
 // undo ends the bindings this realization made that the state did not hold before it, and the state keeps what it had

@@ -157,6 +157,15 @@ func (l *projectLink) endpointsOf(stack []*stackedNode) []providedEndpoint {
 	return out
 }
 
+// providedBy are the endpoints the stack of a node provides, by name.
+func (l *projectLink) providedBy(n *linkedNode) map[string]providedEndpoint {
+	provided := map[string]providedEndpoint{}
+	for _, e := range l.endpointsOf([]*stackedNode{{linkedNode: n}}) {
+		provided[e.name.Value] = e
+	}
+	return provided
+}
+
 // distinctAddresses: two endpoints of one stack never share a whole address (D-VAL-15). A pair is reported at the
 // first stack that holds both.
 func (l *projectLink) distinctAddresses(n *linkedNode, stack []*stackedNode, reported map[[2]*yaml.Node]bool) []error {
@@ -183,10 +192,7 @@ func (l *projectLink) published(n *linkedNode) []error {
 	if publish == nil || !n.deployment() {
 		return nil
 	}
-	provided := map[string]providedEndpoint{}
-	for _, e := range l.endpointsOf([]*stackedNode{{linkedNode: n}}) {
-		provided[e.name.Value] = e
-	}
+	provided := l.providedBy(n)
 	var errs []error
 	type publication struct{ name, port string }
 	hosts := map[string]publication{}

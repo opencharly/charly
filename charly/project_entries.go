@@ -295,6 +295,9 @@ func (l *projectLink) lentTo(n *linkedNode, body *yaml.Node) (own *yaml.Node, le
 			}
 		}
 	}
+	if len(gone) == 0 {
+		return body, nil // one tree: nothing is judged by another schema
+	}
 	return lessKeys(body, gone), lent
 }
 

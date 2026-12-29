@@ -1,17 +1,19 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
 	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
-	"github.com/opencharly/spec/statestore"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -21,6 +23,7 @@ import (
 // and the output it was given, transition with #Done, and records the input each call carried.
 type changeDriver struct {
 	pb.CharlyClient
+	mu       sync.Mutex
 	realized []spec.RealizeInput
 	moved    []spec.TransitionInput
 	captured []spec.CaptureInput
@@ -30,6 +33,41 @@ type changeDriver struct {
 	venue    string // the #RealizeOutput of realize
 	artifact string // the #CaptureOutput of capture
 	err      error
+	moving   func() // what happens while it moves a deployment
+	states   map[spec.Ref]string
+	status   func(identity spec.Ref) (string, error) // its answer in place of the state it moved a deployment to
+	asked    []spec.Ref                              // whose status it was asked for
+}
+
+// Status answers `absent` of a deployment that it did not realize.
+func (d *changeDriver) Status(_ context.Context, in *pb.StatusInput, _ ...grpc.CallOption) (*pb.StatusOutput, error) {
+	var got spec.NodeInput
+	if err := json.Unmarshal(in.GetStatus(), &got); err != nil {
+		return nil, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.asked = append(d.asked, got.Identity)
+	state := cmp.Or(d.states[got.Identity], "absent")
+	if d.status != nil {
+		var err error
+		if state, err = d.status(got.Identity); err != nil {
+			return nil, err
+		}
+	}
+	return &pb.StatusOutput{Status: fmt.Appendf(nil, `{"state":%q}`, state)}, nil
+}
+
+// is keeps what the driver did: one that failed to realize or to start a deployment may have left it running.
+func (d *changeDriver) is(identity spec.Ref, state string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.states == nil {
+		d.states = map[spec.Ref]string{}
+	}
+	if d.err == nil || state == "running" {
+		d.states[identity] = state
+	}
 }
 
 func (d *changeDriver) frames(reply string) []*pb.StreamFrame {
@@ -48,7 +86,10 @@ func (d *changeDriver) Realize(_ context.Context, in *pb.RealizeInput, _ ...grpc
 	if err := json.Unmarshal(in.GetRealize(), &got); err != nil {
 		return nil, err
 	}
+	d.mu.Lock()
 	d.realized = append(d.realized, got)
+	d.mu.Unlock()
+	d.is(got.Identity, "running")
 	reply := d.venue
 	if reply == "" {
 		reply = `{"venue":{"container":{"driver":"podman","name":"c1"},"access":["exec"]}}`
@@ -71,6 +112,11 @@ func (d *changeDriver) Transition(_ context.Context, in *pb.TransitionInput, _ .
 		return nil, err
 	}
 	d.moved = append(d.moved, got)
+	if moving := d.moving; moving != nil {
+		d.moving = nil
+		moving()
+	}
+	d.is(got.Identity, got.To)
 	if d.err != nil {
 		return nil, d.err
 	}
@@ -111,10 +157,7 @@ func changeProject(t *testing.T, driver *changeDriver, methods ...spec.Word) (*l
 func changeProjectOf(t *testing.T, root string, driver pb.CharlyClient, methods ...spec.Word) (*loadedProject, context.Context, []byte) {
 	t.Helper()
 	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: "driver: {vm: krun}\n"}))
-	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
-	store := hostStateStore
-	t.Cleanup(func() { hostStateStore = store })
-	hostStateStore = statestore.OpenDefault
+	aStateRoot(t)
 	before := builtinPlugins
 	t.Cleanup(func() { builtinPlugins = before })
 	podman := builtinPlugin{Repo: "github.com/opencharly/plugin-podman", Rev: "b0", Tag: "v0", Tree: fstest.MapFS{

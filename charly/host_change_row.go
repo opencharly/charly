@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/opencharly/charly/charly/internal/publication"
 	"github.com/opencharly/charly/charly/internal/stage"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
@@ -46,18 +47,12 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 	ctx, end := call.within(ctx)
 	defer end()
 	d, err := call.deploymentFor(ctx, load, n)
-	if err == nil && method == opRealize { // what follows acts on the volumes that realize recorded
-		d.Mounted, err = call.mountedFor(ctx, load, n, d)
-	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s: %w", method, req.Identity, err)
 	}
 	cmd := &stage.Command{Host: newStageHost(ctx, call, load, n), Deployment: d}
 	switch method {
 	case opRealize:
-		if cmd.Deployment.Parent, err = call.venueAround(ctx, load, n); err != nil {
-			return nil, fmt.Errorf("%s: %s: %w", method, req.Identity, err)
-		}
 		// Only a realization makes bindings: a deployment is stopped with those its state records (D-CAP-11).
 		if err := load.capabilitiesOf(n, &cmd.Deployment); err != nil {
 			return nil, err
@@ -86,9 +81,9 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 }
 
 // deploymentFor is what core derives of the deployment node n from the load for the stage sequencer (D-ROLE-7): its
-// kind key, identity, body and resolved references. mountedFor, capabilitiesOf and venueAround add what a realization
-// mounts, binds and runs in, and no other method takes the last. The load gives no artifact or IR yet — core has no
-// producer for them.
+// kind key, identity, body and resolved references. stageHost.Place adds the parent's venue and what a realization
+// mounts, and capabilitiesOf what it binds; no other method takes the last two. The load gives no artifact or IR yet —
+// core has no producer for them.
 func (c hostCoreCall) deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (stage.Deployment, error) {
 	in, err := c.nodeInput(ctx, load, n)
 	if err != nil {
@@ -103,12 +98,12 @@ func (c hostCoreCall) deploymentFor(ctx context.Context, load *loadedProject, n 
 	}, nil
 }
 
-// mountedFor is the volume behind each mount of the deployment n: the node its `name` references, or the implicit
-// inner volume of the mount (D-VOL-2), each with its references
-// (D-DEF-3). A deployment written inside another is given the directory where that one mounts the same
+// mountedFor is the volume behind each mount of the deployment n, which runs inside runs: the node its `name` references,
+// or the implicit inner volume of the mount (D-VOL-2), each with its references (D-DEF-3). A deployment written inside
+// another is given the directory where that one mounts the same
 // volume. Any other volume has to be realized where the deployment runs, which is where the deployment runs that the
 // volume is written in, or the host for one written in none; else the mount is refused (D-VOL-8).
-func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, d stage.Deployment) ([]stage.Mounted, error) {
+func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n, runs *linkedNode, d stage.Deployment) ([]stage.Mounted, error) {
 	mounts, _ := d.Body["mount"].(map[string]any)
 	if len(mounts) == 0 {
 		return nil, nil
@@ -130,12 +125,16 @@ func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n *li
 			Reference: in.Reference,
 		}
 		var path string
-		if around := n.around(); around != nil {
-			path = c.mountedAt(load, around, volume)
+		if runs != nil {
+			path = c.mountedAt(load, runs, volume)
+		}
+		at, err := of.runsIn(volume.around())
+		if err != nil {
+			return nil, err
 		}
 		if path != "" {
 			m.Place = &spec.VolumePlace{Directory: spec.Directory(path)}
-		} else if at, runs := volume.around().around(), n.around(); at != runs {
+		} else if at != runs {
 			return nil, callerror.Errorf("unmet", "%s runs %s and cannot mount the volume %s, which is realized %s; a deployment mounts a volume realized where it runs, or one that the deployment it is written in mounts (D-VOL-8)",
 				load.refs[n], load.place(runs), in.Identity, load.place(at))
 		}
@@ -184,6 +183,44 @@ func (n *linkedNode) around() *linkedNode {
 		}
 	}
 	return nil
+}
+
+// runsIn is the deployment that n runs inside, nil when it runs in none and for no node. A deployment stays where a driver
+// realized it, or a volume of its own, until both are absent, wherever a document has it by then (D-DRV-1, D-VOL-8). Before
+// that, and where the state does not know the place, it is the one n is written inside. The identity of n names each
+// deployment that it may be inside of, so the load has them.
+func (p *loadedProject) runsIn(n *linkedNode) (around *linkedNode, err error) {
+	if n == nil {
+		return nil, nil
+	}
+	identity := p.refs[n]
+	stays, err := stage.Stays(identity, recorded)
+	if err != nil {
+		return nil, err
+	}
+	var record map[string]spec.GrantKey
+	if _, err := recorded(identity, stage.Placed, &record); err != nil {
+		return nil, err
+	}
+	if at, known := record["at"]; stays && known {
+		return p.named[publication.Inside(identity, at)], nil
+	}
+	return n.around(), nil
+}
+
+// Place says where the deployment is realized, and what is there for it, and records that place.
+func (s *stageHost) Place(ctx context.Context, d stage.Deployment) (parent spec.VenueOutput, mounted []stage.Mounted, err error) {
+	around, err := s.load.runsIn(s.n)
+	if err == nil {
+		parent, err = s.call.venueInside(ctx, s.load, around)
+	}
+	if err == nil {
+		mounted, err = s.call.mountedFor(ctx, s.load, s.n, around, d)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("realize: %s: %w", d.Identity, err)
+	}
+	return parent, mounted, s.Record(d.Identity, stage.Placed, map[string]spec.GrantKey{"at": publication.Where(d.Identity, s.load.refs[around])})
 }
 
 // mountedAt is the guest path where the deployment d mounts the volume node, "" when it does not: the mount's own

@@ -60,6 +60,16 @@ func withTheVolumePlugin(t *testing.T, root string, lib ...string) (*loadedProje
 	return p, list, nil
 }
 
+// mountsOf are the volumes of the deployment n where it runs.
+func mountsOf(t *testing.T, call hostCoreCall, load *loadedProject, n *linkedNode, d stage.Deployment) ([]stage.Mounted, error) {
+	t.Helper()
+	runs, err := load.runsIn(n)
+	if err != nil {
+		return nil, err
+	}
+	return call.mountedFor(t.Context(), load, n, runs, d)
+}
+
 // TestTheVolumesOfADeploymentAreRealizedAndRemovedWithIt (D-VOL-8, D-VOL-2, D-VOL-5): core makes the volume of each
 // mount with the volume driver, a named node and an implicit inner one, gives the deployment's driver the places by
 // mount name, and takes only the implicit one away with the deployment.
@@ -67,11 +77,8 @@ func TestTheVolumesOfADeploymentAreRealizedAndRemovedWithIt(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("CHARLY_DATA_HOME", data)
 	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: ""}))
-	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
+	aStateRoot(t)
 	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
-	store := hostStateStore
-	t.Cleanup(func() { hostStateStore = store })
-	hostStateStore = statestore.OpenDefault
 	before := builtinPlugins
 	t.Cleanup(func() { builtinPlugins = before })
 	p, list, err := withTheVolumePlugin(t, "app: {pod: {description: d, from: web, mount: {data: {name: shared}, cache: {path: /cache}, site: {path: /srv, name: app.site}}, site: {volume: {description: d}}}}\n"+
@@ -162,8 +169,10 @@ func TestAMountNamedLikeAWrittenInnerNodeIsRefused(t *testing.T) {
 
 // TestTheVolumesOfANestedDeployment (D-VOL-8): a deployment written inside another is given the directory where
 // that one mounts the same volume, at the mount's own path or the box's declared mount point. Its own volume, and one that
-// is written in another deployment beside it there, is realized where it runs; any other is refused.
+// is written in another deployment beside it there, is realized where it runs; any other is refused. Where they run is what
+// their state says (D-DRV-1).
 func TestTheVolumesOfANestedDeployment(t *testing.T) {
+	aStateRoot(t)
 	before := builtinPlugins
 	t.Cleanup(func() { builtinPlugins = before })
 	load, list, err := withTheVolumePlugin(t, "web: {description: d, from: lib.base, mount: {logs: {path: /log}}}\nshared: {volume: {description: d}}\nother: {volume: {description: d}}\n"+
@@ -185,7 +194,7 @@ func TestTheVolumesOfANestedDeployment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return hostCoreCall{Context: inTheProject(t)}.mountedFor(t.Context(), load, n, stage.Deployment{Body: in.Body, Reference: in.Reference})
+		return mountsOf(t, hostCoreCall{Context: inTheProject(t)}, load, n, stage.Deployment{Body: in.Body, Reference: in.Reference})
 	}
 	for name, inner := range map[string]bool{"outer.own": true, "outer.next": false} {
 		if got, err := of(name); err != nil || got[0].Identity != "outer.own.made" || got[0].Place != nil || got[0].Inner != inner {
@@ -217,6 +226,31 @@ func TestTheVolumesOfANestedDeployment(t *testing.T) {
 	if want := map[spec.Name]spec.Directory{"data": "/srv", "logs": "/log"}; !maps.Equal(places, want) {
 		t.Errorf("the places the outer deployment mounts them at: %v, want %v", places, want)
 	}
+	of = func(name string) ([]stage.Mounted, error) { // as its next realization does
+		t.Helper()
+		n := load.named[spec.Ref(name)]
+		in, err := load.nodeInput(t.Context(), n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, got, err := newStageHost(inTheProject(t), hostCoreCall{Context: inTheProject(t)}, load, n).Place(t.Context(), stage.Deployment{Identity: spec.Ref(name), Body: in.Body, Reference: in.Reference})
+		return got, err
+	}
+	realizedAt(t, "outer.next", map[string]spec.GrantKey{"at": {Identity: "outer.next"}}) // it was realized on the host
+	const says = "outer.next runs on the host and cannot mount the volume outer.own.made, which is realized in outer"
+	if _, err := of("outer.next"); err == nil || !strings.Contains(err.Error(), says) {
+		t.Errorf("one that runs on the host: %v, want %q", err, says)
+	}
+	realizedAt(t, "outer.own", map[string]spec.GrantKey{"at": {Identity: "outer.own"}})
+	if got, err := of("outer.next"); err != nil || got[0].Place != nil || got[1].Place != nil {
+		t.Errorf("its volumes are on the host too: %+v, %v", got, err)
+	}
+	for _, unread := range []spec.Ref{"outer.own", "outer.next"} { // that of the volume first
+		realizedAt(t, unread, map[string]any{"at": 1})
+		if _, err := of("outer.next"); err == nil || !strings.Contains(err.Error(), string(unread)+": record place: ") {
+			t.Errorf("the place of %s cannot be read: %v", unread, err)
+		}
+	}
 }
 
 // TestTheVolumesOfAMountCarryWhatTheyReference (D-DEF-3, D-DRV-1, D-VOL-7): a volume with a `from:` reaches its
@@ -244,7 +278,7 @@ func TestTheVolumesOfAMountCarryWhatTheyReference(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := hostCoreCall{Context: inTheProject(t)}.mountedFor(t.Context(), p, n, stage.Deployment{Body: in.Body, Reference: in.Reference})
+		got, err := mountsOf(t, hostCoreCall{Context: inTheProject(t)}, p, n, stage.Deployment{Body: in.Body, Reference: in.Reference})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -349,7 +383,7 @@ func TestAMountFindsTheVolumeOfTheLocalDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inner, err := call.mountedFor(t.Context(), p, n, stage.Deployment{Body: body.Body, Reference: body.Reference})
+	inner, err := mountsOf(t, call, p, n, stage.Deployment{Body: body.Body, Reference: body.Reference})
 	if err != nil || len(inner) != 1 || inner[0].Place == nil || inner[0].Place.Directory != "/d" {
 		t.Errorf("the volume in the deployment inside: %+v (%v)", inner, err)
 	}
@@ -418,6 +452,9 @@ func TestADeploymentWhoseVolumesAreUnknownIsNotRealized(t *testing.T) {
 	refused("app", "the local document does not load")
 	if _, err := call.nodeInput(t.Context(), p, p.named["app"]); err == nil {
 		t.Error("the mount `later` was looked up in a document that does not load")
+	}
+	if _, err := call.deployedInput(t.Context(), p, p.named["app"]); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
+		t.Errorf("the input of a deployed one: %v", err)
 	}
 	if _, _, err := call.volumeNode(p, p.named["app"], "data", "later", true); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
 		t.Errorf("the volume later: %v", err)

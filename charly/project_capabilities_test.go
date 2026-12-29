@@ -424,7 +424,7 @@ func TestAFaultIsSaidOfTheDocumentThatWritesIt(t *testing.T) {
 // nothing, and no entry is changed by it.
 func TestWhatInnerNodesDeriveMerges(t *testing.T) {
 	first, later := map[string]any{"exclusive": true, "default": "x"}, map[string]any{"exclusive": false, "default": "y"}
-	got, err := said("device", []capabilityEntry{{Derived: first}, {Derived: later}})
+	got, err := configOf("device", []capabilityEntry{{Derived: first}, {Derived: later}})
 	if err != nil || got["exclusive"] != true || got["default"] != "y" {
 		t.Errorf("merged %v, %v", got, err)
 	}

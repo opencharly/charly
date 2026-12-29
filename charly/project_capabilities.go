@@ -97,7 +97,7 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 				errs = append(errs, fmt.Errorf("%s: %s: no node provides the %s %s, which %s needs; a deployment sees what its own box and candies provide, the deployments around it and those beside it (D-CAP-3)", n.at(), n.Identity, c.Type, c.Name, w.Entry))
 			}
 		}
-		config, err := said(c.Type, all[c])
+		config, err := configOf(c.Type, all[c])
 		if err != nil {
 			return nil, err
 		}
@@ -110,10 +110,10 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 	return out, nil
 }
 
-// said is what the entries of one capability of a deployment say: the written one, with every default applied, and below
+// configOf is what the entries of one capability of a deployment say: the written one, with every default applied, and below
 // it what its inner nodes derive. Those merge as any other values do (D-DEF-3), a later inner node by name over an
 // earlier one, and a `false` says no more than a field that is left out.
-func said(word string, entries []capabilityEntry) (spec.Opaque, error) {
+func configOf(word string, entries []capabilityEntry) (spec.Opaque, error) {
 	var derived spec.Opaque
 	for _, e := range entries {
 		switch {
