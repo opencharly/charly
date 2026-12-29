@@ -64,6 +64,15 @@ func (l *projectLink) implicitVolumes() error {
 // boxOf is the reference to the box the deployment n is made from, through the deployments it is an instance of
 // (D-DEP-9); nil when it is made from no box, such as from a source.
 func (l *projectLink) boxOf(n *linkedNode) *nodeReference {
+	if ref := l.runs(n); ref != nil && ref.To.kind() == "box" {
+		return ref
+	}
+	return nil
+}
+
+// runs is the reference to the box or the source whose artifact the deployment n runs: its own `from:`, or that of
+// the deployment it is an instance of (D-DEP-9). It is nil when n runs none.
+func (l *projectLink) runs(n *linkedNode) *nodeReference {
 	for seen := map[*linkedNode]bool{}; !seen[n]; {
 		seen[n] = true
 		from := field(n.Resolved, "from")
@@ -74,14 +83,12 @@ func (l *projectLink) boxOf(n *linkedNode) *nodeReference {
 		if at < 0 {
 			return nil
 		}
-		to := n.Refs[at].To
-		if to.kind() == "box" {
+		if !n.Refs[at].To.deployment() {
 			return &n.Refs[at]
 		}
-		if !to.deployment() {
+		if n = n.Refs[at].To; n.word() == "volume" { // a clone starts as that volume's content, not as its image (D-VOL-7)
 			return nil
 		}
-		n = to
 	}
 	return nil
 }
