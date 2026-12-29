@@ -181,6 +181,9 @@ func TestTheNodesAreAllThereOrNone(t *testing.T) {
 	refused("no kind", nodeKey("box", "nope"), "box", "nope")
 	theProject.outcome.Store(&loadOutcome{err: errors.Join(errors.New("a fault"), errors.New("another"))})
 	refused("a load with errors", nodeKey("candy"), "a fault", "another")
+	_, err := openProject(writeTree(t, map[string]string{"charly.yml": "repo: acme/shop\nimport:\n  lib: {path: lib}\n", "lib/charly.yml": "base: {description: d}\n"}), "", schemaBuiltins(), repoSource{}, nil)
+	theProject.outcome.Store(&loadOutcome{err: err})
+	refused("an import that is no project", nodeKey("candy"), "charly.yml:3: import \"lib\": the charly.yml of lib has no `repo:`")
 	if err := os.WriteFile("charly.yml", []byte("web: {description: d}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

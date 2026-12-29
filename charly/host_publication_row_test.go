@@ -779,6 +779,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 		"app: record publication":                  {func(t *testing.T) { brokenRecord(t, "app", publication.Record) }, "127.0.0.1"},
 		"app: record moved":                        {func(t *testing.T) { brokenRecord(t, "app", stage.Moved) }, "127.0.0.1"},
 		"charly.yml:1: port_range":                 {local("port_range: {from: a}\n"), "127.0.0.1"},
+		"charly.yml:2: port_range":                 {local("mine: {}\nport_range: {from: 41001, to: 41000}\n"), "127.0.0.1"},
 		"the local document does not load":         {local("mine: {pod: {from: nothing}}\n"), "127.0.0.1"},
 		"this host finds no IPv4 address for it: ": {func(*testing.T) {}, "a.name.invalid"},
 	} {

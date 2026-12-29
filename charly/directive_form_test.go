@@ -86,7 +86,7 @@ func TestADirectiveInAnotherFormSaysWhatToWrite(t *testing.T) {
 	}
 	for text, want := range map[string]string{
 		"import:\n- lib: '@github.com/o/lib:v1'\n":   "line 2: import: it is not of its form",
-		"import:\n  lib: github.com/o/lib\n":         `line 2: "github.com/o/lib" is not a repository reference`,
+		"import:\n  lib: github.com/o/lib\n":         `charly.yml:2: import "lib": "github.com/o/lib" is not a repository reference`,
 		"import:\n  lib:\n    dir: x\n":              "line 3: import: an entry is a repository reference or {path: <directory>}",
 		"import:\n  lib: [x]\n":                      "line 2: import: an entry is a repository reference or {path: <directory>}",
 		"discover:\n  candy: {recursive: true}\n":    "line 2: discover: it is not of its form",

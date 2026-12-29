@@ -52,13 +52,21 @@ func prepareTests(home string) error {
 	if err := os.Unsetenv("CHARLY_CACHE_DIR"); err != nil { // the other variable for the cache
 		return err
 	}
-	// The tests ask Go about this module. In the workspace the same question, `go list -m all`, writes a
-	// go.work.sum, which the repository does not have.
+	// The tests ask Go about this module, and not about the workspace around it.
 	return os.Setenv("GOWORK", "off")
 }
 
-// TestTheRootsAreTheTestsOwn: what a test writes below a root of charly does not reach the user who runs it.
+// TestTheRootsAreTheTestsOwn: what a test writes below a root of charly does not reach the user who runs it, whatever
+// variables that one has set.
 func TestTheRootsAreTheTestsOwn(t *testing.T) {
+	theirs := t.TempDir()
+	for _, name := range []string{"CONFIG_HOME", "DATA_HOME", "STATE_HOME", "CACHE_HOME", "CACHE_DIR"} {
+		t.Setenv("CHARLY_"+name, theirs)
+		t.Setenv("XDG_"+name, theirs)
+	}
+	if err := prepareTests(testHome); err != nil {
+		t.Fatal(err)
+	}
 	for _, root := range []storeroot.Root{storeroot.RootConfig, storeroot.RootData, storeroot.RootState, storeroot.RootCache} {
 		dir, err := storeroot.Dir(root)
 		if err != nil {

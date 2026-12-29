@@ -187,7 +187,7 @@ func TestProjectClosureOfADeclaredPlugin(t *testing.T) {
 // import's namespace (D-PLUG-4).
 func TestProjectClosureOfAPluginAnImportDeclares(t *testing.T) {
 	root := closureProject(t, "import:\n  lib: {path: lib}\n")
-	writeDoc(t, filepath.Join(root, "lib"), "plugin:\n  box: '@github.com/opencharly/plugin-box:v2026.351.0103'\n")
+	writeDoc(t, filepath.Join(root, "lib"), "repo: acme/lib\nplugin:\n  box: '@github.com/opencharly/plugin-box:v2026.351.0103'\n")
 	out, err := projectClosure(root, schemaBuiltins()[:1])
 	if err != nil {
 		t.Fatal(err)
