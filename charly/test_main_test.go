@@ -61,8 +61,7 @@ func prepareTests(home string) error {
 			return err
 		}
 	}
-	// The tests ask Go about this module. In the workspace the same question, `go list -m all`, writes a
-	// go.work.sum, which the repository does not have.
+	// The tests ask Go about this module, and not about the workspace around it.
 	return os.Setenv("GOWORK", "off")
 }
 

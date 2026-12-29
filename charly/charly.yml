@@ -28,6 +28,7 @@ compiled_plugins:
   - plugin-interface
   - plugin-isolation
   - plugin-kernel-param
+  - plugin-log
   - plugin-mcp
   - plugin-memory
   - plugin-mount

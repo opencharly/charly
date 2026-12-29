@@ -52,7 +52,7 @@ func TestReadProjectsReadsEveryDocumentAndImport(t *testing.T) {
 		"candy/web/other.yml":          "nothing: 1\n",
 		"box/charly.yml":               "box: {description: d}\n",
 		"stray/charly.yml":             "nothing: 1\n",
-		"near/charly.yml":              "near: {description: d}\n",
+		"near/charly.yml":              "near: {description: d}\nrepo: acme/near\n",
 	})
 	p, err := readProjects(app, repoSource{}, fetching(map[string][2]string{"github.com/o/lib:v1": {lib, "github.com/o/lib@r"}, "github.com/o/lib:main": {lib, "github.com/o/lib@r"}}))
 	if err != nil {
@@ -78,7 +78,7 @@ func TestTheImportsOfAProjectArePreparedTogether(t *testing.T) {
 	lib := writeTree(t, map[string]string{"charly.yml": "repo: o/lib\n"})
 	app := writeTree(t, map[string]string{
 		"charly.yml":      "repo: o/app\nimport:\n  a: '@github.com/o/a:v1'\n  b: '@github.com/o/b:main'\n  near: {path: near}\n",
-		"near/charly.yml": "near: {description: d}\n",
+		"near/charly.yml": "near: {description: d}\nrepo: acme/near\n",
 	})
 	var said []string
 	src := repoSource{Prepare: func(refs []repository.Reference) {
@@ -148,21 +148,43 @@ func TestAnEntryOfDiscoverReachesTheDocumentsOfItsProject(t *testing.T) {
 	}
 }
 
+// TestAnImportWithoutRepoKeepsItsOwnErrors: what is wrong in the document of an import is said beside its missing `repo:`.
+func TestAnImportWithoutRepoKeepsItsOwnErrors(t *testing.T) {
+	_, err := readProjects(writeTree(t, map[string]string{"charly.yml": "repo: o/app\nimport: {lib: {path: lib}}\n", "lib/charly.yml": "discover: [candy]\n"}), repoSource{}, nil)
+	if err == nil || !strings.Contains(err.Error(), "the charly.yml of lib has no `repo:`") || !strings.Contains(err.Error(), `discover "candy"`) {
+		t.Errorf("%v", err)
+	}
+}
+
+// TestADocumentThatCannotBeReadIsNotBlamedForMore: of a root document that is missing or no YAML, the error says that
+// and not that its `repo:` is missing too.
+func TestADocumentThatCannotBeReadIsNotBlamedForMore(t *testing.T) {
+	for file, body := range map[string]string{"other.yml": "base: {description: d}\n", "charly.yml": "base: [\n"} {
+		_, err := readProjects(writeTree(t, map[string]string{"charly.yml": "repo: o/app\nimport: {lib: {path: lib}}\n", "lib/" + file: body}), repoSource{}, nil)
+		if err == nil || !strings.Contains(err.Error(), `import "lib"`) || strings.Contains(err.Error(), "has no `repo:`") {
+			t.Errorf("%s: %v", file, err)
+		}
+	}
+}
+
 // TestReadProjectsRefuses names the document and the entry at fault.
 func TestReadProjectsRefuses(t *testing.T) {
 	inner := writeTree(t, map[string]string{"charly.yml": "repo: o/lib\nimport: {near: {path: .}}\n"})
-	fetch := fetching(map[string][2]string{"github.com/o/lib:v1": {inner, "github.com/o/lib@r"}})
+	base := writeTree(t, map[string]string{"charly.yml": "base: {description: d}\n"})
+	fetch := fetching(map[string][2]string{"github.com/o/lib:v1": {inner, "github.com/o/lib@r"}, "github.com/o/base:v1": {base, "github.com/o/base@r"}})
 	for body, want := range map[string]string{
 		"import: {lib: '@github.com/o/lib:v1'}":       `import "near": {path: .} names a directory`,
 		"import: {lib: '@github.com/o/lib:v2'}":       `import "lib": github.com/o/lib has no v2`,
-		"import: {lib: o/lib}":                        `import "lib": line 1: "o/lib" is not a repository reference`,
+		"import: {lib: o/lib}":                        `charly.yml:1: import "lib": "o/lib" is not a repository reference`,
 		"import: {lib: {path: gone}}":                 `import "lib": `,
+		"repo: o/app\nimport: {lib: {path: base}}":    `charly.yml:2: import "lib": the charly.yml of base has no ` + "`repo:`",
+		"import: {lib: '@github.com/o/base:v1'}":      `import "lib": the charly.yml of @github.com/o/base:v1 has no ` + "`repo:`",
 		"import: {lib: {dir: x}}":                     "an entry is a repository reference or {path: <directory>}",
 		"import:\n- '@github.com/o/lib:v1'":           "line 2: import: ",
 		"discover:\n- {path: candy, recursive: true}": "line 2: discover: ",
 		"discover: [../other]":                        `discover "../other": not a path below the repository`,
 	} {
-		_, err := readProjects(writeTree(t, map[string]string{"charly.yml": body + "\n"}), repoSource{}, fetch)
+		_, err := readProjects(writeTree(t, map[string]string{"charly.yml": body + "\n", "base/charly.yml": "base: {description: d}\n"}), repoSource{}, fetch)
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "charly.yml") && !strings.Contains(want, "discover \"") {
 			t.Errorf("%s: want %q, got %v", body, want, err)
 		}
