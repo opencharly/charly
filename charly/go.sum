@@ -77,6 +77,8 @@ github.com/modelcontextprotocol/go-sdk v1.9.1 h1:rNIV7/c0NLIZpknHmxmdQsl8APoJOUp
 github.com/modelcontextprotocol/go-sdk v1.9.1/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=
 github.com/openai/openai-go/v3 v3.61.0 h1:nMLuGFdKBF0sB3qFVNwE8kpBpenVN1ucYRoKcx7E1u0=
 github.com/openai/openai-go/v3 v3.61.0/go.mod h1:ufI1+K+t0ijRB3gk8eztiw1crcDpsBuxRQL4sbLIrts=
+github.com/opencharly/plugin-alias v0.2026363.1221 h1:4BJXs2oYNbAeDj3/bmwmVpY8FcW7tauuAlrDwOwV8DA=
+github.com/opencharly/plugin-alias v0.2026363.1221/go.mod h1:DA0q7pei41jYE6R7ZkcpMbq+7SBXpvFlog/AYkQCt9g=
 github.com/opencharly/plugin-box v0.2026361.731 h1:gTy52In3fdMclEKTAH4+sGSGAwLnBUz8j7rKCW6FNfE=
 github.com/opencharly/plugin-box v0.2026361.731/go.mod h1:ES3HkJgfsZTx1QE/fGMklzp77Xa+tjI9pwyPg+vzLtA=
 github.com/opencharly/plugin-builder v0.2026361.239 h1:Wzpdt6uV/CJmqn6MqerVZIro3CccuVxhp6eJ2629D8g=
@@ -137,6 +139,8 @@ github.com/opencharly/plugin-kernel-param v0.2026361.801 h1:2ayu4Y3v5fjfZITQ1o02
 github.com/opencharly/plugin-kernel-param v0.2026361.801/go.mod h1:u1ZbelNn2HnhRpVjPtqpBiPEr5+jQphpLUCLkQWnrtw=
 github.com/opencharly/plugin-log v0.2026362.2349 h1:zS1wXbQ/GHyPxzan/l8MHOyhDH7S/fsoFgyW5b6lQz0=
 github.com/opencharly/plugin-log v0.2026362.2349/go.mod h1:ShWiiVM7VHe/zKw9Nizp/Gj+A0zJPdt7pQ1Ukl3b40k=
+github.com/opencharly/plugin-marketplace v0.2026363.1236 h1:+dn9CZCH3RbOwQ8WOE7su8um87pTNuo03Ht1slwP95E=
+github.com/opencharly/plugin-marketplace v0.2026363.1236/go.mod h1:5VHP0tdZwLYDe9TXHwojTyJIbODTHakLbthN3FiIX9U=
 github.com/opencharly/plugin-mcp v0.2026363.432 h1:l61xOKjKPX8hY5510S+c9sv+OC3TJkFgt0hfVgU3uT8=
 github.com/opencharly/plugin-mcp v0.2026363.432/go.mod h1:s3s1lkhJLeWuaqSUNDYdVYQiOaf3VKdVfYaWP1/LBlo=
 github.com/opencharly/plugin-memory v0.2026360.328 h1:1h2gUDrDdF9Y2jpiyVjuOMFPAnxsARg/2UBxyB2/RPs=
@@ -153,6 +157,8 @@ github.com/opencharly/plugin-parameter v0.2026357.749 h1:j2sqWOd2dWYvRnRoUmDUi/I
 github.com/opencharly/plugin-parameter v0.2026357.749/go.mod h1:rLxv39IZPc8HbKVFBw/mUEAW+nsYQgDST8lV2rYloqo=
 github.com/opencharly/plugin-pipeline v0.2026360.129 h1:vtOCREY32Ld3VL19XwWTm5OI47Blw31Rm5nDaOUAT24=
 github.com/opencharly/plugin-pipeline v0.2026360.129/go.mod h1:Nd4sZYiFbFSvHK5xaLbrP9LcOmnUNXu/Ym8U6+iapLY=
+github.com/opencharly/plugin-pod v0.2026362.1808 h1:xw0Z4pQsELNxVJPdX5wwmT+tQ1KCOkW/d6kg/FDx53o=
+github.com/opencharly/plugin-pod v0.2026362.1808/go.mod h1:poyeR122pus6b4Ecld347ok274JLw1AcU3B9BEbCtcc=
 github.com/opencharly/plugin-podman v0.2026363.1303 h1:dJoWC1IFeJIJfwQYJH9r1Jux/w0C4+TzIrVYdhkKjqU=
 github.com/opencharly/plugin-podman v0.2026363.1303/go.mod h1:5jVaaDJHrYG64mLCoYBOPdLiRwzas0yRSrjYkxAqtPM=
 github.com/opencharly/plugin-port v0.2026361.1200 h1:f8BmfI8SxiDpZieWAEPSVMFtMV2Sfu/axFlVZkMM92Y=
@@ -181,6 +187,8 @@ github.com/opencharly/plugin-stop v0.2026362.2105 h1:D/CAgdFbuS/ZRAtWG355h2eRON9
 github.com/opencharly/plugin-stop v0.2026362.2105/go.mod h1:fCmQTWQHQW6Xc7Om7MBAN9U/RhDvgxpKVCi+4lv+QcI=
 github.com/opencharly/plugin-storage v0.2026360.328 h1:9GlKV/E/dIHW4Di/kdYIFm9NC6P8QxCNy4rgpo+oYGY=
 github.com/opencharly/plugin-storage v0.2026360.328/go.mod h1:VavVFMOofDwoqE3T9Xbcdc2SI1CbFbz5FCk9Ku/9yq4=
+github.com/opencharly/plugin-udev v0.2026361.1220 h1:roibzl2R+4RisRSHYCOyH1z4TGqAyjaRWSGSpGNDGT0=
+github.com/opencharly/plugin-udev v0.2026361.1220/go.mod h1:WWK3O6H53W8C12npnN24lT0q6QifdIT0XXEkzOfRNG0=
 github.com/opencharly/plugin-user v0.2026361.1357 h1:ZGvw2Mm9TQ5E7TwAEnetTMvyQHuFZprB/LkbZUQzFQo=
 github.com/opencharly/plugin-user v0.2026361.1357/go.mod h1:j3EiGkrhPAdLNvDhCQMxzVs7BLa6ZD85JkGp15fmJmo=
 github.com/opencharly/plugin-volume v0.2026363.1003 h1:tlP6eGSHYigC1hNfqstvmcnisaWx2IY0oG5qZgGoNEw=
