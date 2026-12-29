@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/opencharly/charly/charly/internal/publication"
 	"github.com/opencharly/charly/charly/internal/stage"
@@ -87,22 +88,16 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 		return nil, none, fmt.Errorf("%s: publish: %w", identity, err)
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	if err := s.held(around, others); err != nil {
+	if err := s.held(ctx, around, others); err != nil {
 		return nil, none, err
 	}
 	ports, err := publication.Assign(identity, endpoints, stands, within, others, free)
 	if err != nil {
 		return nil, none, err
 	}
-	// Where one that runs stands is held too: a realization that fails late leaves its former revision running there.
-	beside := had
-	stopped, err := isStopped(identity)
-	if err != nil {
-		return nil, none, err
-	}
-	if !stopped {
-		beside = beside.And(identity, around, stands)
-	}
+	// Where it stands is held too: a realization that fails late leaves its former revision running there. While it was
+	// stopped another one may have got a port of that.
+	beside := had.And(identity, around, others.Left(stands))
 	choice, err = s.hold(identity, beside.And(identity, around, ports), had, ports)
 	return ports.In(body), choice, err
 }
@@ -124,7 +119,7 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 		return choice, err
 	}
 	others := publication.Others{}
-	if err := s.held(around, others); err != nil {
+	if err := s.held(ctx, around, others); err != nil {
 		return choice, err
 	}
 	if got := others.Got(stands); len(got) > 0 {
@@ -157,12 +152,6 @@ func portsOf(identity spec.Ref) (stands publication.Set, held publication.Held, 
 	return stands, held, nil
 }
 
-func isStopped(identity spec.Ref) (bool, error) {
-	var moved spec.StatusOutput
-	_, err := recorded(identity, stage.Moved, &moved)
-	return moved.State == "stopped", err
-}
-
 // publishes are the endpoints the body of the deployment publishes, each with its port of the guest (D-VAL-13).
 func (s *stageHost) publishes(body spec.Opaque) ([]publication.Endpoint, error) {
 	raw, err := json.Marshal(body["publish"])
@@ -188,7 +177,7 @@ func (s *stageHost) publishes(body spec.Opaque) ([]publication.Endpoint, error) 
 
 // held adds what each other deployment has in its state, a stopped one too (D-PUB-3). The addresses of one that is
 // inside around are those of the deployment that chooses.
-func (s *stageHost) held(around spec.Ref, others publication.Others) error {
+func (s *stageHost) held(ctx context.Context, around spec.Ref, others publication.Others) error {
 	state, err := hostStateStore()
 	if err != nil {
 		return err
@@ -208,7 +197,7 @@ func (s *stageHost) held(around spec.Ref, others publication.Others) error {
 		if err := others.Of(other, parent, around, func(name spec.Name, into any) error {
 			_, err := recorded(other, name, into)
 			return err
-		}, func() (bool, error) { return isStopped(other) }); err != nil {
+		}, sync.OnceValue(func() bool { return !s.leaseCounts(ctx, other) })); err != nil {
 			return err
 		}
 	}

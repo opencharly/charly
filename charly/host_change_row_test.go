@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -31,6 +33,40 @@ type changeDriver struct {
 	artifact string // the #CaptureOutput of capture
 	err      error
 	moving   func() // what happens while it moves a deployment
+	states   map[spec.Ref]string
+	status   func(identity spec.Ref) (string, error) // its answer in place of the state it moved a deployment to
+	asked    []spec.Ref                              // whose status it was asked for
+}
+
+// Status answers `absent` of a deployment that it did not realize.
+func (d *changeDriver) Status(_ context.Context, in *pb.StatusInput, _ ...grpc.CallOption) (*pb.StatusOutput, error) {
+	var got spec.NodeInput
+	if err := json.Unmarshal(in.GetStatus(), &got); err != nil {
+		return nil, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.asked = append(d.asked, got.Identity)
+	state := cmp.Or(d.states[got.Identity], "absent")
+	if d.status != nil {
+		var err error
+		if state, err = d.status(got.Identity); err != nil {
+			return nil, err
+		}
+	}
+	return &pb.StatusOutput{Status: fmt.Appendf(nil, `{"state":%q}`, state)}, nil
+}
+
+// is keeps what the driver did: one that failed to realize or to start a deployment may have left it running.
+func (d *changeDriver) is(identity spec.Ref, state string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.states == nil {
+		d.states = map[spec.Ref]string{}
+	}
+	if d.err == nil || state == "running" {
+		d.states[identity] = state
+	}
 }
 
 func (d *changeDriver) frames(reply string) []*pb.StreamFrame {
@@ -52,6 +88,7 @@ func (d *changeDriver) Realize(_ context.Context, in *pb.RealizeInput, _ ...grpc
 	d.mu.Lock()
 	d.realized = append(d.realized, got)
 	d.mu.Unlock()
+	d.is(got.Identity, "running")
 	reply := d.venue
 	if reply == "" {
 		reply = `{"venue":{"container":{"driver":"podman","name":"c1"},"access":["exec"]}}`
@@ -69,6 +106,7 @@ func (d *changeDriver) Transition(_ context.Context, in *pb.TransitionInput, _ .
 		d.moving = nil
 		moving()
 	}
+	d.is(got.Identity, got.To)
 	if d.err != nil {
 		return nil, d.err
 	}

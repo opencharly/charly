@@ -183,12 +183,14 @@ func TestASecondHolderIsRefused(t *testing.T) {
 	}
 }
 
-// hold adds the ports of a set that the deployment api has.
-func hold(others Others, here bool, s Set, stopped bool) {
+// hold adds the ports of a set that the deployment api has, and whose lease may be over.
+func hold(others Others, here bool, s Set, over bool) {
 	for _, r := range s {
-		others.hold("api", here, stopped, r)
+		others.hold("api", here, func() bool { return over }, r)
 	}
 }
+
+func counts() bool { return false }
 
 // stateOf reads the records of a deployment as core does.
 func stateOf(records map[spec.Name]any) func(name spec.Name, into any) error {
@@ -226,7 +228,7 @@ func TestWhatIsHeldIsHeldAtItsAddress(t *testing.T) {
 	here := map[spec.Ref]int{}
 	for _, around := range []spec.Ref{"", "a", "b", "web"} { // it runs inside b and has no port there, nor inside itself
 		others := Others{}
-		if err := others.Of("web", "b", around, stateOf(map[spec.Name]any{Chosen: held.Ports, Places: held.Place}), func() (bool, error) { return false, nil }); err != nil {
+		if err := others.Of("web", "b", around, stateOf(map[spec.Name]any{Chosen: held.Ports, Places: held.Place}), counts); err != nil {
 			t.Fatal(err)
 		}
 		for _, h := range slices.Concat(others[41000], others[41001]) {
@@ -239,16 +241,15 @@ func TestWhatIsHeldIsHeldAtItsAddress(t *testing.T) {
 		t.Errorf("the ports held at each place: %v, want %v", here, want)
 	}
 	others := Others{} // it is being removed
-	if err := others.Of("web", "b", "", stateOf(map[spec.Name]any{Chosen: held.Ports}), func() (bool, error) { return false, nil }); err != nil || others.at("127.0.0.1", 41001) != "" {
+	if err := others.Of("web", "b", "", stateOf(map[spec.Name]any{Chosen: held.Ports}), counts); err != nil || others.at("127.0.0.1", 41001) != "" {
 		t.Errorf("a hold that has ended is here: %v, %v", others, err)
 	}
 }
 
 // TestNoReadMissesAPortThatIsSettled (D-CONC-1): a realization of a stopped deployment ends while another reads its state,
-// in each order that the writes of the one and the reads of the other can have.
+// in each order that the writes of the one and the reads of the other can have. Its lock is held until the last write.
 func TestNoReadMissesAPortThatIsSettled(t *testing.T) {
 	const port = 41000
-	stopped := true
 	state := map[spec.Name]any{}
 	choice := Choice{Ports: Set{"page": {Address: "127.0.0.1", Port: port, Mode: Auto}}, Write: func(name spec.Name, set Set) error {
 		state[name] = set
@@ -256,14 +257,13 @@ func TestNoReadMissesAPortThatIsSettled(t *testing.T) {
 	}}
 	writes := []func(){
 		func() {
-			state, stopped = map[spec.Name]any{Chosen: choice.Ports, Places: map[string]spec.GrantKey{"page": {Identity: "api"}}}, true
+			state = map[spec.Name]any{Chosen: choice.Ports, Places: map[string]spec.GrantKey{"page": {Identity: "api"}}}
 		},
 		func() { _ = choice.Stand() },
-		func() { stopped = false },
 		func() { _ = choice.Done() },
 	}
-	for order := range 256 { // after how many of the writes each of the four reads comes, one to four in two bits
-		at := []int{1 + order>>6, 1 + order>>4&3, 1 + order>>2&3, 1 + order&3}
+	for order := range 27 { // after how many of the writes each of the three reads comes, one to three
+		at := []int{1 + order/9, 1 + order/3%3, 1 + order%3}
 		if !slices.IsSorted(at) {
 			continue
 		}
@@ -275,10 +275,10 @@ func TestNoReadMissesAPortThatIsSettled(t *testing.T) {
 			reads++
 		}
 		others := Others{}
-		if err := others.Of("api", "", "", func(name spec.Name, into any) error { until(); return stateOf(state)(name, into) }, func() (bool, error) { until(); return stopped, nil }); err != nil {
+		if err := others.Of("api", "", "", func(name spec.Name, into any) error { until(); return stateOf(state)(name, into) }, counts); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Contains(others[port], Holder{"api", true, false, choice.Ports["page"]}) {
+		if others.at("127.0.0.1", port) != "api" {
 			t.Errorf("reads after %v of the writes: the port is there: %v", at, others)
 		}
 	}
@@ -287,19 +287,14 @@ func TestNoReadMissesAPortThatIsSettled(t *testing.T) {
 // TestAStateThatCannotBeReadIsNoFreePort, whichever part of it.
 func TestAStateThatCannotBeReadIsNoFreePort(t *testing.T) {
 	broken := errors.New("broken")
-	for _, part := range []spec.Name{Chosen, Places, Record, "stopped"} {
+	for _, part := range []spec.Name{Chosen, Places, Record} {
 		others := Others{}
 		err := others.Of("api", "", "", func(name spec.Name, _ any) error {
 			if name == part {
 				return broken
 			}
 			return nil
-		}, func() (bool, error) {
-			if part == "stopped" {
-				return false, broken
-			}
-			return false, nil
-		})
+		}, counts)
 		if !errors.Is(err, broken) {
 			t.Errorf("%s: %v", part, err)
 		}
@@ -352,7 +347,7 @@ func TestADeploymentHasNoPortThatAnotherWasGiven(t *testing.T) {
 	}
 	given := func(mode string) Others { return Others{41000: {of("blog", Pinned), of("shop", mode)}} }
 	left := of("shop", Auto)
-	left.Stopped = true
+	left.Over = func() bool { return true }
 	for _, c := range []struct {
 		mode   string
 		others Others
@@ -374,6 +369,28 @@ func TestADeploymentHasNoPortThatAnotherWasGiven(t *testing.T) {
 	two := Others{41000: {of("shop", Auto)}, 45000: {of("blog", Derived)}}
 	if got := two.Got(Set{"a": {Port: 41000, Mode: Auto}, "b": {Port: 45000, Mode: Auto}}); len(got) != 2 {
 		t.Errorf("not every holder is named: %v", got)
+	}
+}
+
+// TestOnlyTheHolderOfAWantedPortIsAsked whether its lease counts: that asks a driver.
+func TestOnlyTheHolderOfAWantedPortIsAsked(t *testing.T) {
+	asked := map[int]int{}
+	others := Others{}
+	for port := 41000; port < 41005; port++ {
+		mode := []string{Auto, Auto, Derived, Pinned, Pinned}[port-41000]
+		others.hold("api", port != 41004, func() bool { asked[port]++; return true }, spec.PublicationRecord{Address: "127.0.0.1", Port: port, Mode: mode})
+	}
+	stands := Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: Auto}, "admin": {Address: "127.0.0.2", Port: 41003, Mode: Pinned}}
+	if left := others.Left(stands); !reflect.DeepEqual(left, stands) || !reflect.DeepEqual(asked, map[int]int{41000: 2}) { // at its address, and as an `auto` port
+		t.Errorf("left %v, asked %v", left, asked)
+	}
+	clear(asked)
+	if got, err := Assign("web", []Endpoint{published("page", "80", "41003"), published("api", "81", "")}, nil, spec.PortRange{From: 41000, To: 41005}, others, anyPort); err != nil || got["api"].Port != 41005 || !reflect.DeepEqual(asked, map[int]int{41003: 1}) {
+		t.Errorf("%v, %v, asked %v", got, err, asked)
+	}
+	others.hold("blog", true, counts, spec.PublicationRecord{Address: "0.0.0.0", Port: 41000, Mode: Pinned})
+	if left := others.Left(stands); len(left) != 1 || left["admin"].Port != 41003 || len(stands) != 2 {
+		t.Errorf("left %v of %v", left, stands)
 	}
 }
 

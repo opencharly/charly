@@ -94,19 +94,22 @@ type Others map[int][]Holder
 
 // Holder is a deployment that has a port.
 type Holder struct {
-	By      spec.Ref
-	Here    bool // its addresses are those of the deployment that chooses
-	Stopped bool // it has the port no more, and wants it again unless it is an `auto` one
+	By   spec.Ref
+	Here bool        // its addresses are those of the deployment that chooses
+	Over func() bool // its lease counts no more (D-HW-12): it wants the port again unless it is an `auto` one
 	spec.PublicationRecord
 }
 
+// over is Over of a holder in the state. One that only pins a port in a document has none, and is never over.
+func (h Holder) over() bool { return h.Over != nil && h.Over() }
+
 // leaves reports whether the port is chosen when no other is free: a stopped deployment gets an `auto` one again when
 // it is realized (D-PUB-3).
-func (h Holder) leaves() bool { return h.Stopped && h.Mode == Auto }
+func (h Holder) leaves() bool { return h.Mode == Auto && h.over() }
 
 // has reports whether the holder has the port at the address now, so that a second one is refused, of tcp or of udp
 // (D-PUB-2).
-func (h Holder) has(address string) bool { return h.Here && !h.Stopped && overlap(h.Address, address) }
+func (h Holder) has(address string) bool { return h.Here && overlap(h.Address, address) && !h.over() }
 
 // overlap reports whether two addresses are one: who binds 0.0.0.0 has each.
 func overlap(a, b string) bool {
@@ -127,45 +130,53 @@ func (o Others) at(address string, port int) spec.Ref {
 // Of adds the ports of another deployment from its state, which a realization or a start of it may change meanwhile. That
 // gives up its hold on them last (Choice), so the hold is read first: where there is none any more, the rest is written.
 // It runs inside parent, and the one that chooses inside around, "" for none: their addresses are the same ones when
-// that is the same.
-func (o Others) Of(other, parent, around spec.Ref, read func(name spec.Name, into any) error, stopped func() (bool, error)) error {
+// that is the same. Only a port that both want makes it ask whether the lease of the other one is over.
+func (o Others) Of(other, parent, around spec.Ref, read func(name spec.Name, into any) error, over func() bool) error {
 	var held Held
 	var stands Set
 	if err := errors.Join(read(Chosen, &held.Ports), read(Places, &held.Place), read(Record, &stands)); err != nil {
 		return err
 	}
-	rests, err := stopped()
-	if err != nil {
-		return err
-	}
 	for name, r := range held.Ports {
 		place, there := held.Place[name] // a hold without a place has just ended, with a removal
-		o.hold(other, there && Inside(other, place) == around, false, r)
+		o.hold(other, there && Inside(other, place) == around, over, r)
 	}
 	for _, r := range stands {
-		o.hold(other, parent == around, rests, r)
+		o.hold(other, parent == around, over, r)
 	}
 	return nil
 }
 
-func (o Others) hold(other spec.Ref, here, stopped bool, r spec.PublicationRecord) {
-	o[r.Port] = append(o[r.Port], Holder{other, here, stopped, r})
+func (o Others) hold(other spec.Ref, here bool, over func() bool, r spec.PublicationRecord) {
+	o[r.Port] = append(o[r.Port], Holder{other, here, over, r})
 }
 
-// Got says of each port of a stopped deployment that another one has it now: at the same address, or an `auto` one
-// that core has given it since. Core gives no number twice, whatever the address, and one that another pins is none it
-// gave.
+// got is who has now what a deployment stood with, and "" when nobody has it: at the same address, or an `auto` one that
+// core has given it since. Core gives no number twice, whatever the address, and one that another pins is none it gave.
+func (o Others) got(r spec.PublicationRecord) spec.Ref {
+	for _, h := range o[r.Port] {
+		if h.has(r.Address) || r.Mode == Auto && h.Mode != Pinned && !h.leaves() {
+			return h.By
+		}
+	}
+	return ""
+}
+
+// Got says of each port of a stopped deployment that another one has it now.
 func (o Others) Got(s Set) (got []string) {
 	for _, name := range slices.Sorted(maps.Keys(s)) {
-		r := s[name]
-		by := slices.IndexFunc(o[r.Port], func(h Holder) bool {
-			return h.has(r.Address) || r.Mode == Auto && !h.leaves() && h.Mode != Pinned
-		})
-		if by >= 0 {
-			got = append(got, fmt.Sprintf("%s has got the port %d of the endpoint %s", o[r.Port][by].By, r.Port, name))
+		if by := o.got(s[name]); by != "" {
+			got = append(got, fmt.Sprintf("%s has got the port %d of the endpoint %s", by, s[name].Port, name))
 		}
 	}
 	return got
+}
+
+// Left is what no other deployment has got of a set.
+func (o Others) Left(s Set) Set {
+	left := maps.Clone(s)
+	maps.DeleteFunc(left, func(_ string, r spec.PublicationRecord) bool { return o.got(r) != "" })
+	return left
 }
 
 func at(address string, port int) string { return net.JoinHostPort(address, strconv.Itoa(port)) }
