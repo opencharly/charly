@@ -17,10 +17,9 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 
+	"github.com/opencharly/charly/charly/internal/resolved"
 	"github.com/opencharly/sdk/storekit"
-	"github.com/opencharly/spec/calver"
 	"github.com/opencharly/spec/proc"
 	"github.com/opencharly/spec/storeroot"
 )
@@ -34,15 +33,6 @@ const (
 )
 
 var revForm = regexp.MustCompile(`^[0-9a-f]{40}$`)
-
-// isRelease says whether a tag has the CalVer form, which orders by its text.
-func isRelease(tag string) bool {
-	version, ok := strings.CutPrefix(tag, "v")
-	if ok {
-		_, ok = calver.ParseCalVer(version)
-	}
-	return ok
-}
 
 // Files is where the files of a repository stand, read-only, and the rev they are.
 type Files struct {
@@ -169,54 +159,15 @@ func (r *Repositories) find(ctx context.Context, ref Reference) (Files, error) {
 	return Files{Dir: dir, Rev: rev}, err
 }
 
-// resolve is the rev of a tag. Only a tag the store does not have, or one a refresh asks for, reaches the host. A
-// refresh asks for a release only when its stored rev is damaged: then the store no longer says what it is.
+// resolve is the rev of a tag. A release never moves (D-STORE-5).
 func (r *Repositories) resolve(ctx context.Context, ref Reference) (string, error) {
 	if revForm.MatchString(ref.At) {
 		return ref.At, nil
 	}
-	name := ref.Repo + ":" + ref.At
-	key := storekit.KeyOf("repository", name)
-	rev, ok, err := r.stored(key)
-	if err != nil && (!r.refresh || !errors.Is(err, storekit.ErrDamaged)) {
-		return "", err
-	}
-	if ok && (!r.refresh || isRelease(ref.At)) {
-		return rev, nil
-	}
-	rev, err = askHost(ctx, r.url(ref.Repo), ref.At)
-	if err != nil {
-		return "", err
-	}
-	written, err := r.store.Writing()
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = written() }()
-	payload, err := r.store.PutBlob([]byte(rev))
-	if err != nil {
-		return "", err
-	}
-	_, err = r.store.PutEntry(storekit.Entry{
-		Key: key, MediaType: mediaTypeRev, Payload: payload,
-		Annotations: map[string]string{storekit.AnnotationRefName: name, storekit.AnnotationCreated: time.Now().UTC().Format(time.RFC3339)},
+	tags := resolved.Tags{Store: r.store, Refresh: r.refresh, Of: "repository", MediaType: mediaTypeRev}
+	return tags.Get(ctx, ref.Repo+":"+ref.At, ref.At, func(ctx context.Context) (string, error) {
+		return askHost(ctx, r.url(ref.Repo), ref.At)
 	})
-	return rev, err
-}
-
-// stored is the rev an entry has. A refresh in another process may replace the entry between the two reads.
-func (r *Repositories) stored(key string) (rev string, ok bool, err error) {
-	err = r.store.Settled(func() error {
-		rev, ok = "", false
-		entry, found, err := r.store.LookupEntry(key)
-		if err != nil || !found {
-			return err
-		}
-		content, err := r.store.ReadBlob(entry.Payload)
-		rev, ok = string(content), err == nil
-		return err
-	})
-	return rev, ok, err
 }
 
 // hostURL is where the host of a repository answers for it.
@@ -239,7 +190,7 @@ func newestOf(ctx context.Context, url string) (release, commit string, err erro
 		return "", "", err
 	}
 	for name := range commits {
-		if t := strings.TrimPrefix(name, "refs/tags/"); isRelease(t) {
+		if t := strings.TrimPrefix(name, "refs/tags/"); resolved.IsRelease(t) {
 			release = max(release, t)
 		}
 	}
@@ -256,7 +207,7 @@ func askHost(ctx context.Context, url, tag string) (string, error) {
 		return commit, err
 	}
 	names := []string{"refs/tags/" + tag, "refs/heads/" + tag}
-	if isRelease(tag) {
+	if resolved.IsRelease(tag) {
 		names = names[:1]
 	}
 	commits, err := listed(ctx, url, names...)
@@ -269,6 +220,27 @@ func askHost(ctx context.Context, url, tag string) (string, error) {
 		}
 	}
 	return "", errors.New("the repository has no such tag")
+}
+
+// RevOf is the commit of the checkout a directory stands in. A checkout with changes has none, and neither has a
+// directory outside one (D-REF-11).
+func RevOf(ctx context.Context, dir string) (string, error) {
+	for at := dir; ; at = filepath.Dir(at) {
+		if _, err := os.Lstat(filepath.Join(at, ".git")); err == nil {
+			break
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		if at == filepath.Dir(at) {
+			return "", nil
+		}
+	}
+	changes, err := git(ctx, dir, "status", "--porcelain", "--untracked-files=normal") // whatever the user has set
+	if err != nil || changes != "" {
+		return "", err
+	}
+	rev, err := git(ctx, dir, "rev-parse", "HEAD")
+	return strings.TrimSpace(rev), err
 }
 
 // listed is the commit of each name a host has of those that are asked for.

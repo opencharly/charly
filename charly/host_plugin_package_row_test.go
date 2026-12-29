@@ -209,7 +209,7 @@ func TestCoreAnswersEachStoreOrSaysWhichItDoesNot(t *testing.T) {
 		}
 	}
 	slices.Sort(unanswered)
-	if want := []string{"artifact", "grant", "publication"}; !slices.Equal(unanswered, want) {
+	if want := []string{"grant"}; !slices.Equal(unanswered, want) {
 		t.Errorf("core does not answer %v, want %v", unanswered, want)
 	}
 }

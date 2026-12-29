@@ -65,4 +65,7 @@ func TestAHostWithoutALocalDocument(t *testing.T) {
 			t.Errorf("%v, want unavailable", err)
 		}
 	}
+	if _, err := client.Get(t.Context(), &pb.GetInput{Get: []byte(`{"publication":{"identity":"web"}}`), HeaderJson: header}); status.Code(err) != codes.Unavailable {
+		t.Errorf("a host that answers no publication: %v", err)
+	}
 }

@@ -70,26 +70,18 @@ func (c hostCoreCall) askedNode(row string, identity spec.Ref) (*linkedNode, err
 	return n, nil
 }
 
-// serves reports whether n is a deployment whose kind or driver the plugin that serves the call serves.
-// Core records no driver that realized a deployment, so its driver is the one its subsystem selects (D-DRV-1).
-func (c hostCoreCall) serves(n *linkedNode) (bool, error) {
+// serves reports whether n of load is a deployment whose kind or driver the plugin that serves the call serves
+// (D-DRV-1).
+func (c hostCoreCall) serves(load *loadedProject, n *linkedNode) (bool, error) {
 	if !n.deployment() || n.Plugin.Key == c.Caller {
 		return n.deployment(), nil
 	}
 	if !hostCallerDrives(c.Caller) {
 		return false, nil
 	}
-	driver, _, err := selectedPlugin(c.Context, n.subsystem())
+	records, subsystem := load.drivenBy(n)
+	driver, _, err := driverPlugin(c.Context, subsystem, records)
 	return driver.Key == c.Caller, err
-}
-
-// subsystem is the one whose driver drives the deployment n: that of its kind's word, or that of the deployment it is
-// written in, whose row names the inner kinds its driver drives itself (D-DRV-1).
-func (n *linkedNode) subsystem() string {
-	if n.Parent != nil && !n.IsBeside && slices.Contains(n.Parent.Project.kinds.Kinds[n.Parent.Kind].Drive, string(n.word())) {
-		return n.Parent.subsystem()
-	}
-	return string(n.word())
 }
 
 // hostCallerDrives reports whether the plugin serves a driver.

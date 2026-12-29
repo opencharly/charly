@@ -68,6 +68,12 @@ func callHeader(ctx context.Context, key spec.Key, deadline time.Time) (spec.Cal
 // callProvider is a call core makes itself: of a method of a key, about the node identity where it is about one.
 // What the plugin asks of core for it ends with the call.
 func callProvider(ctx context.Context, prov provider, method string, identity spec.Ref, payload []byte) ([]byte, error) {
+	return callMaking(ctx, prov, method, identity, payload, "", "")
+}
+
+// callMaking is callProvider for a call that makes the artifact of the key artifact: what its plugin puts into the
+// store is that one (D-PROTO-29).
+func callMaking(ctx context.Context, prov provider, method string, identity spec.Ref, payload []byte, artifact spec.Digest, holding string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -86,7 +92,7 @@ func callProvider(ctx context.Context, prov provider, method string, identity sp
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	recordCoreCall(string(header.CallID), hostCoreCall{
-		Key: string(prov.key), Identity: string(identity), Context: ctx,
+		Key: string(prov.key), Identity: string(identity), Context: ctx, Artifact: artifact, Holding: holding,
 	})
 	defer forgetCoreCall(string(header.CallID))
 	return callProviderRow(ctx, prov, method, payload, raw)

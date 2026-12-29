@@ -107,7 +107,7 @@ func TestARequestAboutANodeNeverGoesOn(t *testing.T) {
 		"without a node":               {opResolve, "kind:candy", `{}`, codes.InvalidArgument, "identity: field is required"},
 		"about no node":                {opResolve, "kind:candy", `{"identity":"absent"}`, codes.NotFound, "absent"},
 		"about a node of another kind": {opResolve, "kind:pod", `{"identity":"web"}`, codes.InvalidArgument, "is of the kind candy, not pod"},
-		"a build":                      {opBuild, "kind:candy", `{"identity":"web","form":"image"}`, codes.Unavailable, "no stage of core runs it"},
+		"a build, by a stage of core":  {opBuild, "kind:candy", `{"identity":"web","form":"image"}`, codes.Unavailable, "no other origin than `oci`"},
 		"a row core alone calls":       {"bind", "kind:candy", `{"identity":"web"}`, codes.InvalidArgument, "bind: core alone calls it"},
 	} {
 		if out, err := relayHostRow(ctx, c.row, c.key, []byte(c.request), header); status.Code(callerror.Answer(err)) != c.code || !strings.Contains(err.Error(), c.want) {

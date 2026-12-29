@@ -13,7 +13,6 @@ import (
 	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
-	"github.com/opencharly/spec/statestore"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -138,10 +137,7 @@ func TestReadyChecksAreTheReadyPhaseOfTheResolvedValue(t *testing.T) {
 // Recorded, and a record never written answers false.
 func TestARecordLivesInTheStateRoot(t *testing.T) {
 	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
-	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
-	store := hostStateStore
-	t.Cleanup(func() { hostStateStore = store })
-	hostStateStore = statestore.OpenDefault
+	aStateRoot(t)
 	s := &stageHost{}
 	want := map[string]map[string]any{"env": {"key": "type:env", "binding": map[string]any{"name": "URL"}}}
 	if err := s.Record("db", "bindings", want); err != nil {
@@ -160,19 +156,24 @@ func TestARecordLivesInTheStateRoot(t *testing.T) {
 	}
 }
 
-// TestAGrantWithoutALeaseNeedsNoClaim (D-HW-12): a grant that carries no lease is claimed at once, a grant that
-// carries one answers `unavailable`, naming opencharly/charly#1719, and a deployment has none to give back.
+// TestAGrantWithoutALeaseNeedsNoClaim (D-HW-12): a grant that carries no lease is claimed at once, and one that
+// carries a lease is recorded with the deployment's state until the deployment ends.
 func TestAGrantWithoutALeaseNeedsNoClaim(t *testing.T) {
+	ownStateStore(t)
+	aHostWithDrivers(t, "resource: {gpu0: {}}\n", "podman")
 	s := &stageHost{}
-	if err := s.Claim(t.Context(), "db", []spec.GrantItem{{Need: "gpu"}}); err != nil {
+	if err := s.Claim(t.Context(), "db", []spec.GrantItem{{Type: "gpu"}}); err != nil {
 		t.Errorf("a grant without a lease: %v", err)
 	}
-	err := s.Claim(t.Context(), "db", []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}})
-	if status.Code(callerror.Answer(err)) != codes.Unavailable || err == nil || !strings.Contains(err.Error(), "opencharly/charly#1719") {
-		t.Errorf("a grant with a lease: %v", err)
+	items := []spec.GrantItem{{Type: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	if err := s.Claim(t.Context(), "db", items); err != nil {
+		t.Fatalf("a grant with a lease: %v", err)
 	}
-	if err := s.End(t.Context(), "db", "success"); err != nil {
-		t.Errorf("the end of a deployment: %v", err)
+	if ok, err := s.Recorded("db", "leases", &spec.Opaque{}); err != nil || !ok {
+		t.Errorf("the lease record: %v, %v", ok, err)
+	}
+	if err := s.End(t.Context(), "db"); err != nil {
+		t.Errorf("the end of its leases: %v", err)
 	}
 }
 

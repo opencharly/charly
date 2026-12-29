@@ -55,6 +55,10 @@ type hostCoreCall struct {
 	Context context.Context
 	// Caller is the plugin that serves the call, which servedCall takes from the request's context.
 	Caller string
+	// Artifact is the key of the artifact that the call makes, if it makes one (D-PROTO-29).
+	Artifact spec.Digest
+	// Holding is the directory of the store that takes what the call puts, until the call has succeeded.
+	Holding string
 	// found is the node of the call's request, looked up once: what is judged and what is read of it are about the
 	// same node (D-ROLE-7).
 	found *foundNode
@@ -181,11 +185,13 @@ func hostCallScope(ctx context.Context, row string, identity spec.Ref, headerJSO
 	if identity == "" {
 		return scope, nil
 	}
+	found := foundNode{}
+	call.found = &found
 	n, err := call.askedNode(row, identity)
 	if err != nil {
 		return nil, err
 	}
-	owned, err := call.serves(n)
+	owned, err := call.serves(found.load, n)
 	scope.OwnsKind = func(of spec.Ref) bool { return owned && of == identity }
 	return scope, err
 }

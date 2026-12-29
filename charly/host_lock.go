@@ -15,6 +15,9 @@ import (
 // lockHost holds what of this host, a store that every charly writes, until release. The lock is a file of the state
 // root (D-LAW-6). The wait for another holder ends with ctx, whose end is then the answer (D-PROTO-8).
 func lockHost(ctx context.Context, what string) (release func() error, err error) {
+	if over := ctx.Err(); over != nil {
+		return nil, fmt.Errorf("%s: %w", what, over)
+	}
 	state, err := storeroot.Dir(storeroot.RootState)
 	if err != nil {
 		return nil, err

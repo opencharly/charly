@@ -272,55 +272,6 @@ func TestAViewThatCannotBeMadeIsNoDamage(t *testing.T) {
 	}
 }
 
-// TestAReplacedRevIsNoDamage: a refresh replaces the rev of a tag, a sweep takes the one before, and a reader that comes
-// in between still finds a rev.
-func TestAReplacedRevIsNoDamage(t *testing.T) {
-	r := newHost(t).run(false)
-	put := func(n int) string {
-		written, err := r.store.Writing()
-		if err != nil {
-			t.Fatal(err)
-		}
-		rev, err := r.store.PutBlob(fmt.Appendf(nil, "%040d", n))
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = r.store.PutEntry(storekit.Entry{Key: "tag", MediaType: mediaTypeRev, Payload: rev})
-		if err := errors.Join(err, written()); err != nil {
-			t.Fatal(err)
-		}
-		return rev
-	}
-	before := put(0)
-	var read sync.WaitGroup
-	end := make(chan struct{})
-	for range 8 {
-		read.Go(func() {
-			for {
-				select {
-				case <-end:
-					return
-				default:
-				}
-				if rev, ok, err := r.stored("tag"); err != nil || !ok || len(rev) != 40 {
-					t.Errorf("%q, %t, %v", rev, ok, err)
-					return
-				}
-			}
-		})
-	}
-	for n := range 300 {
-		now := put(n + 1)
-		if err := r.store.RemoveBlob(before); err != nil {
-			t.Error(err)
-			break
-		}
-		before = now
-	}
-	close(end)
-	read.Wait()
-}
-
 func TestATagIsWhatTheDesignSays(t *testing.T) {
 	h := newHost(t)
 	first := h.git(repo, "rev-parse", "HEAD")

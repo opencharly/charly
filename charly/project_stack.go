@@ -44,13 +44,7 @@ func (l *projectLink) stackOf(n *linkedNode) ([]*stackedNode, error) {
 	if stack, ok := l.stacks[n]; ok {
 		return stack, nil
 	}
-	var base *linkedNode
-	for _, m := range n.made() {
-		if from := field(m.Body, "from"); from != nil {
-			base = l.targets[from]
-			break
-		}
-	}
+	base := l.refersTo(n, "from")
 	l.stacks[n] = nil // what stays of it when it fails, so that no other node repeats the error
 	var stack []*stackedNode
 	if base != nil {

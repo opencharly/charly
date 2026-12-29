@@ -19,11 +19,11 @@ import (
 	"github.com/opencharly/spec/callerror"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
-	"github.com/opencharly/spec/statestore"
 )
 
 // keyring is a secret driver that keeps what it is given.
 type keyring struct {
+	names string // what it answers to enumerate, if not its secrets
 	pb.CharlyClient
 	mu   sync.Mutex
 	held map[spec.Name]spec.Base64
@@ -68,6 +68,9 @@ func (k *keyring) Enumerate(context.Context, *pb.EnumerateInput, ...grpc.CallOpt
 	if k.fail != nil {
 		return nil, k.fail
 	}
+	if k.names != "" {
+		return &pb.EnumerateOutput{Enumerate: []byte(k.names)}, nil
+	}
 	out, err := json.Marshal(spec.NameList{Name: slices.AppendSeq([]spec.Name{}, maps.Keys(k.held))})
 	return &pb.EnumerateOutput{Enumerate: out}, err
 }
@@ -91,10 +94,9 @@ func (k *keyring) Erase(_ context.Context, in *pb.EraseInput, _ ...grpc.CallOpti
 func selectsKeyring(t *testing.T, k *keyring) {
 	t.Helper()
 	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
-	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
-	store, plugins := hostStateStore, builtinPlugins
-	t.Cleanup(func() { hostStateStore, builtinPlugins = store, plugins })
-	hostStateStore = statestore.OpenDefault
+	aStateRoot(t)
+	plugins := builtinPlugins
+	t.Cleanup(func() { builtinPlugins = plugins })
 	driver := builtinPlugin{Repo: "github.com/opencharly/plugin-secret-service", Rev: "b0", Tag: "v0", Tree: fstest.MapFS{
 		"charly.yml": {Data: []byte("keyring:\n  module: m\n  provide: {driver: {secret_service: {}}}\n")},
 	}}

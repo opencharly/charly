@@ -59,9 +59,14 @@ type Server struct {
 	OnRelease  func(ctx context.Context, repo spec.Repo, headerJSON []byte) (spec.Release, error)
 	// OnHostPath answers the `host_path` store of `get` (D-PROTO-24).
 	OnHostPath func(ctx context.Context, path spec.HostPath, headerJSON []byte) (spec.Directory, error)
+	// OnPublication answers the `publication` store of `get` (D-PUB-4).
+	OnPublication func(ctx context.Context, identity spec.Ref, headerJSON []byte) (spec.PublicationSet, error)
 	// OnGetLocalDocument and OnPutLocalDocument answer the `local_document` store (D-PROTO-19).
 	OnGetLocalDocument func(ctx context.Context, headerJSON []byte) (spec.LocalDocument, error)
 	OnPutLocalDocument func(ctx context.Context, doc spec.LocalDocument, headerJSON []byte) (spec.Digest, error)
+	// OnArtifact and OnPutArtifact answer the `artifact` store (D-PROTO-28, D-PROTO-29).
+	OnArtifact    func(ctx context.Context, digest spec.Digest, headerJSON []byte) (spec.Directory, error)
+	OnPutArtifact func(ctx context.Context, dir spec.Directory, headerJSON []byte) (spec.Digest, error)
 	// OnPluginPackage answers the `plugin_package` store of `get` (D-PROTO-23).
 	OnPluginPackage func(ctx context.Context, headerJSON []byte) (spec.PluginPackageSet, error)
 	// Relay answers a row a plugin sent for the key of another one (relay.go).
@@ -90,15 +95,10 @@ type Server struct {
 	OnChange Change
 }
 
-func chunkFrame(streamName string, data []byte) (*pb.TerminalFrame, error) {
-	arm, err := json.Marshal(map[string]any{"chunk": map[string]any{
-		"stream": streamName,
-		"data":   base64.StdEncoding.EncodeToString(data),
-	}})
-	if err != nil {
-		return nil, err
-	}
-	return &pb.TerminalFrame{StreamJson: arm}, nil
+// streamFrame is one message of a stream.
+func streamFrame(arm map[string]any) *pb.TerminalFrame {
+	raw, _ := json.Marshal(arm) // words, numbers and bytes, which JSON always has a form for
+	return &pb.TerminalFrame{StreamJson: raw}
 }
 
 // output sends what a command writes to the plugin when it is written. The two streams of a command are written at the
@@ -116,24 +116,12 @@ type outputStream struct {
 func (o *output) of(name string) io.Writer { return outputStream{o, name} }
 
 func (s outputStream) Write(p []byte) (int, error) {
-	frame, err := chunkFrame(s.name, p)
-	if err != nil {
-		return 0, err
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.stream.Send(frame); err != nil {
+	if err := s.stream.Send(streamFrame(map[string]any{"chunk": map[string]any{"stream": s.name, "data": p}})); err != nil {
 		return 0, err
 	}
 	return len(p), nil
-}
-
-func exitFrame(code int) (*pb.TerminalFrame, error) {
-	arm, err := json.Marshal(map[string]any{"exit": map[string]any{"exit_status": code}})
-	if err != nil {
-		return nil, err
-	}
-	return &pb.TerminalFrame{StreamJson: arm}, nil
 }
 
 // execScript is the shell line that runs command with each argument as it is. A venue may send the line
@@ -196,11 +184,7 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 	if err != nil {
 		return callerror.Errorf("unavailable", "exec: the command did not run in the venue %q: %s", in.Identity, err)
 	}
-	ef, eerr := exitFrame(exit)
-	if eerr != nil {
-		return eerr
-	}
-	return stream.Send(ef)
+	return stream.Send(streamFrame(map[string]any{"exit": map[string]any{"exit_status": exit}}))
 }
 
 // execInput is the input of the command, up to the end of the plugin's messages, or nil when its first message has no
@@ -302,6 +286,12 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	case key.HostPath != "" && s.OnHostPath != nil:
 		path, err := s.OnHostPath(ctx, key.HostPath, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{HostPath: path}, err)
+	case key.Artifact != "" && s.OnArtifact != nil:
+		dir, err := s.OnArtifact(ctx, key.Artifact, in.GetHeaderJson())
+		return entry(spec.StoreValueWire{Artifact: dir}, err)
+	case key.Publication != nil && s.OnPublication != nil:
+		published, err := s.OnPublication(ctx, key.Publication.Identity, in.GetHeaderJson())
+		return entry(spec.StoreValueWire{Publication: &published}, err)
 	case key.PluginPackage != nil && s.OnPluginPackage != nil:
 		packages, err := s.OnPluginPackage(ctx, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{PluginPackage: &packages}, err)
@@ -330,7 +320,7 @@ func (s *Server) getSecret(ctx context.Context, name spec.Name, headerJSON []byt
 		return nil, callerror.Errorf("unavailable", "host serves no secret")
 	}
 	value, err := s.OnSecret(ctx, name, headerJSON)
-	return entry(spec.StoreValueWire{Secret: value}, err)
+	return entry(spec.StoreValueWire{Secret: &value}, err)
 }
 
 // entry is the answer of a store that core serves itself, or err.
@@ -346,7 +336,11 @@ func (s *Server) putSecret(ctx context.Context, name spec.Name, value spec.Base6
 	if s.OnPutSecret == nil {
 		return nil, callerror.Errorf("unavailable", "host serves no secret")
 	}
-	digest, err := s.OnPutSecret(ctx, name, value, headerJSON)
+	return stored(s.OnPutSecret(ctx, name, value, headerJSON))
+}
+
+// stored is the answer of a store that core writes itself, or err.
+func stored(digest spec.Digest, err error) (*pb.PutOutput, error) {
 	if err != nil {
 		return nil, callerror.Answer(err)
 	}
@@ -370,12 +364,14 @@ func (s *Server) putLocalDocument(ctx context.Context, doc spec.LocalDocument, h
 	if s.OnPutLocalDocument == nil {
 		return nil, callerror.Errorf("unavailable", "host serves no local document")
 	}
-	digest, err := s.OnPutLocalDocument(ctx, doc, headerJSON)
-	if err != nil {
-		return nil, callerror.Answer(err)
+	return stored(s.OnPutLocalDocument(ctx, doc, headerJSON))
+}
+
+func (s *Server) putArtifact(ctx context.Context, dir spec.Directory, headerJSON []byte) (*pb.PutOutput, error) {
+	if s.OnPutArtifact == nil {
+		return nil, callerror.Errorf("unavailable", "host serves no artifact")
 	}
-	out, err := json.Marshal(spec.PutOutput{Digest: digest})
-	return &pb.PutOutput{Put: out}, err
+	return stored(s.OnPutArtifact(ctx, dir, headerJSON))
 }
 
 // Put answers the `put` row: one store write, in the caller's scope.
@@ -387,11 +383,14 @@ func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error
 	if err := json.Unmarshal(in.GetPut(), &put); err != nil {
 		return nil, callerror.Errorf("invalid", "put: #PutInput: %s", err)
 	}
-	if name, named := put.Key.(string); named && put.Secret != "" {
-		return s.putSecret(ctx, spec.Name(name), put.Secret, in.GetHeaderJson())
+	if name, named := put.Key.(string); named && put.Secret != nil {
+		return s.putSecret(ctx, spec.Name(name), *put.Secret, in.GetHeaderJson())
 	}
 	if put.LocalDocument != nil {
 		return s.putLocalDocument(ctx, *put.LocalDocument, in.GetHeaderJson())
+	}
+	if put.Artifact != "" {
+		return s.putArtifact(ctx, put.Artifact, in.GetHeaderJson())
 	}
 	var of struct {
 		Key spec.StateKey `json:"key"`

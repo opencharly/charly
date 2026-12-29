@@ -26,7 +26,7 @@ const (
 
 // hostCopyRow answers a plugin's request for the driver method `copy` (D-ROLE-7, D-VENUE-1, D-VENUE-6): core checks
 // the #CopyRequest against its definition, judges it by D-ROLE-7, derives #CopyInput from the load, calls
-// the driver the load selects and relays the archive on the call's terminal stream (D-PROTO-10): chunks of stdin to
+// the driver of the deployment and relays the archive on the call's terminal stream (D-PROTO-10): chunks of stdin to
 // the driver for an `into`, chunks of stdout back for a `from`.
 func hostCopyRow(ctx context.Context, key string, payload, headerJSON []byte, term *hostsvc.Terminal) error {
 	call, err := authorizeHostRow(ctx, opCopy, key, headerJSON, payload)
@@ -82,7 +82,11 @@ func servingDriver(ctx context.Context, row string, call hostCoreCall, identity 
 	if err := reachable(call, row, identity); err != nil {
 		return provider{}, spec.NodeInput{}, err
 	}
-	load, n := call.found.load, call.found.n.entered()
+	load := call.found.load
+	n, err := load.entered(call.found.n)
+	if err != nil {
+		return provider{}, spec.NodeInput{}, fmt.Errorf("%s: %w", row, err)
+	}
 	driver, in, err := call.driven(ctx, load, n)
 	if err != nil {
 		return provider{}, spec.NodeInput{}, fmt.Errorf("%s: %s: %w", row, identity, err)
@@ -108,27 +112,35 @@ func reachable(call hostCoreCall, row string, identity spec.Ref) error {
 
 // driven is the driver of the deployment n of load (D-DRV-1), and the #NodeInput core derives for it.
 func (c hostCoreCall) driven(ctx context.Context, load *loadedProject, n *linkedNode) (provider, spec.NodeInput, error) {
-	in, err := c.nodeInput(ctx, load, n)
+	in, err := c.deployedInput(ctx, load, n)
 	if err != nil {
 		return provider{}, spec.NodeInput{}, err
 	}
-	driver, err := driverOf(ctx, n.subsystem())
+	records, subsystem := load.drivenBy(n)
+	driver, err := deploymentDriver(ctx, subsystem, records)
 	return driver, in, err
 }
 
 // entered is the deployment whose venue n has: n itself, or for an inner node that applies to the deployment around it,
 // that one (D-NEST-6, D-VENUE-2).
-func (n *linkedNode) entered() *linkedNode {
-	for around := n.around(); around != nil && n.Project.kinds.Kinds[n.Kind].Applies; around = n.around() {
+func (p *loadedProject) entered(n *linkedNode) (*linkedNode, error) {
+	for n.Project.kinds.Kinds[n.Kind].Applies {
+		around, err := p.runsIn(n)
+		if around == nil {
+			return n, err
+		}
 		n = around
 	}
-	return n
+	return n, nil
 }
 
 // venueAt is the venue of the deployment n of load for row, with the way to it in `via`: the venue of the deployment around it,
 // at every depth (D-NEST-5, D-VENUE-5).
 func (c hostCoreCall) venueAt(ctx context.Context, load *loadedProject, n *linkedNode, row string) (spec.VenueOutput, error) {
-	n = n.entered()
+	n, err := load.entered(n)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", row, err)
+	}
 	driver, in, err := c.driven(ctx, load, n)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s: %w", row, load.refs[n], err)
@@ -137,17 +149,20 @@ func (c hostCoreCall) venueAt(ctx context.Context, load *loadedProject, n *linke
 	if err != nil || venue["via"] != nil {
 		return venue, err
 	}
-	around, err := c.venueAround(ctx, load, n)
-	if around != nil {
-		venue["via"] = map[string]any(around)
+	around, err := load.runsIn(n)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", row, err)
+	}
+	via, err := c.venueInside(ctx, load, around)
+	if via != nil {
+		venue["via"] = map[string]any(via)
 	}
 	return venue, err
 }
 
-// venueAround is the venue the deployment n of load is realized in and reached through: that of the deployment around it, which
-// has to serve `exec`, and nil on the host (D-NEST-5).
-func (c hostCoreCall) venueAround(ctx context.Context, load *loadedProject, n *linkedNode) (spec.VenueOutput, error) {
-	around := n.around()
+// venueInside is the venue of what runs inside the deployment around, which has to serve `exec`: it is realized in it and
+// reached through it (D-NEST-5). It is nil on the host.
+func (c hostCoreCall) venueInside(ctx context.Context, load *loadedProject, around *linkedNode) (spec.VenueOutput, error) {
 	if around == nil {
 		return nil, nil
 	}

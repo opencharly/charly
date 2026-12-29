@@ -23,7 +23,7 @@ import "github.com/opencharly/spec/schema"
 // server's tools; with one, whether the server has that tool.
 #McpCheckEndpoint: {endpoint!: schema.#Name}
 #McpCheckTool:     {endpoint!: schema.#Name, name?: schema.#Text}
-#McpCheckCall:     {endpoint!: schema.#Name, tool!: schema.#Text, config?: schema.#Opaque} // the tool's own input
+#McpCheckCall:     {endpoint!: schema.#Name, tool!: schema.#Text, config?: schema.#Opaque} // S10 — the tool's own input, whose shape only the server knows
 
 // Offer charly's commands to a program that speaks MCP, such as a coding agent.
 #McpSubcommand: schema.#CommandTable & {

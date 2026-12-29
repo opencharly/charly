@@ -3,8 +3,11 @@ module github.com/opencharly/charly/charly
 go 1.27.5
 
 require (
+	cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d
 	cuelang.org/go v0.18.0
 	github.com/alecthomas/kong v1.17.0
+	github.com/klauspost/compress v1.20.0
+	github.com/opencharly/plugin-alias v0.2026363.1628
 	github.com/opencharly/plugin-box v0.2026361.731
 	github.com/opencharly/plugin-builder v0.2026361.239
 	github.com/opencharly/plugin-cache v0.2026361.657
@@ -16,38 +19,41 @@ require (
 	github.com/opencharly/plugin-cpu v0.2026361.227
 	github.com/opencharly/plugin-dbus v0.2026361.725
 	github.com/opencharly/plugin-deploy v0.2026363.16
-	github.com/opencharly/plugin-device v0.2026357.751
+	github.com/opencharly/plugin-device v0.2026363.1450
 	github.com/opencharly/plugin-display v0.2026361.754
 	github.com/opencharly/plugin-dns v0.2026361.1218
 	github.com/opencharly/plugin-doc v0.2026361.427
-	github.com/opencharly/plugin-doctor v0.2026361.712
-	github.com/opencharly/plugin-driver-api v0.2026360.342
-	github.com/opencharly/plugin-endpoint v0.2026360.341
-	github.com/opencharly/plugin-env v0.2026360.336
+	github.com/opencharly/plugin-doctor v0.2026363.1833
+	github.com/opencharly/plugin-driver-api v0.2026363.1453
+	github.com/opencharly/plugin-endpoint v0.2026363.1451
+	github.com/opencharly/plugin-env v0.2026363.1459
 	github.com/opencharly/plugin-file v0.2026361.1410
-	github.com/opencharly/plugin-gpu v0.2026360.411
+	github.com/opencharly/plugin-gpu v0.2026363.1459
 	github.com/opencharly/plugin-group v0.2026361.2105
 	github.com/opencharly/plugin-harness v0.2026360.352
-	github.com/opencharly/plugin-hook v0.2026357.408
+	github.com/opencharly/plugin-hook v0.2026363.1506
 	github.com/opencharly/plugin-http v0.2026361.2105
-	github.com/opencharly/plugin-init v0.2026357.356
+	github.com/opencharly/plugin-init v0.2026363.1510
 	github.com/opencharly/plugin-interface v0.2026361.1357
 	github.com/opencharly/plugin-isolation v0.2026360.342
 	github.com/opencharly/plugin-kernel-param v0.2026361.801
 	github.com/opencharly/plugin-log v0.2026362.2349
-	github.com/opencharly/plugin-mcp v0.2026362.2222
-	github.com/opencharly/plugin-memory v0.2026360.328
+	github.com/opencharly/plugin-marketplace v0.2026363.1236
+	github.com/opencharly/plugin-mcp v0.2026363.432
+	github.com/opencharly/plugin-memory v0.2026363.1519
 	github.com/opencharly/plugin-mount v0.2026361.921
 	github.com/opencharly/plugin-network v0.2026360.343
 	github.com/opencharly/plugin-os v0.2026357.411
 	github.com/opencharly/plugin-package v0.2026361.923
 	github.com/opencharly/plugin-parameter v0.2026357.749
 	github.com/opencharly/plugin-pipeline v0.2026360.129
+	github.com/opencharly/plugin-pod v0.2026362.1808
+	github.com/opencharly/plugin-podman v0.2026363.1720
 	github.com/opencharly/plugin-port v0.2026361.1200
 	github.com/opencharly/plugin-privilege v0.2026360.329
 	github.com/opencharly/plugin-process v0.2026361.1218
 	github.com/opencharly/plugin-restart v0.2026362.2233
-	github.com/opencharly/plugin-review v0.2026363.218
+	github.com/opencharly/plugin-review v0.2026363.806
 	github.com/opencharly/plugin-secret v0.2026361.141
 	github.com/opencharly/plugin-secret-service v0.2026361.622
 	github.com/opencharly/plugin-service v0.2026361.1428
@@ -56,17 +62,19 @@ require (
 	github.com/opencharly/plugin-start v0.2026362.2105
 	github.com/opencharly/plugin-stop v0.2026362.2105
 	github.com/opencharly/plugin-storage v0.2026360.328
+	github.com/opencharly/plugin-udev v0.2026361.1220
 	github.com/opencharly/plugin-user v0.2026361.1357
-	github.com/opencharly/plugin-volume v0.2026363.318
-	github.com/opencharly/sdk v0.2026362.2347
-	github.com/opencharly/spec v0.2026362.1625
+	github.com/opencharly/plugin-volume v0.2026363.1003
+	github.com/opencharly/sdk v0.2026363.2046
+	github.com/opencharly/spec v0.2026363.2053
+	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247
+	github.com/opencontainers/image-spec v1.1.1
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0
 )
 
 require (
-	cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d // indirect
 	github.com/Microsoft/go-winio v0.6.3-0.20251027160822-ad3df93bed29 // indirect
 	github.com/Microsoft/hcsshim v0.15.0-rc.4 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -77,6 +85,7 @@ require (
 	github.com/containerd/continuity v0.5.0 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
 	github.com/containerd/log v0.2.0 // indirect
+	github.com/creack/pty v1.1.24 // indirect
 	github.com/emicklei/proto v1.14.3 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
@@ -84,13 +93,10 @@ require (
 	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/klauspost/compress v1.20.0 // indirect
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect
 	github.com/moby/sys/userns v0.2.1 // indirect
 	github.com/modelcontextprotocol/go-sdk v1.9.1 // indirect
 	github.com/openai/openai-go/v3 v3.61.0 // indirect
-	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 // indirect
-	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/protocolbuffers/txtpbfmt v0.0.0-20261204212908-c14cacc311d3 // indirect

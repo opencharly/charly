@@ -14,7 +14,7 @@ import (
 // script on the standard input of the far shell.
 func TestExecRunsTheArgumentsAsTheyAre(t *testing.T) {
 	dir := t.TempDir()
-	ssh := "#!/bin/sh\nwhile [ \"$1\" != bash ]; do shift; done\nexec \"$@\"\n"
+	ssh := "#!/bin/sh\nwhile [ \"$1\" != test@guest ]; do shift || exit; done\nshift\nexec sh -c \"$*\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte(ssh), 0o700); err != nil {
 		t.Fatal(err)
 	}
