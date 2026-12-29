@@ -294,6 +294,11 @@ func TestTheAddressIsFoundOnce(t *testing.T) {
 	if err := e.Resolve(t.Context(), refusing); status.Code(callerror.Answer(err)) != codes.Unavailable {
 		t.Errorf("without a server of names: %v", err)
 	}
+	e.Address = "a..name"
+	if err := e.Resolve(t.Context(), refusing); status.Code(callerror.Answer(err)) != codes.InvalidArgument {
+		t.Errorf("a name that cannot be one: %v", err)
+	}
+	e.Address = "a.name.invalid"
 	late := &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
 		return nil, os.ErrDeadlineExceeded
 	}}

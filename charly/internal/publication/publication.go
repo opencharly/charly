@@ -288,10 +288,10 @@ func Free(e Endpoint, port int) bool {
 	} else {
 		bound, err = net.Listen("tcp", address)
 	}
-	if err != nil {
-		return !errors.Is(err, syscall.EADDRINUSE)
+	if err == nil {
+		err = bound.Close()
 	}
-	return bound.Close() == nil
+	return !errors.Is(err, syscall.EADDRINUSE)
 }
 
 // Reached are the addresses of the set (D-PUB-4). An `auto` port counts only while the deployment runs.

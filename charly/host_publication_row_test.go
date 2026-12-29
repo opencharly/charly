@@ -900,9 +900,13 @@ func TestOnlyADeploymentOfThisHostAvoidsItsPrograms(t *testing.T) {
 	}
 }
 
-// TestADeploymentWithoutPortsWaitsForNobody: it is realized while another command chooses ports, and has no record.
+// TestADeploymentWithoutPortsWaitsForNobody: it is realized while another command chooses ports, and has no record. One
+// that pins its ports has none that core may give to another one, so its start does not wait either.
 func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
-	driver, change, _ := publishing(t, "app: {pod: {description: d, from: web}}\n", "")
+	driver, change, _ := publishing(t, "app: {pod: {description: d, from: web}}\npinned: {pod: {description: d, from: web, publish: {page: {port: 45000}}}}\n", "")
+	if err := errors.Join(change(opRealize, "pinned", ""), change(opTransition, "pinned", "stopped")); err != nil {
+		t.Fatal(err)
+	}
 	release, err := lockHost(t.Context(), "ports")
 	if err != nil {
 		t.Fatal(err)
@@ -914,11 +918,11 @@ func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
 	}()
 	done := make(chan error, 1)
 	go func() {
-		done <- errors.Join(change(opRealize, "app", ""), change(opTransition, "app", "stopped"), change(opTransition, "app", "running"))
+		done <- errors.Join(change(opRealize, "app", ""), change(opTransition, "app", "stopped"), change(opTransition, "app", "running"), change(opTransition, "pinned", "running"))
 	}()
 	select {
 	case err := <-done:
-		if err != nil || len(driver.realized) != 1 {
+		if err != nil || len(driver.realized) != 2 {
 			t.Fatalf("%v, realized %d times", err, len(driver.realized))
 		}
 	case <-time.After(30 * time.Second):
@@ -929,6 +933,20 @@ func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
 		if _, err := recorded("app", name, &ports); len(ports) > 0 || err != nil {
 			t.Errorf("a record %s of no ports: %v, %v", name, ports, err)
 		}
+	}
+}
+
+// TestADeploymentThatPublishesNoMoreHoldsNothing: a realization whose driver failed left a hold, and the next one has no
+// ports.
+func TestADeploymentThatPublishesNoMoreHoldsNothing(t *testing.T) {
+	_, change, _ := publishing(t, "app: {pod: {description: d, from: web}}\n", "")
+	app := receiptOf(t, "app")
+	held := publication.Set{}.And(publication.Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: publication.Auto}})
+	if err := errors.Join(app.Record("app", publication.Chosen, held), change(opRealize, "app", "")); err != nil {
+		t.Fatal(err)
+	}
+	if _, held, err := portsOf("app"); err != nil || len(held) != 0 {
+		t.Errorf("held %v, %v", held, err)
 	}
 }
 

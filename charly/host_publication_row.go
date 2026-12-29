@@ -239,8 +239,11 @@ func portRange(ctx context.Context) (spec.PortRange, error) {
 		return spec.PortRange{}, err
 	}
 	written, err := host.hostField("port_range")
-	if err != nil || written == nil {
-		return spec.DefaultPortRange, err
+	if err != nil {
+		return spec.PortRange{}, err
+	}
+	if written == nil {
+		return spec.DefaultPortRange, nil
 	}
 	var within spec.PortRange
 	if err := written.Decode(&within); err != nil {
