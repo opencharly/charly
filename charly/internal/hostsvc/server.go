@@ -8,6 +8,7 @@
 package hostsvc
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -95,6 +96,8 @@ type Server struct {
 	// and the call header; each #Stream arm of a streaming row goes to send, which is nil for `transition`, and the
 	// answer is the row's output. A nil callback answers these rows `unavailable`.
 	OnChange Change
+
+	execGrace time.Duration // how long a plugin may take to read the last output of a command that is cut (D-PROTO-8); 0 is the grace of a call
 }
 
 // streamFrame is one message of a stream.
@@ -156,9 +159,6 @@ func execScript(command []spec.Text) string {
 	return strings.Join(quoted, " ")
 }
 
-// execGrace is how long a plugin may take to read the last output of a command that is cut (D-PROTO-8).
-var execGrace = proc.CallGrace
-
 // Exec answers the `exec` row: the plugin's first frame carries {"identity","command","run_as"}; the host resolves
 // the venue by identity, runs the command and streams chunk frames and one exit frame.
 func (s *Server) Exec(stream pb.Charly_ExecServer) error { return callerror.Answer(s.exec(stream)) }
@@ -201,7 +201,7 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 
 	late, giveUp := context.WithCancelCause(context.Background())
 	defer giveUp(nil)
-	defer context.AfterFunc(ctx, func() { time.AfterFunc(execGrace, func() { giveUp(context.Cause(ctx)) }) })()
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(cmp.Or(s.execGrace, proc.CallGrace), func() { giveUp(context.Cause(ctx)) }) })()
 	out := &output{stream: stream, stop: stop, late: late}
 	exit, err := specexec.RunAs(ctx, ex, script, in.Run_as, spec.Stdio{In: input, Out: out.of("stdout"), Err: out.of("stderr")})
 	if ctx.Err() != nil {

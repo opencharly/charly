@@ -2,16 +2,23 @@ repo: opencharly/plugin-box
 
 plugin-box:
     description: |-
-        The `box` command: writes the files of a new project, candy or box, checks a project and the
-        plugins it uses, and moves its repository references to the newest releases.
+        The `box` command: builds a box, writes the files of a new project, candy or box, checks a project and
+        the plugins it uses, and moves its repository references to the newest releases.
     module: github.com/opencharly/plugin-box
     provide:
         subcommand: {box: {}}
     step:
         - check: the box command names the subcommands it serves
           command: charly box --help
-          stdout: {matches: '(?s)\bnew\b.*\breconcile\b.*\bvalidate\b'}
+          stdout: {matches: '(?s)\bbuild\b.*\bnew\b.*\breconcile\b.*\bvalidate\b'}
 
+build-skill:
+    skill:
+        description: Building a box with `charly box build`.
+        location: .agents/skills/build/SKILL.md
+        family: build
+        owner: plugin-box
+        trigger: ["`charly box build` / building the image of a box"]
 new-skill:
     skill:
         description: Starting a project, a candy or a box with `charly box new`.

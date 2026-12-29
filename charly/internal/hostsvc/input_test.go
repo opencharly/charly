@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -27,7 +28,12 @@ func aPluginOf(t *testing.T) (*specexec.Executor, context.Context) {
 // overASocket is server as the client of a plugin process has it.
 func overASocket(t *testing.T, server pb.CharlyServer) pb.CharlyClient {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "s")
+	dir, err := os.MkdirTemp("", "s") // t.TempDir has the name of the test in it, and a socket's path is at most 107 bytes
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "s")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
