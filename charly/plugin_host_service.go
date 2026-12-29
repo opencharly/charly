@@ -89,6 +89,9 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 		OnHostPath: func(ctx context.Context, path spec.HostPath, headerJSON []byte) (spec.Directory, error) {
 			return hostPathRow(by(ctx), path, headerJSON)
 		},
+		OnPublication: func(ctx context.Context, identity spec.Ref, headerJSON []byte) (spec.PublicationSet, error) {
+			return hostPublicationRow(by(ctx), identity, headerJSON)
+		},
 		OnGetLocalDocument: func(ctx context.Context, headerJSON []byte) (spec.LocalDocument, error) {
 			return hostGetLocalDocument(by(ctx), headerJSON)
 		},

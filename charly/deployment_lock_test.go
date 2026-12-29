@@ -14,6 +14,7 @@ import (
 	"github.com/opencharly/spec/lock"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/statestore"
 )
 
 // lockingCommand is a plugin that serves a command: while its run is in flight it asks for a deployment's lock
@@ -78,11 +79,15 @@ func TestAMutatingCommandHoldsItsDeploymentLockForItsWholeRun(t *testing.T) {
 	_ = release()
 }
 
-// aStateRoot isolates the state root of the test, where the deployment locks are files (D-LAW-6).
+// aStateRoot gives the test a state root of its own, with the locks and the state of its deployments (D-LAW-6). The
+// store of the process opens its root once, so the test gets a store of its own too.
 func aStateRoot(t *testing.T) {
 	t.Helper()
 	t.Setenv("CHARLY_STATE_HOME", "")
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	store := hostStateStore
+	t.Cleanup(func() { hostStateStore = store })
+	hostStateStore = statestore.OpenDefault
 }
 
 // TestTheDeploymentLockFailsAtOnceNamingTheHolder (D-DEP-4): a second mutator fails at once, and its error names the

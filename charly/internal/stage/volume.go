@@ -90,15 +90,15 @@ func (c *Command) realizeVolume(ctx context.Context, m Mounted, parent spec.Venu
 	if err != nil {
 		return place, fmt.Errorf("volume %s: %w", m.Identity, err)
 	}
+	if err := c.Host.Record(m.Identity, DriverRecord, driver); err != nil {
+		return place, err
+	}
 	var out spec.RealizeOutput
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return place, fmt.Errorf("volume %s: %w", m.Identity, err)
 	}
 	if out.Volume == nil {
 		return place, callerror.Errorf("internal", "volume %s: the driver answered no place", m.Identity)
-	}
-	if err := c.Host.Record(m.Identity, DriverRecord, driver); err != nil {
-		return place, err
 	}
 	return *out.Volume, c.move(ctx, m, "running")
 }
@@ -112,6 +112,28 @@ func (c *Command) move(ctx context.Context, m Mounted, to string) error {
 		return c.forgetDriver(m.Identity)
 	}
 	return nil
+}
+
+// Stays reports whether the deployment is at the place that its state records: a driver has realized it, or a volume of
+// its own, and that is not absent yet (D-DRV-1, D-VOL-8). recorded reads one record of a deployment or a volume.
+func Stays(identity spec.Ref, recorded func(identity spec.Ref, name spec.Name, into any) (bool, error)) (bool, error) {
+	var had mountedVolumes
+	if _, err := recorded(identity, volumes, &had); err != nil {
+		return false, err
+	}
+	realized := []spec.Ref{identity}
+	for _, m := range had.Item {
+		if m.Inner {
+			realized = append(realized, m.Identity)
+		}
+	}
+	for _, r := range realized {
+		var driver spec.SelectedDriver
+		if _, err := recorded(r, DriverRecord, &driver); err != nil || len(driver) > 0 {
+			return err == nil, err
+		}
+	}
+	return false, nil
 }
 
 // recordedVolumes are the volumes the deployment's last realization mounted.

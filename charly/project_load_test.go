@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
@@ -20,6 +21,7 @@ import (
 
 // askedKinds answers for every kind of a load and records what each node was asked with.
 type askedKinds struct {
+	mu       sync.Mutex
 	order    []string
 	validate map[string]spec.ValidateInput
 	resolve  map[string]spec.NodeInput
@@ -27,6 +29,8 @@ type askedKinds struct {
 }
 
 func (a *askedKinds) call(_ context.Context, _ servingPlugin, method, _ string, identity spec.Ref, in, out any) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	a.order = append(a.order, method+" "+string(identity))
 	data, err := json.Marshal(in)
 	if err != nil {
