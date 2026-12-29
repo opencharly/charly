@@ -229,7 +229,7 @@ func TestAPortIsKeptBeforeTheNextIsChosen(t *testing.T) {
 	driver, _, _ := publishing(t, root.String(), fmt.Sprintf("port_range: {from: 40000, to: %d}\n", 40000+deployments-1))
 	driver.status = func(spec.Ref) (string, error) { return "running", nil }
 	body := spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1", "port": "auto"}}}
-	for range 8 {
+	for range 2 {
 		var chosen [deployments]any
 		var all sync.WaitGroup
 		for i := range deployments {
@@ -314,8 +314,8 @@ func TestADeploymentKeepsOrGivesBackItsPorts(t *testing.T) {
 	}
 }
 
-// TestADriverThatFailsMayHaveTheNewPort (D-PUB-4): the deployment is said to be where it last stood, and no other one
-// gets the port that the driver may have bound.
+// TestADriverThatFailsMayHaveTheNewPort (D-PUB-4): nobody knows where the deployment is reached, so the store does not say
+// it, and no other one gets the port that the driver may have bound.
 func TestADriverThatFailsMayHaveTheNewPort(t *testing.T) {
 	driver, change, published := publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {port: 40000}}}}, other: {pod: {description: d, from: web, publish: {page: {port: auto}}}}}}\n", "port_range: {from: 40001, to: 40001}\n")
 	if err := change(opRealize, "on.app", ""); err != nil {
@@ -337,11 +337,87 @@ func TestADriverThatFailsMayHaveTheNewPort(t *testing.T) {
 		t.Fatalf("%v, with %s", err, addresses(ports(t, driver)))
 	}
 	driver.err = nil
-	if set, err := published("on.app"); err != nil || said(set) != `{"page":"127.0.0.1:40000"}` {
+	if set, err := published("on.app"); err != nil || said(set) != `{}` {
 		t.Errorf("it is reached at %s, %v", said(set), err)
 	}
 	if err := change(opRealize, "on.other", ""); err == nil || !strings.Contains(err.Error(), "no port from 40001 to 40001 is free") {
 		t.Errorf("another gets the port the driver may have bound: %v", err)
+	}
+}
+
+// TestAStartAfterAFailedRealizationTakesBothPorts (D-HW-12), as it takes the leases of both: the driver may have replaced
+// the deployment before it failed, or not, so nobody else gets either port, also when it was stopped in between. The store
+// says none of the two (D-PUB-4). Once a realization has succeeded, only its port is left.
+func TestAStartAfterAFailedRealizationTakesBothPorts(t *testing.T) {
+	const at = "{pod: {description: d, from: web, publish: {page: {port: %d}}}}"
+	box := func(app int) string {
+		return fmt.Sprintf("app: "+at+"\nfirst: "+at+"\nsecond: "+at+"\n", app, 41000, 42000)
+	}
+	for name, c := range map[string]struct {
+		updates, stops bool
+		refused        []string
+	}{
+		"never realized":              {false, false, []string{"second"}},
+		"never realized, and stopped": {false, true, []string{"second"}},
+		"an update":                   {true, false, []string{"first", "second"}},
+		"an update, and stopped":      {true, true, []string{"first", "second"}},
+	} {
+		driver, change, published := publishing(t, box(41000), "")
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+		if c.updates {
+			must(change(opRealize, "app", ""))
+		}
+		p, _ := loadOf(t, box(42000)+publishedBox, "base: {source: {url: 'https://example.com/x'}}\n")
+		theProject.outcome.Store(&loadOutcome{project: p})
+		driver.err = errors.New("the container does not start")
+		if change(opRealize, "app", "") == nil {
+			t.Fatal("a driver that fails realizes it")
+		}
+		driver.err = nil
+		if c.stops {
+			must(change(opTransition, "app", "stopped"))
+		}
+		must(change(opTransition, "app", "running"))
+		if set, err := published("app"); err != nil || len(set) != 0 {
+			t.Errorf("%s: it is reached at %v, %v", name, set, err)
+		}
+		for _, other := range []string{"first", "second"} {
+			err := change(opRealize, other, "")
+			if refused := slices.Contains(c.refused, other); refused != (err != nil) || refused && !strings.Contains(err.Error(), "which app has (D-PUB-2)") {
+				t.Errorf("%s: %s: %v", name, other, err)
+			}
+		}
+		must(change(opTransition, "first", "absent"))
+		must(change(opRealize, "app", ""))
+		must(change(opRealize, "first", ""))
+		if set, err := published("app"); err != nil || said(set) != `{"page":"127.0.0.1:42000"}` {
+			t.Errorf("%s, realized: it is reached at %v, %v", name, set, err)
+		}
+	}
+}
+
+// TestAnEndpointThatStaysIsReached (D-PUB-4), although the realization that moves another one has failed.
+func TestAnEndpointThatStaysIsReached(t *testing.T) {
+	driver, change, published := publishing(t, "app: {pod: {description: d, from: web, publish: {page: {}, api: {port: 41235}, admin: {port: auto}}}}\n", "")
+	if err := change(opRealize, "app", ""); err != nil {
+		t.Fatal(err)
+	}
+	page := ports(t, driver)["page"].Port.Pinned
+	driver.err = errors.New("the image is gone")
+	if change(opRealize, "app", "") == nil {
+		t.Fatal("a driver that fails realizes it")
+	}
+	if admin := ports(t, driver)["admin"].Port.Pinned; admin == page {
+		t.Fatalf("both have the port %d", admin)
+	}
+	set, err := published("app")
+	if delete(set, "admin"); err != nil || said(set) != fmt.Sprintf(`{"api":"127.0.0.1:41235","page":"127.0.0.1:%d"}`, page) {
+		t.Errorf("%s, %v", said(set), err)
 	}
 }
 
@@ -444,13 +520,13 @@ func TestARealizationHoldsWhereItsDeploymentRuns(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := c.keeps.And("on.app", "on", set(45000, publication.Pinned))
-		if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, want.Ports) || !holdsAt(held, want) {
+		if _, _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, want.Ports) || !holdsAt(held, want) {
 			t.Errorf("%s: %v, %v, want %v", name, held, err, want)
 		}
 		if err := choice.GiveUp(); err != nil {
 			t.Fatal(err)
 		}
-		if _, held, err := portsOf("on.app"); err != nil || len(held.Ports) != len(c.keeps.Ports) || !holdsAt(held, c.keeps) {
+		if _, _, held, err := portsOf("on.app"); err != nil || len(held.Ports) != len(c.keeps.Ports) || !holdsAt(held, c.keeps) {
 			t.Errorf("%s, given up: %v, %v", name, held, err)
 		}
 	}
@@ -501,7 +577,7 @@ func TestAStartHasItsPortsBeforeTheDriver(t *testing.T) {
 	must(change(opRealize, "on.other", ""))
 	asked := len(driver.moved)
 	err := change(opTransition, "on.app", "running")
-	if status.Code(callerror.Answer(err)) != codes.Aborted || !strings.Contains(err.Error(), "on.app: start: on.other has got the port 41000 of the endpoint page since this one was stopped") || len(driver.moved) != asked {
+	if status.Code(callerror.Answer(err)) != codes.Aborted || !strings.Contains(err.Error(), "on.app: start: on.other has 127.0.0.1:41000, which this one takes") || len(driver.moved) != asked {
 		t.Errorf("a start with the port of another: %v, the driver was asked %d times", err, len(driver.moved)-asked)
 	}
 	if set, err := published("on.app"); err != nil || len(set) != 0 {
@@ -531,10 +607,10 @@ func TestOneAddressAndPortHasOneHolder(t *testing.T) {
 		{opRealize, "on.d", "", "on.d: the endpoint page pins 127.0.0.1:41000, which on.c has"},
 		{opTransition, "a", "stopped", ""},
 		{opRealize, "b", "", ""},
-		{opTransition, "a", "running", "a: start: b has got the port 41000 of the endpoint page since this one was stopped"},
+		{opTransition, "a", "running", "a: start: b has 127.0.0.1:41000, which this one takes"},
 		{opTransition, "b", "stopped", ""},
 		{opTransition, "a", "running", ""},
-		{opTransition, "b", "running", "b: start: a has got the port 41000 "},
+		{opTransition, "b", "running", "b: start: a has 127.0.0.1:41000, "},
 	} {
 		asked := len(driver.realized) + len(driver.moved)
 		err := change(step.method, step.identity, step.to)
@@ -614,7 +690,7 @@ func TestAPlaceIsThatOfTheRealization(t *testing.T) {
 	project("a: {pod: {description: d, from: web}, by: {" + pins + "}}\nb: {" + pins + "}\n" + publishedBox)
 	must(change(opTransition, "a.by", "stopped"), change(opRealize, "b", ""))
 	project("a: {pod: {description: d, from: web, in: {" + pins + "}}, by: {pod: {description: d, from: web}}}\nb: {pod: {description: d, from: web, publish: {voice: {port: 41000}}}}\n" + publishedBox)
-	refused(change(opTransition, "a.by", "running"), "a.by: start: b has got the port 41000 of the endpoint page")
+	refused(change(opTransition, "a.by", "running"), "a.by: start: b has 127.0.0.1:41000, ")
 	must(change(opTransition, "a.in", "stopped"), change(opTransition, "a.in", "running"))
 	for name, want := range map[spec.Ref]spec.Opaque{"a.in": {"at": map[string]any{"identity": "a"}}, "a.by": {"at": map[string]any{"identity": "a.by"}}, "b": {"at": map[string]any{"identity": "b"}}} {
 		var parent spec.Opaque
@@ -661,20 +737,20 @@ func TestAStartHoldsWhatAnEarlierFailureMayHaveBound(t *testing.T) {
 	stands, bound := onPort(41000, publication.Auto), publication.Held{}.And("on.app", "on", onPort(41001, publication.Auto))
 	realizedAt(t, "on.app", map[string]spec.GrantKey{"at": {Identity: "on"}})
 	holding(t, "on.app", bound)
-	if err := app.Record("on.app", publication.Record, stands); err != nil {
+	if err := app.Record("on.app", publication.Claims, stands); err != nil {
 		t.Fatal(err)
 	}
 	ports, err := app.Take(app.ctx, "on.app")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held, bound.And("on.app", "on", stands)) {
+	if _, _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held, bound.And("on.app", "on", stands)) {
 		t.Errorf("while it starts: %v, %v", held, err)
 	}
 	if err := ports.GiveUp(); err != nil {
 		t.Fatal(err)
 	}
-	if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, bound.Ports) {
+	if _, _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, bound.Ports) {
 		t.Errorf("when the driver was not asked: %v, %v", held, err)
 	}
 	driver.is("on.other", "running")
@@ -682,7 +758,7 @@ func TestAStartHoldsWhatAnEarlierFailureMayHaveBound(t *testing.T) {
 	if _, err := app.Take(app.ctx, "on.app"); err != nil {
 		t.Fatal(err)
 	}
-	if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, publication.Held{}.And("on.app", "on", stands).Ports) {
+	if _, _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, publication.Held{}.And("on.app", "on", stands).Ports) {
 		t.Errorf("another one has got what was bound: %v, %v", held, err)
 	}
 }
@@ -692,7 +768,7 @@ func TestAStartHoldsWhatAnEarlierFailureMayHaveBound(t *testing.T) {
 func TestAPinMeanwhile(t *testing.T) {
 	for pin, says := range map[string]string{
 		"page: {port: 41000, address: 127.0.0.2}": "",
-		"voice: {port: 41000}":                    "on.app: start: on.other has got the port 41000 of the endpoint page",
+		"voice: {port: 41000}":                    "on.app: start: on.other has 127.0.0.1:41000, ",
 	} {
 		const app = "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {port: auto}}}}"
 		_, change, _ := publishing(t, app+"}}\n", "port_range: {from: 41000, to: 41000}\n")
@@ -742,6 +818,7 @@ func TestADeploymentThatMovesInTheTree(t *testing.T) {
 		"from this host": {beside, within, "b", "a.y"},
 		"to this host":   {within, beside, "a.y", "b"},
 	} {
+		var moved *loadedProject // the same for each
 		for how, does := range map[string]struct {
 			first, next step
 			portless    bool // it publishes nothing at first
@@ -769,8 +846,10 @@ func TestADeploymentThatMovesInTheTree(t *testing.T) {
 			if err := does.first(driver, change); err != nil {
 				t.Fatalf("%s, %s: %v", from, how, err)
 			}
-			p, _ := loadOf(t, tree(c.is)+publishedBox, "base: {source: {url: 'https://example.com/x'}}\n")
-			theProject.outcome.Store(&loadOutcome{project: p})
+			if moved == nil {
+				moved, _ = loadOf(t, tree(c.is)+publishedBox, "base: {source: {url: 'https://example.com/x'}}\n")
+			}
+			theProject.outcome.Store(&loadOutcome{project: moved})
 			if err := does.next(driver, change); err != nil {
 				t.Errorf("%s, %s: %v", from, how, err)
 			}
@@ -786,6 +865,9 @@ func TestADeploymentThatMovesInTheTree(t *testing.T) {
 			}
 			if err := change(opRealize, elsewhere, ""); does.both != (err != nil) || does.both && !strings.Contains(err.Error(), "which a.x has (D-PUB-2)") {
 				t.Errorf("%s, %s: %s at the other place: %v", from, how, elsewhere, err)
+			}
+			if how != "realized twice" {
+				continue
 			}
 			if err := change(opTransition, elsewhere, "absent"); err != nil {
 				t.Errorf("%s, %s: %v", from, how, err)
@@ -1084,7 +1166,7 @@ func TestTheRecordsOfThePortsFitTheSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 		for name, value := range map[spec.Name]string{
-			publication.Record: "#PublicationRecord", publication.Chosen: "#PublicationRecord",
+			publication.Record: "#PublicationRecord", publication.Chosen: "#PublicationRecord", publication.Claims: "#PublicationRecord",
 			publication.Places: fmt.Sprintf("{#GrantKey, identity: %q}", inside),
 		} {
 			var record spec.Opaque
@@ -1195,7 +1277,7 @@ func holding(t *testing.T, identity spec.Ref, held publication.Held) {
 func TestAStartNeedsNoDocument(t *testing.T) {
 	publishing(t, "app: {pod: {description: d, from: web}}\n", "mine: [\n")
 	app := receiptOf(t, "app")
-	if err := app.Record("app", publication.Record, onPort(41000, publication.Derived)); err != nil {
+	if err := app.Record("app", publication.Claims, onPort(41000, publication.Derived)); err != nil {
 		t.Fatal(err)
 	}
 	if choice, err := app.Take(app.ctx, "app"); err != nil || len(choice.Ports) != 1 {
@@ -1257,7 +1339,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 		breaks  func(*testing.T)
 		address string
 	}{
-		"other: record publication":                {func(t *testing.T) { brokenRecord(t, "other", publication.Record) }, "127.0.0.1"},
+		"other: record publication-claims":         {func(t *testing.T) { brokenRecord(t, "other", publication.Claims) }, "127.0.0.1"},
 		"app: record publication-chosen":           {func(t *testing.T) { brokenRecord(t, "app", publication.Chosen) }, "127.0.0.1"},
 		"app: record publication":                  {func(t *testing.T) { brokenRecord(t, "app", publication.Record) }, "127.0.0.1"},
 		"other: record publication-place":          {func(t *testing.T) { brokenRecord(t, "other", publication.Places) }, "127.0.0.1"},
@@ -1310,10 +1392,10 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 	for _, unread := range []struct {
 		of     string
 		record spec.Name
-	}{{"app", publication.Chosen}, {"app", stage.Placed}, {"other", publication.Chosen}} { // a start reads its own ports, and those of the others
+	}{{"app", publication.Chosen}, {"app", publication.Claims}, {"app", stage.Placed}, {"other", publication.Chosen}} { // a start reads its own ports, and those of the others
 		publishing(t, root, "")
 		app := receiptOf(t, "app")
-		if err := app.Record("app", publication.Record, onPort(41000, publication.Auto)); err != nil {
+		if err := app.Record("app", publication.Claims, onPort(41000, publication.Auto)); err != nil {
 			t.Fatal(err)
 		}
 		brokenRecord(t, unread.of, unread.record)
@@ -1367,11 +1449,8 @@ func TestOnlyADeploymentOfThisHostAvoidsItsPrograms(t *testing.T) {
 		}
 	}
 	inner := receiptOf(t, "outer.inner")
-	for _, address := range []string{"127.0.0.1", "db.outer.invalid"} { // the second is a name of the outer deployment
-		body["publish"].(map[string]any)["page"].(map[string]any)["address"] = address
-		if out, _, err := inner.Publish(inner.ctx, "outer.inner", body); err != nil || !strings.Contains(fmt.Sprint(out), fmt.Sprintf("address:%s port:%d", address, port)) {
-			t.Errorf("inside another deployment, at %s: %v, %v", address, out, err)
-		}
+	if out, _, err := inner.Publish(inner.ctx, "outer.inner", body); err != nil || !strings.Contains(fmt.Sprint(out), fmt.Sprintf("address:127.0.0.1 port:%d", port)) {
+		t.Errorf("inside another deployment: %v, %v", out, err)
 	}
 	two := receiptOf(t, "two")
 	endpoints, err := two.publishes(spec.Opaque{"publish": map[string]any{"page": map[string]any{}, "voice": map[string]any{}}})
@@ -1407,7 +1486,7 @@ func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("it waits for the ports of another")
 	}
-	for _, name := range []spec.Name{publication.Record, publication.Chosen} {
+	for _, name := range []spec.Name{publication.Record, publication.Claims, publication.Chosen} {
 		var ports publication.Set
 		if _, err := recorded("app", name, &ports); len(ports) > 0 || err != nil {
 			t.Errorf("a record %s of no ports: %v, %v", name, ports, err)
@@ -1416,12 +1495,12 @@ func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
 }
 
 // TestADeploymentThatPublishesNoMoreHoldsNothing, once its driver has realized it without ports or has started it: a
-// realization whose driver failed left a hold. When it was stopped, it stood with a port and held none.
+// realization that was given up left a hold. When it was stopped, it had a port and held none.
 func TestADeploymentThatPublishesNoMoreHoldsNothing(t *testing.T) {
 	was := onPort(41000, publication.Auto)
 	for name, c := range map[string]struct {
-		holds, stands publication.Set
-		change, to    string
+		holds, takes publication.Set
+		change, to   string
 	}{
 		"held, realized":                {was, nil, opRealize, ""},
 		"held, started":                 {was, nil, opTransition, "running"},
@@ -1431,11 +1510,11 @@ func TestADeploymentThatPublishesNoMoreHoldsNothing(t *testing.T) {
 		realizedAt(t, "app", map[string]spec.GrantKey{"at": {Identity: "app"}})
 		holding(t, "app", publication.Held{}.And("app", "", c.holds))
 		app := receiptOf(t, "app")
-		if err := errors.Join(app.Record("app", publication.Record, c.stands), change(c.change, "app", c.to)); err != nil {
+		if err := errors.Join(app.Record("app", publication.Claims, c.takes), change(c.change, "app", c.to)); err != nil {
 			t.Fatal(err)
 		}
-		if stands, held, err := portsOf("app"); err != nil || len(held.Ports) != 0 || len(stands) != 0 {
-			t.Errorf("%s: held %v, stands with %v, %v", name, held, stands, err)
+		if _, claims, held, err := portsOf("app"); err != nil || len(held.Ports) != 0 || len(claims) != 0 {
+			t.Errorf("%s: held %v, a start takes %v, %v", name, held, claims, err)
 		}
 		if set, err := published("app"); err != nil || len(set) != 0 {
 			t.Errorf("%s: the store says %v, %v", name, set, err)

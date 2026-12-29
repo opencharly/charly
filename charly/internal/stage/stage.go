@@ -214,6 +214,9 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	if err := c.Host.Record(d.Identity, claims, grantedItems{Item: union(leased, was)}); err != nil {
 		return out, "", err
 	}
+	if err := ports.Ask(); err != nil {
+		return out, "", err
+	}
 	asked = true
 	raw, err := c.Host.Arms(ctx, d.Key, "realize", d.Identity, r, send)
 	if err != nil {
@@ -453,7 +456,7 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 		return err
 	}
 	switch to {
-	case "running": // what an attempt that failed may have bound has ended: the driver has started the whole deployment
+	case "running": // what it held at another place has ended
 		return ports.Done()
 	case "stopped", "absent":
 		if err := c.giveBack(ctx); err != nil || to == "stopped" {
@@ -479,8 +482,10 @@ func (c *Command) giveBack(ctx context.Context) error {
 // the leases it was granted.
 func (c *Command) leave(ctx context.Context, mounted []Mounted) error {
 	identity := c.Deployment.Identity
-	if err := c.Host.Record(identity, publication.Record, publication.Set{}); err != nil {
-		return err
+	for _, name := range []spec.Name{publication.Record, publication.Claims} {
+		if err := c.Host.Record(identity, name, publication.Set{}); err != nil {
+			return err
+		}
 	}
 	for _, m := range mounted {
 		if m.Inner { // a node of its own stays (D-VOL-5)

@@ -53,11 +53,11 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err != nil {
 		return nil, none, fmt.Errorf("%s: publish: %w", identity, err)
 	}
-	stands, had, err := portsOf(identity)
+	stands, claims, had, err := portsOf(identity)
 	if err != nil {
 		return nil, none, err
 	}
-	if len(endpoints) == 0 && len(stands) == 0 && len(had.Ports) == 0 {
+	if len(endpoints) == 0 && len(claims) == 0 && len(had.Ports) == 0 {
 		return body, none, nil
 	}
 	within, err := portRange(ctx)
@@ -97,14 +97,16 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 		return nil, none, err
 	}
 	choice, err = s.hold(identity, around, others.Left(identity, had), ports)
+	choice.Sure, choice.Claims = stands.Same(ports), publication.Held{Ports: claims}.And(identity, around, ports).Ports
 	return ports.In(body), choice, err
 }
 
-// Take holds the ports that a deployment stands with, for a start or a restore (D-HW-12). That is refused when another
-// deployment has got one since this one was stopped.
+// Take holds the ports that a start or a restore of a deployment takes: those of its last realization, and of each that
+// failed since, because nobody knows which of them its driver starts (D-HW-12). That is refused when another deployment
+// has got one.
 func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publication.Choice, err error) {
-	stands, had, err := portsOf(identity)
-	if err != nil || len(stands) == 0 && len(had.Ports) == 0 {
+	_, claims, had, err := portsOf(identity)
+	if err != nil || len(claims) == 0 && len(had.Ports) == 0 {
 		return choice, err
 	}
 	release, err := lockHost(ctx, "ports")
@@ -121,10 +123,10 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 	if err := s.held(ctx, others); err != nil {
 		return choice, err
 	}
-	if got := others.Got(around, stands); len(got) > 0 {
-		return choice, callerror.Errorf("conflict", "%s: start: %s since this one was stopped: stop that one, or realize this one again with another port", identity, strings.Join(got, ", "))
+	if got := others.Got(around, claims); len(got) > 0 {
+		return choice, callerror.Errorf("conflict", "%s: start: %s, which this one takes: stop that one, or realize this one again with another port", identity, strings.Join(got, ", "))
 	}
-	return s.hold(identity, around, others.Left(identity, had), stands)
+	return s.hold(identity, around, others.Left(identity, had), claims)
 }
 
 // hold has the deployment, which runs inside around, hold the ports beside what it holds. What says where each is comes
@@ -143,14 +145,15 @@ func (s *stageHost) hold(identity, around spec.Ref, before publication.Held, por
 	}, nil
 }
 
-// portsOf are the ports a deployment has: those it stands with, and those that it holds.
-func portsOf(identity spec.Ref) (stands publication.Set, held publication.Held, err error) {
-	for name, into := range map[spec.Name]any{publication.Record: &stands, publication.Chosen: &held.Ports, publication.Places: &held.Place} {
+// portsOf are the ports of a deployment: those at which it is reached, those that a start of it takes, and those that it
+// holds.
+func portsOf(identity spec.Ref) (stands, claims publication.Set, held publication.Held, err error) {
+	for name, into := range map[spec.Name]any{publication.Record: &stands, publication.Claims: &claims, publication.Chosen: &held.Ports, publication.Places: &held.Place} {
 		if _, err := recorded(identity, name, into); err != nil {
-			return nil, held, err
+			return nil, nil, held, err
 		}
 	}
-	return stands, held, nil
+	return stands, claims, held, nil
 }
 
 // publishes are the endpoints the body of the deployment publishes, each with its port of the guest (D-VAL-13).

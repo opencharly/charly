@@ -14,7 +14,10 @@ import (
 // The steps of a choice: only a deployment that is said to run gives up its hold on what it had before.
 const (
 	givenUp = `publication-chosen has [old] after ""`
+	claimed = `publication-claims has [both] after ""`
+	sure    = `publication has [sure] after ""`
 	stands  = `publication has [new] after ""`
+	takes   = `publication-claims has [new] after ""`
 	done    = `publication-chosen has [new] after "{\"state\":\"running\"}"`
 )
 
@@ -44,7 +47,7 @@ func TestThePortsComeBeforeWhatReadsTheBody(t *testing.T) {
 			t.Errorf("%s got %v", method, got[method])
 		}
 	}
-	if !reflect.DeepEqual(host.settled, []string{stands, done}) {
+	if !reflect.DeepEqual(host.settled, []string{claimed, sure, stands, takes, done}) {
 		t.Errorf("a deployment that stands: %v", host.settled)
 	}
 }
@@ -63,11 +66,13 @@ func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
 		{"bind", func(h *fakeHost) { h.fail["bind"] = broken }, []string{givenUp}},
 		{"admit", func(h *fakeHost) { h.fail["admit"] = broken }, []string{givenUp}},
 		{"settling the bindings", func(h *fakeHost) { h.failRecord = broken }, []string{givenUp}},
-		{"realize", func(h *fakeHost) { h.fail["realize"] = broken }, nil},
-		{"settling", func(h *fakeHost) { h.failSettle, h.fail["activate"] = publication.Record, errors.New("too late") }, []string{stands}},
-		{"ready", func(h *fakeHost) { h.failReady = broken }, []string{stands}},
-		{"activate", func(h *fakeHost) { h.fail["activate"] = broken }, []string{stands}},
-		{"recording that it runs", func(h *fakeHost) { h.failRecord, h.failName = broken, Moved }, []string{stands}},
+		{"what a start takes", func(h *fakeHost) { h.failSettle = publication.Claims }, []string{claimed, givenUp}},
+		{"where it is reached", func(h *fakeHost) { h.failSettle = publication.Record }, []string{claimed, sure, givenUp}},
+		{"realize", func(h *fakeHost) { h.fail["realize"] = broken }, []string{claimed, sure}},
+		{"settling", func(h *fakeHost) { h.failStands, h.fail["activate"] = true, errors.New("too late") }, []string{claimed, sure, stands}},
+		{"ready", func(h *fakeHost) { h.failReady = broken }, []string{claimed, sure, stands, takes}},
+		{"activate", func(h *fakeHost) { h.fail["activate"] = broken }, []string{claimed, sure, stands, takes}},
+		{"recording that it runs", func(h *fakeHost) { h.failRecord, h.failName = broken, Moved }, []string{claimed, sure, stands, takes}},
 	} {
 		host := newHost()
 		grantWithLease(host)
@@ -219,21 +224,22 @@ func TestARemovedDeploymentHasNoPort(t *testing.T) {
 		fails func(*fakeHost)
 		gone  bool
 	}{
-		"the state":      {func(h *fakeHost) { h.failRecord, h.failName = broken, Moved }, false},
-		"the ports":      {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Record }, false},
-		"the held ports": {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Chosen }, false},
-		"their places":   {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Places }, false},
-		"a volume":       {func(h *fakeHost) { h.failKey = map[spec.Key]error{VolumeKey: broken} }, true},
+		"the state":          {func(h *fakeHost) { h.failRecord, h.failName = broken, Moved }, false},
+		"the ports":          {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Record }, false},
+		"what a start takes": {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Claims }, false},
+		"the held ports":     {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Chosen }, false},
+		"their places":       {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Places }, false},
+		"a volume":           {func(h *fakeHost) { h.failKey = map[spec.Key]error{VolumeKey: broken} }, true},
 	} {
 		host := newHost()
 		if err := host.Record("web", volumes, mountedVolumes{Item: []Mounted{{Mount: "data", Identity: "web.data", Inner: true}}}); err != nil {
 			t.Fatal(err)
 		}
 		const ports = `{"page":{"address":"127.0.0.1","port":40000,"mode":"auto"}}`
-		host.records[publication.Record], host.records[publication.Chosen] = []byte(ports), []byte(ports)
+		host.records[publication.Record], host.records[publication.Claims], host.records[publication.Chosen] = []byte(ports), []byte(ports), []byte(ports)
 		c.fails(host)
 		err := (&Command{Host: host, Deployment: deployment()}).Transition(t.Context(), "absent")
-		if gone := string(host.records[publication.Record]) == `{}` && string(host.records[publication.Chosen]) == `{}`; !errors.Is(err, broken) || gone != c.gone {
+		if gone := string(host.records[publication.Record])+string(host.records[publication.Claims]) == `{}{}` && string(host.records[publication.Chosen]) == `{}`; !errors.Is(err, broken) || gone != c.gone {
 			t.Errorf("%s: %v, the ports are given back: %t", name, err, gone)
 		}
 	}

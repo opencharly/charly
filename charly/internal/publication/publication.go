@@ -23,7 +23,8 @@ import (
 
 // The names under which the deployment's state keeps a Set.
 const (
-	Record spec.Name = "publication"        // where the driver last realized it
+	Record spec.Name = "publication"        // where it is reached: what its last realization and each that failed since agree on
+	Claims spec.Name = "publication-claims" // what a start takes (D-HW-12): the ports of all of these, by their names in Chosen
 	Chosen spec.Name = "publication-chosen" // what it holds: a driver has it to bind, or may have bound it
 	Places spec.Name = "publication-place"  // where each that is held is: a #GrantKey under the name it is held by
 )
@@ -78,15 +79,29 @@ func heldName(place spec.GrantKey, r spec.PublicationRecord) string {
 type Choice struct {
 	Ports        Set // its ports
 	Before, Then Set // what it holds when they are given up, and when it stands with them (Held)
+	Sure, Claims Set // while nobody knows whether it has got them: where it is reached all the same, and what a start takes
 	Write        func(name spec.Name, set Set) error
 }
 
 // GiveUp ends the hold on what nobody was asked to bind.
 func (c Choice) GiveUp() error { return c.write(Chosen, c.Before) }
 
+// Ask comes before a driver is asked to realize the ports. One that fails may have replaced the deployment, or not.
+func (c Choice) Ask() error {
+	if err := c.write(Claims, c.Claims); err != nil {
+		return err
+	}
+	return c.write(Record, c.Sure)
+}
+
 // Stand says that the deployment stands with the ports. What it held before stays held until Done, because it may still
 // run there.
-func (c Choice) Stand() error { return c.write(Record, c.Ports) }
+func (c Choice) Stand() error {
+	if err := c.write(Record, c.Ports); err != nil {
+		return err
+	}
+	return c.write(Claims, c.Then)
+}
 
 // Done ends the hold on all but the ports it stands with.
 func (c Choice) Done() error { return c.write(Chosen, c.Then) }
@@ -123,12 +138,12 @@ func NewOthers() Others { return Others{map[int][]holder{}, map[int]bool{}} }
 // Keep keeps a port that a document pins from every choice.
 func (o Others) Keep(port int) { o.kept[port] = true }
 
-// Of adds the ports of another deployment from its state, which a command may change meanwhile: what it stops to hold it
-// stands with by then, so the hold is read first. Only a port that both want makes it ask whether the hold counts.
+// Of adds the ports of another deployment from its state, which a command may change meanwhile: what it stops to hold a
+// start of it takes by then, so the hold is read first. Only a port that both want makes it ask whether the hold counts.
 func (o Others) Of(other spec.Ref, read func(name spec.Name, into any) error, counts func() bool) error {
 	var held Held
-	var stands Set
-	if err := errors.Join(read(Chosen, &held.Ports), read(Places, &held.Place), read(Record, &stands)); err != nil {
+	var claims Set
+	if err := errors.Join(read(Chosen, &held.Ports), read(Places, &held.Place), read(Claims, &claims)); err != nil {
 		return err
 	}
 	for name, r := range held.Ports {
@@ -136,7 +151,7 @@ func (o Others) Of(other spec.Ref, read func(name spec.Name, into any) error, co
 			o.held[r.Port] = append(o.held[r.Port], holder{other, Inside(other, place), counts, r})
 		}
 	}
-	for _, r := range stands {
+	for _, r := range claims {
 		if r.Mode != Auto {
 			o.kept[r.Port] = true
 		}
@@ -161,13 +176,14 @@ func (o Others) taken(port int) bool {
 	return o.kept[port] || slices.ContainsFunc(o.held[port], func(h holder) bool { return h.counts() })
 }
 
-// Got says of each port that a stopped deployment stands with, inside around, that others hold it now.
-func (o Others) Got(around spec.Ref, stands Set) (got []string) {
-	for _, name := range slices.Sorted(maps.Keys(stands)) {
-		if by := o.at(around, stands[name].Address, stands[name].Port); len(by) > 0 {
-			got = append(got, fmt.Sprintf("%s got the port %d of the endpoint %s", have(by), stands[name].Port, name))
+// Got says of each port that a start inside around takes that others hold it.
+func (o Others) Got(around spec.Ref, claims Set) (got []string) {
+	for _, r := range claims {
+		if by := o.at(around, r.Address, r.Port); len(by) > 0 {
+			got = append(got, have(by)+" "+at(r.Address, r.Port))
 		}
 	}
+	slices.Sort(got)
 	return got
 }
 
@@ -226,12 +242,10 @@ func (e *Endpoint) Resolve(ctx context.Context, names *net.Resolver) error {
 
 // Inside checks the address of an endpoint of a deployment which runs inside around. Only that one could say which
 // address a name has there, and it may have no program that does, so an address is written there (D-PUB-2).
-func (e *Endpoint) Inside(around spec.Ref) error {
-	address, _ := netip.ParseAddr(e.Address) // of a name it is none, and no IPv4 one either
-	if !address.Unmap().Is4() {
+func (e Endpoint) Inside(around spec.Ref) error {
+	if address, _ := netip.ParseAddr(e.Address); !address.Is4() { // of a name it is none, and no IPv4 one either
 		return callerror.Errorf("invalid", "the endpoint %s is published at %s inside %s, where charly looks up no name: write its IPv4 address", e.Name, e.Address, around)
 	}
-	e.Address = address.Unmap().String()
 	return nil
 }
 
@@ -263,6 +277,13 @@ func Assign(identity, around spec.Ref, endpoints []Endpoint, stands Set, within 
 	}
 	for _, group := range shared {
 		slices.SortFunc(group, stronger)
+	}
+	for _, group := range shared {
+		for i, e := range group {
+			if other := slices.IndexFunc(group[:i], func(b Endpoint) bool { return b.Address != e.Address && overlap(b.Address, e.Address) }); other >= 0 {
+				return nil, callerror.Errorf("invalid", "%s: the endpoints %s and %s share one port of the guest, and nobody can bind their one port at %s and at %s (D-VAL-13)", identity, group[other].Name, e.Name, group[other].Address, e.Address)
+			}
+		}
 	}
 	groups := slices.SortedFunc(maps.Values(shared), func(a, b []Endpoint) int { return stronger(a[0], b[0]) })
 
@@ -311,6 +332,17 @@ func Assign(identity, around spec.Ref, endpoints []Endpoint, stands Set, within 
 		give(group, port)
 	}
 	return out, nil
+}
+
+// Same are the endpoints of the set that the other one has at the same address and port.
+func (s Set) Same(other Set) Set {
+	same := Set{}
+	for name, r := range s {
+		if other[name].Address == r.Address && other[name].Port == r.Port {
+			same[name] = r
+		}
+	}
+	return same
 }
 
 // settled is the port that endpoints which share one have without a choice: the pinned one, or the derived one they

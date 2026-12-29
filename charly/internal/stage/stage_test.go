@@ -45,6 +45,7 @@ type fakeHost struct {
 	ports        spec.Opaque // the body Publish answers; nil: as it got it
 	settled      []string    // the steps of the choice, and what the state had moved to
 	failSettle   spec.Name   // the step that fails with errSettle, by the record it writes
+	failStands   bool        // so does the one that says the deployment stands
 	holds        bool        // the deployment holds a lease from before
 	failNarrow   error       // the refusal of Claim
 	failDriver   error
@@ -186,9 +187,9 @@ func (f *fakeHost) Take(context.Context, spec.Ref) (publication.Choice, error) {
 
 func (f *fakeHost) choice() publication.Choice {
 	had, ports := publication.Set{"old": {}}, publication.Set{"new": {}}
-	return publication.Choice{Ports: ports, Before: had, Then: ports, Write: func(name spec.Name, set publication.Set) error {
+	return publication.Choice{Ports: ports, Before: had, Then: ports, Sure: publication.Set{"sure": {}}, Claims: publication.Set{"both": {}}, Write: func(name spec.Name, set publication.Set) error {
 		f.settled = append(f.settled, fmt.Sprintf("%s has %s after %q", name, slices.Collect(maps.Keys(set)), string(f.records[Moved])))
-		if name == f.failSettle {
+		if _, own := set["new"]; name == f.failSettle || f.failStands && name == publication.Record && own {
 			return errSettle
 		}
 		return nil
