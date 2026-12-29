@@ -107,6 +107,12 @@ func TestTheVolumesOfADeploymentAreRealizedAndRemovedWithIt(t *testing.T) {
 	}
 	change(opRealize, `{"identity":"app"}`)
 	there("shared", true)
+	for _, volume := range []spec.Ref{"shared", "app.cache"} {
+		var place map[string]spec.GrantKey
+		if _, err := recorded(volume, stage.Placed, &place); err != nil || place["at"].Identity != volume {
+			t.Errorf("%s is on the host: %+v, %v", volume, place, err)
+		}
+	}
 	there("app--cache", true)
 	there("app--site", true)
 	in := deployment.realized[0]
@@ -247,9 +253,70 @@ func TestTheVolumesOfANestedDeployment(t *testing.T) {
 	}
 	for _, unread := range []spec.Ref{"outer.own", "outer.next"} { // that of the volume first
 		realizedAt(t, unread, map[string]any{"at": 1})
-		if _, err := of("outer.next"); err == nil || !strings.Contains(err.Error(), string(unread)+": record place: ") {
+		if _, err := of("outer.next"); err == nil || !strings.Contains(err.Error(), string(unread)+": record "+string(stage.Placed)+": ") {
 			t.Errorf("the place of %s cannot be read: %v", unread, err)
 		}
+	}
+}
+
+// TestAVolumeStaysWhereItWasRealized (D-VOL-8), also when a document moves the deployment in the tree that it is written
+// in, and when the one that had it made is gone. When it is absent it has no place of its own any more.
+func TestAVolumeStaysWhereItWasRealized(t *testing.T) {
+	const mounts = "{pod: {description: d, from: web, mount: {data: {path: /d, name: a.own.made}}}}"
+	const own = "own: {pod: {description: d, from: web, made: {volume: {description: d}}}}"
+	tree := func(within, beside string) string {
+		return "a: {pod: {description: d, from: web, in: " + mounts + within + "}" + beside + "}\nuser: " + mounts + "\nuser2: " + mounts + "\nweb: {description: d, from: lib.base}\n"
+	}
+	before := builtinPlugins
+	t.Cleanup(func() { builtinPlugins = before })
+	for name, c := range map[string]struct{ was, is, mounts, not, says string }{
+		"on the host": {tree("", ", "+own), tree(", "+own, ""), "user2", "a.in", "a.in runs in a and cannot mount the volume a.own.made, which is realized on the host"},
+		"in another":  {tree(", "+own, ""), tree("", ", "+own), "a.in", "user2", "user2 runs on the host and cannot mount the volume a.own.made, which is realized in a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			aStateRoot(t)
+			load := func(tree string) *loadedProject {
+				p, list, err := withTheVolumePlugin(t, tree)
+				if err != nil {
+					t.Fatal(err)
+				}
+				builtinPlugins = list
+				return p
+			}
+			call := hostCoreCall{Context: inTheProject(t)}
+			of := func(p *loadedProject, identity spec.Ref) ([]stage.Mounted, error) {
+				return mountsOf(t, call, p, p.named[identity], stage.Deployment{Body: spec.Opaque{"mount": map[string]any{"data": map[string]any{"path": "/d", "name": "a.own.made"}}}})
+			}
+			was, is := load(c.was), load(c.is)
+			made, err := of(was, spec.Ref(c.mounts))
+			if err != nil || len(made) != 1 {
+				t.Fatalf("%+v, %v", made, err)
+			}
+			if got, err := of(is, spec.Ref(c.not)); err != nil {
+				t.Errorf("nothing is realized, so the document says where it is: %+v, %v", got, err)
+			}
+			realizedAt(t, "a.own.made", map[string]spec.GrantKey{"at": made[0].At})
+			if got, err := of(is, spec.Ref(c.mounts)); err != nil || got[0].Place != nil {
+				t.Errorf("where it was realized: %+v, %v", got, err)
+			}
+			if _, err := of(is, spec.Ref(c.not)); err == nil || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("elsewhere: %v, want %q", err, c.says)
+			}
+			if err := (&stageHost{}).Record("a.own.made", stage.DriverRecord, spec.SelectedDriver{}); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := of(is, spec.Ref(c.not)); err != nil {
+				t.Errorf("it is absent: %+v, %v", got, err)
+			}
+			for _, name := range []spec.Name{stage.Placed, "volumes"} {
+				if err := (&stageHost{}).Record("a.own.made", name, map[string]any{"at": 1, "item": 1}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := of(is, spec.Ref(c.mounts)); err == nil || !strings.Contains(err.Error(), "a.own.made: record "+string(name)+": ") {
+					t.Errorf("its record %s cannot be read: %v", name, err)
+				}
+			}
+		})
 	}
 }
 

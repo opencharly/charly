@@ -91,6 +91,7 @@ func TestTheVolumesOfADeploymentFailWhereTheDriverOrTheStateDoes(t *testing.T) {
 	mounted := []Mounted{{Mount: "data", Identity: "web.data", Inner: true}}
 	for _, c := range []struct{ fail, place, want string }{
 		{"record", `{"volume":{"directory":"/v"}}`, "the driver failed"},
+		{"record inside", `{"volume":{"directory":"/v"}}`, "the driver failed"},
 		{"lock", `{"volume":{"directory":"/v"}}`, "volume web.data: the driver failed"},
 		{"realize", ``, "volume web.data: the driver failed"},
 		{"", `not json`, "volume web.data: invalid character"},
@@ -151,12 +152,13 @@ func TestADeploymentStaysWhereItOrItsVolumeIs(t *testing.T) {
 	}
 }
 
-// TestTheDriverIsRecordedWithWhatItRealized (D-DRV-1), whatever it answered: the deployment, or its volume, is there.
+// TestTheDriverIsRecordedWithWhatItRealized (D-DRV-1), whatever it answered: the deployment, or its volume, is there, at
+// the place where it was realized.
 func TestTheDriverIsRecordedWithWhatItRealized(t *testing.T) {
 	h := &volumeHost{place: "not json"}
-	cmd := &Command{Host: h, Deployment: Deployment{Identity: "web", Mounted: []Mounted{{Mount: "data", Identity: "web.data", Inner: true}}}}
-	if _, err := cmd.realizeVolumes(t.Context()); err == nil || string(h.state[DriverRecord]) != `{"volume":"volume"}` {
-		t.Errorf("a volume: %v, recorded %s", err, h.state[DriverRecord])
+	cmd := &Command{Host: h, Deployment: Deployment{Identity: "web", Mounted: []Mounted{{Mount: "data", Identity: "web.data", Inner: true, At: spec.GrantKey{Identity: "a"}}}}}
+	if _, err := cmd.realizeVolumes(t.Context()); err == nil || string(h.state[DriverRecord]) != `{"volume":"volume"}` || string(h.state[Placed]) != `{"at":{"identity":"a"}}` {
+		t.Errorf("a volume: %v, recorded %s at %s", err, h.state[DriverRecord], h.state[Placed])
 	}
 	host := newHost()
 	host.outputs["realize"] = json.RawMessage("not json")

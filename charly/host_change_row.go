@@ -101,8 +101,7 @@ func (c hostCoreCall) deploymentFor(ctx context.Context, load *loadedProject, n 
 // mountedFor is the volume behind each mount of the deployment n, which runs inside runs: the node its `name` references,
 // or the implicit inner volume of the mount (D-VOL-2), each with its references (D-DEF-3). A deployment written inside
 // another is given the directory where that one mounts the same
-// volume. Any other volume has to be realized where the deployment runs, which is where the deployment runs that the
-// volume is written in, or the host for one written in none; else the mount is refused (D-VOL-8).
+// volume. Any other volume has to be realized where the deployment runs, see isIn; else the mount is refused (D-VOL-8).
 func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n, runs *linkedNode, d stage.Deployment) ([]stage.Mounted, error) {
 	mounts, _ := d.Body["mount"].(map[string]any)
 	if len(mounts) == 0 {
@@ -122,13 +121,13 @@ func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n, ru
 		}
 		m := stage.Mounted{
 			Mount: spec.Name(key), Identity: in.Identity, Body: in.Body, Inner: volume.Parent == n, // written in it, or the implicit one (D-VOL-5)
-			Reference: in.Reference,
+			Reference: in.Reference, At: publication.Where(in.Identity, load.refs[runs]),
 		}
 		var path string
 		if runs != nil {
 			path = c.mountedAt(load, runs, volume)
 		}
-		at, err := of.runsIn(volume.around())
+		at, err := of.isIn(volume)
 		if err != nil {
 			return nil, err
 		}
@@ -193,19 +192,39 @@ func (p *loadedProject) runsIn(n *linkedNode) (around *linkedNode, err error) {
 	if n == nil {
 		return nil, nil
 	}
+	around, known, err := p.stays(n)
+	if err != nil || known {
+		return around, err
+	}
+	return n.around(), nil
+}
+
+// isIn is the deployment that a volume is in, nil for the host. It stays where its driver realized it until it is absent.
+// Before that it is where the deployment runs that it is written in (D-VOL-8).
+func (p *loadedProject) isIn(volume *linkedNode) (around *linkedNode, err error) {
+	around, known, err := p.stays(volume)
+	if err != nil || known {
+		return around, err
+	}
+	return p.runsIn(volume.around())
+}
+
+// stays is the deployment that a deployment or a volume was realized inside, nil for the host, while the state knows it.
+func (p *loadedProject) stays(n *linkedNode) (around *linkedNode, known bool, err error) {
 	identity := p.refs[n]
 	stays, err := stage.Stays(identity, recorded)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var record map[string]spec.GrantKey
 	if _, err := recorded(identity, stage.Placed, &record); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if at, known := record["at"]; stays && known {
-		return p.named[publication.Inside(identity, at)], nil
+	at, known := record["at"]
+	if !stays || !known {
+		return nil, false, nil
 	}
-	return n.around(), nil
+	return p.named[publication.Inside(identity, at)], true, nil
 }
 
 // Place says where the deployment is realized, and what is there for it, and records that place.

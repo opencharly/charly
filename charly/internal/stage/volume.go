@@ -27,6 +27,8 @@ type Mounted struct {
 	// and removes nothing of it (D-VOL-8).
 	Place     *spec.VolumePlace        `json:"place,omitempty"`
 	Reference map[string]spec.Resolved `json:"reference,omitempty"`
+	// At is where its driver realizes it: the deployment around the one that mounts it, or its own identity on the host.
+	At spec.GrantKey `json:"-"`
 }
 
 // reference is the volume's references; the method table takes an empty map, never none.
@@ -90,7 +92,10 @@ func (c *Command) realizeVolume(ctx context.Context, m Mounted, parent spec.Venu
 	if err != nil {
 		return place, fmt.Errorf("volume %s: %w", m.Identity, err)
 	}
-	if err := c.Host.Record(m.Identity, DriverRecord, driver); err != nil {
+	if err := c.Host.Record(m.Identity, Placed, map[string]spec.GrantKey{"at": m.At}); err != nil {
+		return place, err
+	}
+	if err := c.Host.Record(m.Identity, DriverRecord, driver); err != nil { // with it the place counts, see Stays
 		return place, err
 	}
 	var out spec.RealizeOutput
