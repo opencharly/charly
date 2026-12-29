@@ -26,7 +26,7 @@ func TestTheKeysOfAnOperatingSystem(t *testing.T) {
 			"tool: {description: no os, package: [curl]}\n" +
 			"arch: " + os + "arch, inherit: [cachy, own]}}\n" +
 			"sup: {init: {description: d, format: supervisord, unit_dir: /a}}\n",
-		"lib/charly.yml": "cachy: " + os + "arch, inherit: [linux]}}\narch: " + os + "of-lib}}\nother: {description: no os, package: [curl]}\nsup: {init: {description: d, format: supervisord, unit_dir: /a}}\n",
+		"lib/charly.yml": "repo: acme/lib\ncachy: " + os + "arch, inherit: [linux]}}\narch: " + os + "of-lib}}\nother: {description: no os, package: [curl]}\nsup: {init: {description: d, format: supervisord, unit_dir: /a}}\n",
 	}
 	t.Setenv("CHARLY_CONFIG_HOME", t.TempDir())
 	load, err := projectIn(t.Context(), writeTree(t, documents), false).loaded(t.Context())

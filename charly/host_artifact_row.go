@@ -50,35 +50,31 @@ func artifactIn(store *storekit.Store, digest spec.Digest) (dir string, there bo
 	return dir, true, store.ViewTree(entry.Tree, dir)
 }
 
-// builtType marks the entry that says a build made an artifact: it is there from `put` on, also when the build then
-// fails, and only one that succeeded is not run again.
-const builtType = "application/vnd.opencharly.built"
-
-func isBuilt(store *storekit.Store, digest spec.Digest) (bool, error) {
-	_, marked, err := store.LookupEntry("built/" + string(digest))
-	if err != nil || !marked {
-		return false, err
+// keepArtifact gives the artifact that a call put under its staging key the key core derived for it. Only a call that
+// succeeded comes here, so an artifact under its digest is a built one, and the first one stays.
+func keepArtifact(store *storekit.Store, staging string, digest spec.Digest) error {
+	entry, there, err := store.LookupEntry(staging)
+	if err != nil {
+		return err
 	}
-	_, there, err := artifactIn(store, digest)
-	return there, err
-}
-
-func markBuilt(store *storekit.Store, digest spec.Digest) error {
+	if !there {
+		return callerror.Errorf("internal", "the build answers an artifact it did not put into the store")
+	}
 	written, err := store.Writing()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = written() }()
-	payload, err := store.PutBlob([]byte(digest))
-	if err != nil {
+	if _, kept, err := store.LookupEntry(string(digest)); err != nil || kept {
 		return err
 	}
-	_, err = store.PutEntry(storekit.Entry{Key: "built/" + string(digest), MediaType: builtType, Payload: payload})
+	entry.Key = string(digest)
+	_, err = store.PutEntry(*entry)
 	return err
 }
 
 // hostPutArtifact answers `put artifact`: it takes in what a plugin made in the call of a method that makes one, under
-// the key core gave that call (D-PROTO-29).
+// the staging key of that call (D-PROTO-29).
 func hostPutArtifact(ctx context.Context, dir spec.Directory, headerJSON []byte) (spec.Digest, error) {
 	call, err := servedCall(ctx, "put artifact", headerJSON)
 	if err != nil {
@@ -91,7 +87,7 @@ func hostPutArtifact(ctx context.Context, dir spec.Directory, headerJSON []byte)
 	if err != nil {
 		return "", callerror.Errorf("unavailable", "artifact: %s", err)
 	}
-	if err := store.PutArtifact(string(call.Artifact), string(dir)); err != nil {
+	if err := store.PutArtifact(call.Staging, string(dir)); err != nil {
 		if errors.Is(err, storekit.ErrInvalidArtifact) {
 			return "", callerror.Errorf("invalid", "%s", err)
 		}

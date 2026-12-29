@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"runtime"
@@ -79,7 +80,7 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 		return none, err
 	}
 	made := spec.WireArtifactRef{Form: formImage, Digest: key}
-	if done, err := isBuilt(store, key); err != nil || done {
+	if _, built, err := artifactIn(store, key); err != nil || built {
 		return made, err
 	}
 	payload, err := json.Marshal(in)
@@ -90,7 +91,9 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 	if err != nil {
 		return none, err
 	}
-	reply, err := callMaking(ctx, prov, opBuild, in.Identity, payload, key)
+	staging := "staging/" + rand.Text()
+	defer func() { _, _ = store.DeleteEntry(staging) }() // what a call that failed put is nobody's
+	reply, err := callMaking(ctx, prov, opBuild, in.Identity, payload, key, staging)
 	if err != nil {
 		return none, err
 	}
@@ -101,14 +104,7 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 	if out.Artifact != made {
 		return none, callerror.Errorf("internal", "plugin %s answers the %s %s, and not the one core asked it to make", n.Plugin.Key, out.Artifact.Form, out.Artifact.Digest)
 	}
-	_, there, err := artifactIn(store, key)
-	if err == nil && !there {
-		err = callerror.Errorf("internal", "plugin %s answers an artifact it did not put into the store", n.Plugin.Key)
-	}
-	if err == nil {
-		err = markBuilt(store, key)
-	}
-	return made, err
+	return made, p.whole(n, keepArtifact(store, staging, key))
 }
 
 // whole is an error of core about a node as one #Error with all its text. A call ends with the innermost #Error only, as

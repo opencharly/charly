@@ -457,7 +457,7 @@ func TestAnArtifactIsADirectoryNobodyChanges(t *testing.T) {
 		t.Errorf("a `put` in a call that makes none: %v", err)
 	}
 	id, file := t.Name()+" makes", filepath.Join(t.TempDir(), "file")
-	recordCoreCall(id, hostCoreCall{Key: "driver:x", Context: inTheProject(t), Artifact: made.Artifact.Digest})
+	recordCoreCall(id, hostCoreCall{Key: "driver:x", Context: inTheProject(t), Artifact: made.Artifact.Digest, Staging: "staging/test"})
 	t.Cleanup(func() { forgetCoreCall(id) })
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -473,7 +473,7 @@ func TestADirectoryThatHoldsNoArtifactIsInvalid(t *testing.T) {
 	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
 	key := "sha256:" + spec.Digest(strings.Repeat("1", 64))
 	knowCaller(t, servingPlugin{Key: "candy@v1", Provide: []spec.Key{"kind:candy"}})
-	recordCoreCall(t.Name(), hostCoreCall{Key: "kind:candy", Context: inTheProject(t), Artifact: key})
+	recordCoreCall(t.Name(), hostCoreCall{Key: "kind:candy", Context: inTheProject(t), Artifact: key, Staging: "staging/test"})
 	t.Cleanup(func() { forgetCoreCall(t.Name()) })
 	ctx, header := withHostCaller(t.Context(), "candy@v1"), fmt.Appendf(nil, `{"call_id":%q}`, t.Name())
 	var said *callerror.Error
@@ -492,13 +492,19 @@ func TestABuildThatFailedRunsAgain(t *testing.T) {
 	if _, err := build(`{"identity":"one","form":"image"}`); err == nil || !strings.Contains(err.Error(), "the build ends here") {
 		t.Fatalf("got %v", err)
 	}
+	// What the failed call put is no artifact of the box: a call that puts nothing does not come by it.
+	b.keeps = true
+	if _, err := build(`{"identity":"one","form":"image"}`); err == nil || !strings.Contains(err.Error(), "did not put into the store") {
+		t.Fatalf("got %v", err)
+	}
+	b.keeps = false
 	for range 2 {
 		if _, err := build(`{"identity":"one","form":"image"}`); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if len(b.built) != 2 {
-		t.Errorf("it was built %d times, want twice: the one that failed and one that did not", len(b.built))
+	if len(b.built) != 3 {
+		t.Errorf("it was built %d times, want three: two that failed and one that did not", len(b.built))
 	}
 }
 

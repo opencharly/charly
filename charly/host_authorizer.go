@@ -57,6 +57,8 @@ type hostCoreCall struct {
 	Caller string
 	// Artifact is the key of the artifact that the call makes, if it makes one (D-PROTO-29).
 	Artifact spec.Digest
+	// Staging is the store key that what the call puts goes under, until the call has succeeded.
+	Staging string
 	// found is the node of the call's request, looked up once: what is judged and what is read of it are about the
 	// same node (D-ROLE-7).
 	found *foundNode
