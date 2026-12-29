@@ -148,14 +148,24 @@ func selectedPlugin(ctx context.Context, subsystem string) (servingPlugin, strin
 	if err != nil {
 		return servingPlugin{}, "", err
 	}
+	p, err := pluginOfDriver(ctx, subsystem, word)
+	return p, word, err
+}
+
+// pluginOfDriver is the plugin that serves the driver word of a subsystem on this host (D-DRV-1).
+func pluginOfDriver(ctx context.Context, subsystem, word string) (servingPlugin, error) {
+	host, err := hostProject(ctx)
+	if err != nil {
+		return servingPlugin{}, err
+	}
 	p, err := host.serving(spec.Key("driver:" + word))
 	if err != nil {
 		if errors.Is(err, errUnserved) {
-			err = errors.New("is served by no built-in plugin and by none this document declares: declare its plugin here under `plugin:`, or select another driver")
+			err = errors.New("is served by no built-in plugin and by none this document declares: declare its plugin here under `plugin:`, or, for what no driver has realized yet, select another driver")
 		}
-		return servingPlugin{}, "", callerror.Errorf("unmet", "%s: the %s driver %s %s", host.Scopes[0].Project.Key, subsystem, word, err)
+		return servingPlugin{}, callerror.Errorf("unmet", "%s: the %s driver %s %s", host.Scopes[0].Project.Key, subsystem, word, err)
 	}
-	return p, word, nil
+	return p, nil
 }
 
 // hostField is what the local document r was opened on writes in one field of the host, judged by the schema (D-DOC-1),
