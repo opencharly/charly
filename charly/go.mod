@@ -63,7 +63,7 @@ require (
 	github.com/opencharly/plugin-udev v0.2026361.1220
 	github.com/opencharly/plugin-user v0.2026361.1357
 	github.com/opencharly/plugin-volume v0.2026363.1003
-	github.com/opencharly/sdk v0.2026363.747
+	github.com/opencharly/sdk v0.2026363.1759
 	github.com/opencharly/spec v0.2026363.1745
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
