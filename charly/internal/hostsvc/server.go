@@ -14,10 +14,13 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
 	specexec "github.com/opencharly/spec/exec"
+	"github.com/opencharly/spec/proc"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/shellquote"
 	"github.com/opencharly/spec/spec"
@@ -94,23 +97,52 @@ type Server struct {
 	OnChange Change
 }
 
-func chunkFrame(streamName string, data []byte) (*pb.TerminalFrame, error) {
-	arm, err := json.Marshal(map[string]any{"chunk": map[string]any{
-		"stream": streamName,
-		"data":   base64.StdEncoding.EncodeToString(data),
-	}})
-	if err != nil {
-		return nil, err
-	}
-	return &pb.TerminalFrame{StreamJson: arm}, nil
+// streamFrame is one message of a stream.
+func streamFrame(arm map[string]any) *pb.TerminalFrame {
+	raw, _ := json.Marshal(arm) // words, numbers and bytes, which JSON always has a form for
+	return &pb.TerminalFrame{StreamJson: raw}
 }
 
-func exitFrame(code int) (*pb.TerminalFrame, error) {
-	arm, err := json.Marshal(map[string]any{"exit": map[string]any{"exit_status": code}})
-	if err != nil {
-		return nil, err
+// output sends the plugin what a command writes when it is written, and how the command ended. The two streams of a
+// command are written at the same time, and a call's stream takes one message at a time.
+type output struct {
+	mu     sync.Mutex
+	stream pb.Charly_ExecServer
+	stop   context.CancelCauseFunc // ends the call when a message cannot be sent
+	late   context.Context         // over at the end of the grace of the call, when no message is waited for any more
+}
+
+func (o *output) send(arm map[string]any) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.late.Err() != nil {
+		return context.Cause(o.late) // the message before this one may still wait
 	}
-	return &pb.TerminalFrame{StreamJson: arm}, nil
+	sent := make(chan error, 1)
+	go func() { sent <- o.stream.Send(streamFrame(arm)) }() // it ends with the call when the plugin reads no more
+	select {
+	case err := <-sent:
+		if err != nil {
+			o.stop(err)
+		}
+		return err
+	case <-o.late.Done():
+		return context.Cause(o.late)
+	}
+}
+
+type outputStream struct {
+	*output
+	name string
+}
+
+func (o *output) of(name string) io.Writer { return outputStream{o, name} }
+
+func (s outputStream) Write(p []byte) (int, error) {
+	if err := s.send(map[string]any{"chunk": map[string]any{"stream": s.name, "data": p}}); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 // execScript is the shell line that runs command with each argument as it is. A venue may send the line
@@ -124,9 +156,11 @@ func execScript(command []spec.Text) string {
 	return strings.Join(quoted, " ")
 }
 
+// execGrace is how long a plugin may take to read the last output of a command that is cut (D-PROTO-8).
+var execGrace = proc.CallGrace
+
 // Exec answers the `exec` row: the plugin's first frame carries {"identity","command","run_as"}; the host resolves
-// the venue by identity, runs the command and streams chunk frames and one exit frame. The executor of a venue runs
-// a script without input, so a second frame ends the command.
+// the venue by identity, runs the command and streams chunk frames and one exit frame.
 func (s *Server) Exec(stream pb.Charly_ExecServer) error { return callerror.Answer(s.exec(stream)) }
 
 func (s *Server) exec(stream pb.Charly_ExecServer) error {
@@ -165,36 +199,18 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 		defer func() { _ = input.Close() }()
 	}
 
-	stdout, stderr, exit, err := specexec.RunCaptureInputAs(ctx, ex, script, in.Run_as, input)
+	late, giveUp := context.WithCancelCause(context.Background())
+	defer giveUp(nil)
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(execGrace, func() { giveUp(context.Cause(ctx)) }) })()
+	out := &output{stream: stream, stop: stop, late: late}
+	exit, err := specexec.RunAs(ctx, ex, script, in.Run_as, spec.Stdio{In: input, Out: out.of("stdout"), Err: out.of("stderr")})
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
 	if err != nil {
 		return callerror.Errorf("unavailable", "exec: the command did not run in the venue %q: %s", in.Identity, err)
 	}
-	if stdout != "" {
-		f, ferr := chunkFrame("stdout", []byte(stdout))
-		if ferr != nil {
-			return ferr
-		}
-		if serr := stream.Send(f); serr != nil {
-			return serr
-		}
-	}
-	if stderr != "" {
-		f, ferr := chunkFrame("stderr", []byte(stderr))
-		if ferr != nil {
-			return ferr
-		}
-		if serr := stream.Send(f); serr != nil {
-			return serr
-		}
-	}
-	ef, eerr := exitFrame(exit)
-	if eerr != nil {
-		return eerr
-	}
-	return stream.Send(ef)
+	return out.send(map[string]any{"exit": map[string]any{"exit_status": exit}})
 }
 
 // execInput is the input of the command, up to the end of the plugin's messages, or nil when its first message has no

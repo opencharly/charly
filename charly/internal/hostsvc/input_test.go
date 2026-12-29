@@ -21,27 +21,38 @@ import (
 // aPluginOf is the executor a plugin has of a venue on this machine, with core at the other end of a socket.
 func aPluginOf(t *testing.T) (*specexec.Executor, context.Context) {
 	t.Helper()
+	return specexec.NewInProcExecutor(overASocket(t, &Server{OnVenue: inVenue(specexec.ShellExecutor{})}), "web"), aCall(t)
+}
+
+// overASocket is server as the client of a plugin process has it.
+func overASocket(t *testing.T, server pb.CharlyServer) pb.CharlyClient {
+	t.Helper()
 	socket := filepath.Join(t.TempDir(), "s")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := grpc.NewServer()
-	pb.RegisterCharlyServer(server, &Server{OnVenue: inVenue(specexec.ShellExecutor{})})
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
+	host := grpc.NewServer()
+	pb.RegisterCharlyServer(host, server)
+	go func() { _ = host.Serve(listener) }()
+	t.Cleanup(host.Stop)
 	conn, err := grpc.NewClient("unix:"+socket, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
+	return pb.NewCharlyClient(conn)
+}
+
+// aCall is the context of a call that a plugin serves.
+func aCall(t *testing.T) context.Context {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(cancel)
-	ctx = specexec.ContextWithCallHeader(ctx, specexec.CallHeader{
+	return specexec.ContextWithCallHeader(ctx, specexec.CallHeader{
 		CallID: "0123456789abcdef0123456789abcdef", Key: "kind:pod", Deadline: "30s", Grace: "10s",
 		Project: "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
 	})
-	return specexec.NewInProcExecutor(pb.NewCharlyClient(conn), "web"), ctx
 }
 
 // TestACommandReadsWhatThePluginSends, up to its end, also when that is more than an argument may be (D-PROTO-10). It
