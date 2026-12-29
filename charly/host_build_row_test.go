@@ -529,3 +529,28 @@ func TestAUserOfAnOverrideIsAnAccountOfTheBox(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+// TestTheFirstBuildOfAnInputStays: the artifact of a digest is the same one each time (D-PROTO-28).
+func TestTheFirstBuildOfAnInputStays(t *testing.T) {
+	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	store, err := storekit.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := spec.Digest("sha256:" + strings.Repeat("2", 64))
+	for _, staged := range []string{"one", "two"} {
+		payload, err := store.PutBlob([]byte(staged))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.PutEntry(storekit.Entry{Key: "staging/" + staged, MediaType: "application/x-" + staged, Payload: payload}); err != nil {
+			t.Fatal(err)
+		}
+		if err := keepArtifact(store, "staging/"+staged, digest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if entry, there, err := store.LookupEntry(string(digest)); err != nil || !there || entry.MediaType != "application/x-one" {
+		t.Errorf("got %+v, %v, %v", entry, there, err)
+	}
+}

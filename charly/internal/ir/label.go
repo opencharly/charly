@@ -63,11 +63,7 @@ func Label(s Stack) (spec.Labels, error) {
 			delete(use, kind)
 		}
 	}
-	all["step"] = step
-	delete(all, "mount")
-	if len(mount) > 0 { // a concern the stack does not have has no label
-		all["mount"] = mount
-	}
+	all["step"], all["mount"] = step, mount
 	var out spec.Labels
 	data, err := json.Marshal(all)
 	return out, errors.Join(errors.Join(errs...), err, json.Unmarshal(data, &out))

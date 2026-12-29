@@ -58,7 +58,7 @@ func Compile(s Stack) ([]spec.Action, error) {
 	var errs []error
 	for i, one := range s.Merged() {
 		bodies[i] = candy{Candy: one, body: one.Body}
-		errs = append(errs, c.serviceOnce(bodies[i]), c.services(i, bodies[i]))
+		errs = append(errs, c.serviceOnce(bodies[i]), c.services(bodies[i]))
 	}
 	for i, one := range bodies {
 		if i >= s.Has {
@@ -202,11 +202,9 @@ func (c *compiler) named(word, key string, entries any, change func(value map[st
 			value = map[string]any{}
 		}
 		value[key] = name
-		if change != nil {
-			if err := change(value); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", name, err))
-				continue
-			}
+		if err := change(value); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			continue
 		}
 		scope := value["scope"] // a file says it
 		if word == "env" {
@@ -247,7 +245,7 @@ func (c *compiler) candy(one candy) error {
 
 // services takes in what a candy says of its services, with its names substituted. A service is one action, of all
 // that the stack says of it, and it is in the image only where a candy the start artifact does not have says something.
-func (c *compiler) services(at int, one candy) error {
+func (c *compiler) services(one candy) error {
 	done, wrote := object(clone(one.body["service"])), object(clone(one.Written["service"]))
 	if len(done) == 0 {
 		return nil
@@ -256,9 +254,7 @@ func (c *compiler) services(at int, one candy) error {
 	for _, name := range slices.Sorted(maps.Keys(done)) {
 		errs = append(errs, within(one, name, c.service(one, object(done[name]))))
 		_ = c.service(one, object(wrote[name])) // the same texts, so the same errors
-		if at >= c.stack.Has {
-			c.last[name] = one.Identity
-		}
+		c.last[name] = one.Identity             // one the start artifact has is never added
 	}
 	c.done = union(c.done, done)
 	if wrote != nil {

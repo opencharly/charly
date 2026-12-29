@@ -220,3 +220,28 @@ func TestALoginThatPodmanKeeps(t *testing.T) {
 		}
 	}
 }
+
+// TestPodmanKeepsLoginsInTheHome where XDG_CONFIG_HOME names none, and a file that cannot be read is an error.
+func TestPodmanKeepsLoginsInTheHome(t *testing.T) {
+	loggedIn(t, "", "")
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", home)
+	at := filepath.Join(home, ".config", "containers", "auth.json")
+	if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(at, []byte(`{"auths": {"example.org": `+adaPassword+`}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	login, err := loginsFor("example.org", repo)
+	if entry, err2 := login.EntryForRegistry("example.org"); err != nil || err2 != nil || entry.Username != "ada" {
+		t.Errorf("got %q, %v, %v", entry.Username, err, err2)
+	}
+	if err := errors.Join(os.Remove(at), os.Mkdir(at, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loginsFor("example.org", repo); err == nil || !strings.Contains(err.Error(), at) {
+		t.Errorf("got %v", err)
+	}
+}

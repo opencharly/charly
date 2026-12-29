@@ -426,3 +426,40 @@ func TestEveryFieldThatMayNameWhatCharlySuppliesDoes(t *testing.T) {
 		t.Errorf("the defaults are no modifier: %v", err)
 	}
 }
+
+// TestACandyThatSaysNothingKeepsWhatIsSaid: of services, needs and mount points.
+func TestACandyThatSaysNothingKeepsWhatIsSaid(t *testing.T) {
+	s := stack(t, `{service: {s: {exec: x}}, need: {kvm: {}}}`, `{}`, `{user: {bob: }}`)
+	for i := range s.Candy {
+		s.Candy[i].Written = s.Candy[i].Body
+	}
+	got, err := Compile(s)
+	if out := lines(t, got); err != nil || !strings.Contains(out, `{"service":{"exec":"x","name":"s"}}`) || !strings.Contains(out, `{"user":{"name":"bob"}}`) {
+		t.Errorf("got %s, %v", out, err)
+	}
+	label, err := Label(s)
+	data, merr := json.Marshal(label)
+	if err != nil || merr != nil || !strings.Contains(string(data), `"exec":"x"`) || !strings.Contains(string(data), `"kvm"`) || strings.Contains(string(data), `"mount"`) {
+		t.Errorf("got %s, %v, %v", data, err, merr)
+	}
+}
+
+// TestWhatAnOverrideWritesStands over what the candy writes beside it (D-SRC-2).
+func TestWhatAnOverrideWritesStands(t *testing.T) {
+	s := stack(t, `{service: {s: {exec: x, restart: never}}, os_override: {debian: {service: {s: {exec: y, restart: always}}}}}`)
+	s.Candy[0].Written = s.Candy[0].Body
+	s.Override = []spec.Name{"debian"}
+	got, err := Compile(s)
+	if out := lines(t, got); err != nil || !strings.Contains(out, `"exec":"y","name":"s","restart":"always"`) {
+		t.Errorf("got %s, %v", out, err)
+	}
+}
+
+// TestAnAddressThatIsNoneIsNotOfTheHost and is left to the download.
+func TestAnAddressThatIsNoneIsNotOfTheHost(t *testing.T) {
+	s := stack(t, `{file: {/a: {download: {url: 'https://%zz/a'}}}}`)
+	s.Resolve = func(address string) (string, error) { return "", errors.New("no address: " + address) }
+	if _, err := Compile(s); err == nil || !strings.Contains(err.Error(), "no address") {
+		t.Errorf("got %v", err)
+	}
+}
