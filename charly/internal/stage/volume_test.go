@@ -23,6 +23,15 @@ type volumeHost struct {
 
 var errVolume = errors.New("the driver failed")
 
+// Await records the lock of a volume beside the calls made under it.
+func (h *volumeHost) Await(id spec.Ref) (func() error, error) {
+	if h.fail == "lock" {
+		return nil, errVolume
+	}
+	h.called = append(h.called, "lock "+string(id))
+	return func() error { h.called = append(h.called, "unlock "+string(id)); return nil }, nil
+}
+
 func (h *volumeHost) Arms(_ context.Context, _ spec.Key, method string, id spec.Ref, _ any, _ func([]byte) error) (json.RawMessage, error) {
 	h.called = append(h.called, method+" "+string(id))
 	if h.fail == method {
@@ -70,6 +79,7 @@ func TestTheVolumesOfADeploymentFailWhereTheDriverOrTheStateDoes(t *testing.T) {
 	mounted := []Mounted{{Mount: "data", Identity: "web.data", Inner: true}}
 	for _, c := range []struct{ fail, place, want string }{
 		{"record", `{"volume":{"directory":"/v"}}`, "the driver failed"},
+		{"lock", `{"volume":{"directory":"/v"}}`, "volume web.data: the driver failed"},
 		{"realize", ``, "volume web.data: the driver failed"},
 		{"", `not json`, "volume web.data: invalid character"},
 		{"", `{}`, "the driver answered no place"},
@@ -112,6 +122,7 @@ type servingHost struct{ Host }
 
 func (servingHost) Serves(spec.Key, string) bool                { return true }
 func (servingHost) Lock(spec.Ref) (func() error, error)         { return func() error { return nil }, nil }
+func (servingHost) Await(spec.Ref) (func() error, error)        { return func() error { return nil }, nil }
 func (servingHost) End(context.Context, spec.Ref, string) error { return nil }
 
 // TestAVolumeIsGivenItsReferencesAndDriver (D-DEF-3, D-DRV-1): the input of a volume's realize and transition
@@ -148,6 +159,21 @@ func (h *inputHost) Call(_ context.Context, _ spec.Key, _ string, _ spec.Ref, in
 }
 
 func (h *inputHost) Record(spec.Ref, spec.Name, any) error { return nil }
+func (h *inputHost) Await(spec.Ref) (func() error, error)  { return func() error { return nil }, nil }
+
+// TestAVolumeIsRealizedUnderItsOwnLock (D-VOL-4): the lock of the volume, not only of the deployment, is held
+// while its driver makes it and starts it.
+func TestAVolumeIsRealizedUnderItsOwnLock(t *testing.T) {
+	h := &volumeHost{place: `{"volume":{"directory":"/v"}}`}
+	cmd := &Command{Host: h, Deployment: Deployment{Identity: "web", Mounted: []Mounted{{Mount: "data", Identity: "shared"}}}}
+	if _, err := cmd.realizeVolumes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"lock shared", "realize shared", "transition shared running", "unlock shared"}
+	if !slices.Equal(h.called, want) {
+		t.Errorf("asked %q, want %q", h.called, want)
+	}
+}
 
 // TestAVolumeTheParentMountsIsNotRealized (D-VOL-8): its place is given, and core realizes, starts, records and
 // removes nothing of it.
