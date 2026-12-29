@@ -36,6 +36,7 @@ type fakeHost struct {
 	failRecorded error
 	failRecord   error
 	failName     spec.Name // the one record that failRecord and failRecorded are for, or none for each
+	failAfter    string    // failRecord is for what is recorded when this method was called, or for all
 	failReady    error
 	failClaim    error
 	failEnd      error
@@ -200,7 +201,7 @@ func (f *fakeHost) Ready(_ context.Context, _ spec.Ref, _ spec.VenueOutput) erro
 }
 
 func (f *fakeHost) Record(_ spec.Ref, name spec.Name, value any) error {
-	if f.failRecord != nil && (f.failName == "" || f.failName == name) {
+	if f.failRecord != nil && (f.failName == "" || f.failName == name) && (f.failAfter == "" || slices.Contains(f.methods(), f.failAfter)) {
 		return f.failRecord
 	}
 	raw, err := json.Marshal(value)
@@ -711,6 +712,7 @@ func TestAnErrorEndsTheRealizationAtItsStage(t *testing.T) {
 		"admit":    {func(h *fakeHost) { h.fail["admit"] = boom }, "grant bind admit unbind"},
 		"record":   {func(h *fakeHost) { h.failRecord = boom }, "grant bind admit"},
 		"realize":  {func(h *fakeHost) { h.fail["realize"] = boom }, "grant bind admit realize"},
+		"claims":   {func(h *fakeHost) { h.failRecord, h.failName, h.failAfter = boom, claims, "realize" }, "grant bind admit realize"},
 		"ready":    {func(h *fakeHost) { h.failReady = boom }, "grant bind admit realize"},
 		"activate": {func(h *fakeHost) { h.fail["activate"] = boom }, "grant bind admit realize activate"},
 		"changed binding": {func(h *fakeHost) {
@@ -843,6 +845,7 @@ func TestATransitionStopsAtItsError(t *testing.T) {
 		"transition": {func(h *fakeHost) { h.fail["transition"] = boom }, "absent", "transition"},
 		"take":       {func(h *fakeHost) { h.failTake = boom }, "running", "take"},
 		"end":        {func(h *fakeHost) { h.failEnd = boom }, "stopped", "transition end"},
+		"volumes":    {func(h *fakeHost) { h.failRecord, h.failName = boom, volumes }, "absent", "transition end"},
 		"release":    {func(h *fakeHost) { h.releaseErr = boom }, "stopped", "transition end"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -978,7 +981,11 @@ func TestCaptureAndRestoreStopAtTheirError(t *testing.T) {
 			h.releaseErr = boom
 			h.outputs["capture"] = json.RawMessage(`{}`)
 		}, func(c *Command) error { _, err := c.Capture(context.Background(), "filesystem", nil); return err }},
-		"restore lock":    {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.failLock = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
+		"restore lock": {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.failLock = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
+		"restore ports": {func(h *fakeHost) {
+			h.served["kind:pod"]["restore"] = true
+			h.failRecorded, h.failName = boom, publication.Record
+		}, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
 		"restore call":    {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.fail["restore"] = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
 		"restore release": {func(h *fakeHost) { h.served["kind:pod"]["restore"] = true; h.releaseErr = boom }, func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) }},
 	} {

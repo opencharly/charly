@@ -798,15 +798,17 @@ func TestADeploymentThatMovesInTheTree(t *testing.T) {
 
 // TestAPlaceThatCannotBeRead is said by everything that has to know it, and is not taken for this host.
 func TestAPlaceThatCannotBeRead(t *testing.T) {
-	driver, change, _ := publishing(t, "a: {pod: {description: d, from: web, x: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", "")
-	driver.is("a.x", "running")
-	brokenRecord(t, "a.x", stage.Placed)
-	x := receiptOf(t, "a.x")
-	_, _, published := x.Publish(x.ctx, "a.x", spec.Opaque{"publish": map[string]any{"page": map[string]any{}}})
-	_, around := x.call.venueAt(x.ctx, x.load, x.n, opExec)
-	for what, err := range map[string]error{"publish": published, "venue": around, "realize": change(opRealize, "a.x", "")} {
-		if err == nil || !strings.Contains(err.Error(), "a.x: record place: ") {
-			t.Errorf("%s: %v", what, err)
+	for _, record := range []spec.Name{"volumes", stage.Placed} { // whether it stays, and where
+		driver, change, _ := publishing(t, "a: {pod: {description: d, from: web, x: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", "")
+		driver.is("a.x", "running")
+		x := receiptOf(t, "a.x")
+		brokenRecord(t, "a.x", record)
+		_, _, published := x.Publish(x.ctx, "a.x", spec.Opaque{"publish": map[string]any{"page": map[string]any{}}})
+		_, around := x.call.venueAt(x.ctx, x.load, x.n, opExec)
+		for what, err := range map[string]error{"publish": published, "venue": around, "realize": change(opRealize, "a.x", "")} {
+			if err == nil || !strings.Contains(err.Error(), "a.x: record "+string(record)+": ") {
+				t.Errorf("%s: %v", what, err)
+			}
 		}
 	}
 }
@@ -1121,7 +1123,7 @@ func TestTheLocalDocumentIsLoadedOnce(t *testing.T) {
 func brokenRecord(t *testing.T, identity string, name spec.Name) {
 	t.Helper()
 	realizedAt(t, spec.Ref(identity), map[string]spec.GrantKey{"at": {Identity: spec.Ref(identity)}})
-	if err := receiptOf(t, identity).Record(spec.Ref(identity), name, map[string]any{"at": 1, "state": 1, "place": 1}); err != nil {
+	if err := receiptOf(t, identity).Record(spec.Ref(identity), name, map[string]any{"at": 1, "state": 1, "place": 1, "item": 1}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1368,17 +1370,31 @@ func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
 	}
 }
 
-// TestADeploymentThatPublishesNoMoreHoldsNothing: a realization whose driver failed left a hold, and the next one has no
-// ports.
+// TestADeploymentThatPublishesNoMoreHoldsNothing, once its driver has realized it without ports or has started it: a
+// realization whose driver failed left a hold. When it was stopped, it stood with a port and held none.
 func TestADeploymentThatPublishesNoMoreHoldsNothing(t *testing.T) {
-	_, change, _ := publishing(t, "app: {pod: {description: d, from: web}}\n", "")
-	app := receiptOf(t, "app")
-	held := publication.Held{}.And("app", "", onPort(41000, publication.Auto)).Ports
-	if err := errors.Join(app.Record("app", publication.Chosen, held), change(opRealize, "app", "")); err != nil {
-		t.Fatal(err)
-	}
-	if _, held, err := portsOf("app"); err != nil || len(held.Ports) != 0 {
-		t.Errorf("held %v, %v", held, err)
+	was := onPort(41000, publication.Auto)
+	for name, c := range map[string]struct {
+		holds, stands publication.Set
+		change, to    string
+	}{
+		"held, realized":                {was, nil, opRealize, ""},
+		"held, started":                 {was, nil, opTransition, "running"},
+		"stopped with a port, realized": {nil, was, opRealize, ""},
+	} {
+		_, change, published := publishing(t, "app: {pod: {description: d, from: web}}\n", "")
+		realizedAt(t, "app", map[string]spec.GrantKey{"at": {Identity: "app"}})
+		holding(t, "app", publication.Held{}.And("app", "", c.holds))
+		app := receiptOf(t, "app")
+		if err := errors.Join(app.Record("app", publication.Record, c.stands), change(c.change, "app", c.to)); err != nil {
+			t.Fatal(err)
+		}
+		if stands, held, err := portsOf("app"); err != nil || len(held.Ports) != 0 || len(stands) != 0 {
+			t.Errorf("%s: held %v, stands with %v, %v", name, held, stands, err)
+		}
+		if set, err := published("app"); err != nil || len(set) != 0 {
+			t.Errorf("%s: the store says %v, %v", name, set, err)
+		}
 	}
 }
 

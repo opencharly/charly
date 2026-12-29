@@ -217,6 +217,11 @@ func TestASecondHolderIsRefused(t *testing.T) {
 			t.Errorf("%s at %s: %v", e.Transport, e.Address, got)
 		}
 	}
+	// A holder is named once, also when it holds the port twice: its former revision may still run at the other address.
+	twice := beside(t, another{by: "api", holds: Set{"a": {Address: "0.0.0.0", Port: port}, "b": {Address: "127.0.0.1", Port: port}}, counts: true})
+	if _, err := Assign("web", "", []Endpoint{page}, nil, within, twice, anyPort); err == nil || !strings.Contains(err.Error(), "which api has (D-PUB-2)") {
+		t.Errorf("a holder of both: %v", err)
+	}
 	if got := beside(t, another{by: "api", holds: Set{"a": {Address: "0.0.0.0", Port: port}}, counts: true}).Got("", stood); len(got) != 2 {
 		t.Errorf("not every port that is gone is named: %v", got)
 	}
@@ -300,18 +305,18 @@ func TestWhatIsHeldIsHeldAtItsAddress(t *testing.T) {
 	}
 }
 
-// TestNoReadMissesAPortThatStays (D-CONC-1): a stop of a deployment ends its hold on its derived port while another reads
-// its state. Whichever comes first, the port is none to choose.
+// TestNoReadMissesAPortThatStays (D-CONC-1): a deployment comes to stand with its derived port and is stopped, which ends
+// its hold, while another reads its state. Whichever comes first, the port is none to choose.
 func TestNoReadMissesAPortThatStays(t *testing.T) {
 	const port = 41000
 	ports := Set{"page": {Address: "127.0.0.1", Port: port, Mode: Derived}}
 	held := Held{}.And("api", "", ports)
 	for ended := range 4 { // before which of the three reads the hold ends
-		state := map[spec.Name]any{Chosen: held.Ports, Places: held.Place, Record: ports}
+		state := map[spec.Name]any{Chosen: held.Ports, Places: held.Place, Record: Set{}}
 		others, reads := NewOthers(), 0
 		if err := others.Of("api", func(name spec.Name, into any) error {
 			if reads == ended {
-				state[Chosen], state[Places] = Set{}, map[string]spec.GrantKey{}
+				state = map[spec.Name]any{Chosen: Set{}, Places: map[string]spec.GrantKey{}, Record: ports}
 			}
 			reads++
 			return stateOf(state)(name, into)
