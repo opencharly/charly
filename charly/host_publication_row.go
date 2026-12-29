@@ -46,7 +46,7 @@ func hostPublicationRow(ctx context.Context, identity spec.Ref, headerJSON []byt
 }
 
 // Publish chooses the host ports of the published endpoints of the deployment (D-PUB-3) and holds them beside those it
-// has, so that no other deployment is given one of either. One command chooses at a time.
+// holds, because a realization that fails late leaves its former revision running there. One command chooses at a time.
 func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Opaque) (out spec.Opaque, choice publication.Choice, err error) {
 	none := publication.Choice{}
 	endpoints, err := s.publishes(body)
@@ -64,7 +64,7 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err != nil {
 		return nil, none, err
 	}
-	outer, _, err := s.load.runsIn(s.n)
+	outer, err := s.load.runsIn(s.n)
 	if err != nil {
 		return nil, none, err
 	}
@@ -77,7 +77,7 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 			}
 		}
 	}
-	others := publication.Others{}
+	others := publication.NewOthers()
 	loads, err := loadsOf(ctx, string(identity)+": publish")
 	if err != nil {
 		return nil, none, err
@@ -88,29 +88,22 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 		return nil, none, fmt.Errorf("%s: publish: %w", identity, err)
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	if err := s.held(ctx, around, others); err != nil {
+	if err := s.held(ctx, others); err != nil {
 		return nil, none, err
 	}
-	ports, err := publication.Assign(identity, endpoints, stands, within, others, free)
+	ports, err := publication.Assign(identity, around, endpoints, stands, within, others, free)
 	if err != nil {
 		return nil, none, err
 	}
-	// Where it stands is held too: a realization that fails late leaves its former revision running there. What an earlier
-	// attempt has left has that already. While its lease did not count another one may have got a port of it.
-	beside := had
-	if len(had.Ports) == 0 {
-		beside = had.And(identity, around, stands)
-	}
-	beside = others.Left(identity, around, beside)
-	choice, err = s.hold(identity, beside.And(identity, around, ports), had, ports)
+	choice, err = s.hold(identity, around, others.Left(identity, had), ports)
 	return ports.In(body), choice, err
 }
 
-// Take holds the ports that a deployment stands with, for its start (D-HW-12). The start is refused when another
+// Take holds the ports that a deployment stands with, for a start or a restore (D-HW-12). That is refused when another
 // deployment has got one since this one was stopped.
 func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publication.Choice, err error) {
 	stands, had, err := portsOf(identity)
-	if len(stands) == 0 {
+	if err != nil || len(stands) == 0 && len(had.Ports) == 0 {
 		return choice, err
 	}
 	release, err := lockHost(ctx, "ports")
@@ -122,31 +115,39 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 	if err != nil {
 		return choice, err
 	}
-	others := publication.Others{}
-	if err := s.held(ctx, around, others); err != nil {
+	others := publication.NewOthers()
+	if err := s.held(ctx, others); err != nil {
 		return choice, err
 	}
-	if got := others.Got(stands); len(got) > 0 {
+	if got := others.Got(around, stands); len(got) > 0 {
 		return choice, callerror.Errorf("conflict", "%s: start: %s since this one was stopped: stop that one, or realize this one again with another port", identity, strings.Join(got, ", "))
 	}
-	return s.hold(identity, others.Left(identity, around, had.And(identity, around, stands)), had, stands)
+	return s.hold(identity, around, others.Left(identity, had), stands)
 }
 
-// hold keeps what is held for the deployment, and its ports are among that. Given up, before is held. What says where each
-// is stays then: it is more than is held, and says the same of what is.
-func (s *stageHost) hold(identity spec.Ref, held, before publication.Held, ports publication.Set) (publication.Choice, error) {
-	if err := s.Record(identity, publication.Places, held.Place); err != nil {
+// hold has the deployment, which runs inside around, hold the ports beside what it holds. What says where each is comes
+// first, and goes last, so that whoever reads the two finds the place of all that is held.
+func (s *stageHost) hold(identity, around spec.Ref, before publication.Held, ports publication.Set) (publication.Choice, error) {
+	both := before.And(identity, around, ports)
+	if err := s.Record(identity, publication.Places, both.Place); err != nil {
 		return publication.Choice{}, err
 	}
-	if err := s.Record(identity, publication.Chosen, held.Ports); err != nil {
+	if err := s.Record(identity, publication.Chosen, both.Ports); err != nil {
 		return publication.Choice{}, err
 	}
-	return publication.Choice{Ports: ports, Before: before.Ports, Write: func(name spec.Name, set publication.Set) error {
-		return s.Record(identity, name, set)
-	}}, nil
+	return publication.Choice{
+		Ports: ports, Before: before, Then: publication.Held{}.And(identity, around, ports),
+		Stands: func(ports publication.Set) error { return s.Record(identity, publication.Record, ports) },
+		Holds: func(held publication.Held) error {
+			if err := s.Record(identity, publication.Chosen, held.Ports); err != nil {
+				return err
+			}
+			return s.Record(identity, publication.Places, held.Place)
+		},
+	}, nil
 }
 
-// portsOf are the ports a deployment has: those it stands with, and those that are held for it beside them.
+// portsOf are the ports a deployment has: those it stands with, and those that it holds.
 func portsOf(identity spec.Ref) (stands publication.Set, held publication.Held, err error) {
 	for name, into := range map[spec.Name]any{publication.Record: &stands, publication.Chosen: &held.Ports, publication.Places: &held.Place} {
 		if _, err := recorded(identity, name, into); err != nil {
@@ -179,9 +180,8 @@ func (s *stageHost) publishes(body spec.Opaque) ([]publication.Endpoint, error) 
 	return out, nil
 }
 
-// held adds what each other deployment has in its state, a stopped one too (D-PUB-3). The addresses of one that is
-// inside around are those of the deployment that chooses.
-func (s *stageHost) held(ctx context.Context, around spec.Ref, others publication.Others) error {
+// held adds what each other deployment has in its state, a stopped one too (D-PUB-3).
+func (s *stageHost) held(ctx context.Context, others publication.Others) error {
 	state, err := hostStateStore()
 	if err != nil {
 		return err
@@ -191,14 +191,10 @@ func (s *stageHost) held(ctx context.Context, around spec.Ref, others publicatio
 		return err
 	}
 	for _, other := range known {
-		parent, _, err := placeOf(other)
-		if err != nil {
-			return err
-		}
-		if err := others.Of(other, parent, around, func(name spec.Name, into any) error {
+		if err := others.Of(other, func(name spec.Name, into any) error {
 			_, err := recorded(other, name, into)
 			return err
-		}, sync.OnceValue(func() bool { return !s.leaseCounts(ctx, other) })); err != nil {
+		}, sync.OnceValue(func() bool { return s.leaseCounts(ctx, other) })); err != nil {
 			return err
 		}
 	}
@@ -208,7 +204,7 @@ func (s *stageHost) held(ctx context.Context, around spec.Ref, others publicatio
 // pinned adds every port that a deployment of the loads pins (D-PUB-3).
 func pinned(loads []*loadedProject, others publication.Others) {
 	for _, load := range loads {
-		for name, n := range load.named {
+		for _, n := range load.named {
 			publish := field(n.Resolved, "publish")
 			if publish == nil {
 				continue
@@ -216,7 +212,7 @@ func pinned(loads []*loadedProject, others publication.Others) {
 			for _, body := range entries(publish) {
 				var port int
 				if written := field(body, "port"); written != nil && written.Decode(&port) == nil {
-					others[port] = append(others[port], publication.Holder{By: name})
+					others.Keep(port)
 				}
 			}
 		}
@@ -247,10 +243,6 @@ func (c hostCoreCall) deployedInput(ctx context.Context, load *loadedProject, n 
 	if err != nil {
 		return spec.NodeInput{}, err
 	}
-	var stands publication.Set
-	if _, err := recorded(in.Identity, publication.Record, &stands); err != nil {
-		return spec.NodeInput{}, err
-	}
-	in.Body = stands.In(in.Body)
-	return in, nil
+	in.Body, err = publication.Deployed(in.Identity, in.Body, recorded)
+	return in, err
 }

@@ -11,7 +11,6 @@ import (
 
 	"google.golang.org/grpc"
 
-	"github.com/opencharly/charly/charly/internal/stage"
 	specexec "github.com/opencharly/spec/exec"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
@@ -149,19 +148,13 @@ func TestTheWayToANestedDeployment(t *testing.T) {
 
 	// The way is that to the place where each was realized, wherever the documents have it now (D-DRV-1).
 	driver.serves = nil
-	record := func(name spec.Ref, value any) {
-		t.Helper()
-		if err := (&stageHost{}).Record(name, stage.Placed, value); err != nil {
-			t.Fatal(err)
-		}
-	}
-	record("a.b", map[string]spec.GrantKey{"at": {Identity: "a.b"}})
+	realizedAt(t, "a.b", map[string]spec.GrantKey{"at": {Identity: "a.b"}})
 	for identity, want := range map[string]spec.VenueOutput{"a.b": box("a--b", nil), "a.b.c.in-c": box("a--b--c", box("a--b", nil))} {
 		if got, err := call.venueAt(ctx, p, p.named[spec.Ref(identity)], opExec); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("the venue of %s, and a.b runs on the host: %v, %v, want %v", identity, got, err, want)
 		}
 	}
-	record("a.here", map[string]any{"at": 1})
+	realizedAt(t, "a.here", map[string]any{"at": 1})
 	call.found = &foundNode{ref: "a.here", load: p, n: p.named["a.here"]}
 	_, _, copied := servingDriver(ctx, opCopy, call, "a.here")
 	_, entered := call.venueAt(ctx, p, p.named["a.here"], opExec)

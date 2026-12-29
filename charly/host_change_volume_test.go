@@ -63,7 +63,7 @@ func withTheVolumePlugin(t *testing.T, root string, lib ...string) (*loadedProje
 // mountsOf are the volumes of the deployment n where it runs.
 func mountsOf(t *testing.T, call hostCoreCall, load *loadedProject, n *linkedNode, d stage.Deployment) ([]stage.Mounted, error) {
 	t.Helper()
-	runs, _, err := load.runsIn(n)
+	runs, err := load.runsIn(n)
 	if err != nil {
 		return nil, err
 	}
@@ -213,12 +213,6 @@ func TestTheVolumesOfANestedDeployment(t *testing.T) {
 	if want := map[spec.Name]spec.Directory{"data": "/srv", "logs": "/log"}; !maps.Equal(places, want) {
 		t.Errorf("the places the outer deployment mounts them at: %v, want %v", places, want)
 	}
-	record := func(name spec.Ref, value any) {
-		t.Helper()
-		if err := (&stageHost{}).Record(name, stage.Placed, value); err != nil {
-			t.Fatal(err)
-		}
-	}
 	of = func(name string) ([]stage.Mounted, error) { // as its next realization does
 		t.Helper()
 		n := load.named[spec.Ref(name)]
@@ -226,20 +220,20 @@ func TestTheVolumesOfANestedDeployment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, got, _, err := newStageHost(inTheProject(t), hostCoreCall{Context: inTheProject(t)}, load, n).Place(t.Context(), stage.Deployment{Identity: spec.Ref(name), Body: in.Body, Reference: in.Reference})
+		_, got, err := newStageHost(inTheProject(t), hostCoreCall{Context: inTheProject(t)}, load, n).Place(t.Context(), stage.Deployment{Identity: spec.Ref(name), Body: in.Body, Reference: in.Reference})
 		return got, err
 	}
-	record("outer.next", map[string]spec.GrantKey{"at": {Identity: "outer.next"}}) // it was realized on the host
+	realizedAt(t, "outer.next", map[string]spec.GrantKey{"at": {Identity: "outer.next"}}) // it was realized on the host
 	const says = "outer.next runs on the host and cannot mount the volume outer.own.made, which is realized in outer"
 	if _, err := of("outer.next"); err == nil || !strings.Contains(err.Error(), says) {
 		t.Errorf("one that runs on the host: %v, want %q", err, says)
 	}
-	record("outer.own", map[string]spec.GrantKey{"at": {Identity: "outer.own"}})
+	realizedAt(t, "outer.own", map[string]spec.GrantKey{"at": {Identity: "outer.own"}})
 	if got, err := of("outer.next"); err != nil || got[0].Place != nil || got[1].Place != nil {
 		t.Errorf("its volumes are on the host too: %+v, %v", got, err)
 	}
 	for _, unread := range []spec.Ref{"outer.own", "outer.next"} { // that of the volume first
-		record(unread, map[string]any{"at": 1})
+		realizedAt(t, unread, map[string]any{"at": 1})
 		if _, err := of("outer.next"); err == nil || !strings.Contains(err.Error(), string(unread)+": record place: ") {
 			t.Errorf("the place of %s cannot be read: %v", unread, err)
 		}

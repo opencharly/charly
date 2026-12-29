@@ -125,7 +125,7 @@ func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n, ru
 		if runs != nil {
 			path = c.mountedAt(load, runs, volume)
 		}
-		at, _, err := of.runsIn(volume.around())
+		at, err := of.runsIn(volume.around())
 		if err != nil {
 			return nil, err
 		}
@@ -184,22 +184,26 @@ func (n *linkedNode) around() *linkedNode {
 
 // runsIn is the deployment that n runs inside, nil when it runs in none and for no node. A deployment stays where a driver
 // realized it, or a volume of its own, until both are absent, wherever a document has it by then (D-DRV-1, D-VOL-8), and
-// before that it is the one n is written inside: placed says which. Its identity names each deployment that it may be
-// inside of, so the load has them.
-func (p *loadedProject) runsIn(n *linkedNode) (around *linkedNode, placed bool, err error) {
+// before that it is the one n is written inside. Its identity names each deployment that it may be inside of, so the load
+// has them.
+func (p *loadedProject) runsIn(n *linkedNode) (around *linkedNode, err error) {
 	if n == nil {
-		return nil, false, nil
+		return nil, nil
 	}
 	inside, placed, err := placeOf(p.refs[n])
 	if err != nil || placed {
-		return p.named[inside], placed, err
+		return p.named[inside], err
 	}
-	return n.around(), false, nil
+	return n.around(), nil
 }
 
-// placeOf is what the state says of the place of a deployment: the one it runs inside, "" for none, and whether it has a
-// place.
+// placeOf is what the state says of the place of a deployment: the one it runs inside, "" for none, and whether it is
+// there and the state knows where.
 func placeOf(identity spec.Ref) (around spec.Ref, placed bool, err error) {
+	placed, err = stage.Stays(identity, recorded)
+	if err != nil || !placed {
+		return "", false, err
+	}
 	var record map[string]spec.GrantKey
 	if _, err := recorded(identity, stage.Placed, &record); err != nil {
 		return "", false, err
@@ -208,10 +212,9 @@ func placeOf(identity spec.Ref) (around spec.Ref, placed bool, err error) {
 	return publication.Inside(identity, at), placed, nil
 }
 
-// Place gives the deployment its place in its state, where it has none, and says what is there for it.
-func (s *stageHost) Place(ctx context.Context, d stage.Deployment) (parent spec.VenueOutput, mounted []stage.Mounted, leave func() error, err error) {
-	leave = func() error { return nil }
-	around, placed, err := s.load.runsIn(s.n)
+// Place says where the deployment is realized, and what is there for it, and records that place.
+func (s *stageHost) Place(ctx context.Context, d stage.Deployment) (parent spec.VenueOutput, mounted []stage.Mounted, err error) {
+	around, err := s.load.runsIn(s.n)
 	if err == nil {
 		parent, err = s.call.venueInside(ctx, s.load, around)
 	}
@@ -219,14 +222,9 @@ func (s *stageHost) Place(ctx context.Context, d stage.Deployment) (parent spec.
 		mounted, err = s.call.mountedFor(ctx, s.load, s.n, around, d)
 	}
 	if err != nil {
-		return nil, nil, leave, fmt.Errorf("realize: %s: %w", d.Identity, err)
+		return nil, nil, fmt.Errorf("realize: %s: %w", d.Identity, err)
 	}
-	if placed {
-		return parent, mounted, leave, nil
-	}
-	at := cmp.Or(s.load.refs[around], d.Identity)
-	leave = func() error { return s.Record(d.Identity, stage.Placed, map[string]spec.GrantKey{}) }
-	return parent, mounted, leave, s.Record(d.Identity, stage.Placed, map[string]spec.GrantKey{"at": {Identity: at}})
+	return parent, mounted, s.Record(d.Identity, stage.Placed, map[string]spec.GrantKey{"at": {Identity: cmp.Or(s.load.refs[around], d.Identity)}})
 }
 
 // mountedAt is the guest path where the deployment d mounts the volume node, "" when it does not: the mount's own

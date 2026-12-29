@@ -23,7 +23,7 @@ import (
 // The names under which the deployment's state keeps a Set.
 const (
 	Record spec.Name = "publication"        // where the driver last realized it
-	Chosen spec.Name = "publication-chosen" // what is held for it: a driver has it to bind, or may have bound it
+	Chosen spec.Name = "publication-chosen" // what it holds: a driver has it to bind, or may have bound it
 	Places spec.Name = "publication-place"  // where each that is held is: a #GrantKey under the name it is held by
 )
 
@@ -37,8 +37,9 @@ const (
 // Set is where endpoints are published: by their names, or what is held (Held).
 type Set map[string]spec.PublicationRecord
 
-// Held is what is held for a deployment, each under a name of its own, and where it is: the deployment that it runs
-// inside, or the deployment itself on this host. An attempt that failed may have been at another place than the next one.
+// Held is what a deployment holds, as it holds a lease (D-HW-12): each port under a name of its own, and where it is: the
+// deployment that it runs inside, or the deployment itself on this host. An attempt that failed may have been at another
+// place than the next one. A port without a place is one that has just been given back.
 type Held struct {
 	Ports Set
 	Place map[string]spec.GrantKey
@@ -55,9 +56,8 @@ func Inside(identity spec.Ref, place spec.GrantKey) spec.Ref {
 // And is what is held, with the ports of one more set, for the deployment which runs inside around, "" for none.
 func (h Held) And(identity, around spec.Ref, ports Set) Held {
 	out := Held{Set{}, map[string]spec.GrantKey{}}
-	for name, r := range h.Ports {
-		out.Ports[name], out.Place[name] = r, h.Place[name]
-	}
+	maps.Copy(out.Ports, h.Ports)
+	maps.Copy(out.Place, h.Place)
 	place := spec.GrantKey{Identity: cmp.Or(around, identity)}
 	for _, r := range ports {
 		name := string(place.Identity) + " " + at(r.Address, r.Port)
@@ -66,50 +66,48 @@ func (h Held) And(identity, around spec.Ref, ports Set) Held {
 	return out
 }
 
-// Choice is what a realization or a start holds for its deployment. The zero Choice has nothing to hold.
+// Choice is what a realization, a start or a restore holds for its deployment. The zero Choice has nothing to hold.
 type Choice struct {
-	Ports, Before Set // its ports, and what was held before
-	Write         func(name spec.Name, set Set) error
+	Ports        Set                    // its ports
+	Before, Then Held                   // what it holds when they are given up, and when it stands with them
+	Stands       func(ports Set) error  // records the ports it stands with
+	Holds        func(ports Held) error // records what it holds, which is less than it does now
 }
 
-// GiveUp ends the hold on what nobody was asked to bind. What was held before stays.
-func (c Choice) GiveUp() error { return c.write(Chosen, c.Before) }
+// GiveUp ends the hold on what nobody was asked to bind.
+func (c Choice) GiveUp() error { return c.hold(c.Before) }
 
-// Stand says that the deployment stands with the ports. They stay held until Done, because its state may say that it is
-// stopped, and others get the ports of such a one.
-func (c Choice) Stand() error { return c.write(Record, c.Ports) }
-
-// Done ends the hold: the deployment runs, and has the ports it stands with.
-func (c Choice) Done() error { return c.write(Chosen, Set{}) }
-
-func (c Choice) write(name spec.Name, set Set) error {
-	if c.Write == nil {
+// Stand says that the deployment stands with the ports. What it held before stays held until Done, because it may still
+// run there.
+func (c Choice) Stand() error {
+	if c.Stands == nil {
 		return nil
 	}
-	return c.Write(name, set)
+	return c.Stands(c.Ports)
 }
 
-// Others are the ports of the other deployments, whatever address they are at.
-type Others map[int][]Holder
+// Done ends the hold on all but the ports it stands with.
+func (c Choice) Done() error { return c.hold(c.Then) }
 
-// Holder is a deployment that has a port.
-type Holder struct {
-	By   spec.Ref
-	Here bool        // its addresses are those of the deployment that chooses
-	Over func() bool // its lease counts no more (D-HW-12): it wants the port again unless it is an `auto` one
+func (c Choice) hold(ports Held) error {
+	if c.Holds == nil {
+		return nil
+	}
+	return c.Holds(ports)
+}
+
+// Others are the ports of the other deployments.
+type Others struct {
+	held map[int][]holder
+	kept map[int]bool // by a document that pins it, or a deployment that stands with it and wants it again (D-PUB-3)
+}
+
+// holder is a deployment that holds a port.
+type holder struct {
+	by, inside spec.Ref    // inside is the deployment around it, whose addresses it has, "" for this host
+	counts     func() bool // whether what it holds counts (D-HW-12)
 	spec.PublicationRecord
 }
-
-// over is Over of a holder in the state. One that only pins a port in a document has none, and is never over.
-func (h Holder) over() bool { return h.Over != nil && h.Over() }
-
-// leaves reports whether the port is chosen when no other is free: a stopped deployment gets an `auto` one again when
-// it is realized (D-PUB-3).
-func (h Holder) leaves() bool { return h.Mode == Auto && h.over() }
-
-// has reports whether the holder has the port at the address now, so that a second one is refused, of tcp or of udp
-// (D-PUB-2).
-func (h Holder) has(address string) bool { return h.Here && overlap(h.Address, address) && !h.over() }
 
 // overlap reports whether two addresses are one: who binds 0.0.0.0 has each.
 func overlap(a, b string) bool {
@@ -117,73 +115,78 @@ func overlap(a, b string) bool {
 	return a == b || a == each || b == each
 }
 
-// at is who has the port at the address, and "" when nobody has it.
-func (o Others) at(address string, port int) spec.Ref {
-	for _, h := range o[port] {
-		if h.has(address) {
-			return h.By
-		}
-	}
-	return ""
-}
+// NewOthers is without a port.
+func NewOthers() Others { return Others{map[int][]holder{}, map[int]bool{}} }
 
-// Of adds the ports of another deployment from its state, which a realization or a start of it may change meanwhile. That
-// gives up its hold on them last (Choice), so the hold is read first: where there is none any more, the rest is written.
-// It runs inside parent, and the one that chooses inside around, "" for none: their addresses are the same ones when
-// that is the same. Only a port that both want makes it ask whether the lease of the other one is over.
-func (o Others) Of(other, parent, around spec.Ref, read func(name spec.Name, into any) error, over func() bool) error {
+// Keep keeps a port that a document pins from every choice.
+func (o Others) Keep(port int) { o.kept[port] = true }
+
+// Of adds the ports of another deployment from its state, which a command may change meanwhile: what it stops to hold it
+// stands with by then, so the hold is read first. Only a port that both want makes it ask whether the hold counts.
+func (o Others) Of(other spec.Ref, read func(name spec.Name, into any) error, counts func() bool) error {
 	var held Held
 	var stands Set
 	if err := errors.Join(read(Chosen, &held.Ports), read(Places, &held.Place), read(Record, &stands)); err != nil {
 		return err
 	}
 	for name, r := range held.Ports {
-		place, there := held.Place[name] // a hold without a place has just ended, with a removal
-		o.hold(other, there && Inside(other, place) == around, over, r)
-	}
-	if len(held.Ports) > 0 { // where it stood is among that, unless another one has got it
-		return nil
+		if place, there := held.Place[name]; there {
+			o.held[r.Port] = append(o.held[r.Port], holder{other, Inside(other, place), counts, r})
+		}
 	}
 	for _, r := range stands {
-		o.hold(other, parent == around, over, r)
+		if r.Mode != Auto {
+			o.kept[r.Port] = true
+		}
 	}
 	return nil
 }
 
-func (o Others) hold(other spec.Ref, here bool, over func() bool, r spec.PublicationRecord) {
-	o[r.Port] = append(o[r.Port], Holder{other, here, over, r})
-}
-
-// got is who has now what a deployment stood with, and "" when nobody has it: at the same address, where that is here, or
-// an `auto` one that core has given it since. Core gives no number twice, whatever the address, and one that another pins
-// is none it gave.
-func (o Others) got(r spec.PublicationRecord, here bool) spec.Ref {
-	for _, h := range o[r.Port] {
-		if here && h.has(r.Address) || r.Mode == Auto && h.Mode != Pinned && !h.leaves() {
-			return h.By
+// at is who holds the port at the address, of tcp or of udp, for a deployment that runs inside around (D-PUB-2).
+func (o Others) at(around spec.Ref, address string, port int) (by []spec.Ref) {
+	for _, h := range o.held[port] {
+		if h.inside == around && overlap(h.Address, address) && !slices.Contains(by, h.by) && h.counts() {
+			by = append(by, h.by)
 		}
 	}
-	return ""
+	slices.Sort(by)
+	return by
 }
 
-// Got says of each port of a stopped deployment that another one has it now.
-func (o Others) Got(s Set) (got []string) {
-	for _, name := range slices.Sorted(maps.Keys(s)) {
-		if by := o.got(s[name], true); by != "" {
-			got = append(got, fmt.Sprintf("%s has got the port %d of the endpoint %s", by, s[name].Port, name))
+// taken reports whether the port is none to choose, whatever the address: it is the pinned or the derived one of another
+// deployment, or one holds it (D-PUB-3).
+func (o Others) taken(port int) bool {
+	return o.kept[port] || slices.ContainsFunc(o.held[port], func(h holder) bool { return h.counts() })
+}
+
+// Got says of each port that a stopped deployment stands with, inside around, that others hold it now.
+func (o Others) Got(around spec.Ref, stands Set) (got []string) {
+	for _, name := range slices.Sorted(maps.Keys(stands)) {
+		if by := o.at(around, stands[name].Address, stands[name].Port); len(by) > 0 {
+			got = append(got, fmt.Sprintf("%s has got the port %d of the endpoint %s", names(by), stands[name].Port, name))
 		}
 	}
 	return got
 }
 
-// Left is what is held for the deployment identity without what another one has got since. The one that chooses is
-// identity, and it runs inside around.
-func (o Others) Left(identity, around spec.Ref, held Held) Held {
+// Left is what the deployment identity holds without what another one has got since, which it can only when this one had
+// ended.
+func (o Others) Left(identity spec.Ref, held Held) Held {
 	left := Held{maps.Clone(held.Ports), held.Place}
 	maps.DeleteFunc(left.Ports, func(name string, r spec.PublicationRecord) bool {
-		return o.got(r, Inside(identity, held.Place[name]) == around) != ""
+		place, there := held.Place[name]
+		return !there || len(o.at(Inside(identity, place), r.Address, r.Port)) > 0
 	})
 	return left
+}
+
+// names says who they are.
+func names(by []spec.Ref) string {
+	out := make([]string, len(by))
+	for i, b := range by {
+		out[i] = string(b)
+	}
+	return strings.Join(out, " and ")
 }
 
 func at(address string, port int) string { return net.JoinHostPort(address, strconv.Itoa(port)) }
@@ -229,9 +232,9 @@ func (e Endpoint) mode() string {
 
 // Assign gives each endpoint of the deployment its host port (D-PUB-3): the pinned one, the derived one that the
 // deployment stands with, or the first of the range within, from the place the identity gives, that is free and that
-// neither the others nor another endpoint of the deployment have. A pinned one that another has now is a conflict, and
-// for a derived one the choice begins again.
-func Assign(identity spec.Ref, endpoints []Endpoint, stands Set, within spec.PortRange, others Others, free func(e Endpoint, port int) bool) (Set, error) {
+// neither the others nor another endpoint of the deployment have. A pinned one that others hold is a conflict, and for a
+// derived one the choice begins again. The deployment runs inside around, "" for this host.
+func Assign(identity, around spec.Ref, endpoints []Endpoint, stands Set, within spec.PortRange, others Others, free func(e Endpoint, port int) bool) (Set, error) {
 	shared := map[string][]Endpoint{}
 	for _, e := range endpoints {
 		guest := e.Guest + "/" + e.Transport
@@ -267,28 +270,21 @@ func Assign(identity spec.Ref, endpoints []Endpoint, stands Set, within spec.Por
 						return nil, callerror.Errorf("invalid", "%s: the endpoints %s and %s both pin %s, and have two ports of the guest (D-PUB-2)", identity, before[0].Name, group[0].Name, where)
 					}
 				}
-				if by := others.at(e.Address, port); by != "" {
-					return nil, callerror.Errorf("conflict", "%s: the endpoint %s pins %s, which %s has (D-PUB-2)", identity, e.Name, where, by)
+				if by := others.at(around, e.Address, port); len(by) > 0 {
+					return nil, callerror.Errorf("conflict", "%s: the endpoint %s pins %s, which %s has (D-PUB-2)", identity, e.Name, where, names(by))
 				}
 			}
 			give(group, port)
-		case port != 0 && !given[port] && !slices.ContainsFunc(group, func(e Endpoint) bool { return others.at(e.Address, port) != "" }):
+		case port != 0 && !given[port] && !slices.ContainsFunc(group, func(e Endpoint) bool { return len(others.at(around, e.Address, port)) > 0 }):
 			give(group, port)
 		default:
 			choose = append(choose, group)
 		}
 	}
 	for _, group := range choose {
-		choice := func(last bool) (int, bool) {
-			return first(identity, within, func(port int) bool {
-				taken := slices.ContainsFunc(others[port], func(h Holder) bool { return !last || !h.leaves() })
-				return !given[port] && !taken && !slices.ContainsFunc(group, func(e Endpoint) bool { return !free(e, port) })
-			})
-		}
-		port, found := choice(false)
-		if !found {
-			port, found = choice(true)
-		}
+		port, found := first(identity, within, func(port int) bool {
+			return !given[port] && !others.taken(port) && !slices.ContainsFunc(group, func(e Endpoint) bool { return !free(e, port) })
+		})
 		if !found {
 			return nil, callerror.Errorf("unavailable", "%s: no port from %d to %d is free for the endpoint %s (D-PUB-3)", identity, within.From, within.To, group[0].Name)
 		}
@@ -328,6 +324,16 @@ func (s Set) In(body spec.Opaque) spec.Opaque {
 	}
 	out["publish"] = publish
 	return out
+}
+
+// Deployed is the body of a deployment with the ports it stands with, whatever its document says now (D-DEF-3). recorded
+// reads one record of a deployment.
+func Deployed(identity spec.Ref, body spec.Opaque, recorded func(identity spec.Ref, name spec.Name, into any) (bool, error)) (spec.Opaque, error) {
+	var stands Set
+	if _, err := recorded(identity, Record, &stands); err != nil {
+		return nil, err
+	}
+	return stands.In(body), nil
 }
 
 // first is the first port of the range that is good, from the one the identity's digest names, once around.

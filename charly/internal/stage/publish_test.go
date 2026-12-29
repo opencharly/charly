@@ -11,11 +11,11 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// The steps of a choice: only a deployment that is said to run gives up its hold on what it stands with.
+// The steps of a choice: only a deployment that is said to run gives up its hold on what it had before.
 const (
 	givenUp = `publication-chosen has [old] after ""`
 	stands  = `publication has [new] after ""`
-	done    = `publication-chosen has [] after "{\"state\":\"running\"}"`
+	done    = `publication-chosen has [new] after "{\"state\":\"running\"}"`
 )
 
 var errSettle = errors.New("the state is full")
@@ -76,9 +76,6 @@ func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
 		if !errors.Is(err, broken) && !errors.Is(err, errSettle) || !reflect.DeepEqual(host.settled, c.want) {
 			t.Errorf("%s: %v, settled with %v, want %v", c.name, err, host.settled, c.want)
 		}
-		if left := host.left == 1; left == reflect.DeepEqual(c.want, []string{stands}) { // until something was realized there
-			t.Errorf("%s: its place was given up %d times", c.name, host.left)
-		}
 		if _, moved := host.records[Moved]; moved {
 			t.Errorf("%s: a realization that failed is recorded as running", c.name)
 		}
@@ -91,7 +88,7 @@ func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
 	}
 	host = newHost()
 	host.failPlace = broken
-	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil); !errors.Is(err, broken) || len(host.calls)+len(host.settled)+host.left != 0 || host.unlocked != 1 {
+	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil); !errors.Is(err, broken) || len(host.calls)+len(host.settled) != 0 || host.unlocked != 1 {
 		t.Errorf("no place: %v after %v, settled with %v", err, host.methods(), host.settled)
 	}
 	host = newHost()
@@ -140,10 +137,12 @@ func TestTheStateItWasMovedToIsRecorded(t *testing.T) {
 		t.Errorf("a driver that failed may have bound what is held: %s", got)
 	}
 	delete(host.fail, "transition")
-	for _, to := range []string{"running", "stopped", "absent"} {
-		host.records[publication.Chosen] = []byte(kept)
-		if err := cmd.Transition(t.Context(), to); err != nil || string(host.records[publication.Chosen]) != `{}` {
-			t.Errorf("%s: %v, still held: %s", to, err, host.records[publication.Chosen])
+	for to, settled := range map[string][]string{"running": {done}, "stopped": nil, "absent": nil} { // as its leases (D-HW-12)
+		host.settled, host.records[publication.Chosen], host.records[publication.Places] = nil, []byte(kept), []byte(kept)
+		err := cmd.Transition(t.Context(), to)
+		ended := string(host.records[publication.Chosen])+string(host.records[publication.Places]) == `{}{}`
+		if err != nil || ended != (to != "running") || !reflect.DeepEqual(host.settled, settled) {
+			t.Errorf("%s: %v, its hold has ended: %t, settled with %v", to, err, ended, host.settled)
 		}
 	}
 }
@@ -169,9 +168,28 @@ func TestAStartThatDoesNotReachItsDriverHoldsNothing(t *testing.T) {
 	}
 }
 
+// TestAStartHoldsAllOrNothing (D-HW-12): its ports come first, and are given up when a lease is refused.
+func TestAStartHoldsAllOrNothing(t *testing.T) {
+	host := newHost()
+	if err := host.Record("web", claims, grantedItems{Item: []spec.GrantItem{{}}}); err != nil {
+		t.Fatal(err)
+	}
+	host.failClaim = errors.New("another one has it")
+	start := func() error {
+		return (&Command{Host: host, Deployment: deployment()}).Transition(t.Context(), "running")
+	}
+	if err := start(); !errors.Is(err, host.failClaim) || strings.Join(host.methods(), " ") != "take claim" || !reflect.DeepEqual(host.settled, []string{givenUp}) {
+		t.Errorf("a lease is refused: %v after %v, settled with %v", err, host.methods(), host.settled)
+	}
+	host.failTake, host.failClaim = errors.New("another one has got it"), nil
+	if err := start(); !errors.Is(err, host.failTake) || len(host.claims) != 0 {
+		t.Errorf("a port is refused: %v, and the leases are %v", err, host.claims)
+	}
+}
+
 // TestARestoreTakesItsPorts (D-HW-12) before the driver is asked, and holds them when that fails.
 func TestARestoreTakesItsPorts(t *testing.T) {
-	const ended = `publication-chosen has [] after ""`
+	const ended = `publication-chosen has [new] after ""`
 	broken := errors.New("broken")
 	for name, c := range map[string]struct {
 		fails   func(*fakeHost)
@@ -201,10 +219,11 @@ func TestARemovedDeploymentHasNoPort(t *testing.T) {
 		fails func(*fakeHost)
 		gone  bool
 	}{
-		"the state":        {func(h *fakeHost) { h.failRecord, h.failName = broken, Moved }, false},
-		"the ports":        {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Record }, false},
-		"the chosen ports": {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Chosen }, false},
-		"a volume":         {func(h *fakeHost) { h.failKey = map[spec.Key]error{VolumeKey: broken} }, true},
+		"the state":      {func(h *fakeHost) { h.failRecord, h.failName = broken, Moved }, false},
+		"the ports":      {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Record }, false},
+		"the held ports": {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Chosen }, false},
+		"their places":   {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Places }, false},
+		"a volume":       {func(h *fakeHost) { h.failKey = map[spec.Key]error{VolumeKey: broken} }, true},
 	} {
 		host := newHost()
 		if err := host.Record("web", volumes, mountedVolumes{Item: []Mounted{{Mount: "data", Identity: "web.data", Inner: true}}}); err != nil {

@@ -106,31 +106,58 @@ func TestTheVolumesOfADeploymentFailWhereTheDriverOrTheStateDoes(t *testing.T) {
 	}
 }
 
-// TestADeploymentIsWhereItsVolumeIs (D-VOL-8): the place of a deployment whose realization fails is given up while no
-// volume of its own was realized there. One that is a node of its own is none of its own.
-func TestADeploymentIsWhereItsVolumeIs(t *testing.T) {
-	for _, c := range []struct {
-		name  string
-		arms  string // what the driver of the volume answers
-		inner bool
-		left  int
+// TestADeploymentStaysWhereItOrItsVolumeIs (D-DRV-1, D-VOL-8): once a driver has realized one of them there, until it is
+// absent. A volume that is a node of its own is none of its own.
+func TestADeploymentStaysWhereItOrItsVolumeIs(t *testing.T) {
+	const own, shared = `{"item":[{"identity":"shared"},{"identity":"web.data","inner":true}]}`, `{"item":[{"identity":"shared"}]}`
+	const driver, gone = `{"pod":"podman"}`, `{}`
+	for name, c := range map[string]struct {
+		state map[string]string
+		stays bool
 	}{
-		{"its own", `{"volume":{"directory":"/v"}}`, true, 0},
-		{"its own, with an answer that cannot be read", `{}`, true, 0},
-		{"a node of its own", `{"volume":{"directory":"/v"}}`, false, 1},
-		{"its own, which failed", "", true, 1},
+		"nothing was realized":  {nil, false},
+		"it was":                {map[string]string{"web driver": driver}, true},
+		"it is gone":            {map[string]string{"web driver": gone, "web volumes": `{"item":[]}`}, false},
+		"its volume was":        {map[string]string{"web volumes": own, "web.data driver": driver}, true},
+		"its volume is gone":    {map[string]string{"web volumes": own, "web.data driver": gone}, false},
+		"its volume failed":     {map[string]string{"web volumes": own}, false},
+		"the volume of another": {map[string]string{"web volumes": shared, "shared driver": driver}, false},
 	} {
-		host := newHost()
-		host.volume = c.arms
-		host.fail["admit"] = errVolume
-		d := deployment()
-		d.Mounted = []Mounted{{Mount: "data", Identity: "web.data", Inner: c.inner}}
-		if c.arms == `{"volume":{"directory":"/v"}}` {
-			d.Mounted = append(d.Mounted, Mounted{Mount: "more", Identity: "shared"})
+		read := func(identity spec.Ref, name spec.Name, into any) (bool, error) {
+			raw, there := c.state[string(identity)+" "+string(name)]
+			if !there {
+				return false, nil
+			}
+			return true, json.Unmarshal([]byte(raw), into)
 		}
-		if _, _, err := (&Command{Host: host, Deployment: d}).Realize(t.Context(), nil); err == nil || host.left != c.left {
-			t.Errorf("%s: %v, its place was given up %d times, want %d", c.name, err, host.left, c.left)
+		if stays, err := Stays("web", read); err != nil || stays != c.stays {
+			t.Errorf("%s: %t, %v", name, stays, err)
 		}
+	}
+	for _, broken := range []spec.Name{volumes, DriverRecord} {
+		stays, err := Stays("web", func(_ spec.Ref, name spec.Name, _ any) (bool, error) {
+			if name == broken {
+				return false, errVolume
+			}
+			return false, nil
+		})
+		if stays || !errors.Is(err, errVolume) {
+			t.Errorf("the record %s cannot be read: %t, %v", broken, stays, err)
+		}
+	}
+}
+
+// TestTheDriverIsRecordedWithWhatItRealized (D-DRV-1), whatever it answered: the deployment, or its volume, is there.
+func TestTheDriverIsRecordedWithWhatItRealized(t *testing.T) {
+	h := &volumeHost{place: "not json"}
+	cmd := &Command{Host: h, Deployment: Deployment{Identity: "web", Mounted: []Mounted{{Mount: "data", Identity: "web.data", Inner: true}}}}
+	if _, err := cmd.realizeVolumes(t.Context()); err == nil || string(h.state[DriverRecord]) != `{"volume":"volume"}` {
+		t.Errorf("a volume: %v, recorded %s", err, h.state[DriverRecord])
+	}
+	host := newHost()
+	host.outputs["realize"] = json.RawMessage("not json")
+	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil); err == nil || string(host.records[DriverRecord]) != `{"pod":"podman"}` {
+		t.Errorf("a deployment: %v, recorded %s", err, host.records[DriverRecord])
 	}
 }
 
@@ -239,18 +266,13 @@ func TestAbsentClearsTheRecordAndSaysWhatFailed(t *testing.T) {
 		{"volume transition", "volume web.data: the driver failed"},
 		{"record", "the driver failed"},
 		{"record " + string(publication.Places), "the driver failed"},
-		{"record " + string(Placed), "the driver failed"},
 		{"", ""},
 	} {
 		h := &volumeHost{fail: c.fail, state: recorded(), Host: servingHost{}}
-		h.state[Placed] = json.RawMessage(`{"at":{"identity":"a"}}`)
 		h.state[publication.Places] = json.RawMessage(`{"127.0.0.1:41000":{"identity":"a"}}`)
 		err := (&Command{Host: h, Deployment: Deployment{Key: "kind:pod", Identity: "web"}}).Transition(t.Context(), "absent")
 		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%q: %v, want %q", c.fail, err, c.want)
-		}
-		if kept := string(h.state[Placed]) != "{}"; kept != (c.fail != "") { // while a volume is left, it is where that is
-			t.Errorf("%q: its place is %s", c.fail, h.state[Placed])
 		}
 		if held := string(h.state[publication.Places]) != "{}"; held != (c.fail == "record" || c.fail == "record "+string(publication.Places)) {
 			t.Errorf("%q: the places of its holds are %s", c.fail, h.state[publication.Places])

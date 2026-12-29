@@ -125,7 +125,7 @@ func (c hostCoreCall) driven(ctx context.Context, load *loadedProject, n *linked
 // that one (D-NEST-6, D-VENUE-2).
 func (p *loadedProject) entered(n *linkedNode) (*linkedNode, error) {
 	for n.Project.kinds.Kinds[n.Kind].Applies {
-		around, _, err := p.runsIn(n)
+		around, err := p.runsIn(n)
 		if around == nil {
 			return n, err
 		}
@@ -149,7 +149,7 @@ func (c hostCoreCall) venueAt(ctx context.Context, load *loadedProject, n *linke
 	if err != nil || venue["via"] != nil {
 		return venue, err
 	}
-	around, _, err := load.runsIn(n)
+	around, err := load.runsIn(n)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", row, err)
 	}
