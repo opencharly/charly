@@ -30,6 +30,7 @@ type changeDriver struct {
 	venue    string // the #RealizeOutput of realize
 	artifact string // the #CaptureOutput of capture
 	err      error
+	moving   func() // what happens while it moves a deployment
 }
 
 func (d *changeDriver) frames(reply string) []*pb.StreamFrame {
@@ -64,6 +65,10 @@ func (d *changeDriver) Transition(_ context.Context, in *pb.TransitionInput, _ .
 		return nil, err
 	}
 	d.moved = append(d.moved, got)
+	if moving := d.moving; moving != nil {
+		d.moving = nil
+		moving()
+	}
 	if d.err != nil {
 		return nil, d.err
 	}

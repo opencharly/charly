@@ -121,9 +121,33 @@ func TestTheStateItWasMovedToIsRecorded(t *testing.T) {
 		}
 		says(to, to, map[bool]string{true: `{}`, false: kept}[to == "absent"])
 	}
+	host.records[publication.Chosen] = []byte(kept) // a realization or a start that failed
 	host.fail["transition"] = errors.New("broken")
 	if err := cmd.Transition(t.Context(), "running"); err == nil || !strings.Contains(string(host.records[Moved]), "absent") {
 		t.Errorf("a transition that failed: %v, recorded %s", err, host.records[Moved])
+	}
+	if got := string(host.records[publication.Chosen]); got != kept {
+		t.Errorf("a driver that failed may have bound what is held: %s", got)
+	}
+	delete(host.fail, "transition")
+	for _, to := range []string{"running", "stopped", "absent"} {
+		host.records[publication.Chosen] = []byte(kept)
+		if err := cmd.Transition(t.Context(), to); err != nil || string(host.records[publication.Chosen]) != `{}` {
+			t.Errorf("%s: %v, still held: %s", to, err, host.records[publication.Chosen])
+		}
+	}
+}
+
+// TestAStartThatDoesNotReachItsDriverHoldsNothing: a volume does not start, so the driver has bound no port.
+func TestAStartThatDoesNotReachItsDriverHoldsNothing(t *testing.T) {
+	host, broken := newHost(), errors.New("broken")
+	if err := host.Record("web", volumes, mountedVolumes{Item: []Mounted{{Mount: "data", Identity: "web.data"}}}); err != nil {
+		t.Fatal(err)
+	}
+	host.failKey = map[spec.Key]error{VolumeKey: broken}
+	err := (&Command{Host: host, Deployment: deployment()}).Transition(t.Context(), "running")
+	if !errors.Is(err, broken) || !reflect.DeepEqual(host.settled, []string{givenUp}) {
+		t.Errorf("%v, settled with %v", err, host.settled)
 	}
 }
 

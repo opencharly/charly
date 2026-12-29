@@ -38,6 +38,7 @@ type fakeHost struct {
 	failClaim    error
 	failEnd      error
 	failPublish  error
+	failTake     error
 	ports        spec.Opaque // the body Publish answers; nil: as it got it
 	settled      []string    // the steps of the choice, and what the state had moved to
 	failSettle   spec.Name   // the step that fails with errSettle, by the record it writes
@@ -102,6 +103,9 @@ func (f *fakeHost) Arms(ctx context.Context, key spec.Key, method string, identi
 	return raw, nil
 }
 
+// Await is the lock of a volume, which these tests treat as the lock of a deployment.
+func (f *fakeHost) Await(id spec.Ref) (func() error, error) { return f.Lock(id) }
+
 func (f *fakeHost) Lock(spec.Ref) (func() error, error) {
 	if f.failLock != nil {
 		return nil, f.failLock
@@ -135,6 +139,15 @@ func (f *fakeHost) Publish(_ context.Context, _ spec.Ref, body spec.Opaque) (spe
 	if f.ports != nil {
 		body = f.ports
 	}
+	return body, f.choice(), nil
+}
+
+func (f *fakeHost) Take(context.Context, spec.Ref) (publication.Choice, error) {
+	f.calls = append(f.calls, call{method: "take"})
+	return f.choice(), f.failTake
+}
+
+func (f *fakeHost) choice() publication.Choice {
 	choice := publication.Choice{Ports: publication.Set{"new": {}}, Before: publication.Set{"old": {}}}
 	choice.Write = func(name spec.Name, set publication.Set) error {
 		f.settled = append(f.settled, fmt.Sprintf("%s has %s after %q", name, slices.Collect(maps.Keys(set)), string(f.records[Moved])))
@@ -143,7 +156,7 @@ func (f *fakeHost) Publish(_ context.Context, _ spec.Ref, body spec.Opaque) (spe
 		}
 		return nil
 	}
-	return body, choice, nil
+	return choice
 }
 
 func (f *fakeHost) Ready(_ context.Context, _ spec.Ref, _ spec.VenueOutput) error {
@@ -276,8 +289,8 @@ func TestTheDerivedInputsAreTheLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantTransition := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: "running"}
-	if got, ok := host.calls[0].input.(spec.TransitionInput); !ok || !reflect.DeepEqual(got, wantTransition) {
-		t.Errorf("transition got %#v, want %#v", host.calls[0].input, wantTransition)
+	if got, ok := host.calls[1].input.(spec.TransitionInput); !ok || !reflect.DeepEqual(got, wantTransition) {
+		t.Errorf("transition got %#v, want %#v", host.calls[1].input, wantTransition)
 	}
 }
 
@@ -729,8 +742,8 @@ func TestATransitionToRunningKeepsTheLeases(t *testing.T) {
 	if err := cmd.Transition(context.Background(), "running"); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(host.methods(), " "); got != "transition" {
-		t.Errorf("the calls are %s, want transition alone", got)
+	if got := strings.Join(host.methods(), " "); got != "take transition" {
+		t.Errorf("the calls are %s, want its ports taken before the transition", got)
 	}
 	if len(host.ends) != 0 {
 		t.Errorf("the leases ended on a transition to running: %v", host.ends)
@@ -783,6 +796,7 @@ func TestATransitionStopsAtItsError(t *testing.T) {
 		"unbind":     {func(h *fakeHost) { h.record(t, recorded); h.fail["unbind"] = boom }, "absent", "unbind"},
 		"record":     {func(h *fakeHost) { h.record(t, recorded); h.failRecord = boom }, "absent", "unbind"},
 		"transition": {func(h *fakeHost) { h.fail["transition"] = boom }, "absent", "transition"},
+		"take":       {func(h *fakeHost) { h.failTake = boom }, "running", "take"},
 		"end":        {func(h *fakeHost) { h.failEnd = boom }, "stopped", "transition end"},
 		"release":    {func(h *fakeHost) { h.releaseErr = boom }, "stopped", "transition end"},
 	} {

@@ -22,8 +22,8 @@ import (
 
 // The names under which the deployment's state keeps a Set.
 const (
-	Record spec.Name = "publication"        // where its last realization that succeeded published it
-	Chosen spec.Name = "publication-chosen" // what realizations have chosen since, and may have bound
+	Record spec.Name = "publication"        // where the driver last realized it
+	Chosen spec.Name = "publication-chosen" // what is held for it beside that: a driver has it to bind, or may have bound it
 )
 
 // The words of a record's mode.
@@ -46,9 +46,9 @@ func (s Set) And(chosen Set) Set {
 	return out
 }
 
-// Choice is what a realization has chosen for its deployment and holds for it. The zero Choice has nothing to hold.
+// Choice is what a realization or a start holds for its deployment. The zero Choice has nothing to hold.
 type Choice struct {
-	Ports, Before Set // what it has chosen, and what was held before
+	Ports, Before Set // its ports, and what was held before
 	Write         func(name spec.Name, set Set) error
 }
 
@@ -69,13 +69,18 @@ func (c Choice) write(name spec.Name, set Set) error {
 	return c.Write(name, set)
 }
 
-// Others are the ports of the other deployments, whatever address they are at: true is never chosen, and false only
-// when no other port is free.
-type Others map[int]bool
+// Others are the ports of the other deployments, whatever address they are at.
+type Others map[int]Holder
 
-// Of adds the ports of another deployment from its state, which a realization of it may change meanwhile. That gives up
-// its hold on them last (Choice), so the hold is read first: where there is none any more, the rest is written.
-func (o Others) Of(ports func(spec.Name) (Set, error), stopped func() (bool, error)) error {
+// Holder is a deployment that has a port. One that Leaves it has stopped: its port is chosen when no other is free.
+type Holder struct {
+	By     spec.Ref
+	Leaves bool
+}
+
+// Of adds the ports of another deployment from its state, which a realization or a start of it may change meanwhile. That
+// gives up its hold on them last (Choice), so the hold is read first: where there is none any more, the rest is written.
+func (o Others) Of(other spec.Ref, ports func(spec.Name) (Set, error), stopped func() (bool, error)) error {
 	chosen, err := ports(Chosen)
 	if err != nil {
 		return err
@@ -88,17 +93,34 @@ func (o Others) Of(ports func(spec.Name) (Set, error), stopped func() (bool, err
 	if err != nil {
 		return err
 	}
-	o.Hold(chosen, false)
-	o.Hold(stands, leaves)
+	o.Hold(other, chosen, false)
+	o.Hold(other, stands, leaves)
 	return nil
 }
 
 // Hold adds the ports of a set that another deployment has. A stopped one gets an `auto` port again when it is
 // realized, so its port is a free one (D-PUB-3).
-func (o Others) Hold(s Set, stopped bool) {
+func (o Others) Hold(other spec.Ref, s Set, stopped bool) {
 	for _, r := range s {
-		o[r.Port] = o[r.Port] || !stopped || r.Mode != Auto
+		if had, ok := o[r.Port]; !ok || had.Leaves {
+			o[r.Port] = Holder{By: other, Leaves: stopped && r.Mode == Auto}
+		}
 	}
+}
+
+// Taken is the error of a stopped deployment whose `auto` port another one has been given (D-PUB-2, D-PUB-3).
+func (o Others) Taken(identity spec.Ref, s Set) error {
+	for _, name := range slices.Sorted(maps.Keys(s)) {
+		if r := s[name]; r.Mode == Auto && o[r.Port].By != "" && !o[r.Port].Leaves {
+			return callerror.Errorf("conflict", "%s: %s has got the port %d of the endpoint %s since this one was stopped: realize %s again for another port", identity, o[r.Port].By, r.Port, name, identity)
+		}
+	}
+	return nil
+}
+
+// Leaves reports whether others may get a port of the set while its deployment is stopped.
+func (s Set) Leaves() bool {
+	return slices.ContainsFunc(slices.Collect(maps.Values(s)), func(r spec.PublicationRecord) bool { return r.Mode == Auto })
 }
 
 func at(address string, port int) string { return net.JoinHostPort(address, strconv.Itoa(port)) }
@@ -191,8 +213,8 @@ func Assign(identity spec.Ref, endpoints []Endpoint, stands Set, within spec.Por
 	for _, group := range choose {
 		choice := func(last bool) (int, bool) {
 			return first(identity, within, func(port int) bool {
-				held, had := others[port]
-				return !given[port] && !held && (last || !had) && !slices.ContainsFunc(group, func(e Endpoint) bool { return !free(e, port) })
+				other, had := others[port]
+				return !given[port] && (!had || last && other.Leaves) && !slices.ContainsFunc(group, func(e Endpoint) bool { return !free(e, port) })
 			})
 		}
 		port, found := choice(false)

@@ -91,15 +91,44 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err != nil {
 		return nil, none, err
 	}
-	if err := s.Record(identity, publication.Chosen, chosen.And(ports)); err != nil {
-		return nil, none, err
+	// Where it stands is held too: a realization that fails late leaves its former revision running there.
+	choice, err = s.hold(identity, chosen, stands, ports)
+	return ports.In(body), choice, err
+}
+
+// Take holds the ports that a stopped deployment stands with, for its start (D-HW-12). A start is refused when another
+// deployment has got an `auto` one meanwhile.
+func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publication.Choice, err error) {
+	stands, chosen, err := portsOf(identity)
+	if err != nil || !stands.Leaves() {
+		return choice, err
 	}
-	return ports.In(body), publication.Choice{Ports: ports, Before: chosen, Write: func(name spec.Name, set publication.Set) error {
+	release, err := lockHost(ctx, "ports")
+	if err != nil {
+		return choice, fmt.Errorf("%s: start: %w", identity, err)
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	others := publication.Others{}
+	if err := s.held(others); err != nil {
+		return choice, err
+	}
+	if err := others.Taken(identity, stands); err != nil {
+		return choice, err
+	}
+	return s.hold(identity, chosen, nil, stands)
+}
+
+// hold keeps the ports for the deployment, beside those that are held for it and those it stands with.
+func (s *stageHost) hold(identity spec.Ref, held, stands, ports publication.Set) (publication.Choice, error) {
+	if err := s.Record(identity, publication.Chosen, held.And(stands).And(ports)); err != nil {
+		return publication.Choice{}, err
+	}
+	return publication.Choice{Ports: ports, Before: held, Write: func(name spec.Name, set publication.Set) error {
 		return s.Record(identity, name, set)
 	}}, nil
 }
 
-// portsOf are the ports a deployment has: those it stands with, and those that realizations have chosen since.
+// portsOf are the ports a deployment has: those it stands with, and those that are held for it beside them.
 func portsOf(identity spec.Ref) (stands, chosen publication.Set, err error) {
 	if _, err := recorded(identity, publication.Record, &stands); err != nil {
 		return nil, nil, err
@@ -137,17 +166,15 @@ func (s *stageHost) held(others publication.Others) error {
 	if err != nil {
 		return err
 	}
-	known, err := os.ReadDir(state.Dir())
+	known, err := deploymentsIn(state.Dir())
 	if err != nil {
-		return callerror.Errorf("unavailable", "the state of the deployments: %s", err)
+		return err
 	}
-	for _, e := range known {
-		// What starts with a dot is no deployment: a lock of the store, or a commit that it has not finished.
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || e.Name() == string(s.load.refs[s.n]) {
+	for _, other := range known {
+		if other == s.load.refs[s.n] {
 			continue
 		}
-		other := spec.Ref(e.Name())
-		if err := others.Of(func(name spec.Name) (ports publication.Set, err error) {
+		if err := others.Of(other, func(name spec.Name) (ports publication.Set, err error) {
 			_, err = recorded(other, name, &ports)
 			return ports, err
 		}, func() (bool, error) {
@@ -161,10 +188,26 @@ func (s *stageHost) held(others publication.Others) error {
 	return nil
 }
 
+// deploymentsIn are the deployments that the directory of the state store knows, by the lock it keeps for each. The
+// records of one are gone for a moment while the store replaces them, and its lock stays.
+func deploymentsIn(dir string) ([]spec.Ref, error) {
+	kept, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, callerror.Errorf("unavailable", "the state of the deployments: %s", err)
+	}
+	var out []spec.Ref
+	for _, e := range kept {
+		if name, ok := strings.CutSuffix(e.Name(), ".lock"); ok && strings.HasPrefix(name, ".") {
+			out = append(out, spec.Ref(name[1:]))
+		}
+	}
+	return out, nil
+}
+
 // pinned adds every port that a deployment of the loads pins (D-PUB-3).
 func pinned(loads []*loadedProject, others publication.Others) {
 	for _, load := range loads {
-		for _, n := range load.named {
+		for name, n := range load.named {
 			publish := field(n.Resolved, "publish")
 			if publish == nil {
 				continue
@@ -172,7 +215,7 @@ func pinned(loads []*loadedProject, others publication.Others) {
 			for _, body := range entries(publish) {
 				var port int
 				if written := field(body, "port"); written != nil && written.Decode(&port) == nil {
-					others[port] = true
+					others[port] = publication.Holder{By: name}
 				}
 			}
 		}

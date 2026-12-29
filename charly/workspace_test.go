@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-// TestWorkspaceHasOneMemberAndNoLock: go.work has the one member ./charly, and its go.sum carries every checksum the
-// build needs. A committed go.work.sum would be a second lock that no tool keeps clean. Go itself writes one for modules
-// that no build uses, so the file may be there.
+// TestWorkspaceHasOneMemberAndNoLock: go.work has the one member ./charly, whose go.sum is the lock of its build. A
+// committed go.work.sum would be a second one that no tool keeps clean. Go writes that file by itself, with what else it
+// looks up in the workspace, so it may be there.
 func TestWorkspaceHasOneMemberAndNoLock(t *testing.T) {
 	root := ".."
 	work, err := os.ReadFile(filepath.Join(root, "go.work"))
@@ -32,7 +32,7 @@ func TestWorkspaceHasOneMemberAndNoLock(t *testing.T) {
 	if tracked, err := exec.Command("git", "-C", root, "ls-files", "go.work.sum").Output(); err != nil {
 		t.Fatalf("ask git for go.work.sum: %v", err)
 	} else if len(tracked) > 0 {
-		t.Error("go.work.sum is committed: go.sum carries every hash the build needs, so take it out of git")
+		t.Error("go.work.sum is committed: charly/go.sum is the lock of the build, so take it out of git")
 	}
 	if out, err := exec.Command("git", "-C", root, "check-ignore", "--no-index", "go.work.sum").CombinedOutput(); err != nil {
 		t.Errorf("git does not ignore the go.work.sum that Go writes: %v %s", err, out)

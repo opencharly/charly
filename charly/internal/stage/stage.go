@@ -30,6 +30,8 @@ type Host interface {
 	Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error)
 	// Lock takes the deployment's lock (D-DEP-4) and answers the function that ends it.
 	Lock(identity spec.Ref) (release func() error, err error)
+	// Await takes the lock of a volume and waits for whoever holds it (D-VOL-4, D-LAW-5).
+	Await(identity spec.Ref) (release func() error, err error)
 	// Claim claims the lease of each granted item, right after grant and before admit (D-HW-12): the item's Lease
 	// names the resource and the mode (D-HW-8). A refused claim ends the realization.
 	Claim(ctx context.Context, identity spec.Ref, items []spec.GrantItem) error
@@ -38,6 +40,9 @@ type Host interface {
 	// Publish gives each endpoint the deployment publishes its host port, holds the ports in its state, and answers
 	// the body with every port as a number (D-PUB-3). The realization takes the steps of the choice.
 	Publish(ctx context.Context, identity spec.Ref, body spec.Opaque) (published spec.Opaque, ports publication.Choice, err error)
+	// Take holds the ports the deployment stands with for a start of it, and refuses one that another deployment has got
+	// since it was stopped (D-HW-12).
+	Take(ctx context.Context, identity spec.Ref) (ports publication.Choice, err error)
 	// Ready runs the node's ready checks in its venue (§16.5).
 	Ready(ctx context.Context, identity spec.Ref, venue spec.VenueOutput) error
 	// Record keeps a record of the deployment's state, and Recorded reads one; false when the state has none
@@ -360,16 +365,20 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 	if err != nil {
 		return err
 	}
-	if to == "running" {
-		for _, m := range mounted { // before every start (D-VOL-8)
-			if err := c.move(ctx, m, to); err != nil {
-				return err
-			}
-		}
-	}
 	body, err := c.published()
 	if err != nil {
 		return err
+	}
+	if to == "running" {
+		ports, err := c.Host.Take(ctx, d.Identity)
+		if err != nil {
+			return err
+		}
+		for _, m := range mounted { // before every start (D-VOL-8)
+			if err := c.move(ctx, m, to); err != nil {
+				return errors.Join(err, ports.GiveUp())
+			}
+		}
 	}
 	in := spec.TransitionInput{Identity: d.Identity, Body: body, Reference: d.Reference, To: to}
 	if _, err = c.Host.Call(ctx, d.Key, "transition", d.Identity, in); err != nil {
@@ -379,11 +388,15 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 		return err
 	}
 	if to == "absent" {
-		for _, ports := range []spec.Name{publication.Record, publication.Chosen} {
-			if err := c.Host.Record(d.Identity, ports, publication.Set{}); err != nil {
-				return err
-			}
+		if err := c.Host.Record(d.Identity, publication.Record, publication.Set{}); err != nil {
+			return err
 		}
+	}
+	// The driver has done it, so the deployment has bound nothing but what it stands with.
+	if err := c.Host.Record(d.Identity, publication.Chosen, publication.Set{}); err != nil {
+		return err
+	}
+	if to == "absent" {
 		for _, m := range mounted {
 			if m.Inner { // a node of its own stays (D-VOL-5)
 				if err := c.move(ctx, m, to); err != nil {

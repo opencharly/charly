@@ -121,7 +121,7 @@ func TestAPortOfAnotherDeploymentIsNeverChosen(t *testing.T) {
 	first := assign(t, "web", nil, anyPort, published("page", "80", ""))
 	port := first["page"].Port
 	others := Others{}
-	others.Hold(Set{"admin": {Address: "127.0.0.2", Port: port, Mode: Auto}}, false)
+	others.Hold("api", Set{"admin": {Address: "127.0.0.2", Port: port, Mode: Auto}}, false)
 	for _, c := range []struct {
 		written string
 		stands  Set
@@ -161,10 +161,10 @@ func TestNoReadMissesAPortThatIsSettled(t *testing.T) {
 					reads++
 				}
 				others := Others{}
-				if err := others.Of(func(name spec.Name) (Set, error) { until(); return state[name], nil }, func() (bool, error) { until(); return stopped, nil }); err != nil {
+				if err := others.Of("api", func(name spec.Name) (Set, error) { until(); return state[name], nil }, func() (bool, error) { until(); return stopped, nil }); err != nil {
 					t.Fatal(err)
 				}
-				if !others[port] {
+				if had := others[port]; had != (Holder{By: "api"}) {
 					t.Errorf("reads after %v of the writes: the port is there: %v", at, others)
 				}
 			}
@@ -177,7 +177,7 @@ func TestAStateThatCannotBeReadIsNoFreePort(t *testing.T) {
 	broken := errors.New("broken")
 	for _, part := range []spec.Name{Chosen, Record, "stopped"} {
 		others := Others{}
-		err := others.Of(func(name spec.Name) (Set, error) {
+		err := others.Of("api", func(name spec.Name) (Set, error) {
 			if name == part {
 				return nil, broken
 			}
@@ -209,12 +209,12 @@ func TestAPortOfAStoppedDeploymentIsChosenLast(t *testing.T) {
 		hold func(Others)
 		want int
 	}{
-		"another port is free": {func(o Others) { o.Hold(place(41000, Auto), true) }, 41001},
-		"no other port is":     {func(o Others) { o.Hold(place(41000, Auto), true); o.Hold(place(41001, Derived), true) }, 41000},
+		"another port is free": {func(o Others) { o.Hold("api", place(41000, Auto), true) }, 41001},
+		"no other port is":     {func(o Others) { o.Hold("api", place(41000, Auto), true); o.Hold("api", place(41001, Derived), true) }, 41000},
 		"one that runs has it": {func(o Others) {
-			o.Hold(place(41000, Auto), false)
-			o.Hold(place(41000, Auto), true)
-			o.Hold(place(41001, Pinned), true)
+			o.Hold("api", place(41000, Auto), false)
+			o.Hold("api", place(41000, Auto), true)
+			o.Hold("api", place(41001, Pinned), true)
 		}, 0},
 	} {
 		others := Others{}
