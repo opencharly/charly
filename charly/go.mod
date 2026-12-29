@@ -43,6 +43,7 @@ require (
 	github.com/opencharly/plugin-package v0.2026361.923
 	github.com/opencharly/plugin-parameter v0.2026357.749
 	github.com/opencharly/plugin-pipeline v0.2026360.129
+	github.com/opencharly/plugin-podman v0.2026363.1059
 	github.com/opencharly/plugin-port v0.2026361.1200
 	github.com/opencharly/plugin-privilege v0.2026360.329
 	github.com/opencharly/plugin-process v0.2026361.1218
@@ -90,7 +91,6 @@ require (
 	github.com/moby/sys/userns v0.2.1 // indirect
 	github.com/modelcontextprotocol/go-sdk v1.9.1 // indirect
 	github.com/openai/openai-go/v3 v3.61.0 // indirect
-	github.com/opencharly/plugin-podman v0.2026363.1059 // indirect
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect

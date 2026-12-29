@@ -46,7 +46,14 @@ func withDeploymentLocks(ctx context.Context) context.Context {
 // lockDeployment holds a deployment's lock until release (D-DEP-4). The lock is one file of the state root
 // (D-LAW-6), keyed by the deployment's identity; a second mutator fails at once, naming the process that holds it.
 func lockDeployment(identity spec.Ref) (release func() error, err error) {
-	return lockNode(identity, func(path string) (func() error, error) { return lock.AcquireFileLock(path, false) })
+	return lockNode(identity, func(path string) (release func() error, err error) {
+		ungate, err := gateLock(path)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { err = errors.Join(err, ungate()) }()
+		return lock.AcquireFileLock(path, false)
+	})
 }
 
 // awaitNode holds the lock of a node until release, and waits for a command that holds it: whoever fills a volume
@@ -64,7 +71,7 @@ func lockNode(identity spec.Ref, acquire func(path string) (func() error, error)
 	if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(state, "deployments", string(identity)+".lock")
+	path := deploymentLockPath(state, identity)
 	release, err = acquire(path)
 	if errors.Is(err, lock.ErrLockBusy) {
 		return nil, callerror.Errorf("unavailable", "deployment %s is held by %s", identity, lock.Holder(path))
@@ -73,6 +80,40 @@ func lockNode(identity spec.Ref, acquire func(path string) (func() error, error)
 		return nil, callerror.Errorf("unavailable", "deployment %s: %s", identity, err)
 	}
 	return release, nil
+}
+
+// deploymentLockPath is the lock file of identity below the state root (D-LAW-6).
+func deploymentLockPath(state string, identity spec.Ref) string {
+	return filepath.Join(state, "deployments", string(identity)+".lock")
+}
+
+// gateLock holds the short lock under which a deployment's lock is taken without waiting, or probed, so that a probe
+// is never seen as a command that holds the deployment. Its name has a leading dot, which no identity's lock has.
+func gateLock(path string) (release func() error, err error) {
+	dir, file := filepath.Split(path)
+	return lock.AcquireFileLock(filepath.Join(dir, "."+strings.TrimSuffix(file, ".lock")+".gate"), true)
+}
+
+// deploymentHeld reports whether a command holds the deployment's lock (D-DEP-4).
+func deploymentHeld(identity spec.Ref) (held bool, err error) {
+	state, err := storeroot.Dir(storeroot.RootState)
+	if err != nil {
+		return false, err
+	}
+	path := deploymentLockPath(state, identity)
+	ungate, err := gateLock(path)
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, ungate()) }()
+	release, err := lock.AcquireFileLock(path, false)
+	if errors.Is(err, lock.ErrLockBusy) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return false, release()
 }
 
 // holdDeployment takes the lock of identity for the command ctx belongs to, unless that command already holds it,
