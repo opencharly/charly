@@ -63,7 +63,13 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err != nil {
 		return nil, none, err
 	}
+	// It stays where it was realized until it is absent, wherever the document has it now (D-DRV-1).
 	free, around := func(publication.Endpoint, int) bool { return true }, s.load.refs[s.n.around()]
+	if len(stands)+len(chosen) > 0 {
+		if around, err = parentOf(identity); err != nil {
+			return nil, none, err
+		}
+	}
 	if around == "" { // inside another deployment the names, addresses and programs are not those of this host
 		free = publication.Free
 		for i := range endpoints {
@@ -131,7 +137,7 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 
 // hold keeps the ports for the deployment, which is inside around, beside those of a set. Given up, before is held.
 func (s *stageHost) hold(identity, around spec.Ref, beside, before, ports publication.Set) (publication.Choice, error) {
-	if err := errors.Join(s.Record(identity, publication.Parent, parentKey(around)), s.Record(identity, publication.Chosen, beside.And(ports))); err != nil {
+	if err := errors.Join(s.Record(identity, publication.Parent, parentRecord(around)), s.Record(identity, publication.Chosen, beside.And(ports))); err != nil {
 		return publication.Choice{}, err
 	}
 	return publication.Choice{Ports: ports, Before: before, Write: func(name spec.Name, set publication.Set) error {
@@ -148,19 +154,23 @@ func portsOf(identity spec.Ref) (stands, chosen publication.Set, err error) {
 	return stands, chosen, err
 }
 
-// parentKey is the record of the deployment whose addresses the published ports of another one are at.
-func parentKey(around spec.Ref) any {
-	if around == "" {
-		return spec.Opaque{}
+// inside is the word of the one entry that publication.Parent has for a deployment inside another one.
+const inside = "inside"
+
+// parentRecord is the record of the deployment whose addresses the published ports of another one are at.
+func parentRecord(around spec.Ref) map[string]spec.GrantKey {
+	record := map[string]spec.GrantKey{}
+	if around != "" {
+		record[inside] = spec.GrantKey{Identity: around}
 	}
-	return spec.GrantKey{Identity: around}
+	return record
 }
 
-// parentOf is what parentKey recorded: the deployment that this one was realized inside, and "" for none.
+// parentOf is the deployment that this one has its ports inside of, and "" for none.
 func parentOf(identity spec.Ref) (spec.Ref, error) {
-	var parent spec.GrantKey
-	_, err := recorded(identity, publication.Parent, &parent)
-	return parent.Identity, err
+	var record map[string]spec.GrantKey
+	_, err := recorded(identity, publication.Parent, &record)
+	return record[inside].Identity, err
 }
 
 func isStopped(identity spec.Ref) (bool, error) {

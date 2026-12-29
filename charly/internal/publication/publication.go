@@ -24,7 +24,7 @@ import (
 const (
 	Record spec.Name = "publication"        // where the driver last realized it
 	Chosen spec.Name = "publication-chosen" // what is held for it: a driver has it to bind, or may have bound it
-	Parent spec.Name = "publication-parent" // the #GrantKey of the deployment whose addresses they are (D-NEST-5), empty for this host
+	Parent spec.Name = "publication-parent" // the deployment whose addresses they are (D-NEST-5), a map of one #GrantKey, and empty on this host
 )
 
 // The words of a record's mode.
