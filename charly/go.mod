@@ -11,7 +11,7 @@ require (
 	github.com/opencharly/plugin-box v0.2026361.731
 	github.com/opencharly/plugin-builder v0.2026361.239
 	github.com/opencharly/plugin-cache v0.2026361.657
-	github.com/opencharly/plugin-candy v0.2026363.29
+	github.com/opencharly/plugin-candy v0.2026363.2144
 	github.com/opencharly/plugin-cdp v0.2026361.830
 	github.com/opencharly/plugin-command v0.2026361.821
 	github.com/opencharly/plugin-console v0.2026363.149

@@ -76,7 +76,7 @@ func init() {
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-box", Rev: "35c9a2dc68d719a5a7650c869c31d4ae5acc6169", Tag: "v2026.361.0731", Tree: builtinTree("plugin-box")}, cp_plugin_box.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-builder", Rev: "4ca52920cb6e634670d61ba719d510bdf5f1ddfa", Tag: "v2026.361.0239", Tree: builtinTree("plugin-builder")}, cp_plugin_builder.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-cache", Rev: "f16f829f8f33e432cb289dbd9f4db4b5c178f994", Tag: "v2026.361.0657", Tree: builtinTree("plugin-cache")}, cp_plugin_cache.NewServer())
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-candy", Rev: "3da3c4a951021ef8ee39f6bb430d9c3ada9c98ad", Tag: "v2026.363.0029", Tree: builtinTree("plugin-candy")}, cp_plugin_candy.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-candy", Rev: "b7693ee8ca1123e3a1a9f622061e01ae1aa9a6f6", Tag: "v2026.363.2144", Tree: builtinTree("plugin-candy")}, cp_plugin_candy.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-cdp", Rev: "6b7c3ccbe41638efa6029b7a4b795246264f4186", Tag: "v2026.361.0830", Tree: builtinTree("plugin-cdp")}, cp_plugin_cdp.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-command", Rev: "37be3d3cd266966967de09f59ddd928599cbaa9f", Tag: "v2026.361.0821", Tree: builtinTree("plugin-command")}, cp_plugin_command.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-console", Rev: "efccdd01f8f4a124985df4dfdcf99926394ac6f2", Tag: "v2026.363.0149", Tree: builtinTree("plugin-console")}, cp_plugin_console.NewServer())
