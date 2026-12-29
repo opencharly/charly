@@ -38,8 +38,9 @@ func TestMain(m *testing.M) {
 }
 
 // prepareTests puts the roots of charly and what it searches below home, so no test reads or writes those of the user who
-// runs it, or waits for a lock that another charly of that user has. The variables of charly come before those of XDG
-// (D-STORE-1), so an inherited one is cleared, but for the runtime root: other programs use that of XDG too.
+// runs it, or waits for a lock that another charly of that user has. The cache is one of them: its store has one index,
+// which each project of a test would make longer for every charly of the user. The variables of charly come before those
+// of XDG (D-STORE-1), so an inherited one is cleared, but for the runtime root: other programs use that of XDG too.
 func prepareTests(home string) error {
 	// Go's build cache follows XDG_CACHE_HOME, and a build in an empty one compiles every dependency again.
 	if err := pinGoBuildCache(); err != nil {
@@ -65,25 +66,37 @@ func prepareTests(home string) error {
 	return os.Setenv("GOWORK", "off")
 }
 
-// TestTheRootsAreTheTestsOwn: what a test writes below a root of charly does not reach the user who runs it.
+// TestTheRootsAreTheTestsOwn: what a test writes below a root of charly does not reach the user who runs it, whatever
+// variables that one has set.
 func TestTheRootsAreTheTestsOwn(t *testing.T) {
-	own := func(dirs []string, err error) {
-		t.Helper()
+	theirs := t.TempDir()
+	for _, name := range []string{"CONFIG_HOME", "DATA_HOME", "STATE_HOME", "CACHE_HOME", "CACHE_DIR"} {
+		t.Setenv("CHARLY_"+name, theirs)
+		t.Setenv("XDG_"+name, theirs)
+	}
+	if err := prepareTests(testHome); err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range []storeroot.Root{storeroot.RootConfig, storeroot.RootData, storeroot.RootState, storeroot.RootCache, storeroot.RootRuntime} {
+		dir, err := storeroot.Dir(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(dir, testHome+string(filepath.Separator)) {
+			t.Errorf("a root of the tests is %s", dir)
+		}
+	}
+	for _, root := range []storeroot.Root{storeroot.RootConfig, storeroot.RootData} {
+		dirs, err := storeroot.Dirs(root)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, dir := range dirs {
 			if !strings.HasPrefix(dir, testHome+string(filepath.Separator)) {
-				t.Errorf("a root of the tests is %s", dir)
+				t.Errorf("a directory the tests search is %s", dir)
 			}
 		}
 	}
-	for _, root := range []storeroot.Root{storeroot.RootCache, storeroot.RootConfig, storeroot.RootData, storeroot.RootState, storeroot.RootRuntime} {
-		dir, err := storeroot.Dir(root)
-		own([]string{dir}, err)
-	}
-	own(storeroot.Dirs(storeroot.RootConfig))
-	own(storeroot.Dirs(storeroot.RootData))
 }
 
 // pinGoBuildCache sets GOCACHE, for every `go` the tests start, to the build cache of this host. Its default is

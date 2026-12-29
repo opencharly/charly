@@ -105,7 +105,7 @@ func refuse(ctx context.Context, store *statestore.Store, claimant spec.Ref, ask
 
 // holders names each other deployment whose counting leases conflict with asks, and on which resources.
 func holders(ctx context.Context, store *statestore.Store, claimant spec.Ref, asks []spec.Lease, need map[spec.Name]string, counts Counts) ([]string, error) {
-	others, err := deployments(store, claimant)
+	others, err := Deployments(store, claimant)
 	if err != nil {
 		return nil, err
 	}
@@ -159,10 +159,10 @@ func conflicts(asks, have []spec.Lease) []string {
 	return out
 }
 
-// deployments lists the deployments the state knows, without claimant: those with a directory of records, and those
+// Deployments lists the deployments the state knows, without claimant: those with a directory of records, and those
 // with a lock file of core. A commit of a deployment's state swaps its directory, so for a moment only the lock file
 // names it; reading its leases then waits for the commit (D-HW-12).
-func deployments(store *statestore.Store, claimant spec.Ref) ([]spec.Ref, error) {
+func Deployments(store *statestore.Store, claimant spec.Ref) ([]spec.Ref, error) {
 	entries, err := os.ReadDir(store.Dir())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
