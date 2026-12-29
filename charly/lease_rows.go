@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -17,32 +16,38 @@ const leaseLockName = "lease"
 
 // listedResources refuses a lease of a resource that the local document's `resource:` does not list (D-HW-4).
 func listedResources(ctx context.Context, identity spec.Ref, items []spec.GrantItem) error {
-	var listed map[string]yaml.Node
 	for _, item := range items {
 		if item.Lease == nil {
 			continue
 		}
-		if listed == nil {
-			host, err := hostProject(ctx)
-			if err != nil {
-				return err
-			}
-			node, err := host.hostField("resource")
-			if err != nil {
-				return err
-			}
-			listed = map[string]yaml.Node{}
-			if node != nil {
-				if err := node.Decode(&listed); err != nil {
-					return fmt.Errorf("%s: resource: %w", host.Scopes[0].Project.Key, err)
-				}
-			}
+		listed, err := resourceList(ctx)
+		if err != nil {
+			return err
 		}
 		if _, ok := listed[string(item.Lease.Resource)]; !ok {
 			return callerror.Errorf("unmet", "lease of %s: the local document's resource: lists no %s (D-HW-4)", identity, item.Lease.Resource)
 		}
 	}
 	return nil
+}
+
+// resourceList is what the local document's `resource:` lists (D-HW-4).
+func resourceList(ctx context.Context) (map[string]yaml.Node, error) {
+	host, err := hostProject(ctx)
+	if err != nil {
+		return nil, err
+	}
+	node, err := host.hostField("resource")
+	if err != nil {
+		return nil, err
+	}
+	listed := map[string]yaml.Node{}
+	if node != nil {
+		if err := node.Decode(&listed); err != nil {
+			return nil, fmt.Errorf("%s: resource: %w", host.Scopes[0].Project.Key, err)
+		}
+	}
+	return listed, nil
 }
 
 // claimLeases records the leases the granted items carry as those of identity, all of them or none (D-HW-12). Items
@@ -101,25 +106,6 @@ func (s *stageHost) leaseCounts(ctx context.Context, identity spec.Ref) bool {
 	if err != nil || n == nil {
 		return true
 	}
-	driver, err := driverOf(ctx, n.subsystem())
-	if err != nil { // a driver that serves no status gives no answer, below
-		return true
-	}
-	in, err := s.call.nodeInput(ctx, load, n)
-	if err != nil {
-		return true
-	}
-	raw, err := json.Marshal(in)
-	if err != nil {
-		return true
-	}
-	out, err := callProvider(ctx, driver, opStatus, identity, raw)
-	if err != nil {
-		return true
-	}
-	var status spec.StatusOutput
-	if err := json.Unmarshal(out, &status); err != nil {
-		return true
-	}
-	return status.State != "stopped" && status.State != "absent"
+	state := s.stateOf(ctx, load, n) // no answer is neither
+	return state != "stopped" && state != "absent"
 }

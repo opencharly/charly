@@ -29,18 +29,20 @@ func newStageHost(ctx context.Context, call hostCoreCall, load *loadedProject, n
 }
 
 // ownerOfKey finds the plugin a call for key goes to. A kind key names the deployment's kind: the driver methods
-// of its node go to the driver the load selects for its subsystem (D-DRV-1, D-ROLE-7). Every other key goes to
+// of its node go to the driver of its deployment (D-DRV-1, D-ROLE-7), those of a volume to that of the volume
+// identity. Every other key goes to
 // the owner of that key in the receipt's load — the capability type's plugin for `bind` and `unbind`.
-func (s *stageHost) ownerOfKey(key spec.Key) (provider, error) {
+func (s *stageHost) ownerOfKey(key spec.Key, identity spec.Ref) (provider, error) {
 	role, word, ok := strings.Cut(string(key), ":")
 	if !ok || word == "" || strings.Contains(word, ":") {
 		return provider{}, callerror.Errorf("invalid", "key %q is not <role>:<word> (D-ROLE-6)", key)
 	}
 	if key == stage.VolumeKey {
-		return driverOf(s.ctx, "volume")
+		return deploymentDriver(s.ctx, "volume", []spec.Ref{identity})
 	}
 	if ProviderClass(role) == ClassKind {
-		return driverOf(s.ctx, s.n.subsystem())
+		records, subsystem := s.load.drivenBy(s.n)
+		return deploymentDriver(s.ctx, subsystem, records)
 	}
 	owner, err := s.load.serves(s.call.Caller, key)
 	if err != nil {
@@ -51,14 +53,14 @@ func (s *stageHost) ownerOfKey(key spec.Key) (provider, error) {
 
 // Serves reports whether the owner of key serves method: an optional method is never called (D-ROLE-1).
 func (s *stageHost) Serves(key spec.Key, method string) bool {
-	prov, err := s.ownerOfKey(key)
+	prov, err := s.ownerOfKey(key, s.load.refs[s.n])
 	return err == nil && prov.serves(method)
 }
 
 // Call sends one method of key, about a deployment, with its derived input, and answers its output. Input and
 // answer are held to the method table definitions (callProvider, D-PROTO-6).
 func (s *stageHost) Call(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any) (json.RawMessage, error) {
-	prov, err := s.ownerOfKey(key)
+	prov, err := s.ownerOfKey(key, identity)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +78,7 @@ func (s *stageHost) Call(ctx context.Context, key spec.Key, method string, ident
 // Arms is Call for a streaming row — `realize`, `capture` and `restore`: each arm of the driver's #Stream goes to
 // send as it comes (D-PROTO-10), and the answer is the row's output.
 func (s *stageHost) Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error) {
-	prov, err := s.ownerOfKey(key)
+	prov, err := s.ownerOfKey(key, identity)
 	if err != nil {
 		return nil, err
 	}

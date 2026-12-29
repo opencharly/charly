@@ -318,3 +318,43 @@ func TestAResourceWithoutANeedIsNamedByItself(t *testing.T) {
 		t.Errorf("named %v", got)
 	}
 }
+
+// What was held exclusively stays exclusive only while nobody else took the resource: a realization that now asks for
+// it shared does not raise it beside another holder (D-HW-8).
+func TestExtendRaisesNothingBesideAnotherHolder(t *testing.T) {
+	s := store(t)
+	if err := Claim(t.Context(), s, "a", asks(exclusive, "gpu0"), always); err != nil {
+		t.Fatal(err)
+	}
+	gone := func(_ context.Context, identity spec.Ref) bool { return identity != "a" }
+	if err := Claim(t.Context(), s, "b", asks("shared", "gpu0"), gone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Extend(t.Context(), s, "a", asks("shared", "gpu0"), always); err != nil {
+		t.Fatal(err)
+	}
+	held, err := read(s, "a")
+	if err != nil || len(held) != 1 || held[0].Mode != "shared" {
+		t.Errorf("a holds %v, %v", held, err)
+	}
+}
+
+// Each lease held before stays where nobody took it: one that another holder took meanwhile drops out alone, and
+// those after it stay (D-HW-8).
+func TestExtendKeepsWhatFollowsATakenLease(t *testing.T) {
+	s := store(t)
+	if err := Claim(t.Context(), s, "a", asks(exclusive, "gpu0", "gpu1"), always); err != nil {
+		t.Fatal(err)
+	}
+	gone := func(_ context.Context, identity spec.Ref) bool { return identity != "a" }
+	if err := Claim(t.Context(), s, "b", asks(exclusive, "gpu0"), gone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Extend(t.Context(), s, "a", asks("shared", "gpu2"), always); err != nil {
+		t.Fatal(err)
+	}
+	held, err := read(s, "a")
+	if err != nil || len(held) != 2 || held[0].Resource != "gpu2" || held[1].Resource != "gpu1" {
+		t.Errorf("a holds %v, %v", held, err)
+	}
+}

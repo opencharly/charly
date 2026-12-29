@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/opencharly/spec/spec"
 	"github.com/opencharly/spec/statestore"
@@ -248,5 +251,36 @@ func TestAHolderIsSeenWhileItsStateIsCommitted(t *testing.T) {
 		if err := s.Claim(t.Context(), "db", items); err == nil {
 			t.Fatalf("claim %d took what web holds", i)
 		}
+	}
+}
+
+// A claim and an extension take the one lock of core over leases, so neither gets past it while it is held
+// (D-HW-12).
+func TestAClaimAndAnExtensionWaitForTheLeaseLock(t *testing.T) {
+	ownStateStore(t)
+	aHostWithDrivers(t, "resource: {gpu0: {}}\n", "podman")
+	s := &stageHost{ctx: t.Context()}
+	items := []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	release, err := lockHost(t.Context(), leaseLockName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := release(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for name, claim := range map[string]func(context.Context) error{
+		"claim": func(ctx context.Context) error { return s.Claim(ctx, "a", items) },
+		"extend": func(ctx context.Context) error {
+			_, err := s.Extend(ctx, "a", items)
+			return err
+		},
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		if err := claim(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s past a held lock: %v", name, err)
+		}
+		cancel()
 	}
 }

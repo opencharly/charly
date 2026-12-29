@@ -10,13 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 )
 
 // Host is the receipt of a caller's request for a deployment: it holds every call to the method table, selects the
-// driver the load names (D-DRV-1) and takes the lock (D-DEP-4).
+// driver of the deployment (D-DRV-1) and takes the lock (D-DEP-4).
 type Host interface {
 	// Serves reports whether the owner of key serves method (D-ROLE-1): a method it does not serve is never called.
 	Serves(key spec.Key, method string) bool
@@ -34,6 +35,9 @@ type Host interface {
 	// Extend adds the leases of the items to those the deployment holds, all of them or none, and reports whether it
 	// holds one (D-HW-12).
 	Extend(ctx context.Context, identity spec.Ref, items []spec.GrantItem) (bool, error)
+	// Driver is the driver of the realization of identity, asked under its lock: the recorded one while the
+	// deployment is not absent, and else the one the host selects (D-DRV-1).
+	Driver(ctx context.Context, identity spec.Ref) (spec.SelectedDriver, error)
 	// Claim records the leases of the items as those of the deployment, all of them or none (D-HW-12).
 	Claim(ctx context.Context, identity spec.Ref, items []spec.GrantItem) error
 	// End drops the leases of the deployment (D-HW-12).
@@ -61,7 +65,6 @@ type Deployment struct {
 	Artifact  spec.WireArtifactRef // the artifact it runs, or
 	Ir        []spec.Action        // the IR it applies
 	Parent    spec.VenueOutput     // the parent's venue, for a nested deployment
-	Driver    spec.SelectedDriver  // the driver the load selects for its subsystem
 	Reference map[string]spec.Resolved
 	Mounted   []Mounted // the volume behind each mount (D-VOL-2)
 	Bind      []Bind    // the bindings its needs and uses make (D-CAP-4)
@@ -75,12 +78,17 @@ type Command struct {
 	Deployment Deployment
 }
 
-// bindings is the name under which the deployment's state keeps its bindings, and grants the name under which it
-// keeps the items its driver granted (D-DEP-5).
+// bindings is the name under which the deployment's state keeps its bindings, grants the name under which it keeps
+// the items its driver granted, and claims the name under which it keeps those whose leases a start takes (D-DEP-5).
 const (
 	bindings spec.Name = "bindings"
 	grants   spec.Name = "grants"
+	claims   spec.Name = "claims"
 )
+
+// DriverRecord is the name under which the state keeps the driver that realized a deployment, its subsystem and
+// word as #SelectedDriver writes them. Every later method of the deployment goes to it until it is absent (D-DRV-1).
+const DriverRecord spec.Name = "driver"
 
 // held is one recorded binding: the type that made it, and the binding itself.
 type held struct {
@@ -112,6 +120,10 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 		return out, "", err
 	}
 	defer func() { err = errors.Join(err, end()) }()
+	driver, err := c.Host.Driver(ctx, d.Identity)
+	if err != nil {
+		return out, "", err
+	}
 
 	// grant: an ungrantable need stops the realization before any effect (D-HW-3).
 	items, err := c.grant(ctx)
@@ -142,7 +154,7 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 		return out, "", errors.Join(err, c.undo(ctx, now, before))
 	}
 	r := spec.RealizeInput{
-		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: d.Driver,
+		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: driver,
 		Binding: bindingsOf(now), Reference: d.Reference, Volume: places,
 	}
 	if revision, err = c.admit(ctx, r); err != nil {
@@ -156,12 +168,27 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	if !c.Host.Serves(d.Key, "realize") {
 		return out, "", callerror.Errorf("unmet", "realize of %s: the driver has no such method", d.Identity)
 	}
+	// A driver that fails, or a command that dies, may have replaced part of what ran: until realize has succeeded, a
+	// start takes what the last realization recorded and what this one was granted (D-HW-12).
+	was, err := c.claimed()
+	if err != nil {
+		return out, "", err
+	}
+	if err := c.Host.Record(d.Identity, claims, grantedItems{Item: union(leased, was)}); err != nil {
+		return out, "", err
+	}
 	raw, err := c.Host.Arms(ctx, d.Key, "realize", d.Identity, r, send)
 	if err != nil {
 		return out, "", err
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return out, "", fmt.Errorf("realize of %s: %w", d.Identity, err)
+	}
+	if err := c.Host.Record(d.Identity, DriverRecord, driver); err != nil {
+		return out, "", err
+	}
+	if err := c.Host.Record(d.Identity, claims, grantedItems{Item: leased}); err != nil {
+		return out, "", err
 	}
 	if out.Venue != nil {
 		if out.Venue["via"] == nil && d.Parent != nil {
@@ -265,7 +292,7 @@ func (c *Command) bind(ctx context.Context, before map[spec.Name]held) ([]made, 
 
 // admit asks the driver to admit the one input of admit and realize (D-ROLE-1), and answers the revision: the
 // driver's when it serves admit, else the digest of the input. An error diagnostic of admit stops the realization
-// before realize; what was bound or claimed is ended again.
+// before realize; what was bound is ended again.
 func (c *Command) admit(ctx context.Context, r spec.RealizeInput) (spec.Digest, error) {
 	d := c.Deployment
 	encoded, err := json.Marshal(r)
@@ -378,6 +405,12 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 		if err := c.Host.Record(d.Identity, volumes, mountedVolumes{Item: []Mounted{}}); err != nil {
 			return err
 		}
+		if err := c.forgetDriver(d.Identity); err != nil {
+			return err
+		}
+		if err := c.Host.Record(d.Identity, claims, grantedItems{Item: []spec.GrantItem{}}); err != nil {
+			return err
+		}
 	}
 	if to == "stopped" || to == "absent" {
 		return c.Host.End(ctx, d.Identity)
@@ -385,20 +418,39 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 	return nil
 }
 
-// claimRecorded claims the leases of the items the realization recorded, when it recorded any (D-HW-12).
-func (c *Command) claimRecorded(ctx context.Context) error {
-	items, err := c.recorded()
-	if err != nil || len(leasedItems(items)) == 0 {
-		return err
-	}
-	return c.Host.Claim(ctx, c.Deployment.Identity, leasedItems(items))
+// forgetDriver gives the next realization of an absent deployment the selection again (D-DRV-1).
+func (c *Command) forgetDriver(identity spec.Ref) error {
+	return c.Host.Record(identity, DriverRecord, spec.SelectedDriver{})
 }
 
-// recorded is what the state records of the items the driver granted.
-func (c *Command) recorded() ([]spec.GrantItem, error) {
-	var granted grantedItems
-	_, err := c.Host.Recorded(c.Deployment.Identity, grants, &granted)
-	return granted.Item, err
+// claimRecorded claims the leases the realization recorded, when it recorded any (D-HW-12).
+func (c *Command) claimRecorded(ctx context.Context) error {
+	items, err := c.claimed()
+	if err != nil || len(items) == 0 {
+		return err
+	}
+	return c.Host.Claim(ctx, c.Deployment.Identity, items)
+}
+
+// claimed is the leased items the state records for a start.
+func (c *Command) claimed() ([]spec.GrantItem, error) {
+	var recorded grantedItems
+	_, err := c.Host.Recorded(c.Deployment.Identity, claims, &recorded)
+	return recorded.Item, err
+}
+
+// union is the leased items of both, one for each resource and at the stricter mode (D-HW-8).
+func union(now, was []spec.GrantItem) []spec.GrantItem {
+	out := slices.Clone(now)
+	for _, item := range was {
+		i := slices.IndexFunc(out, func(o spec.GrantItem) bool { return o.Lease.Resource == item.Lease.Resource })
+		if i < 0 {
+			out = append(out, item)
+		} else if item.Lease.Mode == "exclusive" {
+			out[i] = item
+		}
+	}
+	return out
 }
 
 // leasedItems are the items that carry a lease.

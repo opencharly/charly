@@ -65,19 +65,17 @@ func Extend(ctx context.Context, store *statestore.Store, claimant spec.Ref, ite
 	}
 	out := asks
 	for _, h := range before {
-		i := slices.IndexFunc(asks, func(a spec.Lease) bool { return a.Resource == h.Resource })
-		if i >= 0 {
-			if h.Mode == exclusive {
-				out[i].Mode = exclusive
-			}
-			continue
-		}
 		taken, err := holders(ctx, store, claimant, []spec.Lease{h}, nil, counts)
 		if err != nil {
 			return false, err
 		}
-		if len(taken) == 0 {
+		if len(taken) > 0 {
+			continue
+		}
+		if i := slices.IndexFunc(asks, func(a spec.Lease) bool { return a.Resource == h.Resource }); i < 0 {
 			out = append(out, h)
+		} else if h.Mode == exclusive {
+			out[i].Mode = exclusive
 		}
 	}
 	return true, write(store, claimant, out)
