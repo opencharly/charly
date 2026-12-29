@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -105,6 +106,9 @@ func (p *loadedProject) stackFor(ctx context.Context, box *linkedNode, store *st
 	s := ir.Stack{
 		Resolve: func(address string) (string, error) {
 			digest, err := download.Get(ctx, store, download.Request{URL: address, Refresh: refreshTags})
+			if _, said := errors.AsType[*callerror.Error](err); err != nil && !said {
+				err = callerror.Errorf("unavailable", "download: %s", err)
+			}
 			return strings.TrimPrefix(digest, "sha256:"), err
 		},
 	}
@@ -125,14 +129,19 @@ func (p *loadedProject) stackFor(ctx context.Context, box *linkedNode, store *st
 		if err != nil {
 			return s, err
 		}
-		s.Candy = append(s.Candy, ir.Candy{Identity: p.refs[one.linkedNode], Body: body.Value, Copy: func(name string) (spec.Digest, error) {
+		written, err := plain(one.Resolved)
+		if err != nil {
+			return s, err
+		}
+		wrote, _ := written.(map[string]any)
+		s.Candy = append(s.Candy, ir.Candy{Identity: p.refs[one.linkedNode], Body: body.Value, Written: wrote, Copy: func(name string) (spec.Digest, error) {
 			return one.copied(name, put)
 		}})
 	}
 	if s.Skill, err = p.skillFiles(box, put); err != nil {
 		return s, err
 	}
-	s.Name = p.nameOf(string(body.Base_user), s.Candy, start)
+	s.Name = p.nameOf(string(body.Base_user), s.Merged(), start)
 	return s, nil
 }
 

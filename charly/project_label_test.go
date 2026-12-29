@@ -45,6 +45,14 @@ func TestTheRevOfAProject(t *testing.T) {
 	if got, err := (&project{Key: file, Dir: file}).rev(t.Context()); err == nil || !strings.HasPrefix(err.Error(), "unavailable: lstat ") {
 		t.Errorf("below a file: got %q, %v", got, err)
 	}
+	git("config", "status.showUntrackedFiles", "no")
+	if err := os.WriteFile(filepath.Join(dir, "untracked"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want(here, "") // with a file git does not have, whatever the user has it say
+	if err := os.Remove(filepath.Join(dir, "untracked")); err != nil {
+		t.Fatal(err)
+	}
 	override := &project{Key: pluginKey("github.com/o/lib", overrideKey), Dir: dir}
 	want(override, "")
 	if err := os.WriteFile(filepath.Join(dir, "new"), nil, 0o600); err != nil {

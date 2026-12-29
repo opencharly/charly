@@ -23,6 +23,7 @@ func loggedIn(t *testing.T, docker, podman string) {
 	t.Setenv("DOCKER_AUTH_CONFIG", "")
 	t.Setenv("REGISTRY_AUTH_FILE", "")
 	t.Setenv("DOCKER_CONFIG", dir)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_RUNTIME_DIR", dir)
 	for name, content := range map[string]string{"config.json": docker, "containers/auth.json": podman} {
 		if content == "" {
@@ -191,5 +192,31 @@ func TestAPrivateImageLive(t *testing.T) {
 	loggedIn(t, "", "")
 	if other, err := (Images{Store: newStore(t), Registry: At}).Fetch(t.Context(), name, platform); err == nil || !strings.Contains(err.Error(), name) {
 		t.Errorf("a stranger gets %q, %v; the image is %s", other, err, key)
+	}
+}
+
+// TestALoginThatPodmanKeeps over a restart is one too (D-REF-11).
+func TestALoginThatPodmanKeeps(t *testing.T) {
+	loggedIn(t, "", "")
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	at := filepath.Join(config, "containers", "auth.json")
+	if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for content, want := range map[string]string{`{"auths": {"example.org": ` + adaPassword + `}}`: "ada", "no JSON": ""} {
+		if err := os.WriteFile(at, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		login, err := loginsFor("example.org", repo)
+		if want == "" {
+			if err == nil || !strings.Contains(err.Error(), at) {
+				t.Errorf("a file that cannot be read: %v", err)
+			}
+			continue
+		}
+		if entry, err2 := login.EntryForRegistry("example.org"); err != nil || err2 != nil || entry.Username != want {
+			t.Errorf("got %q, %v, %v", entry.Username, err, err2)
+		}
 	}
 }

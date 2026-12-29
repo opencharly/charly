@@ -1,7 +1,9 @@
 package registry
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
@@ -62,7 +64,39 @@ func loginsFor(host, repository string) (logins, error) {
 	}
 	file, err := ociauth.Load(credentialHelper)
 	l.files = append(l.files, file)
+	if err != nil {
+		return l, err
+	}
+	kept, err := podmanKeeps()
+	if kept != nil {
+		l.files = append(l.files, kept)
+	}
 	return l, err
+}
+
+// podmanKeeps are the logins Podman keeps over a restart of the host, if it has a file of them.
+func podmanKeeps() (*ociauth.ConfigFile, error) {
+	config := os.Getenv("XDG_CONFIG_HOME")
+	if config == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, nil // a user without a home keeps none
+		}
+		config = path.Join(home, ".config")
+	}
+	at := path.Join(config, "containers", "auth.json")
+	content, err := os.ReadFile(at)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	var file *ociauth.ConfigFile
+	if err == nil {
+		file, err = ociauth.LoadWithEnv(credentialHelper, []string{"DOCKER_AUTH_CONFIG=" + string(content)})
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", at, err)
+	}
+	return file, nil
 }
 
 // credentialHelper asks a program that keeps logins. It keeps them for whole registries only.

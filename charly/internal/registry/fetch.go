@@ -111,6 +111,9 @@ func (s source) manifestFor(ctx context.Context, platform v1.Platform) (string, 
 		return "", unavailable(err)
 	}
 	data, of, err := read(from)
+	if err == nil && s.ref.Digest != "" {
+		err = verified(data, s.ref.Digest)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -127,6 +130,9 @@ func (s source) manifestFor(ctx context.Context, platform v1.Platform) (string, 
 			continue
 		}
 		if isPlatform(*one.Platform, platform) {
+			if err := one.Digest.Validate(); err != nil {
+				return "", callerror.Errorf("invalid", "its index: %q: %s", one.Digest, err)
+			}
 			return string(one.Digest), nil
 		}
 		has = append(has, platformName(*one.Platform))
@@ -145,6 +151,9 @@ func (s source) isFor(ctx context.Context, manifest []byte, platform v1.Platform
 		return unavailable(err)
 	}
 	data, _, err := read(from)
+	if err == nil {
+		err = verified(data, of.Config.Digest)
+	}
 	if err != nil {
 		return err
 	}
@@ -179,6 +188,9 @@ func (s source) copyTo(ctx context.Context, dir string, at digest.Digest) error 
 		return unavailable(err)
 	}
 	data, of, err := read(from)
+	if err == nil {
+		err = verified(data, at)
+	}
 	if err != nil {
 		return err
 	}
@@ -243,6 +255,18 @@ func read(from ociregistry.BlobReader) ([]byte, ociregistry.Descriptor, error) {
 		return nil, from.Descriptor(), callerror.Errorf("invalid", "its manifest has more than %d bytes", maxManifest)
 	}
 	return data, from.Descriptor(), nil
+}
+
+// verified says that what a registry answers is what a digest names. A client checks it against what the registry says
+// of it, which is not the same.
+func verified(data []byte, want digest.Digest) error {
+	if err := want.Validate(); err != nil {
+		return callerror.Errorf("invalid", "%q: %s", want, err)
+	}
+	if got := want.Algorithm().FromBytes(data); got != want {
+		return callerror.Errorf("invalid", "the registry answers %s for %s", got, want)
+	}
+	return nil
 }
 
 // write writes a blob of a directory. It takes no more than the manifest says the blob has.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -19,6 +20,8 @@ type Candy struct {
 	Identity spec.Ref
 	Body     spec.Opaque                       // its defaults applied
 	Copy     func(string) (spec.Digest, error) // puts a file of its repository into the store (D-IR-9)
+	// Written is the body as its author wrote it, without the defaults of the schema that Body has.
+	Written spec.Opaque
 }
 
 // Skill is a skill or an agent definition whose owner is a candy of the stack: its files by their place below the
@@ -47,15 +50,15 @@ type Stack struct {
 // Compile is the IR of a stack. A candy's repositories come before its packages, its packages before its users and
 // files, and all of these before its steps and services, which use them.
 func Compile(s Stack) ([]spec.Action, error) {
-	c := compiler{stack: s, out: []spec.Action{}, exec: map[string]spec.Ref{}}
+	c := compiler{stack: s, out: []spec.Action{}, exec: map[string]spec.Ref{}, last: map[string]spec.Ref{}}
 	if s.Has == 0 {
 		c.packages(s.Package)
 	}
 	bodies := make([]candy, len(s.Candy))
 	var errs []error
-	for i, one := range s.Candy {
-		bodies[i] = candy{Candy: one, body: override(one.Body, s.Override)}
-		errs = append(errs, c.serviceOnce(bodies[i]))
+	for i, one := range s.Merged() {
+		bodies[i] = candy{Candy: one, body: one.Body}
+		errs = append(errs, c.serviceOnce(bodies[i]), c.services(i, bodies[i]))
 	}
 	for i, one := range bodies {
 		if i >= s.Has {
@@ -69,7 +72,7 @@ func Compile(s Stack) ([]spec.Action, error) {
 // ArtifactCheck is the first check of the phase `artifact` of the part of the stack the start artifact does not have, or
 // "" when there is none. The checks of the other part ran when that artifact was built.
 func (s Stack) ArtifactCheck() string {
-	for _, one := range s.Candy[min(s.Has, len(s.Candy)):] {
+	for _, one := range s.Merged()[min(s.Has, len(s.Candy)):] {
 		for _, step := range list(one.Body["step"]) {
 			if of := object(step); text(of["phase"]) == "artifact" { // of a check alone: a harness looks at a deployment
 				return text(of["check"])
@@ -83,12 +86,27 @@ type compiler struct {
 	stack Stack
 	out   []spec.Action
 	exec  map[string]spec.Ref // who gives a service its `exec`
+	// what the stack says of its services, with the defaults and as written, and who says the last of each
+	done, wrote any
+	last        map[string]spec.Ref
 }
 
 // candy is a Candy with the content its operating system gives it.
 type candy struct {
 	Candy
 	body spec.Opaque
+}
+
+// Merged are the candies, each with what `os_override:` has for the system added.
+func (s Stack) Merged() []Candy {
+	out := slices.Clone(s.Candy)
+	for i := range out {
+		out[i].Body = override(out[i].Body, s.Override)
+		if out[i].Written != nil {
+			out[i].Written = override(out[i].Written, s.Override)
+		}
+	}
+	return out
 }
 
 // override adds what `os_override:` has for the system. A list adds, and of two entries with one name the most specific
@@ -101,7 +119,8 @@ func override(body spec.Opaque, keys []spec.Name) spec.Opaque {
 			switch value := value.(type) {
 			case []any:
 				less := slices.DeleteFunc(slices.Clone(list(out[field])), func(one any) bool {
-					return slices.ContainsFunc(value, func(other any) bool { return entryName(one) == entryName(other) })
+					name := entryName(one) // a step has none, so it replaces no other
+					return name != "" && slices.ContainsFunc(value, func(other any) bool { return entryName(other) == name })
 				})
 				out[field] = append(less, value...)
 			case map[string]any:
@@ -189,16 +208,22 @@ func (c *compiler) named(word, key string, entries any, change func(value map[st
 				continue
 			}
 		}
-		c.add(word, value, nil)
+		scope := value["scope"] // a file says it
+		if word == "env" {
+			scope = "user"
+		}
+		c.add(word, value, scope)
 	}
 	return errors.Join(errs...)
 }
 
 func (c *compiler) candy(one candy) error {
-	errs := []error{c.named("package_repo", "name", one.body["package_repo"], nil)}
+	errs := []error{c.named("package_repo", "name", one.body["package_repo"], func(repo map[string]any) error {
+		return errors.Join(c.replace(one, repo, "url"), c.replace(one, repo, "gpgkey"))
+	})}
 	c.packages(list(one.body["package"]))
 	errs = append(errs,
-		c.named("user", "name", one.body["user"], nil),
+		c.named("user", "name", one.body["user"], func(user map[string]any) error { return c.place(one, user, "shell") }),
 		c.named("file", "path", one.body["file"], func(file map[string]any) error { return c.file(one, file) }),
 		c.named("env", "name", object(one.body["provide"])["env"], func(env map[string]any) error {
 			return c.replace(one, env, "value")
@@ -206,18 +231,64 @@ func (c *compiler) candy(one candy) error {
 	for _, dir := range list(one.body["path_append"]) {
 		env := map[string]any{"name": "PATH", "value": dir, "append": true}
 		errs = append(errs, c.place(one, env, "value"))
-		c.add("env", env, nil)
+		c.add("env", env, "user")
 	}
 	for _, step := range list(one.body["step"]) {
 		errs = append(errs, c.step(one, object(step)))
 	}
-	errs = append(errs, c.named("service", "name", one.body["service"], func(service map[string]any) error { return c.service(one, service) }))
+	c.addServices(one)
 	for i, err := range errs {
 		if err != nil {
 			errs[i] = fmt.Errorf("%s: %w", one.Identity, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// services takes in what a candy says of its services, with its names substituted. A service is one action, of all
+// that the stack says of it, and it is in the image only where a candy the start artifact does not have says something.
+func (c *compiler) services(at int, one candy) error {
+	done, wrote := object(clone(one.body["service"])), object(clone(one.Written["service"]))
+	if len(done) == 0 {
+		return nil
+	}
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(done)) {
+		errs = append(errs, within(one, name, c.service(one, object(done[name]))))
+		_ = c.service(one, object(wrote[name])) // the same texts, so the same errors
+		if at >= c.stack.Has {
+			c.last[name] = one.Identity
+		}
+	}
+	c.done = union(c.done, done)
+	if wrote != nil {
+		c.wrote = union(c.wrote, wrote)
+	}
+	return errors.Join(errs...)
+}
+
+// addServices adds the actions of the services that no later candy says more of.
+func (c *compiler) addServices(one candy) {
+	for _, name := range slices.Sorted(maps.Keys(object(one.body["service"]))) {
+		if c.last[name] != one.Identity {
+			continue
+		}
+		value := maps.Clone(object(overlaid(c.done, c.wrote)[name]))
+		if value == nil {
+			value = map[string]any{} // one that says nothing: it is switched on
+		}
+		value["name"] = name
+		c.add("service", value, value["scope"])
+	}
+}
+
+// overlaid is what the bodies with their defaults say, and over it what the authors wrote: a default of a later candy
+// does not replace what an earlier one wrote.
+func overlaid(done, wrote any) map[string]any {
+	if object(wrote) == nil {
+		return object(done)
+	}
+	return object(union(done, wrote))
 }
 
 func (c *compiler) service(one candy, service map[string]any) error {
@@ -250,6 +321,9 @@ func (c *compiler) file(one candy, file map[string]any) error {
 		}
 		file[effect] = of
 		err := c.replace(one, of, "url")
+		if at, bad := url.Parse(text(of["url"])); err == nil && bad == nil && at.Scheme == "file" {
+			err = callerror.Errorf("invalid", "%s is a file of the host that builds; a candy copies a file of its repository with `copy` (D-IR-9)", of["url"])
+		}
 		if err == nil && of["sha256"] == nil {
 			var sum string
 			if sum, err = c.stack.Resolve(text(of["url"])); err == nil {
@@ -268,6 +342,10 @@ func (c *compiler) step(one candy, step map[string]any) error {
 		return nil
 	case step["command"] == nil:
 		return callerror.Errorf("unavailable", "the step %q renders a document, and no action of the IR does", intent)
+	}
+	// The action of a command has no field for either, and a step is not run without what it says.
+	if step["background"] == true || step["timeout"] != nil && step["timeout"] != "60s" {
+		return callerror.Errorf("unavailable", "the step %q has a `background` or a `timeout`, and no action of the IR does", intent)
 	}
 	guard := maps.Clone(object(step["guard"]))
 	run := map[string]any{"command": step["command"], "guard": guard}

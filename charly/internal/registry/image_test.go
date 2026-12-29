@@ -33,8 +33,16 @@ type server struct {
 	ociregistry.Interface
 	t     *testing.T
 	asked int
-	gone  digest.Digest // a blob it does not give
-	wrong digest.Digest // a blob it gives with other bytes
+	gone  digest.Digest                   // a blob it does not give
+	wrong digest.Digest                   // a blob it gives with other bytes
+	other map[digest.Digest]digest.Digest // a manifest it gives in the place of another
+}
+
+func (s *server) GetManifest(ctx context.Context, repo string, of digest.Digest) (ociregistry.BlobReader, error) {
+	if instead, ok := s.other[of]; ok {
+		of = instead
+	}
+	return s.Interface.GetManifest(ctx, repo, of)
 }
 
 func (s *server) GetTag(ctx context.Context, repo, tag string) (ociregistry.BlobReader, error) {
@@ -501,4 +509,55 @@ func layout(t *testing.T, layers ...[]byte) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// TestARegistryCannotGiveOtherBytesThanADigestNames: what a reference or an index names by a digest is that, whatever
+// the registry says it answers.
+func TestARegistryCannotGiveOtherBytesThanADigestNames(t *testing.T) {
+	s := newServer(t)
+	mine, theirs := s.image("", layer(t, "", "a", "mine")), s.image("", layer(t, "", "a", "theirs"))
+	s.other = map[digest.Digest]digest.Digest{mine: theirs}
+	for name, fetch := range map[string]func() error{
+		"a reference": func() error {
+			_, err := s.images(false, newStore(t)).Fetch(t.Context(), "example.org/"+repo+"@"+string(mine), amd64)
+			return err
+		},
+		"a copy": func() error {
+			return source{s, ociref.Reference{Repository: repo}}.copyTo(t.Context(), t.TempDir(), mine)
+		},
+	} {
+		if err := fetch(); err == nil || !strings.Contains(err.Error(), "the registry answers "+string(theirs)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	index := v1.Index{MediaType: v1.MediaTypeImageIndex, Manifests: []v1.Descriptor{{MediaType: v1.MediaTypeImageManifest, Digest: "no-digest", Size: 1, Platform: &amd64}}}
+	index.SchemaVersion = 2
+	data, err := json.Marshal(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (source{answers{s, data}, ociref.Reference{Repository: repo, Tag: "v1"}}).manifestFor(t.Context(), amd64); err == nil || !strings.Contains(err.Error(), `its index: "no-digest"`) {
+		t.Errorf("an index without a digest: %v", err)
+	}
+	s.wrong = s.blob(v1.MediaTypeImageConfig, []byte(`{"architecture":"amd64","os":"linux"}`)).Digest
+	if _, err := s.images(false, newStore(t)).Fetch(t.Context(), "example.org/"+repo+"@"+string(theirs), amd64); err == nil || !strings.Contains(err.Error(), "the registry answers sha256:") {
+		t.Errorf("another configuration: %v", err)
+	}
+}
+
+// answers is a registry whose tag has these bytes as an index.
+type answers struct {
+	*server
+	data []byte
+}
+
+func (a answers) GetTag(context.Context, string, string) (ociregistry.BlobReader, error) {
+	return ocimem.NewBytesReader(a.data, ociregistry.Descriptor{MediaType: v1.MediaTypeImageIndex, Digest: digest.FromBytes(a.data), Size: int64(len(a.data))}), nil
+}
+
+// TestAFileOfAccountsHasALimit: a layer is what somebody else made.
+func TestAFileOfAccountsHasALimit(t *testing.T) {
+	if _, _, err := AccountOf(layout(t, layer(t, "gzip", "etc/passwd", strings.Repeat("x", maxAccounts+1))), "ada"); err == nil || !strings.Contains(err.Error(), "has more than 1048576 bytes") {
+		t.Errorf("got %v", err)
+	}
 }

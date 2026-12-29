@@ -79,7 +79,7 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 		return none, err
 	}
 	made := spec.WireArtifactRef{Form: formImage, Digest: key}
-	if _, there, err := artifactIn(store, key); err != nil || there {
+	if done, err := isBuilt(store, key); err != nil || done {
 		return made, err
 	}
 	payload, err := json.Marshal(in)
@@ -104,6 +104,9 @@ func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *l
 	_, there, err := artifactIn(store, key)
 	if err == nil && !there {
 		err = callerror.Errorf("internal", "plugin %s answers an artifact it did not put into the store", n.Plugin.Key)
+	}
+	if err == nil {
+		err = markBuilt(store, key)
 	}
 	return made, err
 }

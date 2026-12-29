@@ -235,7 +235,7 @@ func RevOf(ctx context.Context, dir string) (string, error) {
 			return "", nil
 		}
 	}
-	changes, err := git(ctx, dir, "status", "--porcelain")
+	changes, err := git(ctx, dir, "status", "--porcelain", "--untracked-files=normal") // whatever the user has set
 	if err != nil || changes != "" {
 		return "", err
 	}

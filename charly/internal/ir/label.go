@@ -14,40 +14,43 @@ import (
 // charly supplies has its value in them, because who reads a label has no project.
 func Label(s Stack) (spec.Labels, error) {
 	c := compiler{stack: s}
-	all := map[string]any{}
-	var step, mount []any
+	done, wrote := map[string]any{}, map[string]any{} // what the bodies say, with the defaults and as written
+	var step []any
 	var errs []error
-	for _, of := range s.Candy {
-		one := candy{Candy: of, body: override(of.Body, s.Override)}
-		body := clone(one.body).(map[string]any)
-		services, env := object(body["service"]), object(object(body["provide"])["env"])
-		for _, name := range slices.Sorted(maps.Keys(services)) {
-			errs = append(errs, within(one, name, c.service(one, object(services[name]))))
-		}
-		for _, name := range slices.Sorted(maps.Keys(env)) {
-			errs = append(errs, within(one, name, c.replace(one, object(env[name]), "value")))
-		}
-		for _, field := range []string{"service", "need", "use", "provide", "alias"} {
+	for _, of := range s.Merged() {
+		one := candy{Candy: of, body: of.Body}
+		body, written := object(clone(one.body)), object(clone(one.Written))
+		errs = append(errs, c.names(one, body))
+		_ = c.names(one, written) // the same texts, so the same errors
+		for _, field := range []string{"service", "need", "use", "provide", "alias", "mount"} {
 			if body[field] != nil {
-				all[field] = union(all[field], body[field])
+				done[field] = union(done[field], body[field])
+			}
+			if written[field] != nil {
+				wrote[field] = union(wrote[field], written[field])
 			}
 		}
 		for _, check := range list(body["step"]) {
 			if of := object(check); of["check"] == nil && of["harness_check"] == nil {
 				continue
 			}
-			known, err := c.everywhere(one, check)
+			known, err := c.ofTheVenue(one, check)
 			errs = append(errs, within(one, "step", err))
 			step = append(step, known)
 		}
-		points := object(body["mount"])
-		for _, name := range slices.Sorted(maps.Keys(points)) {
-			point := map[string]any{"name": name}
-			for _, field := range []string{"path", "lease", "writable"} {
-				point[field] = object(points[name])[field]
-			}
-			mount = append(mount, point)
+	}
+	all := map[string]any{}
+	for field := range done {
+		all[field] = overlaid(done[field], wrote[field])
+	}
+	points := object(all["mount"])
+	mount := make([]any, 0, len(points))
+	for _, name := range slices.Sorted(maps.Keys(points)) {
+		point := map[string]any{"name": name}
+		for _, field := range []string{"path", "lease", "writable"} {
+			point[field] = object(points[name])[field]
 		}
+		mount = append(mount, point)
 	}
 	// What one candy of the stack needs, no other uses (D-CAP-6).
 	use := object(all["use"])
@@ -60,10 +63,42 @@ func Label(s Stack) (spec.Labels, error) {
 			delete(use, kind)
 		}
 	}
-	all["step"], all["mount"] = step, mount
+	all["step"] = step
+	delete(all, "mount")
+	if len(mount) > 0 { // a concern the stack does not have has no label
+		all["mount"] = mount
+	}
 	var out spec.Labels
 	data, err := json.Marshal(all)
 	return out, errors.Join(errors.Join(errs...), err, json.Unmarshal(data, &out))
+}
+
+// names substitutes in the fields of a body that a label has and that may name what charly supplies (D-SCH-7).
+func (c *compiler) names(one candy, body map[string]any) error {
+	var errs []error
+	each := func(of any, change func(entry map[string]any) error) {
+		all := object(of)
+		for _, name := range slices.Sorted(maps.Keys(all)) {
+			errs = append(errs, within(one, name, change(object(all[name]))))
+		}
+	}
+	each(body["service"], func(service map[string]any) error { return c.service(one, service) })
+	provide := object(body["provide"])
+	each(provide["env"], func(env map[string]any) error { return c.replace(one, env, "value") })
+	each(provide["endpoint"], func(endpoint map[string]any) error { return c.place(one, endpoint, "path") })
+	each(object(body["use"])["env"], func(env map[string]any) error { return c.replace(one, env, "default") })
+	return errors.Join(errs...)
+}
+
+// ofTheVenue substitutes in a check. One that runs elsewhere keeps the names charly supplies, whose values are those of
+// where it runs.
+func (c *compiler) ofTheVenue(one candy, check any) (any, error) {
+	if object(check)["on"] == nil {
+		return c.everywhere(one, check)
+	}
+	there := compiler{stack: c.stack}
+	there.stack.Name = func(name string) (string, error) { return "${" + name + "}", nil }
+	return there.everywhere(one, check)
 }
 
 func within(one candy, name string, err error) error {

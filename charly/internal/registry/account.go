@@ -21,6 +21,9 @@ import (
 	"github.com/opencharly/spec/callerror"
 )
 
+// maxAccounts is the most a file of accounts of an image may have: it comes from a layer nobody has looked into.
+const maxAccounts = 1 << 20
+
 // Account is an account of an image, as its /etc/passwd has it.
 type Account struct{ UID, GID, Home string }
 
@@ -141,7 +144,10 @@ func (i image) lookup(layer digest.Digest, at string) (found inLayer, err error)
 		case header.Typeflag == tar.TypeLink && rest == "":
 			return inLayer{hardlink: path.Clean("/" + header.Linkname)}, nil
 		case header.Typeflag == tar.TypeReg && rest == "":
-			data, err := io.ReadAll(files)
+			data, err := io.ReadAll(io.LimitReader(files, maxAccounts+1))
+			if err == nil && len(data) > maxAccounts {
+				err = callerror.Errorf("invalid", "%s has more than %d bytes", header.Name, maxAccounts)
+			}
 			return inLayer{data: data, file: true}, err
 		case header.Typeflag != tar.TypeDir || rest == "": // in the place of what the layers below have
 			found.deleted = true

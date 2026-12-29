@@ -50,6 +50,33 @@ func artifactIn(store *storekit.Store, digest spec.Digest) (dir string, there bo
 	return dir, true, store.ViewTree(entry.Tree, dir)
 }
 
+// builtType marks the entry that says a build made an artifact: it is there from `put` on, also when the build then
+// fails, and only one that succeeded is not run again.
+const builtType = "application/vnd.opencharly.built"
+
+func isBuilt(store *storekit.Store, digest spec.Digest) (bool, error) {
+	_, marked, err := store.LookupEntry("built/" + string(digest))
+	if err != nil || !marked {
+		return false, err
+	}
+	_, there, err := artifactIn(store, digest)
+	return there, err
+}
+
+func markBuilt(store *storekit.Store, digest spec.Digest) error {
+	written, err := store.Writing()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = written() }()
+	payload, err := store.PutBlob([]byte(digest))
+	if err != nil {
+		return err
+	}
+	_, err = store.PutEntry(storekit.Entry{Key: "built/" + string(digest), MediaType: builtType, Payload: payload})
+	return err
+}
+
 // hostPutArtifact answers `put artifact`: it takes in what a plugin made in the call of a method that makes one, under
 // the key core gave that call (D-PROTO-29).
 func hostPutArtifact(ctx context.Context, dir spec.Directory, headerJSON []byte) (spec.Digest, error) {

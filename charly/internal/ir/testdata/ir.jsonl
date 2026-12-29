@@ -8,16 +8,16 @@
 {"package":{"name":"from-mine"}}
 {"user":{"name":"ada"}}
 {"user":{"name":"web","uid":7}}
-{"file":{"content":"as ${HOME} is","path":"/mine/a","scope":"user"}}
+{"file":{"content":"as ${HOME} is","path":"/mine/a","scope":"user"},"scope":"user"}
 {"file":{"content":"linux","path":"/b"}}
 {"file":{"link":"/mine/a","path":"/c"}}
 {"file":{"download":{"sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","url":"https://example.org/amd64/x86_64"},"path":"/d"}}
 {"file":{"extract":{"sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","url":"https://example.org/e"},"path":"/e"}}
 {"file":{"dir":true,"owner":"web","path":"/f"}}
 {"file":{"content":"debian","path":"/linux"}}
-{"env":{"name":"APP","value":"/mine/x"}}
-{"env":{"append":true,"name":"PATH","value":"/mine/bin"}}
-{"env":{"append":true,"name":"PATH","value":"/opt"}}
+{"env":{"name":"APP","value":"/mine/x"},"scope":"user"}
+{"env":{"append":true,"name":"PATH","value":"/mine/bin"},"scope":"user"}
+{"env":{"append":true,"name":"PATH","value":"/opt"},"scope":"user"}
 {"command":{"command":"echo /mine ada ${SHELL_ONE} $HOME","guard":{"creates":"/mine/done"}},"scope":"user"}
 {"command":{"command":"true","guard":{"unless":"test -d /home/ada"},"run_as":"web"}}
 {"service":{"name":"cron"}}

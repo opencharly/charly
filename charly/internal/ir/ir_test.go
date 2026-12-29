@@ -306,8 +306,123 @@ func TestOfTwoEntriesWithOneNameTheMostSpecificStands(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `[{"package":{"name":"jq"}},{"package":{"name":"curl"}},{"package":{"config":{"b":1},"name":"redis"}},` +
-		`{"package":{"config":{"a":3},"name":"helm:web"}},{"env":{"append":true,"name":"PATH","value":"/bin"}},{"env":{"append":true,"name":"PATH","value":"/opt"}}]`
+		`{"package":{"config":{"a":3},"name":"helm:web"}},{"env":{"append":true,"name":"PATH","value":"/bin"},"scope":"user"},{"env":{"append":true,"name":"PATH","value":"/opt"},"scope":"user"}]`
 	if data, err := json.Marshal(got); err != nil || string(data) != want {
 		t.Errorf("got  %s, %v\nwant %s", data, err, want)
+	}
+}
+
+// TestAStepOfAnOverrideAdds: a step has no name, so it replaces no other one (D-SRC-2). What an override adds counts
+// for the check of the artifact and for the accounts, as what the candy itself writes.
+func TestAStepOfAnOverrideAdds(t *testing.T) {
+	s := stack(t, `{step: [{run: one, command: one, guard: {creates: /a}}], os_override: {debian: {
+  step: [{run: two, command: two, guard: {creates: /b}}, {check: there, phase: artifact, file: {path: /a}}], user: {ada: {}}}}}`)
+	got, err := Compile(s)
+	if out := lines(t, got); err != nil || !strings.Contains(out, `"command":"one"`) || !strings.Contains(out, `"command":"two"`) {
+		t.Errorf("got %s, %v", out, err)
+	}
+	if got := s.ArtifactCheck(); got != "there" {
+		t.Errorf("the check of the artifact is %q", got)
+	}
+	if got := object(s.Merged()[0].Body["user"])["ada"]; got == nil || s.Candy[0].Body["user"] != nil {
+		t.Errorf("the accounts are %v, and the written body has %v", got, s.Candy[0].Body["user"])
+	}
+}
+
+// TestARepositoryOfPackagesHasTheNamesInItsAddresses (D-SCH-7), and no address is a file of the host that builds.
+func TestARepositoryOfPackagesHasTheNamesInItsAddresses(t *testing.T) {
+	got, err := Compile(stack(t, `{package_repo: {r: {url: 'https://e/${ARCH}', gpgkey: 'https://e/${BUILD_ARCH}.gpg'}}}`))
+	if out := lines(t, got); err != nil || !strings.Contains(out, `"url":"https://e/amd64"`) || !strings.Contains(out, `"gpgkey":"https://e/x86_64.gpg"`) {
+		t.Errorf("got %s, %v", out, err)
+	}
+	for text, want := range map[string]string{
+		`{package_repo: {r: {url: 'https://e/${NOPE}'}}}`:                    "url: ${NOPE} is no variable",
+		`{package_repo: {r: {url: 'https://e', gpgkey: 'https://${NOPE}'}}}`: "gpgkey: ${NOPE} is no variable",
+		`{file: {/a: {download: {url: 'file:///etc/shadow'}}}}`:              "is a file of the host that builds",
+		`{file: {/a: {extract: {url: 'FILE:///a', sha256: aa}}}}`:            "is a file of the host that builds",
+	} {
+		if _, err := Compile(stack(t, text)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", text, err, want)
+		}
+	}
+}
+
+// written gives each candy of a stack its bodies as the loader does: as written, and with a default of the schema.
+func written(t *testing.T, s Stack, defaults string) Stack {
+	t.Helper()
+	for i := range s.Candy {
+		s.Candy[i].Written = s.Candy[i].Body
+		s.Candy[i].Body = body(t, defaults)
+	}
+	return s
+}
+
+// TestADefaultOfALaterCandyReplacesNothing: of what two candies say of one service, need or mount point, a default is
+// not one of the values (D-CANDY-8, D-CAP-6). A service is one action, of all that is said of it, and a mount point one
+// entry.
+func TestADefaultOfALaterCandyReplacesNothing(t *testing.T) {
+	s := stack(t, `{}`, `{}`)
+	for i, one := range []struct{ written, full string }{
+		{`{service: {s: {exec: x, restart: never}}, need: {kvm: {exclusive: true}}, mount: {m: {path: /a, lease: shared}}}`,
+			`{service: {s: {exec: x, restart: never}}, need: {kvm: {exclusive: true}}, mount: {m: {path: /a, lease: shared}}}`},
+		{`{service: {s: {env: {K: v}}}, need: {kvm: {}}, mount: {m: {path: /b}}}`,
+			`{service: {s: {env: {K: v}, restart: always}}, need: {kvm: {exclusive: false}}, mount: {m: {path: /b, lease: exclusive}}}`},
+	} {
+		s.Candy[i].Written, s.Candy[i].Body = body(t, one.written), body(t, one.full)
+	}
+	got, err := Compile(s)
+	if out, want := lines(t, got), `{"service":{"env":{"K":"v"},"exec":"x","name":"s","restart":"never"}}`+"\n"; err != nil || out != want {
+		t.Errorf("got %s, %v, want %s", out, err, want)
+	}
+	s.Has = 2
+	if got, err := Compile(s); err != nil || len(got) != 0 {
+		t.Errorf("what the start artifact has is not installed again: %v, %v", got, err)
+	}
+	label, err := Label(s)
+	data, merr := json.Marshal(label)
+	if err != nil || merr != nil {
+		t.Fatal(err, merr)
+	}
+	for _, want := range []string{`"restart":"never"`, `"exclusive":true`, `"mount":[{"name":"m","path":"/b","lease":"shared"}]`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("the labels have no %s: %s", want, data)
+		}
+	}
+	// the defaults stand where no author wrote a value
+	one := written(t, stack(t, `{service: {s: {exec: x}}}`), `{service: {s: {exec: x, restart: always}}}`)
+	if got, err := Compile(one); err != nil || !strings.Contains(lines(t, got), `"restart":"always"`) {
+		t.Errorf("got %v, %v", got, err)
+	}
+}
+
+// TestEveryFieldThatMayNameWhatCharlySuppliesDoes (D-SCH-7), except in a check that runs elsewhere.
+func TestEveryFieldThatMayNameWhatCharlySuppliesDoes(t *testing.T) {
+	s := stack(t, `{user: {bob: {shell: '${HOME}/sh'}}, provide: {endpoint: {web: {port: 1, path: '${HOME}/i'}}}, use: {env: {K: {default: '${USER}'}}},
+  step: [{check: here, command: 'ls ${HOME}'}, {check: there, on: {host: {}}, command: 'ls ${HOME} ${TOP}'}], var: {TOP: /top}}`)
+	got, err := Compile(s)
+	if out := lines(t, got); err != nil || !strings.Contains(out, `"shell":"/home/ada/sh"`) {
+		t.Errorf("got %s, %v", out, err)
+	}
+	label, err := Label(s)
+	data, merr := json.Marshal(label)
+	if err != nil || merr != nil {
+		t.Fatal(err, merr)
+	}
+	for _, want := range []string{`"path":"/home/ada/i"`, `"default":"ada"`, `ls /home/ada"`, `ls ${HOME} /top"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("the labels have no %s: %s", want, data)
+		}
+	}
+	for text, want := range map[string]string{
+		`{user: {bob: {shell: '${NOPE}'}}}`:                                      "shell: ${NOPE} is no variable",
+		`{step: [{run: r, command: a, background: true, guard: {creates: /a}}]}`: "has a `background` or a `timeout`",
+		`{step: [{run: r, command: a, timeout: 10m, guard: {creates: /a}}]}`:     "has a `background` or a `timeout`",
+	} {
+		if _, err := Compile(stack(t, text)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", text, err, want)
+		}
+	}
+	if _, err := Compile(stack(t, `{step: [{run: r, command: a, timeout: 60s, background: false, guard: {creates: /a}}]}`)); err != nil {
+		t.Errorf("the defaults are no modifier: %v", err)
 	}
 }

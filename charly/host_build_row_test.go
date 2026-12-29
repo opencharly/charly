@@ -35,6 +35,7 @@ type baker struct {
 	built  []spec.BuildInput
 	answer spec.Digest // in place of the key of what it made
 	keeps  bool        // puts nothing into the store
+	fails  int         // ends so many calls with an error, after its `put`
 }
 
 func (b *baker) Build(ctx context.Context, in *pb.BuildInput, _ ...grpc.CallOption) (*pb.BuildOutput, error) {
@@ -77,6 +78,10 @@ func (b *baker) Build(ctx context.Context, in *pb.BuildInput, _ ...grpc.CallOpti
 	}
 	if b.answer != "" {
 		made = b.answer
+	}
+	if b.fails > 0 {
+		b.fails--
+		return nil, errors.New("the build ends here")
 	}
 	out, err := json.Marshal(spec.BuildOutput{Artifact: spec.WireArtifactRef{Form: asked.Form, Digest: made}})
 	return &pb.BuildOutput{Build: out}, err
@@ -222,7 +227,7 @@ func TestABoxIsBuiltOnTheBoxItIsFrom(t *testing.T) {
 		`{"file":{"copy":"`+content("a file")+`","path":"/home/of-ada/a"}}]`; got != want {
 		t.Errorf("base has\n%s\nwant\n%s", got, want)
 	}
-	if got, want := actions(t, web.Ir), `[{"file":{"content":"${HOME}","path":"/b"}},{"service":{"exec":"pi","name":"pi","restart":"always","scope":"system","skill_dir":"/home/of-ada/skills"}},`+
+	if got, want := actions(t, web.Ir), `[{"file":{"content":"${HOME}","path":"/b"}},{"scope":"system","service":{"exec":"pi","name":"pi","restart":"always","scope":"system","skill_dir":"/home/of-ada/skills"}},`+
 		`{"file":{"copy":"`+content(boxFiles["skills/use-tool/SKILL.md"])+`","path":"/home/of-ada/skills/use-tool/SKILL.md"}},`+
 		`{"file":{"copy":"`+content("more")+`","path":"/home/of-ada/skills/use-tool/references/more.md"}}]`; got != want {
 		t.Errorf("web has\n%s\nwant\n%s", got, want)
@@ -477,5 +482,44 @@ func TestADirectoryThatHoldsNoArtifactIsInvalid(t *testing.T) {
 	}
 	if _, err := hostArtifactRow(ctx, key, header); !errors.As(err, &said) || said.Said.Code != "not_found" {
 		t.Errorf("the store has it: %v", err)
+	}
+}
+
+// TestABuildThatFailedRunsAgain: what it had put into the store already is no artifact of the box (D-PROTO-29).
+func TestABuildThatFailedRunsAgain(t *testing.T) {
+	b, _, build := bakery(t, boxes+"one: {description: d, from: src, entrypoint: [/one]}\n")
+	b.fails = 1
+	if _, err := build(`{"identity":"one","form":"image"}`); err == nil || !strings.Contains(err.Error(), "the build ends here") {
+		t.Fatalf("got %v", err)
+	}
+	for range 2 {
+		if _, err := build(`{"identity":"one","form":"image"}`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(b.built) != 2 {
+		t.Errorf("it was built %d times, want twice: the one that failed and one that did not", len(b.built))
+	}
+}
+
+// TestADownloadThatCannotBeHadIsUnavailable, as a registry that cannot be reached is.
+func TestADownloadThatCannotBeHadIsUnavailable(t *testing.T) {
+	_, _, build := bakery(t, boxes+"one: {description: d, from: src, file: {/x: {download: {url: 'https://127.0.0.1:1/x'}}}}\n")
+	var said *callerror.Error
+	if _, err := build(`{"identity":"one","form":"image"}`); !errors.As(err, &said) || said.Said.Code != "unavailable" || !strings.Contains(string(said.Said.Message), "download: ") {
+		t.Errorf("got %v", err)
+	}
+}
+
+// TestAUserOfAnOverrideIsAnAccountOfTheBox (D-SRC-2): its home is known before the build makes it.
+func TestAUserOfAnOverrideIsAnAccountOfTheBox(t *testing.T) {
+	document := strings.Replace(boxes, "base_user: ada", "base_user: eve", 1)
+	document = strings.Replace(document, "os_override: {debian: {package: [of-debian]}", "os_override: {debian: {package: [of-debian], user: {eve: {}}}", 1)
+	b, _, build := bakery(t, document)
+	if _, err := build(`{"identity":"web","form":"image"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := actions(t, b.built[0].Ir); !strings.Contains(got, `"path":"/home/eve/a"`) {
+		t.Errorf("got %s", got)
 	}
 }
