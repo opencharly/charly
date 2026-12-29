@@ -159,8 +159,8 @@ github.com/opencharly/plugin-pipeline v0.2026360.129 h1:vtOCREY32Ld3VL19XwWTm5OI
 github.com/opencharly/plugin-pipeline v0.2026360.129/go.mod h1:Nd4sZYiFbFSvHK5xaLbrP9LcOmnUNXu/Ym8U6+iapLY=
 github.com/opencharly/plugin-pod v0.2026362.1808 h1:xw0Z4pQsELNxVJPdX5wwmT+tQ1KCOkW/d6kg/FDx53o=
 github.com/opencharly/plugin-pod v0.2026362.1808/go.mod h1:poyeR122pus6b4Ecld347ok274JLw1AcU3B9BEbCtcc=
-github.com/opencharly/plugin-podman v0.2026363.1303 h1:dJoWC1IFeJIJfwQYJH9r1Jux/w0C4+TzIrVYdhkKjqU=
-github.com/opencharly/plugin-podman v0.2026363.1303/go.mod h1:5jVaaDJHrYG64mLCoYBOPdLiRwzas0yRSrjYkxAqtPM=
+github.com/opencharly/plugin-podman v0.2026363.1720 h1:Oqb7au+ITU0Pq4Y+jtOxjtaMe9RjdigBPGt3yi0Wofg=
+github.com/opencharly/plugin-podman v0.2026363.1720/go.mod h1:xBgQkZ3h8FqA/pKWHP/VJ4OXfn8GrPBPetN6622ZCmE=
 github.com/opencharly/plugin-port v0.2026361.1200 h1:f8BmfI8SxiDpZieWAEPSVMFtMV2Sfu/axFlVZkMM92Y=
 github.com/opencharly/plugin-port v0.2026361.1200/go.mod h1:mUIq/yNydxNIxo3/Y/c3FZylGsDZB3D4cGz+3omh35E=
 github.com/opencharly/plugin-privilege v0.2026360.329 h1:5Cq/02myVq7qfT/eIxzACznu5UOFhLYbRdghh6WWyOc=

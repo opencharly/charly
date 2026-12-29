@@ -46,7 +46,7 @@ require (
 	github.com/opencharly/plugin-parameter v0.2026357.749
 	github.com/opencharly/plugin-pipeline v0.2026360.129
 	github.com/opencharly/plugin-pod v0.2026362.1808
-	github.com/opencharly/plugin-podman v0.2026363.1303
+	github.com/opencharly/plugin-podman v0.2026363.1720
 	github.com/opencharly/plugin-port v0.2026361.1200
 	github.com/opencharly/plugin-privilege v0.2026360.329
 	github.com/opencharly/plugin-process v0.2026361.1218
