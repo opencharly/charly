@@ -536,3 +536,30 @@ func TestAUserOfAnOverrideIsAnAccountOfTheBox(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+// TestOnlyWhatAnAuthorWroteReplacesAWrittenValue (D-SRC-2, D-SCH-7): the value that a schema fills in for a later
+// candy replaces no value of an earlier one, in the actions and in the labels.
+func TestOnlyWhatAnAuthorWroteReplacesAWrittenValue(t *testing.T) {
+	document := strings.Replace(boxes, "tool:\n  description: d\n",
+		"tool:\n  description: d\n  service: {s: {exec: x, restart: never}}\n  mount: {m: {path: /a, lease: shared}}\n", 1)
+	document = strings.Replace(document, "base: {description: d, from: src, require: [tool], ",
+		"base: {description: d, from: src, require: [tool], service: {s: {env: {K: v}}}, mount: {m: {path: /b}}, ", 1)
+	b, _, build := bakery(t, document)
+	if _, err := build(`{"identity":"web","form":"image"}`); err != nil {
+		t.Fatal(err)
+	}
+	ir := actions(t, b.built[0].Ir)
+	data, err := json.Marshal(b.built[0].Label)
+	if err != nil {
+		t.Fatal(err)
+	}
+	label := string(data)
+	if want := `"restart":"never"`; !strings.Contains(ir, want) {
+		t.Errorf("no %s in the actions %s", want, ir)
+	}
+	for _, want := range []string{`"restart":"never"`, `"lease":"shared"`} {
+		if !strings.Contains(label, want) {
+			t.Errorf("no %s in the labels %s", want, label)
+		}
+	}
+}
