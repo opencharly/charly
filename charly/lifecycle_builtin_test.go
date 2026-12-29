@@ -11,7 +11,7 @@ func TestTheLifecycleCommandsAreBuiltIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	commands := r.commands()
-	for _, word := range []string{"restart", "start", "stop"} {
+	for _, word := range []string{"console", "restart", "start", "stop"} {
 		if served, ok := commands[word]; !ok || served.Err != nil {
 			t.Errorf("%s is served by no built-in plugin (%v)", word, served.Err)
 		}

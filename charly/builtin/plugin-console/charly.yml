@@ -1,0 +1,23 @@
+repo: opencharly/plugin-console
+
+# The plugin-console repository: the one plugin candy serving the `console` word (D-PLUG-1).
+# `module:` names the Go module that serves it and `provide:` is its manifest (D-PLUG-1). The command
+# asks core only for a driver method, `console`, which needs no listing (D-ROLE-7).
+plugin-console:
+    description: |-
+        The plugin serving `subcommand:console`, the `charly console <deployment>` command: it holds a
+        terminal on the console of a deployment. It asks core for the node's kind and then for `console`,
+        which the driver of the deployment serves, and carries what the person types, what the console
+        prints and the size of the window both ways. The command's grammar is its own typed definition,
+        `#ConsoleSubcommand` in schema/console.cue (D-CLI-8).
+    module: github.com/opencharly/plugin-console
+    provide:
+        subcommand: {console: {}}
+console-skill:
+    skill:
+        description: Hold a terminal on the console of a deployment with `charly console <deployment>`.
+        location: .agents/skills/console/SKILL.md
+        family: automation
+        owner: plugin-console
+        trigger:
+            - "`charly console` / the console of a deployment / a terminal on a VM's or a container's console"
