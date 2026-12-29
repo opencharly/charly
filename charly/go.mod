@@ -23,7 +23,7 @@ require (
 	github.com/opencharly/plugin-display v0.2026361.754
 	github.com/opencharly/plugin-dns v0.2026361.1218
 	github.com/opencharly/plugin-doc v0.2026361.427
-	github.com/opencharly/plugin-doctor v0.2026361.712
+	github.com/opencharly/plugin-doctor v0.2026363.1833
 	github.com/opencharly/plugin-driver-api v0.2026363.1453
 	github.com/opencharly/plugin-endpoint v0.2026363.1451
 	github.com/opencharly/plugin-env v0.2026363.1459
@@ -65,8 +65,8 @@ require (
 	github.com/opencharly/plugin-udev v0.2026361.1220
 	github.com/opencharly/plugin-user v0.2026361.1357
 	github.com/opencharly/plugin-volume v0.2026363.1003
-	github.com/opencharly/sdk v0.2026363.747
-	github.com/opencharly/spec v0.2026363.1745
+	github.com/opencharly/sdk v0.2026363.1759
+	github.com/opencharly/spec v0.2026363.1815
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247
 	github.com/opencontainers/image-spec v1.1.1
 	go.yaml.in/yaml/v4 v4.0.0
