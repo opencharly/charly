@@ -929,6 +929,21 @@ func TestAnEntryIsJudgedWithItsDefaults(t *testing.T) {
 	}
 }
 
+// TestTheSchemaOfTheHostsDefaultNamesTheLoad (D-LOAD-4): the same text read by another schema is another load.
+func TestTheSchemaOfTheHostsDefaultNamesTheLoad(t *testing.T) {
+	r, err := parsedFrom(writeTree(t, map[string]string{"charly.yml": ""}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := hostStep{body: &yaml.Node{Kind: yaml.MappingNode}}
+	one, _, err := r.digest(step)
+	step.kinds.digest[0]++
+	other, _, errOther := r.digest(step)
+	if err != nil || errOther != nil || one == other {
+		t.Errorf("%s and %s, %v %v", one, other, err, errOther)
+	}
+}
+
 // TestWhatCannotBeReadOfAScalar: a port that is not what its tag says keeps its text, beside one that does not; and no
 // load is named after a local step that cannot be read.
 func TestWhatCannotBeReadOfAScalar(t *testing.T) {
@@ -940,7 +955,7 @@ func TestWhatCannotBeReadOfAScalar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if digest, _, err := r.digest(bad, nil); err == nil {
+	if digest, _, err := r.digest(hostStep{body: bad}); err == nil {
 		t.Errorf("the load is named %s", digest)
 	}
 }

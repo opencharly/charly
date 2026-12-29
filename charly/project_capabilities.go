@@ -55,7 +55,8 @@ type wantedCapability struct {
 
 // wanted are the needs and uses of a deployment, as the defaults chain resolves them from what it, its box and all
 // their candies write (D-CAP-6, D-DEF-7), and the needs that the nodes inside it add (D-NEST-7). Those of a type that a
-// node provides have the one entry the deployment sees (D-CAP-3).
+// node provides have the one entry the deployment sees (D-CAP-3). Of a type that the registry or a build binds (§8.3)
+// only the uses are here, for one that nothing provides is recorded.
 func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 	needs, uses, derived := l.capabilities("need", n), l.capabilities("use", n), n.innerNeeds()
 	provides := l.capabilities("provide", append(n.sees(), n)...)
@@ -68,15 +69,12 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 	var out []wantedCapability
 	var errs []error
 	for _, c := range slices.SortedFunc(maps.Keys(all), capability.compare) {
+		table := l.tableOf(all[c][0].Writer) // the version of the most specific writer says what the type is (D-DEF-7)
 		// The registry or a build binds these, not a realization (§8.3); the load has refused a need of a word nothing serves.
-		all[c] = slices.DeleteFunc(all[c], func(e capabilityEntry) bool {
-			table := l.tableOf(e.Writer)
-			return table.provided[c.Type] && !table.bound[c.Type]
-		})
-		if len(all[c]) == 0 {
+		elsewhere := table.provided[c.Type] && !table.bound[c.Type]
+		if elsewhere && (needs[c] != nil || derived[c] != nil) {
 			continue
 		}
-		table := l.tableOf(all[c][0].Writer) // the version of the most specific writer says what the type is (D-DEF-7)
 		if c.Name == "" && table.bound[c.Type] {
 			continue // the names of such a type are a map, and an empty one asks for none; only a host has any of something
 		}
@@ -91,6 +89,7 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 				w.Provide = &seen[0]
 			}
 			switch {
+			case elsewhere: // two nodes of one stack may each set one parameter (DESIGN 8.3)
 			case len(seen) > 1:
 				errs = append(errs, fmt.Errorf("%s: %s: two nodes it sees provide the %s %s: %s, and %s (D-CAP-3)", n.at(), n.Identity, c.Type, c.Name, seen[0], seen[1]))
 			case w.Needed && w.Provide == nil:
@@ -146,12 +145,11 @@ func configOf(word string, entries []capabilityEntry) (spec.Opaque, error) {
 
 // capabilities are the entries that deployments have under `need:`, `use:` or `provide:`, by what an entry names. The
 // resolved body of a deployment has those of its box and of all their candies (D-DEF-7). One that nothing is granted to
-// has what it writes itself: what a volume is from is its content (D-VOL-7).
+// has what its own body writes: what a volume is from is its content (D-VOL-7), and a document's `default:` holds
+// fields of a `pod` or `vm` (D-DEF-2).
 func (l *projectLink) capabilities(under string, deployments ...*linkedNode) map[capability][]capabilityEntry {
 	out := map[capability][]capabilityEntry{}
 	for _, of := range deployments {
-		// Nothing is granted to a volume, and the box it starts from is only its content (D-VOL-7), so it has what it
-		// writes itself.
 		ungranted := of.Project.kinds.Kinds[of.Kind].ungranted
 		types := field(of.Resolved, under)
 		if types == nil {
@@ -159,10 +157,11 @@ func (l *projectLink) capabilities(under string, deployments ...*linkedNode) map
 		}
 		entry := func(at *yaml.Node, c capability, under, name string) {
 			writer, file := l.writerOf(of, at)
-			if ungranted && writer != of {
+			by := l.holder(of, at)
+			if ungranted && (writer != of || !l.writesItself(of, at)) {
 				return
 			}
-			out[c] = append(out[c], capabilityEntry{Of: of, By: l.holder(of, at), Writer: writer, Under: under, Name: name, File: file, Line: at.Line})
+			out[c] = append(out[c], capabilityEntry{Of: of, By: by, Writer: writer, Under: under, Name: name, File: file, Line: at.Line})
 		}
 		for word, names := range entries(types) {
 			if len(names.Content) == 0 {
@@ -176,6 +175,14 @@ func (l *projectLink) capabilities(under string, deployments ...*linkedNode) map
 		}
 	}
 	return out
+}
+
+// writesItself says whether an entry stands in the own body of a node.
+func (l *projectLink) writesItself(n *linkedNode, key *yaml.Node) bool {
+	if written := l.renamed[key]; written != nil {
+		key = written
+	}
+	return writes(capabilitiesWritten(n.Body), key)
 }
 
 // holder is the node of the stack of a deployment that writes an entry in its own body, or the deployment itself.
@@ -318,6 +325,12 @@ func (p *loadedProject) capabilitiesOf(n *linkedNode, d *stage.Deployment) error
 	for _, w := range wanted {
 		config := w.Config
 		table := p.tableOf(w.Entry.Writer)
+		if table.provided[w.Type] && !table.bound[w.Type] {
+			if !p.hasElsewhere(n, w) {
+				d.Without = append(d.Without, stage.Without{Type: spec.Word(w.Type), Name: spec.Text(w.Name), Node: p.refs[w.Entry.By]})
+			}
+			continue
+		}
 		if !table.bound[w.Type] {
 			granted := use
 			if w.Needed {
@@ -355,6 +368,21 @@ func (p *loadedProject) capabilitiesOf(n *linkedNode, d *stage.Deployment) error
 	maps.DeleteFunc(use, func(word string, names any) bool { return need[word] != nil && len(names.(map[string]any)) == 0 })
 	d.Need, d.Use = need, use
 	return nil
+}
+
+// hasElsewhere says whether a use of a type that no realization binds has something: a parameter a value from its
+// reference or its default, any other type a plugin that serves its word in the project of its writer (D-CAP-3,
+// D-API-2).
+func (p *loadedProject) hasElsewhere(n *linkedNode, w wantedCapability) bool {
+	if w.Type == "parameter" {
+		return w.Provide != nil || w.Config["default"] != nil
+	}
+	of := n.Project
+	if w.Entry.Writer != nil {
+		of = w.Entry.Writer.Project
+	}
+	_, err := p.servingIn(of, spec.Key(w.Type+":"+w.Name))
+	return err == nil
 }
 
 // resolved is an entry with every default applied, those of the schema too (D-DEF-3), and as it is written.

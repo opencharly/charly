@@ -78,7 +78,7 @@ func (r *projectRegistry) load(local string, ask kindCall) (*loadedProject, erro
 		}
 	}
 	p.unknown[host.body] = host.lost
-	p.Digest, p.revs, err = r.digest(host.body, host.serve)
+	p.Digest, p.revs, err = r.digest(host)
 	return p, err
 }
 
@@ -148,9 +148,9 @@ func localDefault(file string) (*yaml.Node, error) {
 }
 
 // digest names what a load is read from (D-LOAD-4): its documents and schemas, the repository files its nodes
-// name, the revs of its plugin closure and those of the plugins its words and the host's use. It says whether each plugin has
-// one: that of a working tree has not.
-func (r *projectRegistry) digest(local *yaml.Node, host []servingPlugin) (digest spec.Digest, revs bool, err error) {
+// name, the revs of its plugin closure and those of the plugins its words and the host's use, and the schema the host's
+// `default:` is read by. It says whether each plugin has one: that of a working tree has not.
+func (r *projectRegistry) digest(host hostStep) (digest spec.Digest, revs bool, err error) {
 	h := sha256.New()
 	add := func(parts ...string) {
 		for _, part := range parts {
@@ -158,7 +158,7 @@ func (r *projectRegistry) digest(local *yaml.Node, host []servingPlugin) (digest
 		}
 	}
 	plugins := map[string]bool{}
-	for _, p := range slices.Concat(r.Reached, host) {
+	for _, p := range slices.Concat(r.Reached, host.serve) {
 		plugins[p.Key] = true
 	}
 	for _, s := range r.Scopes {
@@ -178,7 +178,8 @@ func (r *projectRegistry) digest(local *yaml.Node, host []servingPlugin) (digest
 		}
 	}
 	add(slices.Sorted(maps.Keys(plugins))...)
-	if local != nil {
+	if local := host.body; local != nil {
+		add(string(host.kinds.digest[:]))
 		var value any // yaml.Marshal takes the tags from the nodes it writes, and the rules read them
 		if err := local.Decode(&value); err != nil {
 			return "", false, err

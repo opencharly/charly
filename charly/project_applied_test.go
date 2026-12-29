@@ -16,7 +16,9 @@ func TestADriverAppliesWhatItsRowLists(t *testing.T) {
 	node := func(kind, rest string) string { return kind + ": {description: d, from: plain, " + rest + "}" }
 	for _, c := range []struct{ name, vm, root, bind, without, refused string }{
 		{"its own network", "libvirt", node("vm", need+", "+give), "network shop", "", ""},
-		{"that of a pod beside a pod", "krun", node("pod", need) + ", side: {" + node("pod", give) + "}", "network shop", "", ""},
+		{"that of a pod beside a pod", "krun", node("pod", need) + ", side: {" + node("pod", give) + "}", "", "",
+			"app: app needs the network shop of app.side, and core does not yet realize the provider of a network before its users"},
+		{"the use of one that drivers share", "krun", node("pod", use) + ", side: {" + node("pod", give) + "}", "", "network shop of app", ""},
 		{"that of a pod beside a vm", "libvirt", node("vm", need) + ", side: {" + node("pod", give) + "}", "", "",
 			"app: app needs the network shop of app.side, and the rows of their drivers libvirt (vm) and podman (pod) do not share a network"},
 		{"the use of it", "libvirt", node("vm", use) + ", side: {" + node("pod", give) + "}", "", "network shop of app", ""},

@@ -252,6 +252,81 @@ func TestAVolumeHasTheNeedsItWrites(t *testing.T) {
 	}
 }
 
+// TestADocumentsDefaultGivesAVolumeNoNeed (D-DEF-2): a document's `default:` holds fields of a `pod` or `vm`, and a
+// volume is granted nothing.
+func TestADocumentsDefaultGivesAVolumeNoNeed(t *testing.T) {
+	p, err := tryLoad(t, capabilitySource+"default: {need: {device: {kvm: {}}}, use: {env: {DB: {}}}}\ndata: {volume: {description: d}}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d stage.Deployment
+	if err := p.capabilitiesOf(p.named["data"], &d); err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonOf(t, []any{d.Need, d.Use, d.Without, d.Bind}); got != `[{},{},null,null]` {
+		t.Errorf("a volume has %s", got)
+	}
+}
+
+// TestAUseThatNothingProvidesIsRecorded (D-CAP-3, D-API-2): of an api, a role word and a parameter too, which the
+// registry or a build binds and no realization.
+func TestAUseThatNothingProvidesIsRecorded(t *testing.T) {
+	for _, c := range []struct{ use, without string }{
+		{"api: {nobody: {}}", "api nobody"},
+		{"verb: {nobody: {}}", "verb nobody"},
+		{"parameter: {size: {one_of: [s, l]}}", "parameter size"},
+		{"parameter: {size: {one_of: [s, l], default: s}}", ""},
+		{"kind: {pod: {}}", ""},
+	} {
+		p, err := tryLoad(t, capabilitySource+"a: {description: d, from: src, use: {"+c.use+"}}\nrun: {pod: {description: d, from: a}}\n")
+		if err != nil {
+			t.Fatal(c.use, err)
+		}
+		var d stage.Deployment
+		if err := p.capabilitiesOf(p.named["run"], &d); err != nil {
+			t.Fatal(c.use, err)
+		}
+		var without []string
+		for _, w := range d.Without {
+			without = append(without, string(w.Type)+" "+string(w.Name))
+		}
+		if got := strings.Join(without, ", "); got != c.without || len(d.Bind) > 0 {
+			t.Errorf("%s: without %q, want %q; bound %d", c.use, got, c.without, len(d.Bind))
+		}
+	}
+}
+
+// TestAnEntryDefaultCoversWhatTheDeploymentProvides (D-DEF-6): each endpoint of the composed deployment once, whoever
+// writes it, and none that is taken back.
+func TestAnEntryDefaultCoversWhatTheDeploymentProvides(t *testing.T) {
+	const q = "provide: {endpoint: {q: {port: 80, protocol: http}}}"
+	const run = "run: {pod: {description: d, from: a, publish: {default: {port: auto}}}}\n"
+	for name, c := range map[string]struct {
+		doc  string
+		want []string
+	}{
+		"its own":            {"a: {description: d, from: src}\nrun: {pod: {description: d, from: a, " + q + ", publish: {default: {port: auto}}}}\n", []string{"q"}},
+		"a candy's default":  {"a: {description: d, from: src, default: {" + q + "}}\n" + run, []string{"q"}},
+		"two candies of one": {"b: {description: d, " + q + "}\na: {description: d, from: src, require: [b], " + q + "}\n" + run, []string{"q"}},
+		"one taken back":     {"b: {description: d, " + q + "}\na: {description: d, from: src, require: [b]}\nrun: {pod: {description: d, from: a, provide: {endpoint: {q: null}}, publish: {default: {port: auto}}}}\n", nil},
+	} {
+		p, err := tryLoad(t, capabilitySource+c.doc)
+		if err != nil {
+			t.Error(name, ": ", err)
+			continue
+		}
+		body, err := p.named["run"].body()
+		if err != nil {
+			t.Error(name, ": ", err)
+			continue
+		}
+		published, _ := body.Value["publish"].(map[string]any)
+		if got := slices.Sorted(maps.Keys(published)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: publishes %v, want %v", name, got, c.want)
+		}
+	}
+}
+
 // tryLoad loads one document of a project.
 func tryLoad(t *testing.T, root string) (*loadedProject, error) {
 	t.Helper()

@@ -25,8 +25,21 @@ func (d hostDriver) shares(other hostDriver) bool {
 		slices.Contains(d.NetworkShare, other.Subsystem) && slices.Contains(other.NetworkShare, d.Subsystem)
 }
 
+// within says whether n is of or stands inside it, so that of is realized before it.
+func (n *linkedNode) within(of *linkedNode) bool {
+	for at := n; at != nil; at = at.Parent {
+		if at == of {
+			return true
+		}
+		if at.IsBeside {
+			break
+		}
+	}
+	return false
+}
+
 // applied holds the bindings of d to what the drivers of its deployment and of its providers can apply (D-CAP-9): a use that they cannot goes
-// without, and d is refused for such a need, and for a network it provides that its own driver cannot make (D-VAL-32).
+// without, as does one of another deployment's network while core does not order the two, and d is refused for such a need, and for a network it provides that its own driver cannot make (D-VAL-32).
 func (p *loadedProject) applied(ctx context.Context, n *linkedNode, d *stage.Deployment) error {
 	host, err := hostProject(ctx)
 	if err != nil {
@@ -60,8 +73,13 @@ func (p *loadedProject) applied(ctx context.Context, n *linkedNode, d *stage.Dep
 			if err != nil {
 				return err
 			}
-			if !own.shares(other) {
+			switch {
+			case !own.shares(other):
 				why = callerror.Errorf("unmet", "%s: %s needs the network %s of %s, and the rows of their drivers %s (%s) and %s (%s) do not share a network (D-VAL-32)", d.Identity, b.Node, need.Name, provide.Node, own.Word, own.Subsystem, other.Word, other.Subsystem)
+			case !n.within(p.named[provide.Node]):
+				// The provider is realized before its users and removed after them (D-CAP-9), and core changes one
+				// deployment per request: only nesting orders two.
+				why = callerror.Errorf("unmet", "%s: %s needs the network %s of %s, and core does not yet realize the provider of a network before its users (D-CAP-9, opencharly/charly#1942)", d.Identity, b.Node, need.Name, provide.Node)
 			}
 		}
 		switch {

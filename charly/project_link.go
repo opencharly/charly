@@ -30,6 +30,7 @@ type linkedNode struct {
 	lent     []lentEntry                        // those that the schema of another project judges
 	given    map[*yaml.Node]map[*yaml.Node]bool // by the key of an entry, its parts from a step of another version
 	cleared  [][]string                         // the places of an explicit null that cleared a field (D-DEF-5)
+	composed *yaml.Node                         // the body with every default merged, before entry defaults expand
 }
 
 // nodeReference is one written reference and the node it names.

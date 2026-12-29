@@ -362,6 +362,7 @@ func clears(value *yaml.Node, fields []cue.Value) bool {
 // entry default reaches each entry of its map, and, where the schema marks the map as covering a
 // declaration, each declared name the map does not write (D-DEF-4, D-DEF-5, D-DEF-6).
 func (l *projectLink) expand(n *linkedNode, body *yaml.Node, forms []cue.Value) *yaml.Node {
+	n.composed = body
 	return l.expandAt(n, body, forms, nil)
 }
 
@@ -452,21 +453,33 @@ func misspelled(own, def *yaml.Node, forms []cue.Value) *yaml.Node {
 	return &out
 }
 
-// declared are the names the stack of a deployment declares for what a map covers, in stack order.
+// declared are the names a deployment declares for what a map covers: of what it provides, those of its composed
+// body, so also its own and those of a default, and none that is taken back; of anything else, those of its stack in
+// stack order (D-DEF-6).
 func (l *projectLink) declared(n *linkedNode, path []string) []*yaml.Node {
 	if len(path) == 0 {
 		return nil
 	}
+	var bodies []*yaml.Node
+	if path[0] == "provide" {
+		bodies = []*yaml.Node{n.composed}
+	} else {
+		for _, candy := range l.stacks[n] {
+			bodies = append(bodies, candy.Resolved)
+		}
+	}
 	var names []*yaml.Node
-	for _, candy := range l.stacks[n] {
-		at := candy.Resolved
+	for _, at := range bodies {
 		for _, step := range path {
 			if at = field(at, step); at == nil {
 				break
 			}
 		}
-		if at != nil {
-			for name := range entries(at) {
+		if at == nil {
+			continue
+		}
+		for name, value := range entries(at) {
+			if name.Value != "default" && resolved(value).Tag != "!!null" {
 				names = append(names, name)
 			}
 		}
