@@ -17,7 +17,7 @@ import (
 type volumeHost struct {
 	Host
 	place  string // the #RealizeOutput of a volume
-	fail   string // the call that fails: "realize", "transition", "record" or "recorded"
+	fail   string // the call that fails: "realize", "transition", "record", also of one name, or "recorded"
 	state  map[spec.Name]json.RawMessage
 	called []string
 }
@@ -54,7 +54,7 @@ func (h *volumeHost) Call(_ context.Context, key spec.Key, method string, id spe
 }
 
 func (h *volumeHost) Record(_ spec.Ref, name spec.Name, value any) error {
-	if h.fail == "record" {
+	if h.fail == "record" || h.fail == "record "+string(name) {
 		return errVolume
 	}
 	raw, err := json.Marshal(value)
@@ -228,6 +228,8 @@ func TestAbsentClearsTheRecordAndSaysWhatFailed(t *testing.T) {
 	for _, c := range []struct{ fail, want string }{
 		{"volume transition", "volume web.data: the driver failed"},
 		{"record", "the driver failed"},
+		{"record " + string(publication.Places), "the driver failed"},
+		{"record " + string(Placed), "the driver failed"},
 		{"", ""},
 	} {
 		h := &volumeHost{fail: c.fail, state: recorded(), Host: servingHost{}}
@@ -240,7 +242,7 @@ func TestAbsentClearsTheRecordAndSaysWhatFailed(t *testing.T) {
 		if kept := string(h.state[Placed]) != "{}"; kept != (c.fail != "") { // while a volume is left, it is where that is
 			t.Errorf("%q: its place is %s", c.fail, h.state[Placed])
 		}
-		if held := string(h.state[publication.Places]) != "{}"; held != (c.fail == "record") {
+		if held := string(h.state[publication.Places]) != "{}"; held != (c.fail == "record" || c.fail == "record "+string(publication.Places)) {
 			t.Errorf("%q: the places of its holds are %s", c.fail, h.state[publication.Places])
 		}
 		if c.fail == "" && string(h.state[volumes]) != `{"item":[]}` {

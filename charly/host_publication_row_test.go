@@ -1029,6 +1029,41 @@ func TestAStartNeedsNoDocument(t *testing.T) {
 	}
 }
 
+// TestWhatCannotBeWrittenIsSaid (D-DEP-5): a choice that is not recorded is none, whichever of its records it is.
+func TestWhatCannotBeWrittenIsSaid(t *testing.T) {
+	publishing(t, "app: {pod: {description: d, from: web, publish: {page: {}}}}\n", "")
+	app := receiptOf(t, "app")
+	if err := app.Record("app", stage.Moved, spec.StatusOutput{State: "stopped"}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := hostStateStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := filepath.Join(state.Dir(), "app")
+	if err := os.Chmod(own, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if _, choice, err := app.Publish(app.ctx, "app", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}}); !errors.Is(err, os.ErrPermission) || choice.Write != nil {
+		t.Errorf("a choice that is not recorded: %v", err)
+	}
+	if err := os.Chmod(own, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []spec.Name{publication.Places, publication.Chosen} {
+		inTheWay := filepath.Join(own, string(name)+".json")
+		if err := os.MkdirAll(filepath.Join(inTheWay, "x"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if choice, err := app.hold("app", publication.Held{}, publication.Held{}, nil); err == nil || !strings.Contains(err.Error(), "record "+string(name)+": ") || choice.Write != nil {
+			t.Errorf("a hold whose %s is not recorded: %v", name, err)
+		}
+		if err := os.RemoveAll(inTheWay); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // TestWhatCannotBeReadIsSaid: the state of this deployment or of another one, the range, a document, and an address.
 func TestWhatCannotBeReadIsSaid(t *testing.T) {
 	const root = "app: {pod: {description: d, from: web, publish: {page: {port: auto}}}}\nother: {pod: {description: d, from: web}}\n"
@@ -1078,14 +1113,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	own := filepath.Join(state.Dir(), "app")
-	if err := os.Chmod(own, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	if _, choice, err := app.Publish(app.ctx, "app", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}}); !errors.Is(err, os.ErrPermission) || choice.Write != nil {
-		t.Errorf("a choice that is not recorded: %v", err)
-	}
-	if err := errors.Join(os.Chmod(own, 0o700), os.Chmod(state.Dir(), 0o300)); err != nil { // its files, and no list
+	if err := os.Chmod(state.Dir(), 0o300); err != nil { // its files, and no list
 		t.Fatal(err)
 	}
 	if err := app.held("", publication.Others{}); err == nil || !strings.Contains(err.Error(), "the state of the deployments: ") {
