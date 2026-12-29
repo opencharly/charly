@@ -84,13 +84,13 @@ func (p *loadedProject) overridesOf(os *linkedNode) ([]spec.Name, error) {
 	return keys, add(os)
 }
 
-// osNamed is the `os` node of a name: that of the project of n before one of another project.
+// osNamed is the node of a name and of the kind of n, an `os`: that of the project of n before one of another project.
 func (p *loadedProject) osNamed(n *linkedNode, name spec.Name) *linkedNode {
-	if own := p.Nodes[n.Project][string(name)]; own != nil && own.kind() == "os" {
+	if own := p.Nodes[n.Project][string(name)]; own != nil && own.kind() == n.kind() {
 		return own
 	}
 	for _, other := range p.Order {
-		if other.Identity == string(name) && other.kind() == "os" {
+		if other.Identity == string(name) && other.kind() == n.kind() {
 			return other
 		}
 	}

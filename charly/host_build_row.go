@@ -55,13 +55,13 @@ func hostBuildRow(ctx context.Context, call hostCoreCall, payload []byte) ([]byt
 // imageOf is the image of a source or a box. The one of a box is built when the store has none of its inputs.
 func (p *loadedProject) imageOf(ctx context.Context, store *storekit.Store, n *linkedNode) (spec.WireArtifactRef, error) {
 	none := spec.WireArtifactRef{}
-	switch n.kind() {
-	case "source":
+	// A `from:` names a box, a deployment or what a box starts from in the end (S9).
+	if n.deployment() {
+		return none, callerror.Errorf("unavailable", "%s is a %s, and core keeps no capture of one yet", n.Identity, n.kind())
+	}
+	if n.kind() != "box" {
 		image, err := p.fetched(ctx, store, n)
 		return image, p.whole(n, err)
-	case "box":
-	default:
-		return none, callerror.Errorf("unavailable", "%s is a %s, and core keeps no capture of one yet", n.Identity, n.kind())
 	}
 	if of := field(n.Resolved, "platform"); of != nil && !hasWord(of, runtime.GOARCH) {
 		return none, callerror.Errorf("unavailable", "%s: %s is not for %s, the platform of this host", n.at(), n.Identity, runtime.GOARCH)
