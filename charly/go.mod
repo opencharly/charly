@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	cuelang.org/go v0.18.0
 	github.com/alecthomas/kong v1.17.0
-	github.com/opencharly/plugin-alias v0.2026363.1221
+	github.com/opencharly/plugin-alias v0.2026363.1628
 	github.com/opencharly/plugin-box v0.2026361.731
 	github.com/opencharly/plugin-builder v0.2026361.239
 	github.com/opencharly/plugin-cache v0.2026361.657
@@ -46,7 +46,7 @@ require (
 	github.com/opencharly/plugin-parameter v0.2026357.749
 	github.com/opencharly/plugin-pipeline v0.2026360.129
 	github.com/opencharly/plugin-pod v0.2026362.1808
-	github.com/opencharly/plugin-podman v0.2026363.1303
+	github.com/opencharly/plugin-podman v0.2026363.1720
 	github.com/opencharly/plugin-port v0.2026361.1200
 	github.com/opencharly/plugin-privilege v0.2026360.329
 	github.com/opencharly/plugin-process v0.2026361.1218
@@ -63,8 +63,8 @@ require (
 	github.com/opencharly/plugin-udev v0.2026361.1220
 	github.com/opencharly/plugin-user v0.2026361.1357
 	github.com/opencharly/plugin-volume v0.2026363.1003
-	github.com/opencharly/sdk v0.2026363.747
-	github.com/opencharly/spec v0.2026363.1532
+	github.com/opencharly/sdk v0.2026363.1759
+	github.com/opencharly/spec v0.2026363.1815
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0
