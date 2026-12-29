@@ -7,6 +7,7 @@ compiled_plugins:
   - plugin-candy
   - plugin-cdp
   - plugin-command
+  - plugin-cp
   - plugin-cpu
   - plugin-dbus
   - plugin-deploy
