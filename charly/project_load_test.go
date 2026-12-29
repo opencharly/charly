@@ -484,8 +484,8 @@ func TestAWordIsServedByTheProjectThatWritesIt(t *testing.T) {
 		{"a type that a node provides, needed by an inner node's kind", declare("env:v1") + "one: {pod: {from: lib.app}}\n", declare("buzzer:v2", "inlet:v4") + lib, "", "one", "buzzer", "one: no node provides the buzzer desk, which one.plug needs"},
 		{"a type of a plugin, which a node provides", declare("env:v1", "buzzer:v2") + "one: {pod: {from: lib.app, need: {buzzer: {desk: {watt: 3}}}, provide: {buzzer: {desk: {}}}}}\n", lib, "", "one", "buzzer", "<nil> one v2"},
 		{"one that no node provides", declare("env:v1", "buzzer:v2") + "one: {pod: {from: lib.app, need: {buzzer: {desk: {watt: 3}}}}}\n", lib, "", "one", "buzzer", "one: no node provides the buzzer desk, which one needs"},
-		{"one of two versions, of which one says that a node provides it", declare("env:v1", "buzzer:v1") + "one: {pod: {from: lib.app, need: {buzzer: {desk: {watt: 3}}}}}\n", declare("buzzer:v2") + strings.Replace(lib, "web: {description: d,", "web: {description: d, need: {buzzer: {desk: {watt: 3}}}, provide: {buzzer: {desk: {}}},", 1), "", "one", "buzzer", "write the type buzzer of two versions of its plugin, and a node provides it in one of them only"},
-		{"one of two versions, which say different things too", declare("env:v1", "buzzer:v1") + "one: {pod: {from: lib.app, need: {buzzer: {desk: {watt: 4}}}}}\n", declare("buzzer:v2") + strings.Replace(lib, "web: {description: d,", "web: {description: d, need: {buzzer: {desk: {watt: 3}}}, provide: {buzzer: {desk: {}}},", 1), "", "one", "buzzer", "write the type buzzer of two versions of its plugin, and a node provides it in one of them only"},
+		{"of two versions of a type, the deployment's decides that no node provides it", declare("env:v1", "buzzer:v1") + "one: {pod: {from: lib.app, need: {buzzer: {desk: {watt: 3}}}}}\n", declare("buzzer:v2") + strings.Replace(strings.Replace(lib, "in: {pod: {description: d, from: web}}, ", "", 1), "web: {description: d,", "web: {description: d, need: {buzzer: {desk: {watt: 3}}}, provide: {buzzer: {desk: {}}},", 1), "", "one", "buzzer", "map[desk:map[watt:3]] <nil>"},
+		{"and what the deployment writes holds over the other version's", declare("env:v1", "buzzer:v1") + "one: {pod: {from: lib.app, need: {buzzer: {desk: {watt: 4}}}}}\n", declare("buzzer:v2") + strings.Replace(strings.Replace(lib, "in: {pod: {description: d, from: web}}, ", "", 1), "web: {description: d,", "web: {description: d, need: {buzzer: {desk: {watt: 3}}}, provide: {buzzer: {desk: {}}},", 1), "", "one", "buzzer", "map[desk:map[watt:4]] <nil>"},
 		{"a word that only the importer has, in the import's own default", declare("env:v1", "buzzer:v1") + byDefault + "one: {pod: {from: lib.app}}\n", byDefault + lib, "", "one.in", "buzzer", `lib/charly.yml:1: type word "buzzer" is served by no plugin`},
 		{"a word that is new in the version of the importer", declare("env:v1", "buzzer:v5") + "default: {need: {buzzer.chime: {x: {}}}}\none: {pod: {from: lib.app}}\n", declare("buzzer:v1") + lib, "", "one.in", "buzzer.chime", "map[x:map[]] <nil>"},
 		{"a word that two imports have in two versions, beside a need of the instance", both + declare("env:v1") + "one: {pod: {from: lib.app, use: {env: {URL: {default: x}}}}}\n", declare("buzzer:v1") + strings.Replace(lib, "app: {pod: {description: d,", "app: {pod: {description: d, need: {buzzer: {desk: {watt: 3}}},", 1), declare("buzzer:v5"), "one", "buzzer", "map[desk:map[watt:3]] one v1"},
@@ -523,10 +523,6 @@ func TestAWordIsServedByTheProjectThatWritesIt(t *testing.T) {
 		if err != nil {
 			if said := regexp.MustCompile(` \([^)]*\)( in one)?`).ReplaceAllString(err.Error(), ""); !strings.Contains(said, c.want) {
 				t.Errorf("%s: %s, want %s", c.name, said, c.want)
-			}
-			// Of an entry whose versions disagree about who gives it, nothing more is said.
-			if strings.Contains(c.want, "two versions") && regexp.MustCompile(`: one: [^\n]*say different things`).MatchString(err.Error()) {
-				t.Errorf("%s: %v", c.name, err)
 			}
 			continue
 		}

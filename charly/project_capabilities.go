@@ -76,12 +76,7 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 		if len(all[c]) == 0 {
 			continue
 		}
-		table := l.tableOf(all[c][0].Writer)
-		versions := append(slices.Clone(all[c]), l.ofTheStack(n, c)...)
-		if i := slices.IndexFunc(versions, func(e capabilityEntry) bool { return l.tableOf(e.Writer).bound[c.Type] != table.bound[c.Type] }); i > 0 {
-			errs = append(errs, fmt.Errorf("%s: %s: %s and %s write the type %s of two versions of its plugin, and a node provides it in one of them only (D-REF-6)", n.at(), n.Identity, versions[0], versions[i], c.Type))
-			continue
-		}
+		table := l.tableOf(all[c][0].Writer) // the version of the most specific writer says what the type is (D-DEF-7)
 		if c.Name == "" && table.bound[c.Type] {
 			continue // the names of such a type are a map, and an empty one asks for none; only a host has any of something
 		}
@@ -190,27 +185,6 @@ func (l *projectLink) holder(of *linkedNode, key *yaml.Node) *linkedNode {
 		}
 	}
 	return of
-}
-
-// ofTheStack are what the candies and boxes of a deployment's stack write of one capability, merged into it or not.
-func (l *projectLink) ofTheStack(of *linkedNode, c capability) []capabilityEntry {
-	var out []capabilityEntry
-	for _, s := range l.stacks[of] {
-		for _, m := range s.made() {
-			for _, under := range capabilityFields {
-				names := field(field(m.Body, under), c.Type)
-				if names == nil {
-					continue
-				}
-				for name := range entries(names) {
-					if name.Value == c.Name {
-						out = append(out, capabilityEntry{Of: of, By: s.linkedNode, Writer: m, File: m.File, Line: name.Line})
-					}
-				}
-			}
-		}
-	}
-	return out
 }
 
 // writtenWithoutName is where a node, or a step of its defaults, writes a type under `need:` or `use:` with no name of it,
