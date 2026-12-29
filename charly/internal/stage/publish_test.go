@@ -114,7 +114,7 @@ func TestTheStateItWasMovedToIsRecorded(t *testing.T) {
 			t.Errorf("the ports after %s: %s, want %s", after, got, ports)
 		}
 	}
-	const kept = `{"page":{"address":"127.0.0.1","port":40000,"mode":"auto"}}`
+	const kept = `{"page tcp 127.0.0.1:40000":{"address":"127.0.0.1","port":40000,"mode":"auto"}}`
 	host.records[publication.Record] = []byte(kept)
 	if _, _, err := cmd.Realize(t.Context(), nil); err != nil {
 		t.Fatal(err)
@@ -181,7 +181,7 @@ func TestARemovedDeploymentHasNoPort(t *testing.T) {
 		if err := host.Record("web", volumes, mountedVolumes{Item: []Mounted{{Mount: "data", Identity: "web.data", Inner: true}}}); err != nil {
 			t.Fatal(err)
 		}
-		const ports = `{"page":{"address":"127.0.0.1","port":40000,"mode":"auto"}}`
+		const ports = `{"page tcp 127.0.0.1:40000":{"address":"127.0.0.1","port":40000,"mode":"auto"}}`
 		host.records[publication.Record], host.records[publication.Chosen] = []byte(ports), []byte(ports)
 		c.fails(host)
 		err := (&Command{Host: host, Deployment: deployment()}).Transition(t.Context(), "absent")
@@ -197,8 +197,8 @@ func TestADriverIsAlwaysGivenThePortsItHas(t *testing.T) {
 	host := newHost()
 	host.served["kind:pod"]["capture"], host.served["kind:pod"]["restore"] = true, true
 	host.outputs["capture"], host.outputs["restore"] = json.RawMessage(`{}`), json.RawMessage(`{}`)
-	host.records[publication.Record] = []byte(`{"page":{"address":"127.0.0.1","port":40000,"mode":"auto"}}`)
-	host.records[publication.Chosen] = []byte(`{"page":{"address":"127.0.0.1","port":40001,"mode":"auto"}}`)
+	host.records[publication.Record] = []byte(`{"page tcp 127.0.0.1:40000":{"address":"127.0.0.1","port":40000,"mode":"auto"}}`)
+	host.records[publication.Chosen] = []byte(`{"page tcp 127.0.0.1:40001":{"address":"127.0.0.1","port":40001,"mode":"auto"}}`)
 	d := deployment()
 	d.Body = spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1", "port": "auto"}}, "other": "stays"}
 	cmd := &Command{Host: host, Deployment: d}

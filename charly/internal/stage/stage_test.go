@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -148,9 +146,13 @@ func (f *fakeHost) Take(context.Context, spec.Ref) (publication.Choice, error) {
 }
 
 func (f *fakeHost) choice() publication.Choice {
-	choice := publication.Choice{Ports: publication.Set{"new": {}}, Before: publication.Set{"old": {}}}
+	choice := publication.Choice{Ports: publication.Set{{Endpoint: "new"}: {}}, Before: publication.Set{{Endpoint: "old"}: {}}}
 	choice.Write = func(name spec.Name, set publication.Set) error {
-		f.settled = append(f.settled, fmt.Sprintf("%s has %s after %q", name, slices.Collect(maps.Keys(set)), string(f.records[Moved])))
+		has := []string{}
+		for p := range set {
+			has = append(has, p.Endpoint)
+		}
+		f.settled = append(f.settled, fmt.Sprintf("%s has %s after %q", name, has, string(f.records[Moved])))
 		if name == f.failSettle {
 			return errSettle
 		}
