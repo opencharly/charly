@@ -109,8 +109,8 @@ github.com/opencharly/plugin-dns v0.2026361.1218 h1:N6qtoQREPI2p+3kzMkktT7iPAPUu
 github.com/opencharly/plugin-dns v0.2026361.1218/go.mod h1:G58FTR/e9mHk12HK/N0CDdLswV63fg6I7EG3leryIMA=
 github.com/opencharly/plugin-doc v0.2026361.427 h1:zFBnMM6qm6N9hiBDNTVJgYG13y/PVoKqxZLwHB1EOP4=
 github.com/opencharly/plugin-doc v0.2026361.427/go.mod h1:ra6ZLLo2zRJkq/eiPqckuZvBA6S8bMB8paB3rfUaUkQ=
-github.com/opencharly/plugin-doctor v0.2026361.712 h1:567nUOhf/3EpgY3Ag5Hgg8jx9GsHvEEPAVt6bdPfiTo=
-github.com/opencharly/plugin-doctor v0.2026361.712/go.mod h1:H9XbP/Xet65H5InRKXDJFQkysF1kSGa8wwNZmCXaVuo=
+github.com/opencharly/plugin-doctor v0.2026363.1833 h1:yZPVA4yfk+8Zbgmhv6mBHq457N4sU99Ikx7WGLr+l7s=
+github.com/opencharly/plugin-doctor v0.2026363.1833/go.mod h1:KuwSXE9Bb70QGy5QS4iUzeDPDp0mhmtk122kkv4PVXk=
 github.com/opencharly/plugin-driver-api v0.2026363.1453 h1:zSJRR+TM0FZZ89plfSuwXlwF+6X4+S12uwflrS+Kqpo=
 github.com/opencharly/plugin-driver-api v0.2026363.1453/go.mod h1:28MrQ0Hpzfi7Pf/4Z2JB2eDMelKo+x5VLRYiHhYpQMI=
 github.com/opencharly/plugin-endpoint v0.2026363.1451 h1:8pkvpg8YjHXE8MfnB/COfeo/e6GSJvpaeduJtM/+S7g=

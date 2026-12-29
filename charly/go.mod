@@ -21,7 +21,7 @@ require (
 	github.com/opencharly/plugin-display v0.2026361.754
 	github.com/opencharly/plugin-dns v0.2026361.1218
 	github.com/opencharly/plugin-doc v0.2026361.427
-	github.com/opencharly/plugin-doctor v0.2026361.712
+	github.com/opencharly/plugin-doctor v0.2026363.1833
 	github.com/opencharly/plugin-driver-api v0.2026363.1453
 	github.com/opencharly/plugin-endpoint v0.2026363.1451
 	github.com/opencharly/plugin-env v0.2026363.1459
