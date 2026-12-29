@@ -193,3 +193,25 @@ func TestExtendTakesNothingBack(t *testing.T) {
 		t.Errorf("a holds %v (%v), want gpu1 alone", have, err)
 	}
 }
+
+// A resource held before and granted again is held at the stricter of the two modes (D-HW-8).
+func TestExtendKeepsTheStricterModeOfAResource(t *testing.T) {
+	for name, modes := range map[string]struct{ held, granted string }{
+		"held exclusively":    {exclusive, "shared"},
+		"granted exclusively": {"shared", exclusive},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := store(t)
+			if err := Claim(t.Context(), s, "a", asks(modes.held, "gpu0"), always); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Extend(t.Context(), s, "a", asks(modes.granted, "gpu0"), always); err != nil {
+				t.Fatal(err)
+			}
+			have, err := read(s, "a")
+			if err != nil || len(have) != 1 || have[0].Mode != exclusive {
+				t.Errorf("a holds %v (%v), want one exclusive lease", have, err)
+			}
+		})
+	}
+}

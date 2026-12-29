@@ -211,7 +211,31 @@ func (c *Command) grant(ctx context.Context) ([]spec.GrantItem, error) {
 			return nil, callerror.Errorf("unmet", "grant of %s: the need %s has no granted item", d.Identity, need)
 		}
 	}
-	return granted.Item, nil
+	return stricter(granted.Item, d.Need, d.Use), nil
+}
+
+// stricter gives each lease the stricter of the mode its mechanism imposes and the entry's: a need or a use of the
+// item's type with an entry that says `exclusive: true` leases exclusively (D-HW-8).
+func stricter(items []spec.GrantItem, need spec.Need, use spec.Use) []spec.GrantItem {
+	for i, item := range items {
+		if item.Lease != nil && (exclusiveEntry(need[string(item.Need)]) || exclusiveEntry(use[string(item.Need)])) {
+			lease := *item.Lease
+			lease.Mode = "exclusive"
+			items[i].Lease = &lease
+		}
+	}
+	return items
+}
+
+// exclusiveEntry reports whether an entry of one capability type says `exclusive: true`.
+func exclusiveEntry(entries any) bool {
+	of, _ := entries.(map[string]any)
+	for _, entry := range of {
+		if fields, _ := entry.(map[string]any); fields["exclusive"] == true {
+			return true
+		}
+	}
+	return false
 }
 
 // bind makes each binding in memory; nothing is recorded until admit has passed (D-CAP-4). A failure ends the

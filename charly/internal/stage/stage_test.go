@@ -1038,3 +1038,34 @@ func TestAStartAndARestoreClaimTheRecordedResourcesFirst(t *testing.T) {
 		})
 	}
 }
+
+// A lease is taken at the stricter of the mode its mechanism imposes and the entry's (D-HW-8), and recorded so for a
+// later start.
+func TestAnExclusiveEntryLeasesExclusively(t *testing.T) {
+	for name, tc := range map[string]struct {
+		need spec.Need
+		use  spec.Use
+		want string
+	}{
+		"an exclusive need": {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": true}}}, want: "exclusive"},
+		"an exclusive use":  {use: spec.Use{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": true}}}, want: "exclusive"},
+		"a shared need":     {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{}}}, want: "shared"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := newHost()
+			host.outputs["grant"] = json.RawMessage(`{"item":[{"need":"gpu","grant":{},"lease":{"resource":"gpu0","mode":"shared"}}]}`)
+			d := deployment()
+			d.Need, d.Use = tc.need, tc.use
+			cmd := &Command{Host: host, Deployment: d}
+			if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
+				t.Fatal(err)
+			}
+			if len(host.claims) != 1 || host.claims[0][0].Lease.Mode != tc.want {
+				t.Errorf("the claimed items are %#v, want %s", host.claims, tc.want)
+			}
+			if record := string(host.records[grants]); !strings.Contains(record, tc.want) {
+				t.Errorf("the granted record is %s, want %s", record, tc.want)
+			}
+		})
+	}
+}
