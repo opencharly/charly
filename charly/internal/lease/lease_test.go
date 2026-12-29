@@ -126,7 +126,7 @@ func TestTheConflictNamesTheNeedOfAResource(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := Claim(t.Context(), s, "b", port, always)
-	if err == nil || !strings.Contains(err.Error(), "port 127.0.0.1:41235") || !strings.Contains(err.Error(), "a holds") {
+	if err == nil || !strings.Contains(err.Error(), "port-127-0-0-1-41235 (port: 127.0.0.1:41235)") || !strings.Contains(err.Error(), "a holds") {
 		t.Errorf("the conflict: %v", err)
 	}
 }
@@ -247,7 +247,7 @@ func TestAConflictNamesAResourceOnce(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.Dir(), "a.lock"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	item := spec.GrantItem{Type: "gpu", Name: "gpu0", Lease: &spec.Lease{Resource: "gpu0", Mode: exclusive}}
+	item := spec.GrantItem{Type: "gpu0", Lease: &spec.Lease{Resource: "gpu0", Mode: exclusive}}
 	err := Claim(t.Context(), s, "b", []spec.GrantItem{item, item}, always)
 	if err == nil || !strings.HasSuffix(err.Error(), "a holds gpu0 (D-HW-8)") || strings.Count(err.Error(), "a holds") != 1 {
 		t.Errorf("the conflict is %v, want it to name gpu0 once", err)

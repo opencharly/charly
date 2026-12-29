@@ -198,7 +198,7 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 		return out, "", errors.Join(err, c.undo(ctx, now, before))
 	}
 	ungranted := slices.DeleteFunc(slices.Clone(d.Granted), func(u Without) bool {
-		return slices.ContainsFunc(items, func(item spec.GrantItem) bool { return meets(item, u.Type, u.Name) })
+		return slices.ContainsFunc(items, entry{word: string(u.Type), name: string(u.Name)}.has)
 	})
 	if err := c.settle(ctx, before, now, items, slices.Concat(d.Without, unbound, ungranted)); err != nil {
 		return out, "", err
@@ -257,8 +257,8 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 }
 
 // grant calls the driver's grant and answers the items it granted (D-HW-3, D-HW-8). A deployment with a need must
-// be served grant, and a need the answer holds no item for is unmet before any effect (D-HW-3, D-VAL-31); a use
-// that nothing grants goes without (D-CAP-1).
+// be served grant, and a need the answer holds no item for, by its type and its name, is unmet before any effect
+// (D-HW-3, D-VAL-31); a use that nothing grants goes without (D-CAP-1).
 func (c *Command) grant(ctx context.Context) ([]spec.GrantItem, error) {
 	d := c.Deployment
 	if serves, err := c.Host.Serves(d.Key, d.Identity, "grant"); err != nil {
@@ -278,55 +278,67 @@ func (c *Command) grant(ctx context.Context) ([]spec.GrantItem, error) {
 	if err := json.Unmarshal(raw, &granted); err != nil {
 		return nil, fmt.Errorf("grant of %s: %w", d.Identity, err)
 	}
-	for _, typ := range slices.Sorted(maps.Keys(d.Need)) {
-		entries, _ := d.Need[typ].(map[string]any)
-		written := slices.Sorted(maps.Keys(entries))
-		if len(written) == 0 {
-			written = []string{""} // a type written without a name
+	var unmet []string
+	for _, need := range entries(d.Need) {
+		if !slices.ContainsFunc(granted.Item, need.has) {
+			unmet = append(unmet, need.String())
 		}
-		for _, name := range written {
-			of := func(item spec.GrantItem) bool { return meets(item, spec.Word(typ), spec.Text(name)) }
-			if !slices.ContainsFunc(granted.Item, of) {
-				return nil, callerror.Errorf("unmet", "grant of %s: the need %s has no granted item", d.Identity, strings.TrimSpace(typ+" "+name))
-			}
-		}
+	}
+	if len(unmet) > 0 {
+		slices.Sort(unmet)
+		return nil, callerror.Errorf("unmet", "grant of %s: no granted item for %s", d.Identity, strings.Join(unmet, ", "))
 	}
 	return stricter(granted.Item, d.Need, d.Use), nil
 }
 
-// meets says whether item is one for the need or use of this type and name; a type written without a name is met by
-// any item of the type (D-CAP-3, D-HW-9).
-func meets(item spec.GrantItem, typ spec.Word, name spec.Text) bool {
-	return item.Type == typ && (name == "" || item.Name == name)
+// entry is one need or use: its type, its name, empty for a type that is written without one, and what is written for it.
+type entry struct {
+	word, name string
+	fields     any
 }
 
-// stricter gives each lease the stricter of the mode its mechanism imposes and the entry's: a need or a use of the
-// item's type and name that says `exclusive: true` leases exclusively (D-HW-8).
+// entries are the needs or the uses of a deployment, each by its type and its name.
+func entries(written map[string]any) []entry {
+	var all []entry
+	for word, of := range written {
+		names, _ := of.(map[string]any)
+		if len(names) == 0 {
+			all = append(all, entry{word: word})
+		}
+		for name, fields := range names {
+			all = append(all, entry{word, name, fields})
+		}
+	}
+	return all
+}
+
+// has says whether item is one for the entry: any of its type when it has no name (D-HW-9).
+func (e entry) has(item spec.GrantItem) bool {
+	return e.word == string(item.Type) && (e.name == "" || e.name == string(item.Name))
+}
+
+func (e entry) String() string {
+	if e.name == "" {
+		return e.word
+	}
+	return e.word + ": " + e.name
+}
+
+// stricter gives each lease the stricter of the mode its mechanism imposes and the entry's: the item of a need or of a
+// use that says `exclusive: true` is leased exclusively (D-HW-8).
 func stricter(items []spec.GrantItem, need spec.Need, use spec.Use) []spec.GrantItem {
+	asked := slices.DeleteFunc(slices.Concat(entries(need), entries(use)), func(e entry) bool {
+		fields, _ := e.fields.(map[string]any)
+		return fields["exclusive"] != true
+	})
 	for i, item := range items {
-		typ, name := string(item.Type), string(item.Name)
-		if item.Lease != nil && (exclusiveEntry(need[typ], name) || exclusiveEntry(use[typ], name)) {
+		if item.Lease != nil && slices.ContainsFunc(asked, func(e entry) bool { return e.has(item) }) {
 			lease := *item.Lease
 			lease.Mode = "exclusive"
 			items[i].Lease = &lease
 		}
 	}
 	return items
-}
-
-// exclusiveEntry reports whether the entry `name` of one capability type says `exclusive: true`; an item without a
-// name is of any entry of its type.
-func exclusiveEntry(entries any, name string) bool {
-	of, _ := entries.(map[string]any)
-	for written, entry := range of {
-		if name != "" && written != name {
-			continue
-		}
-		if fields, _ := entry.(map[string]any); fields["exclusive"] == true {
-			return true
-		}
-	}
-	return false
 }
 
 // bind makes each binding in memory; nothing is recorded until admit has passed (D-CAP-4). A failure ends the

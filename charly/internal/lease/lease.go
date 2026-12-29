@@ -81,19 +81,14 @@ func Extend(ctx context.Context, store *statestore.Store, claimant spec.Ref, ite
 	return true, write(store, claimant, out)
 }
 
-// asked are the leases the items carry, and by resource the need that asked for it.
+// asked are the leases the items carry, and by resource the need or use that asked for it, as `<type>: <name>`.
 func asked(items []spec.GrantItem) ([]spec.Lease, map[spec.Name]string) {
 	asks := make([]spec.Lease, 0, len(items))
 	need := map[spec.Name]string{}
 	for _, item := range items {
 		if item.Lease != nil {
 			asks = append(asks, *item.Lease)
-			// A need that is named as its resource says nothing more than the resource does.
-			by := string(item.Name)
-			if by != string(item.Lease.Resource) {
-				by = strings.TrimSpace(string(item.Type) + " " + by)
-			}
-			need[item.Lease.Resource] = by
+			need[item.Lease.Resource] = strings.TrimSuffix(string(item.Type)+": "+string(item.Name), ": ")
 		}
 	}
 	return asks, need

@@ -257,9 +257,9 @@ func TestTheDerivedInputsAreTheLoads(t *testing.T) {
 	d.Artifact = spec.WireArtifactRef{Form: "image", Digest: "sha256:aa"}
 	d.Ir = []spec.Action{{"file": map[string]any{"/a": "b"}}}
 	d.Parent = spec.VenueOutput{"address": "10.0.0.1"}
-	d.Need = spec.Need{"gpu": map[string]any{}}
+	d.Need = spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"count": 1}}}
 	d.Use = spec.Use{"net": map[string]any{"name": "shop"}}
-	host.outputs["grant"] = json.RawMessage(`{"item":[{"type":"gpu","grant":{"card":0}}]}`)
+	host.outputs["grant"] = json.RawMessage(`{"item":[{"type":"gpu","name":"nvidia","grant":{"card":0}}]}`)
 	cmd := &Command{Host: host, Deployment: d}
 	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
 		t.Fatal(err)
@@ -362,7 +362,7 @@ func TestARealizationWithNeedsAndNoGrantIsRefused(t *testing.T) {
 	host := newHost()
 	delete(host.served["kind:pod"], "grant")
 	d := deployment()
-	d.Need = spec.Need{"gpu": map[string]any{}}
+	d.Need = spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"count": 1}}}
 	cmd := &Command{Host: host, Deployment: d}
 	if _, _, err := cmd.Realize(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "no such method") {
 		t.Fatalf("the error is %v, want unmet", err)
@@ -375,7 +375,7 @@ func TestARealizationWithNeedsAndNoGrantIsRefused(t *testing.T) {
 func TestANeedWithoutAGrantedItemIsUnmetBeforeAnyEffect(t *testing.T) {
 	host := newHost()
 	d := deployment()
-	d.Need = spec.Need{"gpu": map[string]any{}}
+	d.Need = spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"count": 1}}}
 	cmd := &Command{Host: host, Deployment: d}
 	if _, _, err := cmd.Realize(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "no granted item") {
 		t.Fatalf("the error is %v, want unmet", err)
@@ -944,32 +944,6 @@ func TestABindingBelongsToTheNodeThatWritesItsNeed(t *testing.T) {
 	}
 }
 
-// TestAGrantedItemIsMatchedByTypeAndName (D-CAP-3, D-VAL-31): a need written with a name takes an item of its type
-// and name, one written without a name an item of its type (D-HW-9).
-func TestAGrantedItemIsMatchedByTypeAndName(t *testing.T) {
-	for name, tc := range map[string]struct {
-		need        spec.Need
-		item, unmet string
-	}{
-		"both named":           {spec.Need{"device": map[string]any{"kvm": map[string]any{}}}, `{"type":"device","name":"kvm","grant":{}}`, ""},
-		"one of two names":     {spec.Need{"device": map[string]any{"fuse": map[string]any{}, "kvm": map[string]any{}}}, `{"type":"device","name":"kvm","grant":{}}`, "the need device fuse has no granted item"},
-		"another name":         {spec.Need{"gpu": map[string]any{"amd": map[string]any{}}}, `{"type":"gpu","name":"nvidia","grant":{}}`, "the need gpu amd has no granted item"},
-		"any name of the type": {spec.Need{"gpu": map[string]any{}}, `{"type":"gpu","name":"nvidia","grant":{}}`, ""},
-		"another type":         {spec.Need{"gpu": map[string]any{}}, `{"type":"device","name":"kvm","grant":{}}`, "the need gpu has no granted item"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			host := newHost()
-			host.outputs["grant"] = json.RawMessage(`{"item":[` + tc.item + `]}`)
-			d := deployment()
-			d.Need = tc.need
-			_, _, err := (&Command{Host: host, Deployment: d}).Realize(context.Background(), nil)
-			if (tc.unmet == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.unmet)) {
-				t.Errorf("the error is %v, want %q", err, tc.unmet)
-			}
-		})
-	}
-}
-
 // TestARealizationRecordsTheUsesThatGoWithout (D-CAP-3): each with its node, and none once each is set.
 func TestARealizationRecordsTheUsesThatGoWithout(t *testing.T) {
 	host := newHost()
@@ -1280,8 +1254,9 @@ func TestAnExclusiveEntryLeasesExclusively(t *testing.T) {
 		"an exclusive need": {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": true}}}, want: "exclusive"},
 		"an exclusive use":  {use: spec.Use{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": true}}}, want: "exclusive"},
 		"a shared need":     {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{}}}, want: "shared"},
+		"another gpu":       {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{}}}, use: spec.Use{"gpu": map[string]any{"amd": map[string]any{"exclusive": true}}}, want: "shared"},
+		"another type":      {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{}}}, use: spec.Use{"device": map[string]any{"nvidia": map[string]any{"exclusive": true}}}, want: "shared"},
 		"exclusive: false":  {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": false}}}, want: "shared"},
-		"another entry's":   {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{}}}, use: spec.Use{"gpu": map[string]any{"amd": map[string]any{"exclusive": true}}}, want: "shared"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			host := newHost()
@@ -1299,6 +1274,41 @@ func TestAnExclusiveEntryLeasesExclusively(t *testing.T) {
 				t.Errorf("the granted record is %s, want %s", record, tc.want)
 			}
 		})
+	}
+}
+
+// TestANeedIsMetByAnItemOfItsTypeAndName (D-VAL-31, D-HW-3), a type without a name by any of the type (D-HW-9), and the
+// refusal names each need that is not.
+func TestANeedIsMetByAnItemOfItsTypeAndName(t *testing.T) {
+	const kvm, gpu = `{"type":"device","name":"kvm","grant":{}}`, `{"type":"gpu","name":"nvidia","grant":{}}`
+	devices := map[string]any{"kvm": map[string]any{}, "tun": map[string]any{}}
+	for name, c := range map[string]struct {
+		need  spec.Need
+		items []string
+		unmet string
+	}{
+		"both of one type":       {spec.Need{"device": devices}, []string{kvm, `{"type":"device","name":"tun","grant":{}}`}, ""},
+		"one of two":             {spec.Need{"device": devices}, []string{kvm}, "device: tun"},
+		"the name of another":    {spec.Need{"device": devices}, []string{kvm, `{"type":"gpu","name":"tun","grant":{}}`}, "device: tun"},
+		"none, and each is said": {spec.Need{"gpu": map[string]any{}, "device": devices}, nil, "device: kvm, device: tun, gpu"},
+		"any of the type":        {spec.Need{"gpu": map[string]any{}}, []string{gpu}, ""},
+		"none of the type":       {spec.Need{"gpu": map[string]any{}}, []string{kvm}, "gpu"},
+		"an item without a name": {spec.Need{"device": map[string]any{"kvm": nil}}, []string{`{"type":"device","grant":{}}`}, "device: kvm"},
+	} {
+		host := newHost()
+		host.outputs["grant"] = json.RawMessage(`{"item":[` + strings.Join(c.items, ",") + `]}`)
+		d := deployment()
+		d.Need = c.need
+		_, _, err := (&Command{Host: host, Deployment: d}).Realize(t.Context(), nil)
+		if c.unmet == "" {
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if err == nil || !strings.HasSuffix(err.Error(), "unmet: grant of web: no granted item for "+c.unmet) || strings.Join(host.methods(), " ") != "grant" {
+			t.Errorf("%s: %v after %v, want %s", name, err, host.methods(), c.unmet)
+		}
 	}
 }
 
