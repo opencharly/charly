@@ -8,7 +8,7 @@ require (
 	github.com/alecthomas/kong v1.17.0
 	github.com/klauspost/compress v1.20.0
 	github.com/opencharly/plugin-alias v0.2026363.1628
-	github.com/opencharly/plugin-box v0.2026361.731
+	github.com/opencharly/plugin-box v0.2026363.2202
 	github.com/opencharly/plugin-builder v0.2026361.239
 	github.com/opencharly/plugin-cache v0.2026361.657
 	github.com/opencharly/plugin-candy v0.2026363.2144
