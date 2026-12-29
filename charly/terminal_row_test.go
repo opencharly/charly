@@ -23,6 +23,7 @@ import (
 	"github.com/opencharly/sdk"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/exitcode"
+	"github.com/opencharly/spec/proc"
 	pb "github.com/opencharly/spec/proto"
 	"golang.org/x/term"
 	"google.golang.org/grpc"
@@ -612,6 +613,15 @@ func TestTheKeysAreGivenBack(t *testing.T) {
 		})
 	}()
 	asItWas("after a panic")
+	var stopped keysOfTerminal
+	if err := stopped.take(); err != nil {
+		t.Fatal(err)
+	}
+	if err := stopped.giveBack(); err != nil {
+		t.Fatal(err)
+	}
+	stopped.again()
+	asItWas("when the process goes on after the call")
 	new(keysOfTerminal).end()
 	asItWas("when nobody took the keys")
 	for range 500 {
@@ -631,6 +641,76 @@ func TestTheKeysAreGivenBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// TestWhatCoreSaysWhileTheKeysAreTaken begins each line in the first column.
+func TestWhatCoreSaysWhileTheKeysAreTaken(t *testing.T) {
+	person, window := sizedTerminal(t)
+	standardFiles(t, window, window)
+	was := os.Stderr
+	defer func() { os.Stderr = was }()
+	os.Stderr = window
+	says := func(want string) {
+		t.Helper()
+		if n, err := (invocationLog{}).Write([]byte("a\nb\n")); n != 4 || err != nil {
+			t.Errorf("%d, %v", n, err)
+		}
+		got := make([]byte, len(want))
+		if _, err := io.ReadFull(person, got); err != nil || string(got) != want {
+			t.Errorf("the screen gets %q, %v, want %q", got, err, want)
+		}
+	}
+	says("a\r\nb\r\n") // the terminal does it itself
+	err := typedKeys.with(func() error {
+		says("a\r\nb\r\n")
+		file, err := os.Create(filepath.Join(t.TempDir(), "log"))
+		if err != nil {
+			return err
+		}
+		defer func() { _ = file.Close() }()
+		os.Stderr = file
+		if _, err := (invocationLog{}).Write([]byte("a\n")); err != nil {
+			return err
+		}
+		if got, err := os.ReadFile(file.Name()); string(got) != "a\n" || err != nil {
+			t.Errorf("a file gets %q, %v", got, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+// TestAWindowThatChangesDuringTheFirstMessage is not missed.
+func TestAWindowThatChangesDuringTheFirstMessage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	defer cancel()
+	changed := make(chan struct{})
+	in := readerFunc(func([]byte) (int, error) {
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			t.Error("the new size was not sent")
+		}
+		return 0, io.EOF
+	})
+	first := true
+	typedInput(in, func() *terminalResize { return &terminalResize{Height: 24, Width: 80} })(ctx, func(terminalArm) bool {
+		if !first {
+			close(changed)
+			return false
+		}
+		first = false
+		heard := make(chan os.Signal, 1)
+		signal.Notify(heard, syscall.SIGWINCH)
+		defer signal.Stop(heard)
+		if err := syscall.Kill(os.Getpid(), syscall.SIGWINCH); err != nil {
+			t.Error(err)
+		}
+		<-heard
+		return true
+	})
 }
 
 // TestATerminalThatCannotBeChangedIsAnError, before the call and after it.
@@ -682,17 +762,35 @@ func TestASignalLeavesTheTerminalAsItWas(t *testing.T) {
 		endAtSignals()
 		got := make(chan string, 1)
 		command, was := keysPlugin(t, true, got), stateOf(t, os.Stdin)
-		slow := &pluginInstance{stop: func() { // it may take its time, and the terminal does not wait for it
-			if !reflect.DeepEqual(stateOf(t, os.Stdin), was) {
+		until, done := proc.UntilSignal(t.Context()) // a command elsewhere takes its time, and the terminal does not wait
+		go func() {
+			<-until.Done()
+			for !reflect.DeepEqual(stateOf(t, os.Stdin), was) {
+				time.Sleep(time.Millisecond)
+			}
+			done()
+		}()
+		go func() {
+			<-got
+			if _, err := (invocationLog{}).Write([]byte("nobody reads this")); err == nil {
 				os.Exit(1)
 			}
-		}}
-		if _, err := plugins.instances.get(t.Context(), "slow", func(context.Context) (*pluginInstance, error) { return slow, nil }); err != nil {
-			t.Fatal(err)
-		}
-		go func() { <-got; _ = os.NewFile(3, "ready").Close() }()
+			_ = os.NewFile(3, "ready").Close()
+		}()
 		t.Fatal(dispatchCommand(typedHere(t), command, "text"))
 	}
+	for name, c := range map[string]struct {
+		sent syscall.Signal
+		ends func(syscall.WaitStatus) bool
+	}{
+		"SIGTERM": {syscall.SIGTERM, func(s syscall.WaitStatus) bool { return s.Signal() == syscall.SIGTERM }},
+		"SIGQUIT": {syscall.SIGQUIT, func(s syscall.WaitStatus) bool { return s.ExitStatus() == 2 }}, // with the stacks
+	} {
+		t.Run(name, func(t *testing.T) { endsAtASignal(t, child, c.sent, c.ends) })
+	}
+}
+
+func endsAtASignal(t *testing.T, child string, sent syscall.Signal, ends func(syscall.WaitStatus) bool) {
 	_, window := sizedTerminal(t)
 	was := stateOf(t, window)
 	taken, ready, err := os.Pipe()
@@ -700,26 +798,45 @@ func TestASignalLeavesTheTerminalAsItWas(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = taken.Close() }()
+	reads, nobody, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = nobody.Close() }()
+	_ = reads.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	charly := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+t.Name()+"$")
+	charly := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestASignalLeavesTheTerminalAsItWas$")
 	charly.Env = append(os.Environ(), child+"=1", "TMPDIR="+t.TempDir())
 	charly.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
-	charly.Stdin, charly.Stdout, charly.Stderr, charly.ExtraFiles = window, window, t.Output(), []*os.File{ready}
+	charly.Stdin, charly.Stdout, charly.Stderr, charly.ExtraFiles = window, window, nobody, []*os.File{ready}
 	if err := charly.Start(); err != nil {
 		t.Fatal(err)
 	}
 	_ = ready.Close()
 	_, _ = io.ReadAll(taken) // until the command has its terminal, or charly has ended
 	if reflect.DeepEqual(stateOf(t, window), was) {
-		t.Error("the command does not have the keys")
+		t.Fatal("the command does not have the keys")
 	}
-	if err := charly.Process.Signal(syscall.SIGTERM); err != nil {
+	for _, sig := range []syscall.Signal{syscall.SIGSTOP, syscall.SIGCONT} { // a shell sets the terminal up in between
+		if err := charly.Process.Signal(sig); err != nil {
+			t.Fatal(err)
+		}
+		if sig == syscall.SIGSTOP {
+			if err := term.Restore(int(window.Fd()), was); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for ctx.Err() == nil && reflect.DeepEqual(stateOf(t, window), was) {
+		time.Sleep(time.Millisecond)
+	}
+	if err := charly.Process.Signal(sent); err != nil {
 		t.Fatal(err)
 	}
 	_ = charly.Wait()
-	if how, ok := charly.ProcessState.Sys().(syscall.WaitStatus); !ok || how.Signal() != syscall.SIGTERM {
-		t.Errorf("charly ended with %v, want SIGTERM", charly.ProcessState)
+	if how, ok := charly.ProcessState.Sys().(syscall.WaitStatus); !ok || !ends(how) {
+		t.Errorf("charly ended with %v", charly.ProcessState)
 	}
 	if is := stateOf(t, window); !reflect.DeepEqual(is, was) {
 		t.Errorf("the terminal is %v and was %v", is, was)

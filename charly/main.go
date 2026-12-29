@@ -50,10 +50,9 @@ func reapPlugins() {
 	plugins.Close()
 }
 
-// endAtSignals has SIGTERM, SIGINT and SIGHUP give the terminal back and stop every plugin process. The terminal comes
-// first, because a plugin may take its time to stop.
+// endAtSignals has SIGTERM, SIGINT and SIGHUP give the terminal back and stop every plugin process.
 func endAtSignals() {
-	proc.RegisterShutdownHook(typedKeys.end)
+	typedKeys.hear()
 	proc.RegisterShutdownHook(reapPlugins)
 	proc.InstallSignalHandler()
 }

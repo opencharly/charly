@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,7 +44,7 @@ func terminalOf(ctx context.Context) terminal {
 // (D-PROTO-26).
 type keysOfTerminal struct {
 	mu   sync.Mutex
-	was  *term.State // how the terminal was before its keys were taken; nil before that
+	was  *term.State // how the terminal was before its keys were taken; nil while they are not
 	over bool        // a signal ends this process, so nobody takes them any more
 }
 
@@ -67,7 +68,8 @@ func (k *keysOfTerminal) with(call func() error) (err error) {
 	return call()
 }
 
-// take changes nothing in the background, because the kernel stops a process that changes its terminal from there.
+// take changes nothing in the background, because the kernel stops a process that changes its terminal from there. While
+// the keys are taken, a write to a standard error that nobody reads is an error: it would end the program at once.
 func (k *keysOfTerminal) take() (err error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -77,17 +79,32 @@ func (k *keysOfTerminal) take() (err error) {
 	if k.was, err = term.MakeRaw(int(os.Stdin.Fd())); err != nil {
 		return fmt.Errorf("the terminal: %w", err)
 	}
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	return nil
+}
+
+// again takes the keys after a stop, in which the shell has set the terminal up for itself.
+func (k *keysOfTerminal) again() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.was != nil && !proc.IsBackgroundTerminal(os.Stdin) {
+		_, _ = term.MakeRaw(int(os.Stdin.Fd())) // it was possible before; giveBack says when the terminal is gone
+	}
 }
 
 // giveBack leaves the terminal to a shell that has taken it meanwhile and set it up for itself.
 func (k *keysOfTerminal) giveBack() error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.was == nil || proc.IsBackgroundTerminal(os.Stdin) {
+	was := k.was
+	if k.was = nil; was == nil {
 		return nil
 	}
-	if err := term.Restore(int(os.Stdin.Fd()), k.was); err != nil {
+	signal.Reset(syscall.SIGPIPE)
+	if proc.IsBackgroundTerminal(os.Stdin) {
+		return nil
+	}
+	if err := term.Restore(int(os.Stdin.Fd()), was); err != nil {
 		return fmt.Errorf("the terminal: %w", err)
 	}
 	return nil
@@ -99,6 +116,44 @@ func (k *keysOfTerminal) end() {
 	k.over = true
 	k.mu.Unlock()
 	_ = k.giveBack()
+}
+
+// hear gives the keys back at a signal that ends this process, before anything else that may take its time, and takes
+// them again when the process goes on after a stop. SIGQUIT still ends it with the stacks of its goroutines.
+func (k *keysOfTerminal) hear() {
+	until, done := proc.UntilSignal(context.Background())
+	go func() {
+		<-until.Done()
+		k.end()
+		done()
+	}()
+	heard := make(chan os.Signal, 2)
+	signal.Notify(heard, syscall.SIGCONT)
+	if !signal.Ignored(syscall.SIGQUIT) {
+		signal.Notify(heard, syscall.SIGQUIT)
+	}
+	go func() {
+		for sig := range heard {
+			if sig == syscall.SIGCONT {
+				k.again()
+				continue
+			}
+			k.end()
+			signal.Reset(sig)
+			_ = syscall.Kill(syscall.Getpid(), syscall.SIGQUIT)
+		}
+	}()
+}
+
+// logLine is what this process says itself on its standard error, as a terminal shows it while its keys are taken: then
+// the end of a line does not go back to the first column by itself.
+func (k *keysOfTerminal) logLine(b []byte) []byte {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.was == nil || !term.IsTerminal(int(os.Stderr.Fd())) {
+		return b
+	}
+	return bytes.ReplaceAll(b, []byte("\n"), []byte("\r\n"))
 }
 
 // hostTerminal is the terminal of this process. A read from the terminal by a process in its background fails
@@ -125,10 +180,10 @@ func windowSize() *terminalResize {
 // chunk where there is no window, and then what is read from in.
 func typedInput(in io.Reader, size func() *terminalResize) func(context.Context, func(terminalArm) bool) {
 	return func(ctx context.Context, send func(terminalArm) bool) {
+		changed := make(chan os.Signal, 1)
+		signal.Notify(changed, syscall.SIGWINCH) // before the first size, so that no change after it is missed
 		if now := size(); now != nil {
 			send(terminalArm{Resize: now})
-			changed := make(chan os.Signal, 1)
-			signal.Notify(changed, syscall.SIGWINCH)
 			go func() {
 				defer signal.Stop(changed)
 				for {
@@ -143,6 +198,7 @@ func typedInput(in io.Reader, size func() *terminalResize) func(context.Context,
 				}
 			}()
 		} else {
+			signal.Stop(changed)
 			send(terminalArm{Chunk: &terminalChunk{Stream: "stdin", Data: []byte{}}})
 		}
 		buf := make([]byte, 32<<10)

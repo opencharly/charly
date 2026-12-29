@@ -156,7 +156,12 @@ func socketPair() (net.Conn, *os.File, error) {
 }
 
 // invocationLog takes what plugins print, which is no part of the protocol (D-PROTO-10). It is no file, so a
-// plugin gets a pipe and never the terminal.
+// plugin gets a pipe and never the terminal. What core says during a call goes there too.
 type invocationLog struct{}
 
-func (invocationLog) Write(b []byte) (int, error) { return os.Stderr.Write(b) }
+func (invocationLog) Write(b []byte) (int, error) {
+	if _, err := os.Stderr.Write(typedKeys.logLine(b)); err != nil {
+		return 0, err
+	}
+	return len(b), nil
+}

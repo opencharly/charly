@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"strings"
 	"testing"
 
 	pb "github.com/opencharly/spec/proto"
@@ -172,3 +174,22 @@ func TestAServerWithoutCommandsHasNoneToGet(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// TestAPanicOfAMethodGoesOnInItsCaller, as with a method that is no stream.
+func TestAPanicOfAMethodGoesOnInItsCaller(t *testing.T) {
+	stream, err := NewInProcClient(panickingServer{}).Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if why := fmt.Sprint(recover()); !strings.HasPrefix(why, "the plugin\n") || !strings.Contains(why, "panickingServer") {
+			t.Errorf("the caller gets %q", why)
+		}
+	}()
+	frame, err := stream.Recv()
+	t.Errorf("the caller goes on with %v, %v", frame, err)
+}
+
+type panickingServer struct{ pb.UnimplementedCharlyServer }
+
+func (panickingServer) Run(pb.Charly_RunServer) error { panic("the plugin") }
