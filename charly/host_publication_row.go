@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"strings"
 	"sync"
 
+	"github.com/opencharly/charly/charly/internal/lease"
 	"github.com/opencharly/charly/charly/internal/publication"
 	"github.com/opencharly/charly/charly/internal/stage"
 	"github.com/opencharly/spec/callerror"
@@ -186,14 +186,11 @@ func (s *stageHost) held(ctx context.Context, around spec.Ref, others publicatio
 	if err != nil {
 		return err
 	}
-	known, err := deploymentsIn(state.Dir())
+	known, err := lease.Deployments(state, s.load.refs[s.n])
 	if err != nil {
 		return err
 	}
 	for _, other := range known {
-		if other == s.load.refs[s.n] {
-			continue
-		}
 		parent, _, err := placeOf(other)
 		if err != nil {
 			return err
@@ -206,22 +203,6 @@ func (s *stageHost) held(ctx context.Context, around spec.Ref, others publicatio
 		}
 	}
 	return nil
-}
-
-// deploymentsIn are the deployments that the directory of the state store knows, by the lock it keeps for each. The
-// records of one are gone for a moment while the store replaces them, and its lock stays.
-func deploymentsIn(dir string) ([]spec.Ref, error) {
-	kept, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, callerror.Errorf("unavailable", "the state of the deployments: %s", err)
-	}
-	var out []spec.Ref
-	for _, e := range kept {
-		if name, ok := strings.CutSuffix(e.Name(), ".lock"); ok && strings.HasPrefix(name, ".") {
-			out = append(out, spec.Ref(name[1:]))
-		}
-	}
-	return out, nil
 }
 
 // pinned adds every port that a deployment of the loads pins (D-PUB-3).

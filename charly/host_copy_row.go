@@ -26,7 +26,7 @@ const (
 
 // hostCopyRow answers a plugin's request for the driver method `copy` (D-ROLE-7, D-VENUE-1, D-VENUE-6): core checks
 // the #CopyRequest against its definition, judges it by D-ROLE-7, derives #CopyInput from the load, calls
-// the driver the load selects and relays the archive on the call's terminal stream (D-PROTO-10): chunks of stdin to
+// the driver of the deployment and relays the archive on the call's terminal stream (D-PROTO-10): chunks of stdin to
 // the driver for an `into`, chunks of stdout back for a `from`.
 func hostCopyRow(ctx context.Context, key string, payload, headerJSON []byte, term *hostsvc.Terminal) error {
 	call, err := authorizeHostRow(ctx, opCopy, key, headerJSON, payload)
@@ -116,7 +116,8 @@ func (c hostCoreCall) driven(ctx context.Context, load *loadedProject, n *linked
 	if err != nil {
 		return provider{}, spec.NodeInput{}, err
 	}
-	driver, err := driverOf(ctx, n.subsystem())
+	records, subsystem := load.drivenBy(n)
+	driver, err := deploymentDriver(ctx, subsystem, records)
 	return driver, in, err
 }
 

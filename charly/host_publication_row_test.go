@@ -837,25 +837,6 @@ func TestARevisionThatStaysKeepsItsPort(t *testing.T) {
 	}
 }
 
-// TestADeploymentIsKnownWhileItsStateIsReplaced (D-CONC-1): the store takes the records of a deployment away and puts the
-// new ones there.
-func TestADeploymentIsKnownWhileItsStateIsReplaced(t *testing.T) {
-	_, change, _ := publishing(t, "app: {pod: {description: d, from: web, publish: {page: {}}}}\n", "")
-	if err := change(opRealize, "app", ""); err != nil {
-		t.Fatal(err)
-	}
-	state, err := hostStateStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(state.Dir(), "app"), filepath.Join(state.Dir(), ".commit-1.old")); err != nil {
-		t.Fatal(err)
-	}
-	if known, err := deploymentsIn(state.Dir()); err != nil || !slices.Equal(known, []spec.Ref{"app"}) {
-		t.Errorf("%v, %v", known, err)
-	}
-}
-
 // TestAStoppedDeploymentLeavesItsAutoPort (D-PUB-3), when no other port is free, and keeps a derived one.
 func TestAStoppedDeploymentLeavesItsAutoPort(t *testing.T) {
 	driver, change, published := publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {port: auto}}}}, other: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", "port_range: {from: 41000, to: 41000}\n")
@@ -1143,7 +1124,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 	if err := os.Chmod(state.Dir(), 0o300); err != nil { // its files, and no list
 		t.Fatal(err)
 	}
-	if err := app.held(app.ctx, "", publication.Others{}); err == nil || !strings.Contains(err.Error(), "the state of the deployments: ") {
+	if err := app.held(app.ctx, "", publication.Others{}); err == nil || !strings.Contains(err.Error(), "permission denied") {
 		t.Errorf("without a list of the others: %v", err)
 	}
 	if err := os.Chmod(state.Dir(), 0o700); err != nil {

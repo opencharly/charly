@@ -17,12 +17,19 @@ import (
 type volumeHost struct {
 	Host
 	place  string // the #RealizeOutput of a volume
-	fail   string // the call that fails: "realize", "transition", "record", also of one name, or "recorded"
+	fail   string // the call that fails: "realize", "transition", "record", also of one name, "recorded" or "driver"
 	state  map[spec.Name]json.RawMessage
 	called []string
 }
 
 var errVolume = errors.New("the driver failed")
+
+func (h *volumeHost) Driver(context.Context, spec.Ref) (spec.SelectedDriver, error) {
+	if h.fail == "driver" {
+		return nil, errVolume
+	}
+	return spec.SelectedDriver{"volume": "volume"}, nil
+}
 
 // Await records the lock of a volume beside the calls made under it.
 func (h *volumeHost) Await(id spec.Ref) (func() error, error) {
@@ -149,10 +156,10 @@ func TestATransitionFailsWhereAVolumeOrTheStateDoes(t *testing.T) {
 // servingHost answers the parts of the Host a transition asks before it reaches the volumes.
 type servingHost struct{ Host }
 
-func (servingHost) Serves(spec.Key, string) bool                { return true }
-func (servingHost) Lock(spec.Ref) (func() error, error)         { return func() error { return nil }, nil }
-func (servingHost) Await(spec.Ref) (func() error, error)        { return func() error { return nil }, nil }
-func (servingHost) End(context.Context, spec.Ref, string) error { return nil }
+func (servingHost) Serves(spec.Key, string) bool         { return true }
+func (servingHost) Lock(spec.Ref) (func() error, error)  { return func() error { return nil }, nil }
+func (servingHost) Await(spec.Ref) (func() error, error) { return func() error { return nil }, nil }
+func (servingHost) End(context.Context, spec.Ref) error  { return nil }
 func (servingHost) Take(context.Context, spec.Ref) (publication.Choice, error) {
 	return publication.Choice{}, nil
 }
@@ -160,14 +167,14 @@ func (servingHost) Take(context.Context, spec.Ref) (publication.Choice, error) {
 // TestAVolumeIsGivenItsReferencesAndDriver (D-DEF-3, D-DRV-1): the input of a volume's realize and transition
 // carries what the volume references and the driver selected for it, and realize the venue the deployment runs in (D-VOL-8).
 func TestAVolumeIsGivenItsReferencesAndDriver(t *testing.T) {
-	m := Mounted{Mount: "data", Identity: "seed", Reference: map[string]spec.Resolved{"base": {Kind: "source"}}, Driver: spec.SelectedDriver{"volume": "volume"}}
+	m := Mounted{Mount: "data", Identity: "seed", Reference: map[string]spec.Resolved{"base": {Kind: "source"}}}
 	h := &inputHost{}
 	cmd := &Command{Host: h, Deployment: Deployment{Identity: "web", Mounted: []Mounted{m}, Parent: spec.VenueOutput{"shell": map[string]any{}}}}
 	if _, err := cmd.realizeVolumes(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	realize, ok := h.realized.(spec.RealizeInput)
-	if !ok || !reflect.DeepEqual(realize.Reference, m.Reference) || !reflect.DeepEqual(realize.Driver, m.Driver) || realize.Parent["shell"] == nil {
+	if !ok || !reflect.DeepEqual(realize.Reference, m.Reference) || realize.Driver["volume"] != "volume" || realize.Parent["shell"] == nil {
 		t.Errorf("realize got %#v", h.realized)
 	}
 	if move, ok := h.moved.(spec.TransitionInput); !ok || !reflect.DeepEqual(move.Reference, m.Reference) {
@@ -191,7 +198,10 @@ func (h *inputHost) Call(_ context.Context, _ spec.Key, _ string, _ spec.Ref, in
 }
 
 func (h *inputHost) Record(spec.Ref, spec.Name, any) error { return nil }
-func (h *inputHost) Await(spec.Ref) (func() error, error)  { return func() error { return nil }, nil }
+func (h *inputHost) Driver(context.Context, spec.Ref) (spec.SelectedDriver, error) {
+	return spec.SelectedDriver{"volume": "volume"}, nil
+}
+func (h *inputHost) Await(spec.Ref) (func() error, error) { return func() error { return nil }, nil }
 
 // TestAVolumeIsRealizedUnderItsOwnLock (D-VOL-4): the lock of the volume, not only of the deployment, is held
 // while its driver makes it and starts it.
@@ -248,5 +258,14 @@ func TestAbsentClearsTheRecordAndSaysWhatFailed(t *testing.T) {
 		if c.fail == "" && string(h.state[volumes]) != `{"item":[]}` {
 			t.Errorf("the record after absent is %s", h.state[volumes])
 		}
+	}
+}
+
+// A volume that is gone and whose driver cannot be forgotten is an error: its next realization would go to the
+// driver that no longer has it (D-DRV-1).
+func TestAVolumeWhoseDriverCannotBeForgottenIsAnError(t *testing.T) {
+	cmd := &Command{Host: &volumeHost{fail: "record"}, Deployment: Deployment{Identity: "web"}}
+	if err := cmd.move(t.Context(), Mounted{Mount: "data", Identity: "web.data", Inner: true}, "absent"); !errors.Is(err, errVolume) {
+		t.Errorf("the move is %v", err)
 	}
 }

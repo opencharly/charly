@@ -67,15 +67,12 @@ func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
 		{"settling", func(h *fakeHost) { h.failSettle, h.fail["activate"] = publication.Record, errors.New("too late") }, []string{stands}},
 		{"ready", func(h *fakeHost) { h.failReady = broken }, []string{stands}},
 		{"activate", func(h *fakeHost) { h.fail["activate"] = broken }, []string{stands}},
-		{"recording that it runs", func(h *fakeHost) { h.failRecord, h.failOnly = broken, Moved }, []string{stands}},
+		{"recording that it runs", func(h *fakeHost) { h.failRecord, h.failName = broken, Moved }, []string{stands}},
 	} {
 		host := newHost()
 		grantWithLease(host)
 		c.fail(host)
 		_, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil)
-		if !reflect.DeepEqual(host.ends, []string{"failure"}) && c.name != "grant" {
-			t.Errorf("%s: the leases ended with %v", c.name, host.ends)
-		}
 		if !errors.Is(err, broken) && !errors.Is(err, errSettle) || !reflect.DeepEqual(host.settled, c.want) {
 			t.Errorf("%s: %v, settled with %v, want %v", c.name, err, host.settled, c.want)
 		}
@@ -89,8 +86,8 @@ func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
 	host := newHost()
 	grantWithLease(host)
 	host.failSettle = publication.Chosen
-	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil); !errors.Is(err, errSettle) || len(host.ends) != 0 {
-		t.Errorf("one that runs, and its hold stays: %v, its leases ended with %v", err, host.ends)
+	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil); !errors.Is(err, errSettle) {
+		t.Errorf("one that runs, and its hold stays: %v", err)
 	}
 	host = newHost()
 	host.failPlace = broken
@@ -172,6 +169,30 @@ func TestAStartThatDoesNotReachItsDriverHoldsNothing(t *testing.T) {
 	}
 }
 
+// TestARestoreTakesItsPorts (D-HW-12) before the driver is asked, and holds them when that fails.
+func TestARestoreTakesItsPorts(t *testing.T) {
+	const ended = `publication-chosen has [] after ""`
+	broken := errors.New("broken")
+	for name, c := range map[string]struct {
+		fails   func(*fakeHost)
+		calls   string
+		settled []string
+	}{
+		"it is restored":             {func(*fakeHost) {}, "take restore", []string{ended}},
+		"another one has got a port": {func(h *fakeHost) { h.failTake = broken }, "take", []string{givenUp}},
+		"the driver fails":           {func(h *fakeHost) { h.fail["restore"] = broken }, "take restore", nil},
+		"the hold cannot be ended":   {func(h *fakeHost) { h.failSettle = publication.Chosen }, "take restore", []string{ended}},
+	} {
+		host := newHost()
+		host.served["kind:pod"]["restore"], host.outputs["restore"] = true, json.RawMessage(`{}`)
+		c.fails(host)
+		err := (&Command{Host: host, Deployment: deployment()}).Restore(t.Context(), spec.WireArtifactRef{}, "", nil)
+		if (err == nil) != (name == "it is restored") || strings.Join(host.methods(), " ") != c.calls || !reflect.DeepEqual(host.settled, c.settled) {
+			t.Errorf("%s: %v after %v, settled with %q", name, err, host.methods(), host.settled)
+		}
+	}
+}
+
 // TestARemovedDeploymentHasNoPort, also when a volume that was made for it stays, and nothing is said that could not be
 // recorded.
 func TestARemovedDeploymentHasNoPort(t *testing.T) {
@@ -180,9 +201,9 @@ func TestARemovedDeploymentHasNoPort(t *testing.T) {
 		fails func(*fakeHost)
 		gone  bool
 	}{
-		"the state":        {func(h *fakeHost) { h.failRecord, h.failOnly = broken, Moved }, false},
-		"the ports":        {func(h *fakeHost) { h.failRecord, h.failOnly = broken, publication.Record }, false},
-		"the chosen ports": {func(h *fakeHost) { h.failRecord, h.failOnly = broken, publication.Chosen }, false},
+		"the state":        {func(h *fakeHost) { h.failRecord, h.failName = broken, Moved }, false},
+		"the ports":        {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Record }, false},
+		"the chosen ports": {func(h *fakeHost) { h.failRecord, h.failName = broken, publication.Chosen }, false},
 		"a volume":         {func(h *fakeHost) { h.failKey = map[spec.Key]error{VolumeKey: broken} }, true},
 	} {
 		host := newHost()
@@ -242,7 +263,7 @@ func TestADriverIsAlwaysGivenThePortsItHas(t *testing.T) {
 		t.Errorf("a restore without the state: %v", err)
 	}
 	asked := len(host.calls)
-	host.failOnly = publication.Record
+	host.failName = publication.Record
 	if err := cmd.Transition(t.Context(), "running"); !errors.Is(err, host.failRecorded) || len(host.calls) != asked {
 		t.Errorf("a start without its ports: %v", err)
 	}

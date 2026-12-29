@@ -1,128 +1,286 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/opencharly/spec/lock"
 	"github.com/opencharly/spec/spec"
-	"github.com/opencharly/spec/storeroot"
+	"github.com/opencharly/spec/statestore"
 )
 
-// TestALeaseCounts (D-HW-12) while a command holds the lock of its deployment, and after that until the driver says that
-// the deployment is stopped or absent. Without an answer it counts.
-func TestALeaseCounts(t *testing.T) {
-	says := func(state string, err error) func(*testing.T, *changeDriver) {
-		return func(_ *testing.T, driver *changeDriver) {
-			driver.status = func(spec.Ref) (string, error) { return state, err }
-		}
-	}
-	for name, c := range map[string]struct {
-		is     func(*testing.T, *changeDriver)
-		counts bool
-		asked  int
-	}{
-		"it runs":                   {says("running", nil), true, 1},
-		"it is stopped":             {says("stopped", nil), false, 1},
-		"it is absent":              {says("absent", nil), false, 1},
-		"its driver fails":          {says("", errors.New("the engine is broken")), true, 1},
-		"its driver says something": {says("\"}, {", nil), true, 1},
-		"a command holds its lock": {func(t *testing.T, driver *changeDriver) {
-			release, err := lockDeployment("app")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = release() })
-		}, true, 0},
-		"its lock cannot be asked": {func(t *testing.T, _ *changeDriver) { noLock(t, "app.lock") }, true, 0},
-		"no document has it": {func(*testing.T, *changeDriver) {
-			delete(theProject.outcome.Load().project.named, "app")
-		}, true, 0},
-		"the local document cannot be read": {func(t *testing.T, _ *changeDriver) {
-			delete(theProject.outcome.Load().project.named, "app")
-			if err := os.WriteFile(filepath.Join(os.Getenv("CHARLY_CONFIG_HOME"), spec.UnifiedFileName), []byte("a: ["), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}, true, 0},
-	} {
-		driver, _, _ := publishing(t, "app: {pod: {description: d, from: web}}\nother: {pod: {description: d, from: web}}\n", "")
-		other := receiptOf(t, "other")
-		c.is(t, driver)
-		if counts := other.leaseCounts(other.ctx, "app"); counts != c.counts || len(driver.asked) != c.asked {
-			t.Errorf("%s: it counts: %t; the driver was asked about %v", name, counts, driver.asked)
-		}
-	}
-}
-
-// noLock puts a directory where a file is that the lock of a deployment needs.
-func noLock(t *testing.T, file string) {
+// ownStateStore gives the test a state root of its own, which the store of core is opened on.
+func ownStateStore(t *testing.T) {
 	t.Helper()
-	state, err := storeroot.Dir(storeroot.RootState)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(state, "deployments", file), 0o700); err != nil {
-		t.Fatal(err)
+	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
+	before := hostStateStore
+	t.Cleanup(func() { hostStateStore = before })
+	hostStateStore = statestore.OpenDefault
+}
+
+// A lease counts while a command holds the deployment, and after that until the driver's status says stopped or
+// absent; without an answer it counts (D-HW-12).
+func TestALeaseCountsByTheStatusOfItsDriver(t *testing.T) {
+	for name, c := range map[string]struct {
+		answer string
+		held   bool
+		node   spec.Ref
+		counts bool
+	}{
+		"running":         {`{"state":"running"}`, false, "web", true},
+		"paused":          {`{"state":"paused"}`, false, "web", true},
+		"stopped":         {`{"state":"stopped"}`, false, "web", false},
+		"absent":          {`{"state":"absent"}`, false, "web", false},
+		"no answer":       {`not json`, false, "web", true},
+		"held by another": {`{"state":"stopped"}`, true, "web", true},
+		"no deployment":   {`{"state":"stopped"}`, false, "gone", true},
+		"a candy":         {`{"state":"stopped"}`, false, "base", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ownStateStore(t)
+			drivers := aHostWithDrivers(t, "", "podman")
+			drivers["podman"].answer = c.answer
+			_, header := aProjectToRead(t)
+			var named struct {
+				CallID string `json:"call_id"`
+			}
+			if err := json.Unmarshal(header, &named); err != nil {
+				t.Fatal(err)
+			}
+			call, known := hostCoreCallByID(named.CallID)
+			if !known {
+				t.Fatalf("no call %s", named.CallID)
+			}
+			ctx := call.Context
+			if c.held {
+				release, err := lockDeployment(c.node)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() {
+					if err := release(); err != nil {
+						t.Error(err)
+					}
+				}()
+			}
+			s := &stageHost{ctx: ctx, call: call}
+			if got := s.leaseCounts(ctx, c.node); got != c.counts {
+				t.Errorf("the lease counts: %v, want %v", got, c.counts)
+			}
+		})
 	}
 }
 
-// TestALockThatCannotBeAsked is an error for who asks and for who takes it, whichever file is not there.
-func TestALockThatCannotBeAsked(t *testing.T) {
-	for _, file := range []string{"app.lock", ".app.gate", ""} {
-		aStateRoot(t)
-		if file == "" {
-			t.Setenv("XDG_STATE_HOME", "")
-			t.Setenv("HOME", "") // so no state root either
-		} else {
-			noLock(t, file)
+// The stage's host records on the real state store what a realization is granted beside what the deployment held
+// (D-HW-12), and refuses a resource the local document's resource: does not list (D-HW-4).
+func TestARealizationExtendsTheLeasesWithListedResources(t *testing.T) {
+	ownStateStore(t)
+	aHostWithDrivers(t, "resource: {gpu0: {}, gpu1: {}}\n", "podman")
+	s := &stageHost{ctx: t.Context()}
+	lease := func(resource spec.Name) []spec.GrantItem {
+		return []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: resource, Mode: "exclusive"}}}
+	}
+	if err := s.Claim(t.Context(), "web", lease("gpu0")); err != nil {
+		t.Fatal(err)
+	}
+	if holds, err := s.Extend(t.Context(), "web", lease("gpu1")); err != nil || !holds {
+		t.Fatalf("extend: %v, %v", holds, err)
+	}
+	for _, resource := range []spec.Name{"gpu0", "gpu1"} {
+		release, err := lockDeployment("web") // a command holds web, so its leases count
+		if err != nil {
+			t.Fatal(err)
 		}
-		if held, err := deploymentHeld("app"); held || err == nil {
-			t.Errorf("without %q it is held: %t, %v", file, held, err)
+		err = s.Claim(t.Context(), "db", lease(resource))
+		if ended := release(); ended != nil {
+			t.Fatal(ended)
 		}
-		if release, err := lockDeployment("app"); err == nil {
-			t.Errorf("without %q it is locked: %v", file, release())
+		if err == nil || !strings.Contains(err.Error(), "web holds") {
+			t.Errorf("a claim of %s beside web: %v, want a conflict", resource, err)
 		}
+	}
+	if _, err := s.Extend(t.Context(), "web", lease("gpu2")); err == nil || !strings.Contains(err.Error(), "lists no gpu2 (D-HW-4)") {
+		t.Errorf("a resource the local document does not list: %v", err)
 	}
 }
 
-// TestAProbeIsNoHolder (D-DEP-4): who takes the lock of a deployment while another command asks whether it is held waits
-// for that, and gets it.
-func TestAProbeIsNoHolder(t *testing.T) {
-	aStateRoot(t)
-	noLock(t, "") // the directory of them
-	state, err := storeroot.Dir(storeroot.RootState)
-	if err != nil {
-		t.Fatal(err)
+// Without a resource: the local document lists none, so every lease is refused (D-HW-4).
+func TestWithoutAResourceListNoLeaseIsTaken(t *testing.T) {
+	ownStateStore(t)
+	aHostWithDrivers(t, "", "podman")
+	s := &stageHost{}
+	items := []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	if err := s.Claim(t.Context(), "db", items); err == nil || !strings.Contains(err.Error(), "lists no gpu0 (D-HW-4)") {
+		t.Errorf("a claim on a host that lists nothing: %v", err)
 	}
-	path := deploymentLockPath(state, "app")
-	ungate, err := gateLock(path)
-	if err != nil {
-		t.Fatal(err)
+}
+
+// Core compares and records in one step (D-HW-12): of claims of one resource at the same moment, one is taken.
+func TestOfClaimsAtOneMomentOneIsTaken(t *testing.T) {
+	ownStateStore(t)
+	aHostWithDrivers(t, "resource: {gpu0: {}}\n", "podman")
+	s := &stageHost{ctx: t.Context()}
+	items := []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	claims := map[string]func(spec.Ref) error{
+		"claim": func(id spec.Ref) error { return s.Claim(t.Context(), id, items) },
+		"extend": func(id spec.Ref) error {
+			_, err := s.Extend(t.Context(), id, items)
+			return err
+		},
 	}
-	probe, err := lock.AcquireFileLock(path, false)
-	if err != nil {
-		t.Fatal(err)
+	for name, claim := range claims {
+		t.Run(name, func(t *testing.T) {
+			for round := range 20 {
+				var taken atomic.Int32
+				var racing sync.WaitGroup
+				ids := []spec.Ref{"a", "b", "c", "d", "e", "f"}
+				start := make(chan struct{})
+				releases := make([]func() error, 0, len(ids))
+				for _, id := range ids {
+					release, err := lockDeployment(id) // each claimant is held by its command, so its leases count
+					if err != nil {
+						t.Fatal(err)
+					}
+					racing.Go(func() {
+						<-start
+						if claim(id) == nil {
+							taken.Add(1)
+						}
+					})
+					releases = append(releases, release)
+				}
+				close(start)
+				racing.Wait()
+				for _, release := range releases {
+					if err := release(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if taken.Load() != 1 {
+					t.Fatalf("round %d: %d claims were taken", round, taken.Load())
+				}
+				for _, id := range ids {
+					if err := s.End(t.Context(), id); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		})
 	}
-	took := make(chan error, 1)
-	go func() {
-		release, err := lockDeployment("app")
-		if err == nil {
-			err = release()
+}
+
+// A driver that serves no status gives no answer, so the lease counts (D-HW-12).
+func TestALeaseCountsWhereTheDriverServesNoStatus(t *testing.T) {
+	ownStateStore(t)
+	aHostWithDrivers(t, "", "podman")
+	for _, p := range builtinPlugins {
+		if p.Repo == "github.com/opencharly/plugin-podman" {
+			running(t, pluginKey(p.Repo, string(p.Rev)), &readDriver{answer: `{"state":"stopped"}`}, "driver:podman", opVenue)
 		}
-		took <- err
+	}
+	_, header := aProjectToRead(t)
+	var named struct {
+		CallID string `json:"call_id"`
+	}
+	if err := json.Unmarshal(header, &named); err != nil {
+		t.Fatal(err)
+	}
+	call, known := hostCoreCallByID(named.CallID)
+	if !known {
+		t.Fatalf("no call %s", named.CallID)
+	}
+	s := &stageHost{ctx: call.Context, call: call}
+	if !s.leaseCounts(call.Context, "web") {
+		t.Error("the lease of a deployment whose driver serves no status does not count")
+	}
+}
+
+// A holder is seen while its plugin commits its state, which swaps the directory of its records (D-HW-12).
+func TestAHolderIsSeenWhileItsStateIsCommitted(t *testing.T) {
+	ownStateStore(t)
+	aHostWithDrivers(t, "resource: {gpu0: {}}\n", "podman")
+	s := &stageHost{ctx: t.Context()}
+	items := []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	release, err := lockDeployment("web") // its command holds web, so its lease counts
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := release(); err != nil {
+			t.Error(err)
+		}
 	}()
-	select {
-	case err := <-took:
-		t.Fatalf("it does not wait: %v", err)
-	case <-time.After(50 * time.Millisecond):
+	if err := s.Claim(t.Context(), "web", items); err != nil {
+		t.Fatal(err)
 	}
-	if err := errors.Join(probe(), ungate(), <-took); err != nil {
-		t.Error(err)
+	store, err := hostStateStore()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if held, err := deploymentHeld("app"); held || err != nil {
-		t.Errorf("nobody holds it: %t, %v", held, err)
+	record, err := store.Get(spec.StateKey{Identity: "web", Name: "leases"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	var commits sync.WaitGroup
+	commits.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			revision, err := store.Revision("web")
+			if err == nil {
+				err = store.Commit(spec.CommitInput{Identity: "web", Revision: revision, Record: []spec.StateRecord{{Name: "leases", Value: record}}})
+			}
+			if err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	})
+	defer commits.Wait()
+	defer close(done)
+	for i := range 2000 {
+		if err := s.Claim(t.Context(), "db", items); err == nil {
+			t.Fatalf("claim %d took what web holds", i)
+		}
+	}
+}
+
+// A claim and an extension take the one lock of core over leases, so neither gets past it while it is held
+// (D-HW-12).
+func TestAClaimAndAnExtensionWaitForTheLeaseLock(t *testing.T) {
+	ownStateStore(t)
+	aHostWithDrivers(t, "resource: {gpu0: {}}\n", "podman")
+	s := &stageHost{ctx: t.Context()}
+	items := []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	release, err := lockHost(t.Context(), leaseLockName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := release(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for name, claim := range map[string]func(context.Context) error{
+		"claim": func(ctx context.Context) error { return s.Claim(ctx, "a", items) },
+		"extend": func(ctx context.Context) error {
+			_, err := s.Extend(ctx, "a", items)
+			return err
+		},
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		if err := claim(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s past a held lock: %v", name, err)
+		}
+		cancel()
 	}
 }

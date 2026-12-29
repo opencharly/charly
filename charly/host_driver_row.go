@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/opencharly/spec/callerror"
-	"github.com/opencharly/spec/spec"
 )
 
 // askDriver answers a plugin's request for a method that only reads a deployment. The driver gets what core derives of
@@ -22,19 +21,15 @@ func askDriver(ctx context.Context, call hostCoreCall, row string) ([]byte, erro
 	asked, load, n := call.found.ref, call.found.load, call.found.n
 	ctx, end := call.within(ctx)
 	defer end()
-	return call.readDeployment(ctx, load, n, row, asked)
-}
-
-// readDeployment asks the driver of the deployment n of load for the method row, which only reads it.
-func (c hostCoreCall) readDeployment(ctx context.Context, load *loadedProject, n *linkedNode, row string, identity spec.Ref) ([]byte, error) {
-	driver, err := driverOf(ctx, n.subsystem())
+	records, subsystem := load.drivenBy(n)
+	driver, err := deploymentDriver(ctx, subsystem, records)
 	if err != nil {
-		return nil, fmt.Errorf("%s of %q: %w", row, identity, err)
+		return nil, fmt.Errorf("%s of %q: %w", row, asked, err)
 	}
 	if !driver.serves(row) { // an optional method, which core does not call then (D-ROLE-1)
-		return nil, callerror.Errorf("unmet", "%s of %q: the driver %s has no such method", row, identity, driver.key)
+		return nil, callerror.Errorf("unmet", "%s of %q: the driver %s has no such method", row, asked, driver.key)
 	}
-	in, err := c.deployedInput(ctx, load, n)
+	in, err := call.deployedInput(ctx, load, n)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", row, err)
 	}
@@ -42,5 +37,5 @@ func (c hostCoreCall) readDeployment(ctx context.Context, load *loadedProject, n
 	if err != nil {
 		return nil, err
 	}
-	return callProvider(ctx, driver, row, identity, input)
+	return callProvider(ctx, driver, row, asked, input)
 }
