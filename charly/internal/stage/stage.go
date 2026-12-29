@@ -176,6 +176,9 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 		return fail(fmt.Errorf("realize of %s: %w", d.Identity, err))
 	}
 	if out.Venue != nil {
+		if out.Venue["via"] == nil && d.Parent != nil {
+			out.Venue["via"] = map[string]any(d.Parent) // the venue is reached through the parent's (D-NEST-5)
+		}
 		if err := c.Host.Ready(ctx, d.Identity, out.Venue); err != nil {
 			return fail(err)
 		}

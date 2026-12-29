@@ -62,7 +62,7 @@ func (c *Command) realizeVolumes(ctx context.Context) (map[string]spec.VolumePla
 			places[string(m.Mount)] = *m.Place
 			continue
 		}
-		place, err := c.realizeVolume(ctx, m)
+		place, err := c.realizeVolume(ctx, m, d.Parent)
 		if err != nil {
 			return nil, err
 		}
@@ -73,7 +73,7 @@ func (c *Command) realizeVolumes(ctx context.Context) (map[string]spec.VolumePla
 
 // realizeVolume makes one volume and sets it running under that volume's own lock: of two deployments that mount
 // one volume, the second waits until the first has made and filled it (D-VOL-4, D-LAW-5).
-func (c *Command) realizeVolume(ctx context.Context, m Mounted) (place spec.VolumePlace, err error) {
+func (c *Command) realizeVolume(ctx context.Context, m Mounted, parent spec.VenueOutput) (place spec.VolumePlace, err error) {
 	end, err := c.Host.Await(m.Identity)
 	if err != nil {
 		return place, fmt.Errorf("volume %s: %w", m.Identity, err)
@@ -82,6 +82,7 @@ func (c *Command) realizeVolume(ctx context.Context, m Mounted) (place spec.Volu
 
 	raw, err := c.Host.Arms(ctx, VolumeKey, "realize", m.Identity, spec.RealizeInput{
 		Identity: m.Identity, Body: m.Body, Binding: []spec.Binding{}, Reference: m.reference(), Driver: m.Driver,
+		Parent: parent, // it is realized where the deployment runs (D-VOL-8)
 	}, nil)
 	if err != nil {
 		return place, fmt.Errorf("volume %s: %w", m.Identity, err)

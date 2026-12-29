@@ -55,6 +55,9 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 	cmd := &stage.Command{Host: newStageHost(ctx, call, load, n), Deployment: d}
 	switch method {
 	case opRealize:
+		if cmd.Deployment.Parent, err = call.venueAround(ctx, load, n); err != nil {
+			return nil, fmt.Errorf("%s: %s: %w", method, req.Identity, err)
+		}
 		out, _, err := cmd.Realize(ctx, send)
 		if err != nil {
 			return nil, err
@@ -80,7 +83,8 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 
 // deploymentFor is what core derives of the deployment node n from the load for the stage sequencer (D-ROLE-7): its
 // kind key, identity, body, resolved references and the driver its subsystem selects (D-DRV-1). mountedFor adds what a
-// realization mounts. The load gives no artifact, IR, bindings or parent venue yet — core has no producer for them.
+// realization mounts, and venueAround the parent's venue, which no other method takes. The load gives no artifact, IR or
+// bindings yet — core has no producer for them.
 func (c hostCoreCall) deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (stage.Deployment, error) {
 	in, err := c.nodeInput(ctx, load, n)
 	if err != nil {
@@ -102,8 +106,8 @@ func (c hostCoreCall) deploymentFor(ctx context.Context, load *loadedProject, n 
 // mountedFor is the volume behind each mount of the deployment n: the node its `name` references, or the implicit
 // inner volume of the mount (D-VOL-2), each with its references and the driver the host selects for volumes
 // (D-DEF-3, D-DRV-1). A deployment written inside another is given the directory where that one mounts the same
-// volume; a volume that would be realized in that one's venue is refused, because core derives no such venue yet
-// (D-VOL-8).
+// volume. Any other volume has to be realized where the deployment runs, which is where the deployment runs that the
+// volume is written in, or the host for one written in none; else the mount is refused (D-VOL-8).
 func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, d stage.Deployment) ([]stage.Mounted, error) {
 	mounts, _ := d.Body["mount"].(map[string]any)
 	if len(mounts) == 0 {
@@ -129,12 +133,15 @@ func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n *li
 			Mount: spec.Name(key), Identity: in.Identity, Body: in.Body, Inner: volume.Parent == n, // written in it, or the implicit one (D-VOL-5)
 			Reference: in.Reference, Driver: spec.SelectedDriver{"volume": word},
 		}
+		var path string
 		if around := n.around(); around != nil {
-			path := c.mountedAt(load, around, volume)
-			if path == "" {
-				return nil, callerror.Errorf("unmet", "%s: the volume %s is realized where this deployment runs, in the venue of %s, which core does not derive yet (D-VOL-8)", load.refs[n], in.Identity, load.refs[around])
-			}
+			path = c.mountedAt(load, around, volume)
+		}
+		if path != "" {
 			m.Place = &spec.VolumePlace{Directory: spec.Directory(path)}
+		} else if at, runs := volume.around().around(), n.around(); at != runs {
+			return nil, callerror.Errorf("unmet", "%s runs %s and cannot mount the volume %s, which is realized %s; a deployment mounts a volume realized where it runs, or one that the deployment it is written in mounts (D-VOL-8)",
+				load.refs[n], load.place(runs), in.Identity, load.place(at))
 		}
 		out = append(out, m)
 	}
@@ -164,10 +171,18 @@ func (c hostCoreCall) volumeNode(load *loadedProject, n *linkedNode, key, name s
 	return of, volume, nil
 }
 
-// around is the deployment n is written inside, nil when n is its own root. A node written beside is its own root
-// (D-NEST-5), so only what is written inside counts.
+// place says where what runs in the deployment around it runs, the host for none.
+func (p *loadedProject) place(around *linkedNode) string {
+	if around == nil {
+		return "on the host"
+	}
+	return "in " + string(p.refs[around])
+}
+
+// around is the deployment n is written inside, nil when n is its own root and for no node. A node written beside is its
+// own root (D-NEST-5), so only what is written inside counts.
 func (n *linkedNode) around() *linkedNode {
-	for m := n; m.Parent != nil; m = m.Parent {
+	for m := n; m != nil && m.Parent != nil; m = m.Parent {
 		if !m.IsBeside && m.Parent.deployment() {
 			return m.Parent
 		}

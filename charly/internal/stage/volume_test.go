@@ -126,16 +126,16 @@ func (servingHost) Await(spec.Ref) (func() error, error)        { return func() 
 func (servingHost) End(context.Context, spec.Ref, string) error { return nil }
 
 // TestAVolumeIsGivenItsReferencesAndDriver (D-DEF-3, D-DRV-1): the input of a volume's realize and transition
-// carries what the volume references and the driver selected for it.
+// carries what the volume references and the driver selected for it, and realize the venue the deployment runs in (D-VOL-8).
 func TestAVolumeIsGivenItsReferencesAndDriver(t *testing.T) {
 	m := Mounted{Mount: "data", Identity: "seed", Reference: map[string]spec.Resolved{"base": {Kind: "source"}}, Driver: spec.SelectedDriver{"volume": "volume"}}
 	h := &inputHost{}
-	cmd := &Command{Host: h, Deployment: Deployment{Identity: "web", Mounted: []Mounted{m}}}
+	cmd := &Command{Host: h, Deployment: Deployment{Identity: "web", Mounted: []Mounted{m}, Parent: spec.VenueOutput{"shell": map[string]any{}}}}
 	if _, err := cmd.realizeVolumes(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	realize, ok := h.realized.(spec.RealizeInput)
-	if !ok || !reflect.DeepEqual(realize.Reference, m.Reference) || !reflect.DeepEqual(realize.Driver, m.Driver) {
+	if !ok || !reflect.DeepEqual(realize.Reference, m.Reference) || !reflect.DeepEqual(realize.Driver, m.Driver) || realize.Parent["shell"] == nil {
 		t.Errorf("realize got %#v", h.realized)
 	}
 	if move, ok := h.moved.(spec.TransitionInput); !ok || !reflect.DeepEqual(move.Reference, m.Reference) {
