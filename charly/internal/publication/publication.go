@@ -23,7 +23,7 @@ import (
 // The names under which the deployment's state keeps a Set.
 const (
 	Record spec.Name = "publication"        // where the driver last realized it
-	Chosen spec.Name = "publication-chosen" // what is held for it beside that: a driver has it to bind, or may have bound it
+	Chosen spec.Name = "publication-chosen" // what is held for it: a driver has it to bind, or may have bound it
 )
 
 // The words of a record's mode.
@@ -70,11 +70,12 @@ func (c Choice) write(name spec.Name, set Set) error {
 }
 
 // Others are the ports of the other deployments, whatever address they are at.
-type Others map[int]Holder
+type Others map[int][]Holder
 
 // Holder is a deployment that has a port. One that Leaves it has stopped: its port is chosen when no other is free.
 type Holder struct {
 	By     spec.Ref
+	Mode   string
 	Leaves bool
 }
 
@@ -102,20 +103,25 @@ func (o Others) Of(other spec.Ref, ports func(spec.Name) (Set, error), stopped f
 // realized, so its port is a free one (D-PUB-3).
 func (o Others) Hold(other spec.Ref, s Set, stopped bool) {
 	for _, r := range s {
-		if had, ok := o[r.Port]; !ok || had.Leaves {
-			o[r.Port] = Holder{By: other, Leaves: stopped && r.Mode == Auto}
-		}
+		o[r.Port] = append(o[r.Port], Holder{By: other, Mode: r.Mode, Leaves: stopped && r.Mode == Auto})
 	}
 }
 
-// Taken is the error of a stopped deployment whose `auto` port another one has been given (D-PUB-2, D-PUB-3).
-func (o Others) Taken(identity spec.Ref, s Set) error {
+// Got parts the ports of a deployment: those it still has, and what is to say of each `auto` one that core has given to
+// another deployment since this one was stopped. Core gives no number twice, whatever the address. A port that another one
+// pins is none that core gave.
+func (o Others) Got(s Set) (has Set, got []string) {
+	has = Set{}
 	for _, name := range slices.Sorted(maps.Keys(s)) {
-		if r := s[name]; r.Mode == Auto && o[r.Port].By != "" && !o[r.Port].Leaves {
-			return callerror.Errorf("conflict", "%s: %s has got the port %d of the endpoint %s since this one was stopped: realize %s again for another port", identity, o[r.Port].By, r.Port, name, identity)
+		r := s[name]
+		holds := func(h Holder) bool { return !h.Leaves && h.Mode != Pinned }
+		if by := slices.IndexFunc(o[r.Port], holds); r.Mode == Auto && by >= 0 {
+			got = append(got, fmt.Sprintf("%s has got the port %d of the endpoint %s", o[r.Port][by].By, r.Port, name))
+			continue
 		}
+		has[name] = r
 	}
-	return nil
+	return has, got
 }
 
 // Leaves reports whether others may get a port of the set while its deployment is stopped.
@@ -213,8 +219,8 @@ func Assign(identity spec.Ref, endpoints []Endpoint, stands Set, within spec.Por
 	for _, group := range choose {
 		choice := func(last bool) (int, bool) {
 			return first(identity, within, func(port int) bool {
-				other, had := others[port]
-				return !given[port] && (!had || last && other.Leaves) && !slices.ContainsFunc(group, func(e Endpoint) bool { return !free(e, port) })
+				taken := slices.ContainsFunc(others[port], func(h Holder) bool { return !last || !h.Leaves })
+				return !given[port] && !taken && !slices.ContainsFunc(group, func(e Endpoint) bool { return !free(e, port) })
 			})
 		}
 		port, found := choice(false)

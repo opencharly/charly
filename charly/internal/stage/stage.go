@@ -125,16 +125,16 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	// publish: whatever reads the body reads its ports (D-PUB-3). They are given up when the driver has not been
 	// asked to realize them, and held when that fails, because the driver may have bound them.
 	body, ports, err := c.Host.Publish(ctx, d.Identity, d.Body)
-	if err != nil {
-		return out, "", err
-	}
-	c.Deployment.Body, d.Body = body, body
 	asked := false
 	defer func() {
 		if !asked {
 			err = errors.Join(err, ports.GiveUp())
 		}
 	}()
+	if err != nil {
+		return out, "", err
+	}
+	c.Deployment.Body, d.Body = body, body
 
 	// grant: an ungrantable need stops the realization before any effect (D-HW-3).
 	items, err := c.grant(ctx)
@@ -372,7 +372,7 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 	if to == "running" {
 		ports, err := c.Host.Take(ctx, d.Identity)
 		if err != nil {
-			return err
+			return errors.Join(err, ports.GiveUp())
 		}
 		for _, m := range mounted { // before every start (D-VOL-8)
 			if err := c.move(ctx, m, to); err != nil {
@@ -392,7 +392,7 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 			return err
 		}
 	}
-	// The driver has done it, so the deployment has bound nothing but what it stands with.
+	// Core takes the answer of the driver for the whole deployment: what an attempt that failed may have bound has ended.
 	if err := c.Host.Record(d.Identity, publication.Chosen, publication.Set{}); err != nil {
 		return err
 	}

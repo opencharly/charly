@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -164,7 +165,7 @@ func TestNoReadMissesAPortThatIsSettled(t *testing.T) {
 				if err := others.Of("api", func(name spec.Name) (Set, error) { until(); return state[name], nil }, func() (bool, error) { until(); return stopped, nil }); err != nil {
 					t.Fatal(err)
 				}
-				if had := others[port]; had != (Holder{By: "api"}) {
+				if !slices.Contains(others[port], Holder{By: "api", Mode: Auto}) {
 					t.Errorf("reads after %v of the writes: the port is there: %v", at, others)
 				}
 			}
@@ -228,24 +229,30 @@ func TestAPortOfAStoppedDeploymentIsChosenLast(t *testing.T) {
 	}
 }
 
-// TestAStartIsRefusedOnlyForAPortThatCoreGave: an `auto` port that another deployment has got, and no other.
-func TestAStartIsRefusedOnlyForAPortThatCoreGave(t *testing.T) {
-	place := func(mode string) Set { return Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: mode}} }
+// TestADeploymentHasNoPortThatAnotherWasGiven: an `auto` port that core has given to another one, and no other.
+func TestADeploymentHasNoPortThatAnotherWasGiven(t *testing.T) {
+	given := func(mode string) Others { return Others{41000: {{By: "blog", Mode: Pinned}, {By: "shop", Mode: mode}}} }
 	for _, c := range []struct {
-		mode    string
-		others  Others
-		refused bool
+		mode   string
+		others Others
+		got    int
 	}{
-		{Auto, Others{41000: {By: "shop"}}, true},
-		{Auto, Others{41000: {By: "shop", Leaves: true}}, false},
-		{Auto, Others{41001: {By: "shop"}}, false},
-		{Derived, Others{41000: {By: "shop"}}, false},
-		{Pinned, Others{41000: {By: "shop"}}, false},
+		{Auto, given(Auto), 1},
+		{Auto, given(Derived), 1},
+		{Auto, given(Pinned), 0},
+		{Auto, Others{41000: {{By: "shop", Mode: Auto, Leaves: true}}}, 0},
+		{Auto, Others{41001: {{By: "shop", Mode: Auto}}}, 0},
+		{Derived, given(Auto), 0},
+		{Pinned, given(Auto), 0},
 	} {
-		err := c.others.Taken("web", place(c.mode))
-		if (err != nil) != c.refused || err != nil && !strings.Contains(err.Error(), "web: shop has got the port 41000 of the endpoint page") {
-			t.Errorf("%s beside %v: %v", c.mode, c.others, err)
+		has, got := c.others.Got(Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: c.mode}, "stays": {Address: "127.0.0.1", Port: 45000, Mode: Auto}})
+		if len(got) != c.got || c.got == 1 && got[0] != "shop has got the port 41000 of the endpoint page" || len(has) != 2-c.got || has["stays"].Port != 45000 {
+			t.Errorf("%s beside %v: %v, and has %v", c.mode, c.others, got, has)
 		}
+	}
+	two := Others{41000: {{By: "shop", Mode: Auto}}, 45000: {{By: "blog", Mode: Derived}}}
+	if _, got := two.Got(Set{"a": {Port: 41000, Mode: Auto}, "b": {Port: 45000, Mode: Auto}}); len(got) != 2 {
+		t.Errorf("not every holder is named: %v", got)
 	}
 }
 

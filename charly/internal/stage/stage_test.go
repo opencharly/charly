@@ -134,7 +134,7 @@ func (f *fakeHost) End(_ context.Context, _ spec.Ref, outcome string) error {
 
 func (f *fakeHost) Publish(_ context.Context, _ spec.Ref, body spec.Opaque) (spec.Opaque, publication.Choice, error) {
 	if f.failPublish != nil {
-		return nil, publication.Choice{}, f.failPublish
+		return nil, f.choice(), f.failPublish
 	}
 	if f.ports != nil {
 		body = f.ports

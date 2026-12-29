@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -418,7 +419,7 @@ func TestAStartHasItsPortsBeforeTheDriver(t *testing.T) {
 	must(change(opRealize, "on.other", ""))
 	asked := len(driver.moved)
 	err := change(opTransition, "on.app", "running")
-	if status.Code(callerror.Answer(err)) != codes.Aborted || !strings.Contains(err.Error(), "on.app: on.other has got the port 41000 of the endpoint page") || len(driver.moved) != asked {
+	if status.Code(callerror.Answer(err)) != codes.Aborted || !strings.Contains(err.Error(), "on.app: start: on.other has got the port 41000 of the endpoint page since this one was stopped") || len(driver.moved) != asked {
 		t.Errorf("a start with the port of another: %v, the driver was asked %d times", err, len(driver.moved)-asked)
 	}
 	if set, err := published("on.app"); err != nil || len(set) != 0 {
@@ -432,6 +433,69 @@ func TestAStartHasItsPortsBeforeTheDriver(t *testing.T) {
 	stop()
 	if _, err := app.Take(over, "on.app"); !errors.Is(err, context.Canceled) {
 		t.Errorf("a start whose call has ended, while another command chooses: %v", err)
+	}
+}
+
+// TestAnotherKeepsThePortItWasGiven: a stopped deployment whose `auto` port has gone to another one is realized, and its
+// driver fails. It holds what the driver may have bound, and not the port of the other one.
+func TestAnotherKeepsThePortItWasGiven(t *testing.T) {
+	const pod = "pod: {description: d, from: web, publish: {page: {port: auto}}}"
+	driver, change, _ := publishing(t, "on: {pod: {description: d, from: web, app: {"+pod+"}, third: {"+pod+"}, other: {"+pod+"}}}\n", "port_range: {from: 41000, to: 41001}\n")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(change(opRealize, "on.app", ""))
+	must(change(opTransition, "on.app", "stopped"))
+	must(change(opRealize, "on.third", ""))
+	must(change(opRealize, "on.other", ""))
+	must(change(opTransition, "on.third", "absent"))
+	driver.err = errors.New("the engine is broken")
+	if err := change(opRealize, "on.app", ""); err == nil {
+		t.Fatal("a driver that fails realizes it")
+	}
+	driver.err = nil
+	must(change(opTransition, "on.other", "stopped"))
+	must(change(opTransition, "on.other", "running"))
+	must(change(opRealize, "on.other", ""))
+}
+
+// TestAStartHoldsWhatAnEarlierFailureMayHaveBound, while the driver starts it, when that fails, and when the start does not
+// reach the driver.
+func TestAStartHoldsWhatAnEarlierFailureMayHaveBound(t *testing.T) {
+	publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", "")
+	app := receiptOf(t, "on.app")
+	stands, bound := publication.Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: publication.Auto}}, publication.Set{}.And(publication.Set{"page": {Address: "127.0.0.1", Port: 41001, Mode: publication.Auto}})
+	if err := errors.Join(app.Record("on.app", publication.Record, stands), app.Record("on.app", publication.Chosen, bound)); err != nil {
+		t.Fatal(err)
+	}
+	ports, err := app.Take(app.ctx, "on.app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held, bound.And(stands)) {
+		t.Errorf("while it starts: %v, %v", held, err)
+	}
+	if err := ports.GiveUp(); err != nil {
+		t.Fatal(err)
+	}
+	if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held, bound) {
+		t.Errorf("when the driver was not asked: %v, %v", held, err)
+	}
+}
+
+// TestAPinIsNoReasonToRefuseAStart: another deployment pins the number at another address, or for udp, where it is not the
+// port that this one has.
+func TestAPinIsNoReasonToRefuseAStart(t *testing.T) {
+	for _, pin := range []string{"page: {port: 41000, address: 127.0.0.2}", "voice: {port: 41000}"} {
+		_, change, _ := publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {port: auto}}}}, other: {pod: {description: d, from: web, publish: {"+pin+"}}}}}\n", "")
+		app := receiptOf(t, "on.app")
+		if err := errors.Join(app.Record("on.app", publication.Record, publication.Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: publication.Auto}}),
+			change(opRealize, "on.other", ""), change(opTransition, "on.app", "running"), change(opTransition, "on.app", "stopped"), change(opTransition, "on.app", "running")); err != nil {
+			t.Errorf("beside %s: %v", pin, err)
+		}
 	}
 }
 

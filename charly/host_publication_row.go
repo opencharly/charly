@@ -92,12 +92,13 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 		return nil, none, err
 	}
 	// Where it stands is held too: a realization that fails late leaves its former revision running there.
-	choice, err = s.hold(identity, chosen, stands, ports)
+	has, _ := others.Got(stands)
+	choice, err = s.hold(identity, chosen.And(has), chosen, ports)
 	return ports.In(body), choice, err
 }
 
-// Take holds the ports that a stopped deployment stands with, for its start (D-HW-12). A start is refused when another
-// deployment has got an `auto` one meanwhile.
+// Take holds the ports that a deployment stands with, for its start (D-HW-12). The start is refused when another
+// deployment has got an `auto` one since this one was stopped.
 func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publication.Choice, err error) {
 	stands, chosen, err := portsOf(identity)
 	if err != nil || !stands.Leaves() {
@@ -112,18 +113,18 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 	if err := s.held(others); err != nil {
 		return choice, err
 	}
-	if err := others.Taken(identity, stands); err != nil {
-		return choice, err
+	if _, got := others.Got(stands); len(got) > 0 {
+		return choice, callerror.Errorf("conflict", "%s: start: %s since this one was stopped: realize it again for another port", identity, strings.Join(got, ", "))
 	}
-	return s.hold(identity, chosen, nil, stands)
+	return s.hold(identity, chosen, chosen, stands)
 }
 
-// hold keeps the ports for the deployment, beside those that are held for it and those it stands with.
-func (s *stageHost) hold(identity spec.Ref, held, stands, ports publication.Set) (publication.Choice, error) {
-	if err := s.Record(identity, publication.Chosen, held.And(stands).And(ports)); err != nil {
+// hold keeps the ports for the deployment beside those of a set. Given up, before is held.
+func (s *stageHost) hold(identity spec.Ref, beside, before, ports publication.Set) (publication.Choice, error) {
+	if err := s.Record(identity, publication.Chosen, beside.And(ports)); err != nil {
 		return publication.Choice{}, err
 	}
-	return publication.Choice{Ports: ports, Before: held, Write: func(name spec.Name, set publication.Set) error {
+	return publication.Choice{Ports: ports, Before: before, Write: func(name spec.Name, set publication.Set) error {
 		return s.Record(identity, name, set)
 	}}, nil
 }
@@ -215,7 +216,7 @@ func pinned(loads []*loadedProject, others publication.Others) {
 			for _, body := range entries(publish) {
 				var port int
 				if written := field(body, "port"); written != nil && written.Decode(&port) == nil {
-					others[port] = publication.Holder{By: name}
+					others[port] = append(others[port], publication.Holder{By: name, Mode: publication.Pinned})
 				}
 			}
 		}

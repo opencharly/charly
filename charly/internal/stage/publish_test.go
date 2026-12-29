@@ -91,8 +91,13 @@ func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
 	}
 	host = newHost()
 	host.failPublish = broken
-	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil); !errors.Is(err, broken) || len(host.calls) != 0 || host.unlocked != 1 {
-		t.Errorf("no port: %v after %v", err, host.methods())
+	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil); !errors.Is(err, broken) || len(host.calls) != 0 || host.unlocked != 1 || !reflect.DeepEqual(host.settled, []string{givenUp}) {
+		t.Errorf("no port: %v after %v, settled with %v", err, host.methods(), host.settled)
+	}
+	host = newHost()
+	host.fail["grant"], host.failSettle = broken, publication.Chosen
+	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(t.Context(), nil); !errors.Is(err, broken) || !errors.Is(err, errSettle) {
+		t.Errorf("a hold that cannot be given up is not said: %v", err)
 	}
 }
 
@@ -148,6 +153,14 @@ func TestAStartThatDoesNotReachItsDriverHoldsNothing(t *testing.T) {
 	err := (&Command{Host: host, Deployment: deployment()}).Transition(t.Context(), "running")
 	if !errors.Is(err, broken) || !reflect.DeepEqual(host.settled, []string{givenUp}) {
 		t.Errorf("%v, settled with %v", err, host.settled)
+	}
+	host.failSettle = publication.Chosen
+	if err := (&Command{Host: host, Deployment: deployment()}).Transition(t.Context(), "running"); !errors.Is(err, broken) || !errors.Is(err, errSettle) {
+		t.Errorf("a hold that cannot be given up is not said: %v", err)
+	}
+	host.settled, host.failSettle, host.failTake = nil, "", errors.New("the lock is lost")
+	if err := (&Command{Host: host, Deployment: deployment()}).Transition(t.Context(), "running"); !errors.Is(err, host.failTake) || !reflect.DeepEqual(host.settled, []string{givenUp}) {
+		t.Errorf("a start that got no port: %v, settled with %v", err, host.settled)
 	}
 }
 
