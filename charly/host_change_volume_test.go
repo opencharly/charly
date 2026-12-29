@@ -42,7 +42,7 @@ func withTheVolumePlugin(t *testing.T, root string, lib ...string) (*loadedProje
 			list = append(list, builtinOf(p))
 		}
 	}
-	dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + root, "lib/charly.yml": "base: {source: {url: 'https://example.com/x'}}\n" + strings.Join(lib, "")})
+	dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + root, "lib/charly.yml": "repo: acme/lib\nbase: {source: {url: 'https://example.com/x'}}\n" + strings.Join(lib, "")})
 	r, err := openProject(dir, filepath.Join(dir, "none.yml"), list, repoSource{}, nil)
 	if err != nil {
 		t.Fatal(err)

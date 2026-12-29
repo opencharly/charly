@@ -50,7 +50,7 @@ func (a *askedKinds) call(_ context.Context, _ servingPlugin, method, _ string, 
 
 func loadOf(t *testing.T, root, lib string) (*loadedProject, *askedKinds) {
 	t.Helper()
-	dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + root, "lib/charly.yml": lib})
+	dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + root, "lib/charly.yml": lib + "\nrepo: acme/lib\n"})
 	r, err := openProject(dir, filepath.Join(dir, "none.yml"), schemaBuiltins(), repoSource{}, nil)
 	if err != nil {
 		t.Fatal(err)

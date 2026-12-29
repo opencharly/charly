@@ -5,8 +5,6 @@ plugin-deploy:
         The command `charly deploy`, which puts a box or a set of candies to work on this machine and
         removes it again.
     module: github.com/opencharly/plugin-deploy
-    need:
-        host: {local_document: {}, transition: {}}
     provide:
         subcommand: {deploy: {}}
     step:

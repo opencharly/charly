@@ -155,8 +155,8 @@ func TestGeneratedCleanScriptFailsOnDrift(t *testing.T) {
 	}
 }
 
-// TestGeneratedCleanScriptIgnoresTheWorkspaceSum: the workspace has one member, whose go.sum carries every
-// hash, so go.work.sum is no file of the build; TestWorkspaceHasOneMemberAndNoSumFile keeps it out of the tree.
+// TestGeneratedCleanScriptIgnoresTheWorkspaceSum: go.work.sum is no file of the build, and
+// TestWorkspaceHasOneMemberAndCommitsNoSumFile keeps it out of git.
 // The fixture tracks it and changes it without staging, because `git diff` sees nothing else.
 func TestGeneratedCleanScriptIgnoresTheWorkspaceSum(t *testing.T) {
 	dir := generatedCleanFixture(t)

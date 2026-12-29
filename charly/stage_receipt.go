@@ -101,6 +101,11 @@ func (s *stageHost) Lock(identity spec.Ref) (func() error, error) {
 	return release, nil
 }
 
+// Await takes the lock of a volume for one realization and waits for whoever holds it (D-VOL-4).
+func (s *stageHost) Await(identity spec.Ref) (func() error, error) {
+	return holdVolume(s.ctx, identity)
+}
+
 // Claim takes the leases of a deployment (D-HW-12), which core does not do yet (opencharly/charly#1719): a grant that
 // needs one is `unavailable`.
 func (s *stageHost) Claim(_ context.Context, identity spec.Ref, items []spec.GrantItem) error {
