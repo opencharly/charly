@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -137,6 +138,27 @@ func TestADriverGetsEveryPortAndTheStoreSaysThem(t *testing.T) {
 	}
 	do(opTransition, "absent")
 	is("absent", "{}")
+}
+
+// TestAnEntryDefaultPublishesTheEndpointsOfTheStack (D-DEF-6, D-CHK-2): the load has made an entry of each endpoint that
+// the document does not name, so the driver gets a port for every one and none for `default`.
+func TestAnEntryDefaultPublishesTheEndpointsOfTheStack(t *testing.T) {
+	driver, change, published := publishing(t, "app: {pod: {description: d, from: web, publish: {default: {port: auto, address: 0.0.0.0}, page: {port: 41233}}}}\n", "")
+	if err := change(opRealize, "app", ""); err != nil {
+		t.Fatal(err)
+	}
+	got := ports(t, driver)
+	if names := slices.Sorted(maps.Keys(got)); !slices.Equal(names, []string{"admin", "api", "page", "voice"}) || got["page"].Port.Pinned != 41233 {
+		t.Errorf("the driver got %s", addresses(got))
+	}
+	for name, p := range got {
+		if p.Port.IsDerived() || p.Port.Auto || p.Address != "0.0.0.0" {
+			t.Errorf("%s: %+v, want a number at 0.0.0.0", name, p)
+		}
+	}
+	if set, err := published("app"); err != nil || said(set) != addresses(got) {
+		t.Errorf("the store says %s, %v; the driver got %s", said(set), err, addresses(got))
+	}
 }
 
 // TestNoTwoDeploymentsGetOnePort: not when they are realized at one time, and not the one another pins in its document
