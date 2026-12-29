@@ -69,12 +69,13 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 		return nil, none, err
 	}
 	free, around := func(publication.Endpoint, int) bool { return true }, s.load.refs[outer]
+	address := func(e *publication.Endpoint) error { return e.Inside(around) }
 	if around == "" { // inside another deployment the names, addresses and programs are not those of this host
-		free = publication.Free
-		for i := range endpoints {
-			if err := endpoints[i].Resolve(ctx, net.DefaultResolver); err != nil {
-				return nil, none, fmt.Errorf("%s: publish: %w", identity, err)
-			}
+		free, address = publication.Free, func(e *publication.Endpoint) error { return e.Resolve(ctx, net.DefaultResolver) }
+	}
+	for i := range endpoints {
+		if err := address(&endpoints[i]); err != nil {
+			return nil, none, fmt.Errorf("%s: publish: %w", identity, err)
 		}
 	}
 	others := publication.NewOthers()

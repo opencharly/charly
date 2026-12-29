@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"cuelang.org/go/cue"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -1051,6 +1052,50 @@ func TestAnAddressWrittenAsANameIsTheOneItBinds(t *testing.T) {
 	} {
 		if err := change(opRealize, identity, ""); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %s", identity, err, want)
+		}
+	}
+}
+
+// TestANameInsideAnotherDeploymentIsRefused, because it could be the address of another one there (D-PUB-2), and holds
+// nothing.
+func TestANameInsideAnotherDeploymentIsRefused(t *testing.T) {
+	const at = "{pod: {description: d, from: web, publish: {page: {port: 41000, address: %s}}}}"
+	_, change, _ := publishing(t, fmt.Sprintf("on: {pod: {description: d, from: web, a: "+at+", b: "+at+"}}\n", "localhost", "127.0.0.1"), "")
+	err := change(opRealize, "on.a", "")
+	if err == nil || !strings.Contains(err.Error(), "on.a: publish: invalid: the endpoint page is published at localhost inside on, ") {
+		t.Errorf("a name: %v", err)
+	}
+	if err := change(opRealize, "on.b", ""); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestTheRecordsOfThePortsFitTheSchema (D-SCH-1): each has its values under names.
+func TestTheRecordsOfThePortsFitTheSchema(t *testing.T) {
+	const pins = "pod: {description: d, from: web, publish: {page: {}, admin: {port: auto}}}"
+	_, change, _ := publishing(t, "on: {pod: {description: d, from: web, app: {"+pins+"}}}\nhost: {"+pins+"}\n", "")
+	schema, err := composeDocumentSchema(schemaScope())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := schema.Instance.Ctx
+	for identity, inside := range map[spec.Ref]string{"on.app": "on", "host": "host"} {
+		if err := change(opRealize, string(identity), ""); err != nil {
+			t.Fatal(err)
+		}
+		for name, value := range map[spec.Name]string{
+			publication.Record: "#PublicationRecord", publication.Chosen: "#PublicationRecord",
+			publication.Places: fmt.Sprintf("{#GrantKey, identity: %q}", inside),
+		} {
+			var record spec.Opaque
+			if _, err := recorded(identity, name, &record); err != nil || len(record) != 2 {
+				t.Errorf("%s: %s has %d entries, %v", identity, name, len(record), err)
+			}
+			shape := ctx.CompileString("close({[#Name]: "+value+"})", cue.Scope(schema.Instance.Value))
+			kept, _ := json.Marshal(record)
+			if err := shape.Unify(ctx.CompileBytes(kept)).Validate(cue.Concrete(true)); err != nil {
+				t.Errorf("%s: %s: %v", identity, name, err)
+			}
 		}
 	}
 }

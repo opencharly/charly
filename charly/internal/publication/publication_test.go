@@ -1,6 +1,7 @@
 package publication
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -263,7 +264,7 @@ func stateOf(records map[spec.Name]any) func(name spec.Name, into any) error {
 
 // TestWhatIsHeldIsHeldAtItsAddress, port and place: what was chosen at one is not forgotten for another.
 func TestWhatIsHeldIsHeldAtItsAddress(t *testing.T) {
-	held := Held{}
+	held, want := Held{}, map[string]spec.GrantKey{}
 	for _, one := range []spec.PublicationRecord{{Address: "127.0.0.1", Port: 41000}, {Address: "127.0.0.2", Port: 41000}, {Address: "127.0.0.1", Port: 41001}} {
 		for _, around := range []spec.Ref{"", "a"} { // one address inside another deployment is not that of this host
 			had := len(held.Ports)
@@ -271,13 +272,11 @@ func TestWhatIsHeldIsHeldAtItsAddress(t *testing.T) {
 			if len(held.Ports) != had+1 || len(held.Place) != had+1 || !reflect.DeepEqual(held.And("web", around, Set{"also": one}), held) {
 				t.Errorf("%v inside %q: %v", one, around, held)
 			}
-		}
-	}
-	want := map[string]spec.GrantKey{}
-	for name := range held.Ports {
-		want[name] = spec.GrantKey{Identity: "web"} // on this host
-		if strings.HasPrefix(name, "a ") {
-			want[name] = spec.GrantKey{Identity: "a"}
+			for name := range held.Ports {
+				if _, before := want[name]; !before {
+					want[name] = spec.GrantKey{Identity: cmp.Or(around, "web")} // "web" is on this host
+				}
+			}
 		}
 	}
 	if !reflect.DeepEqual(held.Place, want) {
@@ -491,6 +490,22 @@ func TestTheAddressIsFoundOnce(t *testing.T) {
 		t.Errorf("a call that ends during the lookup: %v", err)
 	}
 	close(answered)
+}
+
+// TestAnAddressInsideAnotherDeploymentIsWrittenAsOne: a name there is not looked up, so two names of one address would
+// hide a second holder (D-PUB-2).
+func TestAnAddressInsideAnotherDeploymentIsWrittenAsOne(t *testing.T) {
+	e := published("page", "80", "")
+	for address, want := range map[string]string{"127.0.0.1": "127.0.0.1", "0.0.0.0": "0.0.0.0", "::ffff:127.0.0.1": "127.0.0.1", "localhost": "", "127.1": "", "::1": ""} {
+		e.Address = address
+		err := e.Inside("a")
+		if want != "" && (err != nil || e.Address != want) {
+			t.Errorf("%s: %q, %v", address, e.Address, err)
+		}
+		if want == "" && (status.Code(callerror.Answer(err)) != codes.InvalidArgument || !strings.Contains(err.Error(), "the endpoint page is published at "+address+" inside a, ") || e.Address != address) {
+			t.Errorf("%s: %q, %v", address, e.Address, err)
+		}
+	}
 }
 
 func TestTheBodyHasThePortsInPlaceOfWhatIsWritten(t *testing.T) {

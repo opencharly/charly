@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,10 +62,16 @@ func (h Held) And(identity, around spec.Ref, ports Set) Held {
 	}
 	place := spec.GrantKey{Identity: cmp.Or(around, identity)}
 	for _, r := range ports {
-		name := string(place.Identity) + " " + at(r.Address, r.Port)
+		name := heldName(place, r)
 		out.Ports[name], out.Place[name] = r, place
 	}
 	return out
+}
+
+// heldName is the #Name by which a deployment holds a port at a place: one for each place, address and port. Nobody reads
+// anything from it. What is held says it, and where it is.
+func heldName(place spec.GrantKey, r spec.PublicationRecord) string {
+	return fmt.Sprintf("held-%x", sha256.Sum256([]byte(string(place.Identity)+" "+at(r.Address, r.Port))))
 }
 
 // Choice is what a realization, a start or a restore holds for its deployment. The zero Choice has nothing to hold.
@@ -215,6 +222,17 @@ func (e *Endpoint) Resolve(ctx context.Context, names *net.Resolver) error {
 		code = "unavailable"
 	}
 	return callerror.Errorf(code, "the endpoint %s is published at %s, and this host finds no IPv4 address for it: %s", e.Name, e.Address, err)
+}
+
+// Inside checks the address of an endpoint of a deployment which runs inside around. Only that one could say which
+// address a name has there, and it may have no program that does, so an address is written there (D-PUB-2).
+func (e *Endpoint) Inside(around spec.Ref) error {
+	address, _ := netip.ParseAddr(e.Address) // of a name it is none, and no IPv4 one either
+	if !address.Unmap().Is4() {
+		return callerror.Errorf("invalid", "the endpoint %s is published at %s inside %s, where charly looks up no name: write its IPv4 address", e.Name, e.Address, around)
+	}
+	e.Address = address.Unmap().String()
+	return nil
 }
 
 // mode is how the endpoint wants its port.
