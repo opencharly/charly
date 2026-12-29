@@ -381,7 +381,8 @@ func TestOnlyTheHolderOfAWantedPortIsAsked(t *testing.T) {
 		others.hold("api", port != 41004, func() bool { asked[port]++; return true }, spec.PublicationRecord{Address: "127.0.0.1", Port: port, Mode: mode})
 	}
 	stands := Held{}.And("web", "", Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: Auto}, "admin": {Address: "127.0.0.2", Port: 41003, Mode: Pinned}})
-	if left := others.Left("web", "", stands); !reflect.DeepEqual(left, stands) || !reflect.DeepEqual(asked, map[int]int{41000: 2}) { // at its address, and as an `auto` port
+	beside := stands.And("web", "", Set{"api": {Address: "127.0.0.2", Port: 41002, Mode: Auto}})                                                  // a derived port of the other one, which it keeps while it is stopped
+	if left := others.Left("web", "", beside); !reflect.DeepEqual(left.Ports, stands.Ports) || !reflect.DeepEqual(asked, map[int]int{41000: 2}) { // at its address, and as an `auto` port
 		t.Errorf("left %v, asked %v", left, asked)
 	}
 	clear(asked)
