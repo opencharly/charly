@@ -898,3 +898,19 @@ func TestAVerbWhosePluginDoesNotStartFailsItsStep(t *testing.T) {
 		t.Errorf("%v, %+v", err, out)
 	}
 }
+
+// TestAVerbIsSentOnlyACheckInputThatCoreAccepts (D-PROTO-6): what core builds is held to #CheckInput before a verb
+// gets it, so a venue with none of the fields of one is told to no verb.
+func TestAVerbIsSentOnlyACheckInputThatCoreAccepts(t *testing.T) {
+	stepping(t)
+	load, err := theProject.valid("step")
+	if err != nil {
+		t.Fatal(err)
+	}
+	verbs := &stepVerbs{project: load, node: load.named["guide"], venue: &stepVenue{output: spec.VenueOutput{}}}
+	step := aCheck("true")
+	step.Verb, step.Input, step.Phase = "command", "true", "deployment"
+	if _, err := verbs.observe(t.Context(), &step); err == nil || !strings.Contains(err.Error(), "invalid: verb command: #CheckInput") {
+		t.Errorf("a venue that names no access: %v", err)
+	}
+}
