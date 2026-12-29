@@ -394,14 +394,16 @@ func TestAFaultIsSaidOfTheDocumentThatWritesIt(t *testing.T) {
 	}
 }
 
-// TestAComparisonChangesNoEntry: what is false is left out of the comparison only, and the driver still gets it.
-func TestAComparisonChangesNoEntry(t *testing.T) {
-	derived := map[string]any{"exclusive": false, "default": "x"}
-	if _, other, err := said("device", []capabilityEntry{{Derived: derived}, {Derived: map[string]any{"default": "x"}}}); other != nil || err != nil {
-		t.Errorf("%v differs, %v", other, err)
+// TestWhatInnerNodesDeriveMerges (D-DEF-3): a later inner node holds over an earlier one, field by field, a `false` says
+// nothing, and no entry is changed by it.
+func TestWhatInnerNodesDeriveMerges(t *testing.T) {
+	first, later := map[string]any{"exclusive": true, "default": "x"}, map[string]any{"exclusive": false, "default": "y"}
+	got, err := said("device", []capabilityEntry{{Derived: first}, {Derived: later}})
+	if err != nil || got["exclusive"] != true || got["default"] != "y" {
+		t.Errorf("merged %v, %v", got, err)
 	}
-	if len(derived) != 2 {
-		t.Errorf("the entry is now %v", derived)
+	if first["default"] != "x" || len(later) != 2 {
+		t.Errorf("the entries are now %v and %v", first, later)
 	}
 }
 

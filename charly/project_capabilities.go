@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 
 	"github.com/opencharly/charly/charly/internal/stage"
@@ -103,12 +102,9 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 				errs = append(errs, fmt.Errorf("%s: %s: no node provides the %s %s, which %s needs; a deployment sees what its own box and candies provide, the deployments around it and those beside it (D-CAP-3)", n.at(), n.Identity, c.Type, c.Name, w.Entry))
 			}
 		}
-		config, other, err := said(c.Type, all[c])
+		config, err := said(c.Type, all[c])
 		if err != nil {
 			return nil, err
-		}
-		if other != nil {
-			errs = append(errs, fmt.Errorf("%s: %s: %s and %s need the %s %s of this node in two ways (D-NEST-7)", n.at(), n.Identity, derived[c][0], other, c.Type, c.Name))
 		}
 		w.Config = config
 		out = append(out, w)
@@ -120,39 +116,37 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 }
 
 // said is what the entries of one capability of a deployment say: the written one, with every default applied, and below
-// it what its inner nodes derive. other is an inner node that derives something else than the first one does.
-func said(word string, entries []capabilityEntry) (config spec.Opaque, other *capabilityEntry, err error) {
-	var first *capabilityEntry
-	for i, e := range entries {
+// it what its inner nodes derive. Those merge as any other values do (D-DEF-3), a later inner node by name over an
+// earlier one, and a `false` says no more than a field that is left out.
+func said(word string, entries []capabilityEntry) (spec.Opaque, error) {
+	var derived spec.Opaque
+	for _, e := range entries {
 		switch {
 		case e.Derived == nil:
-		case first == nil:
-			first = &entries[i]
-		case !maps.EqualFunc(set(first.Derived), set(e.Derived), reflect.DeepEqual):
-			other = &entries[i]
+		case derived == nil:
+			derived = maps.Clone(e.Derived)
+		default:
+			for field, value := range e.Derived {
+				if value != false {
+					derived[field] = value
+				}
+			}
 		}
 	}
 	if entries[0].Derived != nil {
-		return entries[0].Derived, other, nil
+		return derived, nil
 	}
 	config, written, err := entries[0].resolved(word)
-	if err != nil || first == nil {
-		return config, other, err
+	if err != nil || derived == nil {
+		return config, err
 	}
 	config = maps.Clone(config)
-	for field, value := range first.Derived {
+	for field, value := range derived {
 		if _, ok := written[field]; !ok {
 			config[field] = value
 		}
 	}
-	return config, other, nil
-}
-
-// set are the fields of an entry that say something: what is false says no more than what is left out.
-func set(entry map[string]any) map[string]any {
-	out := maps.Clone(entry)
-	maps.DeleteFunc(out, func(_ string, at any) bool { return at == false })
-	return out
+	return config, nil
 }
 
 // capabilities are the entries that deployments have under `need:`, `use:` or `provide:`, by what an entry names. The
