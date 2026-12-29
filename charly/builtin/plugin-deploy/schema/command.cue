@@ -2,8 +2,7 @@ package schema
 
 import "github.com/opencharly/spec/schema"
 
-// #DeploySubcommand — what `charly deploy` does (D-CLI-8): `add` puts a deployment to work on this machine, `del`
-// removes it.
+// Put a deployment to work on this machine, or remove it.
 #DeploySubcommand: schema.#CommandTable & {
 	// Put a box, a set of candies on a machine that is there, or a deployment already in the local document, to work.
 	add: {
