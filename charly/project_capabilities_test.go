@@ -286,7 +286,7 @@ func TestAUseThatNothingProvidesIsRecorded(t *testing.T) {
 		if err := p.capabilitiesOf(p.named["run"], &d); err != nil {
 			t.Fatal(c.use, err)
 		}
-		var without []string
+		without := make([]string, 0, len(d.Without))
 		for _, w := range d.Without {
 			without = append(without, string(w.Type)+" "+string(w.Name))
 		}
