@@ -24,6 +24,7 @@ import (
 
 // keyring is a secret driver that keeps what it is given.
 type keyring struct {
+	names string // what it answers to enumerate, if not its secrets
 	pb.CharlyClient
 	mu   sync.Mutex
 	held map[spec.Name]spec.Base64
@@ -67,6 +68,9 @@ func (k *keyring) Write(_ context.Context, in *pb.WriteInput, _ ...grpc.CallOpti
 func (k *keyring) Enumerate(context.Context, *pb.EnumerateInput, ...grpc.CallOption) (*pb.EnumerateOutput, error) {
 	if k.fail != nil {
 		return nil, k.fail
+	}
+	if k.names != "" {
+		return &pb.EnumerateOutput{Enumerate: []byte(k.names)}, nil
 	}
 	out, err := json.Marshal(spec.NameList{Name: slices.AppendSeq([]spec.Name{}, maps.Keys(k.held))})
 	return &pb.EnumerateOutput{Enumerate: out}, err

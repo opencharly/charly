@@ -19,6 +19,14 @@ func (c secretCaller) row(t *testing.T, method, request string) (string, error) 
 		out, err := server.List(t.Context(), &pb.ListInput{List: []byte(request), HeaderJson: header})
 		return string(out.GetList()), err
 	}
+	if method == "put" {
+		out, err := server.Put(t.Context(), &pb.PutInput{Put: []byte(request), HeaderJson: header})
+		return string(out.GetPut()), err
+	}
+	if method == "get" {
+		out, err := server.Get(t.Context(), &pb.GetInput{Get: []byte(request), HeaderJson: header})
+		return string(out.GetGet()), err
+	}
 	_, err := server.Delete(t.Context(), &pb.DeleteInput{Delete: []byte(request), HeaderJson: header})
 	return "", err
 }
@@ -40,12 +48,36 @@ func TestTheNamesOfTheSecrets(t *testing.T) {
 			t.Errorf("%s lists %s, %v", by.key, names, err)
 		}
 	}
+	k.names = `{}`
+	if names, err := command.row(t, "list", secrets); err != nil || names != `{"name":[]}` {
+		t.Errorf("a keyring that answers no list answers %s, %v", names, err)
+	}
+	k.names = `{"name":["No Name"]}`
+	if names, err := command.row(t, "list", secrets); status.Code(err) != codes.InvalidArgument || names != "" {
+		t.Errorf("a keyring with a name that is none answers %s, %v", names, err)
+	}
 	k.fail = callerror.Answer(callerror.Errorf("unavailable", "the keyring is locked"))
 	if names, err := command.row(t, "list", secrets); status.Code(err) != codes.Unavailable || names != "" {
 		t.Errorf("a locked keyring answers %s, %v", names, err)
 	}
 	if names, err := (secretCaller{key: vm.key, call: command.call, serves: command.serves}).row(t, "list", secrets); status.Code(err) != codes.InvalidArgument || names != "" {
 		t.Errorf("a plugin that names the call of another one lists %s, %v", names, err)
+	}
+}
+
+// TestAnEmptySecretIsOne (D-PROTO-6): it is stored and given back, as any other is.
+func TestAnEmptySecretIsOne(t *testing.T) {
+	k := &keyring{held: map[spec.Name]spec.Base64{}}
+	selectsKeyring(t, k)
+	_, _, _, command := makesSecretCallers(t)
+	if said, err := command.row(t, "put", `{"key":"empty","secret":""}`); err != nil || said != `{"digest":"`+contentDigest(nil)+`"}` {
+		t.Errorf("put answers %s, %v", said, err)
+	}
+	if _, stored := k.held["empty"]; !stored {
+		t.Error("the keyring has no secret")
+	}
+	if said, err := command.row(t, "get", `{"secret":"empty"}`); err != nil || said != `{"secret":""}` {
+		t.Errorf("get answers %s, %v", said, err)
 	}
 }
 
