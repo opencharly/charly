@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -217,7 +216,7 @@ func (s *stageHost) Place(ctx context.Context, d stage.Deployment) (parent spec.
 	if err != nil {
 		return nil, nil, fmt.Errorf("realize: %s: %w", d.Identity, err)
 	}
-	return parent, mounted, s.Record(d.Identity, stage.Placed, map[string]spec.GrantKey{"at": {Identity: cmp.Or(s.load.refs[around], d.Identity)}})
+	return parent, mounted, s.Record(d.Identity, stage.Placed, map[string]spec.GrantKey{"at": publication.Where(d.Identity, s.load.refs[around])})
 }
 
 // mountedAt is the guest path where the deployment d mounts the volume node, "" when it does not: the mount's own

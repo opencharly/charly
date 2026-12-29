@@ -48,6 +48,11 @@ type Held struct {
 	Place map[string]spec.GrantKey
 }
 
+// Where is the place of a deployment which runs inside around, "" for this host.
+func Where(identity, around spec.Ref) spec.GrantKey {
+	return spec.GrantKey{Identity: cmp.Or(around, identity)}
+}
+
 // Inside is the deployment around that a place of a deployment names, "" for this host.
 func Inside(identity spec.Ref, place spec.GrantKey) spec.Ref {
 	if place.Identity == identity {
@@ -63,7 +68,7 @@ func (h Held) And(identity, around spec.Ref, ports Set) Held {
 	for name, r := range h.Ports {
 		out.Ports[name], out.Place[name] = r, h.Place[name]
 	}
-	place := spec.GrantKey{Identity: cmp.Or(around, identity)}
+	place := Where(identity, around)
 	for _, r := range ports {
 		name := heldName(place, r)
 		if was, there := out.Ports[name]; there && strength(was.Mode) < strength(r.Mode) {
@@ -76,7 +81,7 @@ func (h Held) And(identity, around spec.Ref, ports Set) Held {
 
 // There are the claims at one place. What a start took at a former one went with the deployment that was there.
 func (s Set) There(identity, around spec.Ref) Set {
-	place := spec.GrantKey{Identity: cmp.Or(around, identity)}
+	place := Where(identity, around)
 	there := maps.Clone(s)
 	maps.DeleteFunc(there, func(name string, r spec.PublicationRecord) bool { return name != heldName(place, r) })
 	return there
