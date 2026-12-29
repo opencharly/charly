@@ -49,8 +49,8 @@ type Host interface {
 	// Publish gives each endpoint the deployment publishes its host port, holds the ports in its state, and answers
 	// the body with every port as a number (D-PUB-3). The realization takes the steps of the choice.
 	Publish(ctx context.Context, identity spec.Ref, body spec.Opaque) (published spec.Opaque, ports publication.Choice, err error)
-	// Take holds the ports the deployment stands with for a start of it, and refuses one that another deployment has got
-	// since it was stopped (D-HW-12).
+	// Take holds the ports that a start of the deployment takes: those of its last realization, and of each that failed
+	// since. It refuses one that another deployment has got (D-HW-12).
 	Take(ctx context.Context, identity spec.Ref) (ports publication.Choice, err error)
 	// Ready runs the node's ready checks in its venue (§16.5).
 	Ready(ctx context.Context, identity spec.Ref, venue spec.VenueOutput) error
@@ -482,7 +482,7 @@ func (c *Command) giveBack(ctx context.Context) error {
 // the leases it was granted.
 func (c *Command) leave(ctx context.Context, mounted []Mounted) error {
 	identity := c.Deployment.Identity
-	for _, name := range []spec.Name{publication.Record, publication.Claims} {
+	for _, name := range []spec.Name{publication.Record, publication.Last, publication.Claims} {
 		if err := c.Host.Record(identity, name, publication.Set{}); err != nil {
 			return err
 		}

@@ -53,7 +53,7 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err != nil {
 		return nil, none, fmt.Errorf("%s: publish: %w", identity, err)
 	}
-	stands, claims, had, err := portsOf(identity)
+	stands, last, claims, had, err := portsOf(identity)
 	if err != nil {
 		return nil, none, err
 	}
@@ -92,12 +92,12 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err := s.held(ctx, others); err != nil {
 		return nil, none, err
 	}
-	ports, err := publication.Assign(identity, around, endpoints, stands, within, others, free)
+	ports, err := publication.Assign(identity, around, endpoints, last, within, others, free)
 	if err != nil {
 		return nil, none, err
 	}
 	choice, err = s.hold(identity, around, others.Left(identity, had), ports)
-	choice.Sure, choice.Claims = stands.Same(ports), publication.Held{Ports: claims}.And(identity, around, ports).Ports
+	choice.Sure, choice.Claims = stands.Same(ports), publication.Held{Ports: claims.There(identity, around)}.And(identity, around, ports).Ports
 	return ports.In(body), choice, err
 }
 
@@ -105,7 +105,7 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 // failed since, because nobody knows which of them its driver starts (D-HW-12). That is refused when another deployment
 // has got one.
 func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publication.Choice, err error) {
-	_, claims, had, err := portsOf(identity)
+	_, _, claims, had, err := portsOf(identity)
 	if err != nil || len(claims) == 0 && len(had.Ports) == 0 {
 		return choice, err
 	}
@@ -145,15 +145,15 @@ func (s *stageHost) hold(identity, around spec.Ref, before publication.Held, por
 	}, nil
 }
 
-// portsOf are the ports of a deployment: those at which it is reached, those that a start of it takes, and those that it
-// holds.
-func portsOf(identity spec.Ref) (stands, claims publication.Set, held publication.Held, err error) {
-	for name, into := range map[spec.Name]any{publication.Record: &stands, publication.Claims: &claims, publication.Chosen: &held.Ports, publication.Places: &held.Place} {
+// portsOf are the ports of a deployment: those at which it is reached, those that its last realization gave it, those
+// that a start of it takes, and those that it holds.
+func portsOf(identity spec.Ref) (stands, last, claims publication.Set, held publication.Held, err error) {
+	for name, into := range map[spec.Name]any{publication.Record: &stands, publication.Last: &last, publication.Claims: &claims, publication.Chosen: &held.Ports, publication.Places: &held.Place} {
 		if _, err := recorded(identity, name, into); err != nil {
-			return nil, nil, held, err
+			return nil, nil, nil, held, err
 		}
 	}
-	return stands, claims, held, nil
+	return stands, last, claims, held, nil
 }
 
 // publishes are the endpoints the body of the deployment publishes, each with its port of the guest (D-VAL-13).

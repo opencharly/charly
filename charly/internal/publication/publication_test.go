@@ -366,7 +366,7 @@ func TestAChoiceSaysWhatIsHeld(t *testing.T) {
 	}{
 		"given up":  {Choice.GiveUp, "publication-chosen before"},
 		"asked":     {Choice.Ask, "publication-claims claims, publication sure"},
-		"it stands": {Choice.Stand, "publication ports, publication-claims then"},
+		"it stands": {Choice.Stand, "publication-last ports, publication ports, publication-claims then"},
 		"done":      {Choice.Done, "publication-chosen then"},
 	} {
 		all := strings.Split(want.wrote, ", ")
@@ -382,6 +382,22 @@ func TestAChoiceSaysWhatIsHeld(t *testing.T) {
 			until := all[:cmp.Or(fails, len(all))]
 			if err := want.does(c); errors.Is(err, broken) != (fails > 0) || !slices.Equal(wrote, until) {
 				t.Errorf("%s, the write %d fails: %v, wrote %q, want %q", step, fails, err, wrote, until)
+			}
+		}
+	}
+}
+
+// TestAHoldKeepsTheStrongerWish of the two that want one port, in either order.
+func TestAHoldKeepsTheStrongerWish(t *testing.T) {
+	of := func(mode string) Set { return Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: mode}} }
+	modes := []string{Pinned, Derived, Auto}
+	for i, a := range modes {
+		for j, b := range modes {
+			held := Held{}.And("app", "", of(a)).And("app", "", of(b))
+			for _, r := range held.Ports {
+				if len(held.Ports) != 1 || r.Mode != modes[min(i, j)] {
+					t.Errorf("%s and %s: %v", a, b, held.Ports)
+				}
 			}
 		}
 	}

@@ -372,8 +372,7 @@ func TestAStartAfterAFailedRealizationTakesBothPorts(t *testing.T) {
 		if c.updates {
 			must(change(opRealize, "app", ""))
 		}
-		p, _ := loadOf(t, box(42000)+publishedBox, "base: {source: {url: 'https://example.com/x'}}\n")
-		theProject.outcome.Store(&loadOutcome{project: p})
+		documentIs(t, box(42000))
 		driver.err = errors.New("the container does not start")
 		if change(opRealize, "app", "") == nil {
 			t.Fatal("a driver that fails realizes it")
@@ -398,6 +397,94 @@ func TestAStartAfterAFailedRealizationTakesBothPorts(t *testing.T) {
 		if set, err := published("app"); err != nil || said(set) != `{"page":"127.0.0.1:42000"}` {
 			t.Errorf("%s, realized: it is reached at %v, %v", name, set, err)
 		}
+	}
+}
+
+// documentIs gives the project another document, with the box of publishing.
+func documentIs(t *testing.T, root string) {
+	t.Helper()
+	p, _ := loadOf(t, root+publishedBox, "base: {source: {url: 'https://example.com/x'}}\n")
+	theProject.outcome.Store(&loadOutcome{project: p})
+}
+
+// TestADerivedPortStaysOverAFailedRealization (D-PUB-3), whatever that one wanted in its place, and whether its document
+// is put back or tried again.
+func TestADerivedPortStaysOverAFailedRealization(t *testing.T) {
+	const app = "app: {pod: {description: d, from: web, publish: {page: {%s}}}}\n"
+	was, elsewhere := fmt.Sprintf(app, ""), fmt.Sprintf(app, "address: 0.0.0.0")
+	for name, c := range map[string]struct{ fails, then string }{
+		"another address, tried again":   {elsewhere, elsewhere},
+		"another address, put back":      {elsewhere, was},
+		"a pinned port, put back":        {fmt.Sprintf(app, "port: 38080"), was},
+		"a port that is auto, put back":  {fmt.Sprintf(app, "port: auto"), was},
+		"no published port and put back": {"app: {pod: {description: d, from: web}}\n", was},
+	} {
+		// The document pins the port that app would get first, so it gets the other one, and would not choose that again.
+		driver, change, published := publishing(t, was+"other: {pod: {description: d, from: web, publish: {page: {port: 41000}}}}\n", "port_range: {from: 41000, to: 41001}\n")
+		if err := change(opRealize, "app", ""); err != nil {
+			t.Fatal(err)
+		}
+		documentIs(t, c.fails)
+		driver.err = errors.New("the image is gone")
+		if change(opRealize, "app", "") == nil {
+			t.Fatal("a driver that fails realizes it")
+		}
+		driver.err = nil
+		documentIs(t, c.then)
+		if err := change(opRealize, "app", ""); err != nil {
+			t.Fatal(err)
+		}
+		if set, err := published("app"); err != nil || !strings.HasSuffix(string(set["page"]), ":41001") {
+			t.Errorf("%s: %v, %v", name, set, err)
+		}
+	}
+}
+
+// TestAFailedRealizationKeepsTheDerivedPort of a stopped deployment from the others, although it wanted the same one as
+// auto (D-PUB-3): a start may take it as the derived one.
+func TestAFailedRealizationKeepsTheDerivedPort(t *testing.T) {
+	const app, other = "app: {pod: {description: d, from: web, publish: {page: {%s}}}}\n", "other: {pod: {description: d, from: web, publish: {page: {port: auto}}}}\n"
+	driver, change, published := publishing(t, fmt.Sprintf(app, "")+other, "port_range: {from: 41000, to: 41000}\n")
+	if err := errors.Join(change(opRealize, "app", ""), change(opTransition, "app", "stopped")); err != nil {
+		t.Fatal(err)
+	}
+	documentIs(t, fmt.Sprintf(app, "port: auto")+other)
+	driver.err = errors.New("the image is gone")
+	if change(opRealize, "app", "") == nil {
+		t.Fatal("a driver that fails realizes it")
+	}
+	driver.err = nil
+	driver.is("app", "stopped")
+	if err := change(opRealize, "other", ""); err == nil || !strings.Contains(err.Error(), "no port from 41000 to 41000 is free") {
+		t.Errorf("another one gets it: %v", err)
+	}
+	if err := change(opTransition, "app", "running"); err != nil {
+		t.Errorf("a start: %v", err)
+	}
+	if set, err := published("app"); err != nil || !strings.HasSuffix(string(set["page"]), ":41000") {
+		t.Errorf("%v, %v", set, err)
+	}
+}
+
+// TestAStartTakesNoPortOfAFormerPlace: the deployment was absent when it was realized at another one.
+func TestAStartTakesNoPortOfAFormerPlace(t *testing.T) {
+	pod := func(port int) string {
+		return fmt.Sprintf("{pod: {description: d, from: web, publish: {page: {port: %d}}}}", port)
+	}
+	const on = "on: {pod: {description: d, from: web"
+	driver, change, _ := publishing(t, on+", app: "+pod(41000)+"}}\nweb1: "+pod(41000)+"\n", "")
+	if err := errors.Join(change(opRealize, "web1", ""), change(opRealize, "on.app", "")); err != nil {
+		t.Fatal(err)
+	}
+	driver.is("on.app", "absent")
+	documentIs(t, on+"}, app: "+pod(42000)+"}\nweb1: "+pod(41000)+"\n") // beside on, so on this host
+	driver.err = errors.New("the image is gone")
+	if change(opRealize, "on.app", "") == nil {
+		t.Fatal("a driver that fails realizes it")
+	}
+	driver.err = nil
+	if err := change(opTransition, "on.app", "running"); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -520,13 +607,13 @@ func TestARealizationHoldsWhereItsDeploymentRuns(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := c.keeps.And("on.app", "on", set(45000, publication.Pinned))
-		if _, _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, want.Ports) || !holdsAt(held, want) {
+		if _, _, _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, want.Ports) || !holdsAt(held, want) {
 			t.Errorf("%s: %v, %v, want %v", name, held, err, want)
 		}
 		if err := choice.GiveUp(); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, held, err := portsOf("on.app"); err != nil || len(held.Ports) != len(c.keeps.Ports) || !holdsAt(held, c.keeps) {
+		if _, _, _, held, err := portsOf("on.app"); err != nil || len(held.Ports) != len(c.keeps.Ports) || !holdsAt(held, c.keeps) {
 			t.Errorf("%s, given up: %v, %v", name, held, err)
 		}
 	}
@@ -744,13 +831,13 @@ func TestAStartHoldsWhatAnEarlierFailureMayHaveBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held, bound.And("on.app", "on", stands)) {
+	if _, _, _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held, bound.And("on.app", "on", stands)) {
 		t.Errorf("while it starts: %v, %v", held, err)
 	}
 	if err := ports.GiveUp(); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, bound.Ports) {
+	if _, _, _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, bound.Ports) {
 		t.Errorf("when the driver was not asked: %v, %v", held, err)
 	}
 	driver.is("on.other", "running")
@@ -758,7 +845,7 @@ func TestAStartHoldsWhatAnEarlierFailureMayHaveBound(t *testing.T) {
 	if _, err := app.Take(app.ctx, "on.app"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, publication.Held{}.And("on.app", "on", stands).Ports) {
+	if _, _, _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, publication.Held{}.And("on.app", "on", stands).Ports) {
 		t.Errorf("another one has got what was bound: %v, %v", held, err)
 	}
 }
@@ -775,8 +862,7 @@ func TestAPinMeanwhile(t *testing.T) {
 		if err := errors.Join(change(opRealize, "on.app", ""), change(opTransition, "on.app", "stopped")); err != nil {
 			t.Fatal(err)
 		}
-		p, _ := loadOf(t, app+", other: {pod: {description: d, from: web, publish: {"+pin+"}}}}}\n"+publishedBox, "base: {source: {url: 'https://example.com/x'}}\n")
-		theProject.outcome.Store(&loadOutcome{project: p})
+		documentIs(t, app+", other: {pod: {description: d, from: web, publish: {"+pin+"}}}}}\n")
 		if err := change(opRealize, "on.other", ""); err != nil {
 			t.Fatal(err)
 		}
@@ -1166,7 +1252,7 @@ func TestTheRecordsOfThePortsFitTheSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 		for name, value := range map[spec.Name]string{
-			publication.Record: "#PublicationRecord", publication.Chosen: "#PublicationRecord", publication.Claims: "#PublicationRecord",
+			publication.Record: "#PublicationRecord", publication.Last: "#PublicationRecord", publication.Chosen: "#PublicationRecord", publication.Claims: "#PublicationRecord",
 			publication.Places: fmt.Sprintf("{#GrantKey, identity: %q}", inside),
 		} {
 			var record spec.Opaque
@@ -1342,6 +1428,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 		"other: record publication-claims":         {func(t *testing.T) { brokenRecord(t, "other", publication.Claims) }, "127.0.0.1"},
 		"app: record publication-chosen":           {func(t *testing.T) { brokenRecord(t, "app", publication.Chosen) }, "127.0.0.1"},
 		"app: record publication":                  {func(t *testing.T) { brokenRecord(t, "app", publication.Record) }, "127.0.0.1"},
+		"app: record publication-last":             {func(t *testing.T) { brokenRecord(t, "app", publication.Last) }, "127.0.0.1"},
 		"other: record publication-place":          {func(t *testing.T) { brokenRecord(t, "other", publication.Places) }, "127.0.0.1"},
 		"charly.yml:1: port_range":                 {local("port_range: {from: a}\n"), "127.0.0.1"},
 		"charly.yml:2: port_range":                 {local("mine: {}\nport_range: {from: 41001, to: 41000}\n"), "127.0.0.1"},
@@ -1486,7 +1573,7 @@ func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("it waits for the ports of another")
 	}
-	for _, name := range []spec.Name{publication.Record, publication.Claims, publication.Chosen} {
+	for _, name := range []spec.Name{publication.Record, publication.Last, publication.Claims, publication.Chosen} {
 		var ports publication.Set
 		if _, err := recorded("app", name, &ports); len(ports) > 0 || err != nil {
 			t.Errorf("a record %s of no ports: %v, %v", name, ports, err)
@@ -1513,7 +1600,7 @@ func TestADeploymentThatPublishesNoMoreHoldsNothing(t *testing.T) {
 		if err := errors.Join(app.Record("app", publication.Claims, c.takes), change(c.change, "app", c.to)); err != nil {
 			t.Fatal(err)
 		}
-		if _, claims, held, err := portsOf("app"); err != nil || len(held.Ports) != 0 || len(claims) != 0 {
+		if _, _, claims, held, err := portsOf("app"); err != nil || len(held.Ports) != 0 || len(claims) != 0 {
 			t.Errorf("%s: held %v, a start takes %v, %v", name, held, claims, err)
 		}
 		if set, err := published("app"); err != nil || len(set) != 0 {

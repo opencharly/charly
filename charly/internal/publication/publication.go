@@ -24,6 +24,7 @@ import (
 // The names under which the deployment's state keeps a Set.
 const (
 	Record spec.Name = "publication"        // where it is reached: what its last realization and each that failed since agree on
+	Last   spec.Name = "publication-last"   // what its last realization that succeeded gave it: a derived port stays by it (D-PUB-3)
 	Claims spec.Name = "publication-claims" // what a start takes (D-HW-12): the ports of all of these, by their names in Chosen
 	Chosen spec.Name = "publication-chosen" // what it holds: a driver has it to bind, or may have bound it
 	Places spec.Name = "publication-place"  // where each that is held is: a #GrantKey under the name it is held by
@@ -55,7 +56,8 @@ func Inside(identity spec.Ref, place spec.GrantKey) spec.Ref {
 	return place.Identity
 }
 
-// And is what is held, with the ports of one more set, for the deployment which runs inside around, "" for none.
+// And is what is held, with the ports of one more set, for the deployment which runs inside around, "" for none. A port
+// that both have is wanted as the stronger of the two wants it: a deployment may still need it for the other one.
 func (h Held) And(identity, around spec.Ref, ports Set) Held {
 	out := Held{Set{}, map[string]spec.GrantKey{}}
 	for name, r := range h.Ports {
@@ -64,13 +66,23 @@ func (h Held) And(identity, around spec.Ref, ports Set) Held {
 	place := spec.GrantKey{Identity: cmp.Or(around, identity)}
 	for _, r := range ports {
 		name := heldName(place, r)
+		if was, there := out.Ports[name]; there && strength(was.Mode) < strength(r.Mode) {
+			r.Mode = was.Mode
+		}
 		out.Ports[name], out.Place[name] = r, place
 	}
 	return out
 }
 
-// heldName is the #Name by which a deployment holds a port at a place: one for each place, address and port. Nobody reads
-// anything from it. What is held says it, and where it is.
+// There are the claims at one place. What a start took at a former one went with the deployment that was there.
+func (s Set) There(identity, around spec.Ref) Set {
+	place := spec.GrantKey{Identity: cmp.Or(around, identity)}
+	there := maps.Clone(s)
+	maps.DeleteFunc(there, func(name string, r spec.PublicationRecord) bool { return name != heldName(place, r) })
+	return there
+}
+
+// heldName is the #Name by which a deployment holds a port at a place: one for each place, address and port.
 func heldName(place spec.GrantKey, r spec.PublicationRecord) string {
 	return fmt.Sprintf("held-%x", sha256.Sum256([]byte(string(place.Identity)+" "+at(r.Address, r.Port))))
 }
@@ -97,10 +109,15 @@ func (c Choice) Ask() error {
 // Stand says that the deployment stands with the ports. What it held before stays held until Done, because it may still
 // run there.
 func (c Choice) Stand() error {
-	if err := c.write(Record, c.Ports); err != nil {
-		return err
+	for _, set := range []struct {
+		name  spec.Name
+		ports Set
+	}{{Last, c.Ports}, {Record, c.Ports}, {Claims, c.Then}} {
+		if err := c.write(set.name, set.ports); err != nil {
+			return err
+		}
 	}
-	return c.write(Claims, c.Then)
+	return nil
 }
 
 // Done ends the hold on all but the ports it stands with.
@@ -116,7 +133,7 @@ func (c Choice) write(name spec.Name, set Set) error {
 // Others are the ports of the other deployments.
 type Others struct {
 	held map[int][]holder
-	kept map[int]bool // by a document that pins it, or a deployment that stands with it and wants it again (D-PUB-3)
+	kept map[int]bool // by a document that pins it, or a deployment whose start takes it and that did not leave it to auto (D-PUB-3)
 }
 
 // holder is a deployment that holds a port.
@@ -260,20 +277,22 @@ func (e Endpoint) mode() string {
 	return Pinned
 }
 
-// Assign gives each endpoint of the deployment its host port (D-PUB-3): the pinned one, the derived one that the
-// deployment stands with, or the first of the range within, from the place the identity gives, that is free and that
+// strength orders the modes, the strongest first: a number, then a port that stays.
+func strength(mode string) int { return slices.Index([]string{Pinned, Derived, Auto}, mode) }
+
+// Assign gives each endpoint of the deployment its host port (D-PUB-3): the pinned one, the derived one that its last
+// realization gave it, or the first of the range within, from the place the identity gives, that is free and that
 // neither the others nor another endpoint of the deployment have. A pinned one that others hold is a conflict, and for a
 // derived one the choice begins again. The deployment runs inside around, "" for this host.
-func Assign(identity, around spec.Ref, endpoints []Endpoint, stands Set, within spec.PortRange, others Others, free func(e Endpoint, port int) bool) (Set, error) {
+func Assign(identity, around spec.Ref, endpoints []Endpoint, last Set, within spec.PortRange, others Others, free func(e Endpoint, port int) bool) (Set, error) {
 	shared := map[string][]Endpoint{}
 	for _, e := range endpoints {
 		guest := e.Guest + "/" + e.Transport
 		shared[guest] = append(shared[guest], e)
 	}
-	// The strongest wish of those that share a port counts for all of them: a number, then a port that stays.
-	order := []string{Pinned, Derived, Auto}
+	// The strongest wish of those that share a port counts for all of them.
 	stronger := func(a, b Endpoint) int {
-		return cmp.Or(slices.Index(order, a.mode())-slices.Index(order, b.mode()), strings.Compare(a.Name, b.Name))
+		return cmp.Or(strength(a.mode())-strength(b.mode()), strings.Compare(a.Name, b.Name))
 	}
 	for _, group := range shared {
 		slices.SortFunc(group, stronger)
@@ -298,7 +317,7 @@ func Assign(identity, around spec.Ref, endpoints []Endpoint, stands Set, within 
 	var choose [][]Endpoint
 	var had []string // the pinned ones that others hold
 	for i, group := range groups {
-		port := stands.settled(group, within)
+		port := last.settled(group, within)
 		switch {
 		case group[0].mode() == Pinned:
 			for _, e := range group {
@@ -345,8 +364,8 @@ func (s Set) Same(other Set) Set {
 	return same
 }
 
-// settled is the port that endpoints which share one have without a choice: the pinned one, or the derived one they
-// stand with. It is 0 where one is to be chosen.
+// settled is the port that endpoints which share one have without a choice: the pinned one, or the derived one that
+// the last realization gave them. It is 0 where one is to be chosen.
 func (s Set) settled(group []Endpoint, within spec.PortRange) int {
 	switch group[0].mode() {
 	case Pinned:
