@@ -89,6 +89,8 @@ github.com/opencharly/plugin-command v0.2026361.821 h1:aQlXXPTVcM30sCrN0DOyYrZGV
 github.com/opencharly/plugin-command v0.2026361.821/go.mod h1:N0O84pbeTuG+VfN7KmhhovdYTBbzMfsWwrZgF3lt7G8=
 github.com/opencharly/plugin-console v0.2026363.149 h1:hWWJwj7dI1U1lV44eN5IyN9CFe/bApJMosZh9jZyJk8=
 github.com/opencharly/plugin-console v0.2026363.149/go.mod h1:OFPhpbvM86Vvo6wm4wB/r4ertcFHZ2/pO8WqAXqHyh4=
+github.com/opencharly/plugin-cp v0.2026363.40 h1:/C/TxTi0K5Srxz1uQydGK9ywybRh/UGsMNvRqbGl3ZM=
+github.com/opencharly/plugin-cp v0.2026363.40/go.mod h1:LoV80rijHdyMTEtcVIK+C1D0EbMVFE3ngDmTe5vDlto=
 github.com/opencharly/plugin-cpu v0.2026361.227 h1:L+azC46nIlrxVjtsWZHMPCJJKwSX3nlFiC+4KPt7xwE=
 github.com/opencharly/plugin-cpu v0.2026361.227/go.mod h1:rAe1TJf8uK7qSGzV4K1udakn8z/OM42k7xjXGTTBtcs=
 github.com/opencharly/plugin-dbus v0.2026361.725 h1:Bn8RZntfKyQzownjXc1+/xY/fb2RG2LF4m3jucU9CEQ=
@@ -187,7 +189,6 @@ github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 h1:c50v
 github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247/go.mod h1:RqnyioA3pIEZMkSbOIcrw32YSgETfn/VrLuEikEdPNU=
 github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJwooC2xJA040=
 github.com/opencontainers/image-spec v1.1.1/go.mod h1:qpqAh3Dmcf36wStyyWU+kCeDgrGnAve2nCC8+7h8Q0M=
-github.com/pelletier/go-toml v1.9.5 h1:4yBQzkHv+7BHq2PQUZF3Mx0IYxG7LsP222s7Agd3ve8=
 github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdDPYVpY=
 github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
