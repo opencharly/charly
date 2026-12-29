@@ -88,7 +88,12 @@ func asked(items []spec.GrantItem) ([]spec.Lease, map[spec.Name]string) {
 	for _, item := range items {
 		if item.Lease != nil {
 			asks = append(asks, *item.Lease)
-			need[item.Lease.Resource] = string(item.Need)
+			// A need that is named as its resource says nothing more than the resource does.
+			by := string(item.Name)
+			if by != string(item.Lease.Resource) {
+				by = strings.TrimSpace(string(item.Type) + " " + by)
+			}
+			need[item.Lease.Resource] = by
 		}
 	}
 	return asks, need

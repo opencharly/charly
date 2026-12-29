@@ -181,10 +181,10 @@ func TestAGrantWithoutALeaseNeedsNoClaim(t *testing.T) {
 	ownStateStore(t)
 	aHostWithDrivers(t, "resource: {gpu0: {}}\n", "podman")
 	s := &stageHost{}
-	if err := s.Claim(t.Context(), "db", []spec.GrantItem{{Need: "gpu"}}); err != nil {
+	if err := s.Claim(t.Context(), "db", []spec.GrantItem{{Type: "gpu"}}); err != nil {
 		t.Errorf("a grant without a lease: %v", err)
 	}
-	items := []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	items := []spec.GrantItem{{Type: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
 	if err := s.Claim(t.Context(), "db", items); err != nil {
 		t.Fatalf("a grant with a lease: %v", err)
 	}

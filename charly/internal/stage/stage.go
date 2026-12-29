@@ -12,6 +12,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
@@ -197,7 +198,7 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 		return out, "", errors.Join(err, c.undo(ctx, now, before))
 	}
 	ungranted := slices.DeleteFunc(slices.Clone(d.Granted), func(u Without) bool {
-		return slices.ContainsFunc(items, func(item spec.GrantItem) bool { return string(item.Need) == string(u.Type) })
+		return slices.ContainsFunc(items, func(item spec.GrantItem) bool { return meets(item, u.Type, u.Name) })
 	})
 	if err := c.settle(ctx, before, now, items, slices.Concat(d.Without, unbound, ungranted)); err != nil {
 		return out, "", err
@@ -277,23 +278,34 @@ func (c *Command) grant(ctx context.Context) ([]spec.GrantItem, error) {
 	if err := json.Unmarshal(raw, &granted); err != nil {
 		return nil, fmt.Errorf("grant of %s: %w", d.Identity, err)
 	}
-	answered := make(map[string]bool, len(granted.Item))
-	for _, item := range granted.Item {
-		answered[string(item.Need)] = true
-	}
-	for need := range d.Need {
-		if !answered[need] {
-			return nil, callerror.Errorf("unmet", "grant of %s: the need %s has no granted item", d.Identity, need)
+	for _, typ := range slices.Sorted(maps.Keys(d.Need)) {
+		entries, _ := d.Need[typ].(map[string]any)
+		written := slices.Sorted(maps.Keys(entries))
+		if len(written) == 0 {
+			written = []string{""} // a type written without a name
+		}
+		for _, name := range written {
+			of := func(item spec.GrantItem) bool { return meets(item, spec.Word(typ), spec.Text(name)) }
+			if !slices.ContainsFunc(granted.Item, of) {
+				return nil, callerror.Errorf("unmet", "grant of %s: the need %s has no granted item", d.Identity, strings.TrimSpace(typ+" "+name))
+			}
 		}
 	}
 	return stricter(granted.Item, d.Need, d.Use), nil
 }
 
+// meets says whether item is one for the need or use of this type and name; a type written without a name is met by
+// any item of the type (D-CAP-3, D-HW-9).
+func meets(item spec.GrantItem, typ spec.Word, name spec.Text) bool {
+	return item.Type == typ && (name == "" || item.Name == name)
+}
+
 // stricter gives each lease the stricter of the mode its mechanism imposes and the entry's: a need or a use of the
-// item's type with an entry that says `exclusive: true` leases exclusively (D-HW-8).
+// item's type and name that says `exclusive: true` leases exclusively (D-HW-8).
 func stricter(items []spec.GrantItem, need spec.Need, use spec.Use) []spec.GrantItem {
 	for i, item := range items {
-		if item.Lease != nil && (exclusiveEntry(need[string(item.Need)]) || exclusiveEntry(use[string(item.Need)])) {
+		typ, name := string(item.Type), string(item.Name)
+		if item.Lease != nil && (exclusiveEntry(need[typ], name) || exclusiveEntry(use[typ], name)) {
 			lease := *item.Lease
 			lease.Mode = "exclusive"
 			items[i].Lease = &lease
@@ -302,10 +314,14 @@ func stricter(items []spec.GrantItem, need spec.Need, use spec.Use) []spec.Grant
 	return items
 }
 
-// exclusiveEntry reports whether an entry of one capability type says `exclusive: true`.
-func exclusiveEntry(entries any) bool {
+// exclusiveEntry reports whether the entry `name` of one capability type says `exclusive: true`; an item without a
+// name is of any entry of its type.
+func exclusiveEntry(entries any, name string) bool {
 	of, _ := entries.(map[string]any)
-	for _, entry := range of {
+	for written, entry := range of {
+		if name != "" && written != name {
+			continue
+		}
 		if fields, _ := entry.(map[string]any); fields["exclusive"] == true {
 			return true
 		}

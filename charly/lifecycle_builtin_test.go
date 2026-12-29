@@ -1,9 +1,13 @@
 package main
 
-import "testing"
+import (
+	"testing"
 
-// TestTheLifecycleCommandsAreBuiltIn: the binary serves the commands that change the state of a deployment with no
-// project, each from the plugin it carries (D-PLUG-11).
+	"github.com/opencharly/spec/spec"
+)
+
+// TestTheLifecycleCommandsAreBuiltIn: the binary serves these commands and kinds with no project, each from the
+// plugin it carries (D-PLUG-11).
 func TestTheLifecycleCommandsAreBuiltIn(t *testing.T) {
 	t.Setenv("CHARLY_REPO_OVERRIDE", "")
 	r, err := builtinsAlone(builtinPlugins)
@@ -11,9 +15,14 @@ func TestTheLifecycleCommandsAreBuiltIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	commands := r.commands()
-	for _, word := range []string{"console", "cp", "log", "restart", "start", "stop"} {
+	for _, word := range []string{"alias", "console", "cp", "log", "marketplace", "restart", "start", "stop", "udev"} {
 		if served, ok := commands[word]; !ok || served.Err != nil {
 			t.Errorf("%s is served by no built-in plugin (%v)", word, served.Err)
+		}
+	}
+	for _, word := range []spec.Key{"kind:marketplace", "kind:pod"} {
+		if p, err := r.serving(word); err != nil || p.Key == "" {
+			t.Errorf("%s is served by no built-in plugin (%v)", word, err)
 		}
 	}
 }

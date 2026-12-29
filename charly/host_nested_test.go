@@ -49,7 +49,13 @@ func (d *nestedDriver) Grant(_ context.Context, in *pb.GrantInput, _ ...grpc.Cal
 	}
 	var items []string
 	for _, word := range slices.Sorted(maps.Keys(got.Need)) {
-		items = append(items, fmt.Sprintf(`{"need":%q,"grant":{}}`, word))
+		entries, _ := got.Need[word].(map[string]any)
+		if len(entries) == 0 {
+			items = append(items, fmt.Sprintf(`{"type":%q,"grant":{}}`, word))
+		}
+		for _, name := range slices.Sorted(maps.Keys(entries)) {
+			items = append(items, fmt.Sprintf(`{"type":%q,"name":%q,"grant":{}}`, word, name))
+		}
 	}
 	return &pb.GrantOutput{Grant: []byte(`{"item":[` + strings.Join(items, ",") + `]}`)}, nil
 }

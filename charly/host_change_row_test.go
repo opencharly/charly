@@ -62,7 +62,7 @@ func (d *changeDriver) Grant(_ context.Context, in *pb.GrantInput, _ ...grpc.Cal
 		return nil, err
 	}
 	d.granted = append(d.granted, got)
-	return &pb.GrantOutput{Grant: []byte(`{"item":[{"need":"device","grant":{"path":"/dev/kvm"}}]}`)}, nil
+	return &pb.GrantOutput{Grant: []byte(`{"item":[{"type":"device","name":"kvm","grant":{"path":"/dev/kvm"}}]}`)}, nil
 }
 
 func (d *changeDriver) Transition(_ context.Context, in *pb.TransitionInput, _ ...grpc.CallOption) (*pb.TransitionOutput, error) {

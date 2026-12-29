@@ -83,7 +83,7 @@ func TestARealizationExtendsTheLeasesWithListedResources(t *testing.T) {
 	aHostWithDrivers(t, "resource: {gpu0: {}, gpu1: {}}\n", "podman")
 	s := &stageHost{ctx: t.Context()}
 	lease := func(resource spec.Name) []spec.GrantItem {
-		return []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: resource, Mode: "exclusive"}}}
+		return []spec.GrantItem{{Type: "gpu", Lease: &spec.Lease{Resource: resource, Mode: "exclusive"}}}
 	}
 	if err := s.Claim(t.Context(), "web", lease("gpu0")); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestWithoutAResourceListNoLeaseIsTaken(t *testing.T) {
 	ownStateStore(t)
 	aHostWithDrivers(t, "", "podman")
 	s := &stageHost{}
-	items := []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	items := []spec.GrantItem{{Type: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
 	if err := s.Claim(t.Context(), "db", items); err == nil || !strings.Contains(err.Error(), "lists no gpu0 (D-HW-4)") {
 		t.Errorf("a claim on a host that lists nothing: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestOfClaimsAtOneMomentOneIsTaken(t *testing.T) {
 	ownStateStore(t)
 	aHostWithDrivers(t, "resource: {gpu0: {}}\n", "podman")
 	s := &stageHost{ctx: t.Context()}
-	items := []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	items := []spec.GrantItem{{Type: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
 	claims := map[string]func(spec.Ref) error{
 		"claim": func(id spec.Ref) error { return s.Claim(t.Context(), id, items) },
 		"extend": func(id spec.Ref) error {
@@ -205,7 +205,7 @@ func TestAHolderIsSeenWhileItsStateIsCommitted(t *testing.T) {
 	ownStateStore(t)
 	aHostWithDrivers(t, "resource: {gpu0: {}}\n", "podman")
 	s := &stageHost{ctx: t.Context()}
-	items := []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	items := []spec.GrantItem{{Type: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
 	release, err := lockDeployment("web") // its command holds web, so its lease counts
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +260,7 @@ func TestAClaimAndAnExtensionWaitForTheLeaseLock(t *testing.T) {
 	ownStateStore(t)
 	aHostWithDrivers(t, "resource: {gpu0: {}}\n", "podman")
 	s := &stageHost{ctx: t.Context()}
-	items := []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	items := []spec.GrantItem{{Type: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
 	release, err := lockHost(t.Context(), leaseLockName)
 	if err != nil {
 		t.Fatal(err)
