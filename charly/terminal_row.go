@@ -85,12 +85,14 @@ func (k *keysOfTerminal) take() (err error) {
 }
 
 // again takes the keys after a stop, in which the shell has set the terminal up for itself.
-func (k *keysOfTerminal) again() {
+func (k *keysOfTerminal) again() error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.was != nil && !proc.IsBackgroundTerminal(os.Stdin) {
-		_, _ = term.MakeRaw(int(os.Stdin.Fd())) // it was possible before; giveBack says when the terminal is gone
+	if k.was == nil || proc.IsBackgroundTerminal(os.Stdin) {
+		return nil
 	}
+	_, err := term.MakeRaw(int(os.Stdin.Fd()))
+	return err
 }
 
 // giveBack leaves the terminal to a shell that has taken it meanwhile and set it up for itself.
@@ -136,7 +138,7 @@ func (k *keysOfTerminal) hear() {
 	go func() {
 		for sig := range heard {
 			if sig == syscall.SIGCONT {
-				k.again()
+				_ = k.again() // it was possible before, and giveBack says when the terminal is gone
 				continue
 			}
 			k.end()

@@ -620,7 +620,9 @@ func TestTheKeysAreGivenBack(t *testing.T) {
 	if err := stopped.giveBack(); err != nil {
 		t.Fatal(err)
 	}
-	stopped.again()
+	if err := stopped.again(); err != nil {
+		t.Error(err)
+	}
 	asItWas("when the process goes on after the call")
 	new(keysOfTerminal).end()
 	asItWas("when nobody took the keys")
@@ -749,18 +751,22 @@ func TestATerminalThatCannotBeChangedIsAnError(t *testing.T) {
 	}
 }
 
-// TestAShellKeepsTheTerminalItTook (D-PROTO-26): a call that ends in the background changes nothing, and is not stopped.
+// TestAShellKeepsTheTerminalItTook (D-PROTO-26): a call that goes on and ends in the background
+// changes nothing, and is not stopped.
 func TestAShellKeepsTheTerminalItTook(t *testing.T) {
 	if !inOwnSession(t) {
 		return
 	}
 	_, window := controlledTerminal(t)
 	standardFiles(t, window, window)
-	var shells *term.State
-	if err := new(keysOfTerminal).during(t.Context(), func() error {
+	shells := stateOf(t, window)
+	var keys keysOfTerminal
+	if err := keys.during(t.Context(), func() error {
+		if err := term.Restore(int(window.Fd()), shells); err != nil {
+			return err
+		}
 		toTheBackground(t, window)
-		shells = stateOf(t, window)
-		return nil
+		return keys.again() // as after a stop, when the shell has it go on there
 	}); err != nil {
 		t.Fatal(err)
 	}
