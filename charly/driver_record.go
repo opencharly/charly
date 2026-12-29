@@ -17,20 +17,26 @@ import (
 // recorded once it was realized, and until then, and once it is absent, the one the host selects (D-DRV-1). The first
 // of records that charly ever realized decides.
 func driverWord(ctx context.Context, subsystem string, records []spec.Ref) (string, error) {
+	word, err := recordedWord(subsystem, records)
+	if err != nil || word != "" {
+		return word, err
+	}
+	_, word, err = selectedPlugin(ctx, subsystem)
+	return word, err
+}
+
+// recordedWord is the driver word the records say, none where none says one.
+func recordedWord(subsystem string, records []spec.Ref) (string, error) {
 	for _, identity := range records {
 		word, found, err := recordedDriver(subsystem, identity)
-		if err != nil {
-			return "", err
-		}
-		if word != "" {
-			return word, nil
+		if err != nil || word != "" {
+			return word, err
 		}
 		if found {
 			break
 		}
 	}
-	_, word, err := selectedPlugin(ctx, subsystem)
-	return word, err
+	return "", nil
 }
 
 // recordedDriver reads the driver record of identity: the word it names, none once the deployment is absent, and

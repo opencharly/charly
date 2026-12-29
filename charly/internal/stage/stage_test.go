@@ -160,6 +160,8 @@ func (f *fakeHost) Ready(_ context.Context, _ spec.Ref, _ spec.VenueOutput) erro
 	return f.failReady
 }
 
+func (f *fakeHost) Apply(context.Context, *Deployment) error { return nil }
+
 func (f *fakeHost) Record(_ spec.Ref, name spec.Name, value any) error {
 	if f.failRecord != nil && (f.failName == "" || f.failName == name) {
 		return f.failRecord
@@ -614,6 +616,24 @@ func TestABindingUnservedByItsTypeIsNotUnbound(t *testing.T) {
 	}
 	if got := strings.Join(host.methods(), " "); got != "grant bind admit realize activate" {
 		t.Errorf("the calls are %s, want no unbind from a type that does not serve it", got)
+	}
+}
+
+// TestWhatADriverCannotApplyEndsTheRealization (D-VAL-32): after bind and before admit, and the bindings made end.
+func TestWhatADriverCannotApplyEndsTheRealization(t *testing.T) {
+	host := newHost()
+	d := deployment()
+	d.Bind = []Bind{{Key: "type:env", Input: spec.BindInput{Need: spec.BindNeed{Type: "env", Name: "PATH"}, Deployment: "web"}}}
+	d.Refused = errors.New("its driver has no network")
+	cmd := &Command{Host: host, Deployment: d}
+	if _, _, err := cmd.Realize(context.Background(), nil); !errors.Is(err, d.Refused) {
+		t.Fatalf("the realization ended with %v", err)
+	}
+	if got := strings.Join(host.methods(), " "); got != "grant bind unbind" {
+		t.Errorf("the calls are %s, want grant, bind and the end of that binding", got)
+	}
+	if _, ok := host.records[bindings]; ok {
+		t.Error("the bindings were recorded")
 	}
 }
 

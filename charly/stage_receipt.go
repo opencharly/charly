@@ -74,6 +74,11 @@ func (s *stageHost) Serves(key spec.Key, by spec.Ref, method string) (bool, erro
 	return err == nil && prov.serves(method), err
 }
 
+// Apply judges the bindings of d by the rows of the drivers of the deployments (D-CAP-9, D-VAL-32).
+func (s *stageHost) Apply(ctx context.Context, d *stage.Deployment) error {
+	return s.load.applied(ctx, s.n, d)
+}
+
 // Call sends one method of key, about a deployment, with its derived input, and answers its output. Input and
 // answer are held to the method table definitions (callProvider, D-PROTO-6).
 func (s *stageHost) Call(ctx context.Context, key spec.Key, by spec.Ref, method string, identity spec.Ref, input any) (json.RawMessage, error) {

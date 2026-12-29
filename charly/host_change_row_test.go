@@ -110,7 +110,7 @@ func changeProject(t *testing.T, driver *changeDriver, methods ...spec.Word) (*l
 // changeProjectOf is changeProject with these documents of the root instead of `app` and `web`.
 func changeProjectOf(t *testing.T, root string, driver pb.CharlyClient, methods ...spec.Word) (*loadedProject, context.Context, []byte) {
 	t.Helper()
-	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: ""}))
+	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: "driver: {vm: krun}\n"}))
 	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
 	store := hostStateStore
 	t.Cleanup(func() { hostStateStore = store })
@@ -120,11 +120,16 @@ func changeProjectOf(t *testing.T, root string, driver pb.CharlyClient, methods 
 	podman := builtinPlugin{Repo: "github.com/opencharly/plugin-podman", Rev: "b0", Tag: "v0", Tree: fstest.MapFS{
 		spec.UnifiedFileName: {Data: []byte("podman:\n  module: m\n  provide: {driver: {podman: {}}}\n")},
 	}}
-	builtinPlugins = append(schemaBuiltins(), podman)
+	krun := builtinPlugin{Repo: "github.com/opencharly/plugin-krun", Rev: "b0", Tag: "v0", Tree: fstest.MapFS{
+		spec.UnifiedFileName: {Data: []byte("krun:\n  module: m\n  provide: {driver: {krun: {}}}\n")},
+	}}
+	vm := builtinOf(schemaPlugin("vm", `#VmKind: {create: {schema.#MachineFields...}, top: ["create"], admit: [], beside: ["pod"]}`+"\n", "kind:vm"))
+	builtinPlugins = append(schemaBuiltins(), podman, krun, vm)
 	if env := slices.IndexFunc(before, func(p builtinPlugin) bool { return p.Repo == "github.com/opencharly/plugin-env" }); env >= 0 {
 		builtinPlugins = append(builtinPlugins, before[env])
 	}
 	running(t, pluginKey(podman.Repo, "b0"), driver, "driver:podman", methods...)
+	running(t, pluginKey(krun.Repo, "b0"), driver, "driver:krun", methods...)
 
 	p, _ := loadWith(t, builtinPlugins, root, "base: {source: {url: 'https://example.com/x'}}\n")
 	theProject.outcome.Store(&loadOutcome{project: p})
@@ -194,6 +199,19 @@ func TestARealizationBindsWhatTheLoadSolved(t *testing.T) {
 	_, ctx, header = changeProjectOf(t, strings.Replace(web, "REQUIRE", "", 1), driver, opRealize, opTransition, "grant")
 	if _, err := hostChangeRow(ctx, opRealize, "kind:pod", []byte(`{"identity":"app"}`), header, nil); err == nil || !strings.Contains(err.Error(), "no node provides the env DB") || len(driver.granted) > 0 {
 		t.Errorf("without the provide, and after %d grants: %v", len(driver.granted), err)
+	}
+}
+
+// TestARealizationAsksTheRowOfItsDriver (D-CAP-9, D-VAL-32): the driver of the vm has no network. A need of one ends the
+// realization, and a use goes without.
+func TestARealizationAsksTheRowOfItsDriver(t *testing.T) {
+	for under, want := range map[string]string{"need": "driver krun lists no network", "use": ""} {
+		driver := &changeDriver{}
+		_, ctx, header := changeProjectOf(t, "app: {vm: {description: d, from: lib.base, "+under+": {network: {shop: {}}}}, side: {pod: {description: d, from: lib.base, provide: {network: {shop: {}}}}}}\n", driver, opRealize, "grant")
+		_, err := hostChangeRow(ctx, opRealize, "kind:vm", []byte(`{"identity":"app"}`), header, nil)
+		if want == "" && (err != nil || len(driver.realized) != 1 || len(driver.realized[0].Binding) > 0) || want != "" && (status.Code(callerror.Answer(err)) != codes.FailedPrecondition || !strings.Contains(err.Error(), want) || len(driver.realized) > 0) {
+			t.Errorf("%s: %v, realized %+v", under, err, driver.realized)
+		}
 	}
 }
 

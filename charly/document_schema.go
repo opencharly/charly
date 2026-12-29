@@ -399,10 +399,10 @@ _capabilityType: {
 	for t, r in schema._capability {(t): {r...}}
 TYPES}
 // Those that bind when a deployment is realized (D-CAP-4): the ones spec says so of, and each type of a plugin that a
-// node provides. What else a node provides binds elsewhere: a role word in the registry, a parameter in a build.
+// node provides. True is one that a driver applies (D-CAP-9). What else a node provides binds elsewhere: a role word in the registry, a parameter in a build.
 _boundType: {
-	for t, _ in schema.#BindingAlt {(t): true}
-	for t, r in _capabilityType if r.provide != _|_ && schema._capability[t] == _|_ {(t): true}
+	for t, r in schema._bound {(t): r.applied}
+	for t, r in _capabilityType if r.provide != _|_ && schema._capability[t] == _|_ {(t): false}
 }
 #Need: {@word(type), for t, c in _capabilityType if c.need != _|_ {
 	(t)?: {[c.key]: {c.need..., if c.lease {schema.#LeaseFields...}}}

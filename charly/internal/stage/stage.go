@@ -27,6 +27,9 @@ type Host interface {
 	// definition; core marshals it, holds the input and the answer to the definitions (D-PROTO-6) and answers the
 	// output as JSON.
 	Call(ctx context.Context, key spec.Key, by spec.Ref, method string, identity spec.Ref, input any) (json.RawMessage, error)
+	// Apply holds the bindings of d to what the drivers of its deployment and of its providers can apply (D-CAP-9).
+	// It is asked once the driver of the deployment is settled.
+	Apply(ctx context.Context, d *Deployment) error
 	// Arms calls method like Call and hands each arm of the method's stream to send as its #Stream JSON, in order
 	// (D-PROTO-10); send may be nil when the caller has no stream. It answers the output.
 	Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error)
@@ -76,6 +79,7 @@ type Deployment struct {
 	Need      spec.Need // its needs and uses, for grant
 	Use       spec.Use
 	Without   []Without // its uses that nothing sets and that have no default (D-CAP-1)
+	Refused   error     // what its driver cannot apply, nil without: the realization ends with it after bind (D-VAL-32)
 	Granted   []Without // its uses of what a host grants, which go without where the driver grants no item for them
 }
 
@@ -142,6 +146,10 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	if err != nil {
 		return out, "", err
 	}
+	if err := c.Host.Apply(ctx, &c.Deployment); err != nil {
+		return out, "", err
+	}
+	d = c.Deployment
 
 	// grant: an ungrantable need stops the realization before any effect (D-HW-3).
 	items, err := c.grant(ctx)
@@ -165,6 +173,9 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	now, unbound, err := c.bind(ctx, before)
 	if err != nil {
 		return out, "", err
+	}
+	if d.Refused != nil {
+		return out, "", errors.Join(d.Refused, c.undo(ctx, now, before))
 	}
 	// The volumes are realized after bind and before admit, and admit gets their places (D-VOL-8).
 	places, err := c.realizeVolumes(ctx)

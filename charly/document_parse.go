@@ -84,6 +84,8 @@ type kindTable struct {
 	typeRefs    map[string][]string  // the kinds the keys of a capability type name (DESIGN pattern S9, a reference field)
 	provided    map[string]bool      // the capability types a node, a plugin or a pipeline provides
 	bound       map[string]bool      // those that bind when a deployment is realized
+	applied     map[string]bool      // of these, those a driver applies (D-CAP-9)
+	drivers     map[string]driverRow // by the word of each
 	steps       map[string]cue.Value // each step but a check, by its intent
 	document    cue.Value            // #Document
 	innerName   cue.Value            // of a candy inside a candy
@@ -91,6 +93,12 @@ type kindTable struct {
 	name        cue.Value            // of anything
 	deployField map[string]bool      // the fields of every deployment kind, which name no node inside or beside one
 	digest      [sha256.Size]byte    // of the schema
+}
+
+// driverRow is what core reads of a row of the schema's table of drivers.
+type driverRow struct {
+	Bind         []string // the capability types it applies, and
+	NetworkShare []string `json:"network_share"` // the subsystems whose networks it shares (D-CAP-9)
 }
 
 // documentNode is one node of a parsed document. Body holds the fields of the node's own kind; the nodes
@@ -405,14 +413,16 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 	if err != nil {
 		return t, err
 	}
-	bound, err := read(cue.MakePath(cue.Hid("_boundType", pkg)))
-	if err != nil {
+	if err := rowsOf(read, "_boundType", pkg, &t.applied); err != nil {
+		return t, err
+	}
+	if err := rowsOf(read, "_driver", pkg, &t.drivers); err != nil {
 		return t, err
 	}
 	t.driverTypes, t.typeRefs = map[string]bool{}, map[string][]string{}
 	t.provided, t.bound = map[string]bool{}, map[string]bool{}
 	for word, row := range types {
-		_, t.bound[word] = bound[word]
+		_, t.bound[word] = t.applied[word]
 		t.provided[word] = row.LookupPath(cue.ParsePath("provide")).Exists()
 		if refersTo(row.LookupPath(cue.ParsePath("key")), "#DriverWord") {
 			t.driverTypes[word] = true
@@ -560,4 +570,21 @@ func bodyForms(v cue.Value) ([]cue.Value, error) {
 		forms = append(forms, of...)
 	}
 	return forms, nil
+}
+
+// rowsOf reads a table of the schema into rows, by the word of each.
+func rowsOf[T any](read func(cue.Path) (map[string]cue.Value, error), table, pkg string, rows *map[string]T) error {
+	values, err := read(cue.MakePath(cue.Hid(table, pkg)))
+	if err != nil {
+		return err
+	}
+	*rows = map[string]T{}
+	for word, value := range values {
+		var row T
+		if err := value.Decode(&row); err != nil {
+			return fmt.Errorf("document schema: %s: %s: %w", table, word, err)
+		}
+		(*rows)[word] = row
+	}
+	return nil
 }
