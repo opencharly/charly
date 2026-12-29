@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -180,10 +181,10 @@ func windowSize() *terminalResize {
 // chunk where there is no window, and then what is read from in.
 func typedInput(in io.Reader, size func() *terminalResize) func(context.Context, func(terminalArm) bool) {
 	return func(ctx context.Context, send func(terminalArm) bool) {
-		changed := make(chan os.Signal, 1)
-		signal.Notify(changed, syscall.SIGWINCH) // before the first size, so that no change after it is missed
 		if now := size(); now != nil {
-			send(terminalArm{Resize: now})
+			changed := make(chan os.Signal, 1)
+			signal.Notify(changed, syscall.SIGWINCH)
+			send(terminalArm{Resize: cmp.Or(size(), now)}) // the size from when its changes are heard
 			go func() {
 				defer signal.Stop(changed)
 				for {
@@ -198,7 +199,6 @@ func typedInput(in io.Reader, size func() *terminalResize) func(context.Context,
 				}
 			}()
 		} else {
-			signal.Stop(changed)
 			send(terminalArm{Chunk: &terminalChunk{Stream: "stdin", Data: []byte{}}})
 		}
 		buf := make([]byte, 32<<10)

@@ -682,6 +682,21 @@ func TestWhatCoreSaysWhileTheKeysAreTaken(t *testing.T) {
 	}
 }
 
+// TestTheFirstSizeIsTheOneFromWhichChangesAreHeard, so none in between is missed.
+func TestTheFirstSizeIsTheOneFromWhichChangesAreHeard(t *testing.T) {
+	width := 80
+	size := func() *terminalResize {
+		width++
+		return &terminalResize{Height: 24, Width: width}
+	}
+	typedInput(strings.NewReader(""), size)(t.Context(), func(arm terminalArm) bool {
+		if arm.Resize == nil || arm.Resize.Width != 82 {
+			t.Errorf("%+v", arm)
+		}
+		return true
+	})
+}
+
 // TestAWindowThatChangesDuringTheFirstMessage is not missed.
 func TestAWindowThatChangesDuringTheFirstMessage(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
