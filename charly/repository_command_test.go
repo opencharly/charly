@@ -14,6 +14,7 @@ import (
 // directory stands in for github.com. Once the repository is fetched, the command works without that directory,
 // wherever the cache is kept (D-STORE-1, D-STORE-5).
 func TestACommandNeedsAHostOnlyOnce(t *testing.T) {
+	t.Parallel()
 	bin := buildCharlyBinary(t)
 	for name, c := range map[string]struct {
 		env          func(dir string) []string

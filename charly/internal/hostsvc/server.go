@@ -63,6 +63,9 @@ type Server struct {
 	// OnGetLocalDocument and OnPutLocalDocument answer the `local_document` store (D-PROTO-19).
 	OnGetLocalDocument func(ctx context.Context, headerJSON []byte) (spec.LocalDocument, error)
 	OnPutLocalDocument func(ctx context.Context, doc spec.LocalDocument, headerJSON []byte) (spec.Digest, error)
+	// OnArtifact and OnPutArtifact answer the `artifact` store (D-PROTO-28, D-PROTO-29).
+	OnArtifact    func(ctx context.Context, digest spec.Digest, headerJSON []byte) (spec.Directory, error)
+	OnPutArtifact func(ctx context.Context, dir spec.Directory, headerJSON []byte) (spec.Digest, error)
 	// OnPluginPackage answers the `plugin_package` store of `get` (D-PROTO-23).
 	OnPluginPackage func(ctx context.Context, headerJSON []byte) (spec.PluginPackageSet, error)
 	// Relay answers a row a plugin sent for the key of another one (relay.go).
@@ -293,6 +296,9 @@ func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error
 	case key.HostPath != "" && s.OnHostPath != nil:
 		path, err := s.OnHostPath(ctx, key.HostPath, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{HostPath: path}, err)
+	case key.Artifact != "" && s.OnArtifact != nil:
+		dir, err := s.OnArtifact(ctx, key.Artifact, in.GetHeaderJson())
+		return entry(spec.StoreValueWire{Artifact: dir}, err)
 	case key.Publication != nil && s.OnPublication != nil:
 		published, err := s.OnPublication(ctx, key.Publication.Identity, in.GetHeaderJson())
 		return entry(spec.StoreValueWire{Publication: &published}, err)
@@ -340,7 +346,11 @@ func (s *Server) putSecret(ctx context.Context, name spec.Name, value spec.Base6
 	if s.OnPutSecret == nil {
 		return nil, callerror.Errorf("unavailable", "host serves no secret")
 	}
-	digest, err := s.OnPutSecret(ctx, name, value, headerJSON)
+	return stored(s.OnPutSecret(ctx, name, value, headerJSON))
+}
+
+// stored is the answer of a store that core writes itself, or err.
+func stored(digest spec.Digest, err error) (*pb.PutOutput, error) {
 	if err != nil {
 		return nil, callerror.Answer(err)
 	}
@@ -364,12 +374,14 @@ func (s *Server) putLocalDocument(ctx context.Context, doc spec.LocalDocument, h
 	if s.OnPutLocalDocument == nil {
 		return nil, callerror.Errorf("unavailable", "host serves no local document")
 	}
-	digest, err := s.OnPutLocalDocument(ctx, doc, headerJSON)
-	if err != nil {
-		return nil, callerror.Answer(err)
+	return stored(s.OnPutLocalDocument(ctx, doc, headerJSON))
+}
+
+func (s *Server) putArtifact(ctx context.Context, dir spec.Directory, headerJSON []byte) (*pb.PutOutput, error) {
+	if s.OnPutArtifact == nil {
+		return nil, callerror.Errorf("unavailable", "host serves no artifact")
 	}
-	out, err := json.Marshal(spec.PutOutput{Digest: digest})
-	return &pb.PutOutput{Put: out}, err
+	return stored(s.OnPutArtifact(ctx, dir, headerJSON))
 }
 
 // Put answers the `put` row: one store write, in the caller's scope.
@@ -386,6 +398,9 @@ func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error
 	}
 	if put.LocalDocument != nil {
 		return s.putLocalDocument(ctx, *put.LocalDocument, in.GetHeaderJson())
+	}
+	if put.Artifact != "" {
+		return s.putArtifact(ctx, put.Artifact, in.GetHeaderJson())
 	}
 	var of struct {
 		Key spec.StateKey `json:"key"`
