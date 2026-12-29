@@ -581,18 +581,28 @@ func (c *Command) Restore(ctx context.Context, artifact spec.WireArtifactRef, pr
 	return err
 }
 
-// undo ends the bindings this realization made that the state did not hold before it; the state keeps what it had
-// (D-CAP-11). A binding the state held before is kept when it is the same binding; a changed one is ended like a
-// new one.
+// undo ends the bindings this realization made that the state did not hold before it, and the state keeps what it had
+// (D-CAP-11). A binding the state held before is kept when it is the same binding; a changed one is ended like a new
+// one. One that cannot be ended has not ended: the state keeps it too.
 func (c *Command) undo(ctx context.Context, made []made, before map[spec.Name]held) error {
 	var errs []error
+	kept := map[spec.Name]held{}
+	maps.Copy(kept, before)
 	for _, m := range made {
 		if slices.ContainsFunc(slices.Collect(maps.Values(before)), func(was held) bool { return same(m.held, was) }) {
 			continue
 		}
 		if err := c.unbind(ctx, c.Deployment.Identity, m.held); err != nil {
 			errs = append(errs, err)
+			name := m.name
+			for kept[name].Key != "" {
+				name += "-was"
+			}
+			kept[name] = m.held
 		}
+	}
+	if len(errs) > 0 {
+		errs = append(errs, c.Host.Record(c.Deployment.Identity, bindings, kept))
 	}
 	return errors.Join(errs...)
 }

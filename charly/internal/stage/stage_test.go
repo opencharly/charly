@@ -606,6 +606,28 @@ func TestABindingThatCannotEndStaysRecorded(t *testing.T) {
 	recorded("binding-env-PATH=A=1 ")
 }
 
+// TestAMadeBindingThatCannotEndIsRecorded (D-CAP-11): also when its realization fails before `admit` has passed.
+func TestAMadeBindingThatCannotEndIsRecorded(t *testing.T) {
+	host := newHost()
+	refused, cannot := errors.New("not admitted"), errors.New("cannot end")
+	host.fail["admit"], host.fail["unbind"] = refused, cannot
+	host.record(t, map[spec.Name]held{"binding-env-PATH": {Key: "type:env", Binding: spec.Binding{"env": "OLD"}}})
+	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(context.Background(), nil); !errors.Is(err, refused) || !errors.Is(err, cannot) {
+		t.Fatalf("the error is %v", err)
+	}
+	var after map[spec.Name]held
+	if err := json.Unmarshal(host.records[bindings], &after); err != nil {
+		t.Fatal(err)
+	}
+	got := ""
+	for _, name := range slices.Sorted(maps.Keys(after)) {
+		got += fmt.Sprintf("%s=%v ", name, after[name].Binding["env"])
+	}
+	if want := "binding-env-PATH=OLD binding-env-PATH-was=A=1 "; got != want {
+		t.Errorf("the recorded bindings are %s, want %s", got, want)
+	}
+}
+
 // TestOnlyAnotherBindingEndsOne (D-CAP-11): one that is made again is not ended, under whatever name an earlier failure
 // left it, and one of another provide is, whatever its value.
 func TestOnlyAnotherBindingEndsOne(t *testing.T) {
