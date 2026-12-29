@@ -228,6 +228,27 @@ func TestAPortOfAStoppedDeploymentIsChosenLast(t *testing.T) {
 	}
 }
 
+// TestAStartIsRefusedOnlyForAPortThatCoreGave: an `auto` port that another deployment has got, and no other.
+func TestAStartIsRefusedOnlyForAPortThatCoreGave(t *testing.T) {
+	place := func(mode string) Set { return Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: mode}} }
+	for _, c := range []struct {
+		mode    string
+		others  Others
+		refused bool
+	}{
+		{Auto, Others{41000: {By: "shop"}}, true},
+		{Auto, Others{41000: {By: "shop", Leaves: true}}, false},
+		{Auto, Others{41001: {By: "shop"}}, false},
+		{Derived, Others{41000: {By: "shop"}}, false},
+		{Pinned, Others{41000: {By: "shop"}}, false},
+	} {
+		err := c.others.Taken("web", place(c.mode))
+		if (err != nil) != c.refused || err != nil && !strings.Contains(err.Error(), "web: shop has got the port 41000 of the endpoint page") {
+			t.Errorf("%s beside %v: %v", c.mode, c.others, err)
+		}
+	}
+}
+
 // TestTwoEndpointsNeverPinOnePort, when they have two ports of the guest. The same port of udp is another one.
 func TestTwoEndpointsNeverPinOnePort(t *testing.T) {
 	page, admin, udp, away := published("page", "80", "41235"), published("admin", "90", "41235"), published("voice", "80", "41235"), published("away", "70", "41235")
@@ -386,6 +407,9 @@ func TestAPortAProgramHasIsNotFree(t *testing.T) {
 	}
 	if e.Transport = "tcp"; !Free(e, of(tcp.Addr())) {
 		t.Error("the port of a program that ended is not free")
+	}
+	if tcp, err = net.Listen("tcp", tcp.Addr().String()); err != nil {
+		t.Errorf("the question keeps the port: %v", err)
 	}
 	if e.Address = "192.0.2.1"; !Free(e, of(tcp.Addr())) { // no address of this host: the driver says so
 		t.Error("an address that is not here has its port taken")

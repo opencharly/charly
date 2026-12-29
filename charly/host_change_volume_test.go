@@ -381,6 +381,9 @@ func TestADeploymentWhoseVolumesAreUnknownIsNotRealized(t *testing.T) {
 	if _, err := call.nodeInput(t.Context(), p, p.named["app"]); err == nil {
 		t.Error("the mount `later` was looked up in a document that does not load")
 	}
+	if _, err := call.deployedInput(t.Context(), p, p.named["app"]); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
+		t.Errorf("the input of a deployed one: %v", err)
+	}
 	if _, _, err := call.volumeNode(p, p.named["app"], "data", "later", true); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
 		t.Errorf("the volume later: %v", err)
 	}

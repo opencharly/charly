@@ -33,7 +33,7 @@ type fakeHost struct {
 	failLock     error
 	failRecorded error
 	failRecord   error
-	failOnly     spec.Name // the one record that failRecord is for, or none for each
+	failOnly     spec.Name // the one record that failRecord and failRecorded are for, or none for each
 	failReady    error
 	failClaim    error
 	failEnd      error
@@ -177,7 +177,7 @@ func (f *fakeHost) Record(_ spec.Ref, name spec.Name, value any) error {
 }
 
 func (f *fakeHost) Recorded(_ spec.Ref, name spec.Name, into any) (bool, error) {
-	if f.failRecorded != nil {
+	if f.failRecorded != nil && (f.failOnly == "" || f.failOnly == name) {
 		return false, f.failRecorded
 	}
 	raw, ok := f.records[name]

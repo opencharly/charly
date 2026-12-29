@@ -21,6 +21,7 @@ import (
 	"github.com/opencharly/charly/charly/internal/stage"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
+	"github.com/opencharly/spec/statestore"
 )
 
 const publishedBox = "web: {description: d, from: lib.base, provide: {endpoint: {page: {port: 8080}, admin: {port: 9090}, api: {port: 7070}, voice: {port: 8080, transport: udp}}}}\n"
@@ -423,6 +424,15 @@ func TestAStartHasItsPortsBeforeTheDriver(t *testing.T) {
 	if set, err := published("on.app"); err != nil || len(set) != 0 {
 		t.Errorf("one that did not start is reached at %v, %v", set, err)
 	}
+	release, err := lockHost(t.Context(), "ports") // another command chooses its ports
+	must(err)
+	defer func() { must(release()) }()
+	app := receiptOf(t, "on.app")
+	over, stop := context.WithCancel(app.ctx)
+	stop()
+	if _, err := app.Take(over, "on.app"); !errors.Is(err, context.Canceled) {
+		t.Errorf("a start whose call has ended, while another command chooses: %v", err)
+	}
 }
 
 // TestARevisionThatStaysKeepsItsPort: a realization can fail when the driver has made the new revision and the former one
@@ -461,7 +471,7 @@ func TestADeploymentIsKnownWhileItsStateIsReplaced(t *testing.T) {
 	if err := os.Rename(filepath.Join(state.Dir(), "app"), filepath.Join(state.Dir(), ".commit-1.old")); err != nil {
 		t.Fatal(err)
 	}
-	if known, err := deploymentsIn(state.Dir()); err != nil || !slices.Contains(known, "app") {
+	if known, err := deploymentsIn(state.Dir()); err != nil || !slices.Equal(known, []spec.Ref{"app"}) {
 		t.Errorf("%v, %v", known, err)
 	}
 }
@@ -480,6 +490,11 @@ func TestAStoppedDeploymentLeavesItsAutoPort(t *testing.T) {
 		t.Errorf("the port of one that runs is given to another: %v", err)
 	}
 	must(change(opTransition, "on.app", "stopped"))
+	must(receiptOf(t, "on.app").Record("on.app", stage.Moved, spec.StatusOutput{State: "absent"})) // its removal did not end
+	if err := change(opRealize, "on.other", ""); err == nil {
+		t.Error("the port of one whose removal did not end is given to another")
+	}
+	must(receiptOf(t, "on.app").Record("on.app", stage.Moved, spec.StatusOutput{State: "stopped"}))
 	must(change(opRealize, "on.other", ""))
 	if set, err := published("on.other"); err != nil || set["page"] != "127.0.0.1:41000" {
 		t.Errorf("the port of a stopped one: %v, %v", set, err)
@@ -665,7 +680,7 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 		"other: record publication":                {func(t *testing.T) { brokenRecord(t, "other", publication.Record) }, "127.0.0.1"},
 		"app: record publication-chosen":           {func(t *testing.T) { brokenRecord(t, "app", publication.Chosen) }, "127.0.0.1"},
 		"app: record publication":                  {func(t *testing.T) { brokenRecord(t, "app", publication.Record) }, "127.0.0.1"},
-		"port_range: ":                             {local("port_range: {from: a}\n"), "127.0.0.1"},
+		"charly.yml:1: port_range":                 {local("port_range: {from: a}\n"), "127.0.0.1"},
 		"the local document does not load":         {local("mine: {pod: {from: nothing}}\n"), "127.0.0.1"},
 		"this host finds no IPv4 address for it: ": {func(*testing.T) {}, "a.name.invalid"},
 	} {
@@ -673,12 +688,64 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 		c.breaks(t)
 		app := receiptOf(t, "app")
 		_, _, err := app.Publish(app.ctx, "app", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": c.address}}})
-		if err == nil || !strings.Contains(err.Error(), want) {
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "does not load") != strings.Contains(want, "does not load") {
 			t.Errorf("%v, want %q", err, want)
 		}
 	}
 	publishing(t, root, "")
 	app := receiptOf(t, "app")
+	if _, _, err := app.Publish(app.ctx, "app", spec.Opaque{"publish": map[string]any{"another": map[string]any{}}}); err == nil || !strings.Contains(err.Error(), `the stack provides no endpoint "another"`) {
+		t.Errorf("an endpoint that is not there: %v", err)
+	}
+	for _, written := range []any{make(chan int), "a word"} {
+		if _, _, err := app.Publish(app.ctx, "app", spec.Opaque{"publish": written}); err == nil || !strings.Contains(err.Error(), "json: ") {
+			t.Errorf("a body that is no JSON, or no map: %v", err)
+		}
+	}
+	if err := app.Record("app", stage.Moved, spec.StatusOutput{State: "stopped"}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := hostStateStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := filepath.Join(state.Dir(), "app")
+	if err := os.Chmod(own, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if _, choice, err := app.Publish(app.ctx, "app", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}}); !errors.Is(err, os.ErrPermission) || choice.Write != nil {
+		t.Errorf("a choice that is not recorded: %v", err)
+	}
+	if err := errors.Join(os.Chmod(own, 0o700), os.Chmod(state.Dir(), 0o300)); err != nil { // its files, and no list
+		t.Fatal(err)
+	}
+	if err := app.held(publication.Others{}); err == nil || !strings.Contains(err.Error(), "the state of the deployments: ") {
+		t.Errorf("without a list of the others: %v", err)
+	}
+	if err := os.Chmod(state.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	local("mine: [\n")(t)
+	if within, err := portRange(app.ctx); err == nil {
+		t.Errorf("the range of a document that is not read: %v", within)
+	}
+	before, noStore := hostStateStore, errors.New("no state root")
+	hostStateStore = func() (*statestore.Store, error) { return nil, noStore }
+	err = app.held(publication.Others{})
+	if hostStateStore = before; !errors.Is(err, noStore) {
+		t.Errorf("without the store: %v", err)
+	}
+	for _, unread := range []string{"app", "other"} { // a start reads its own ports, and those of the others
+		publishing(t, root, "")
+		app := receiptOf(t, "app")
+		if err := app.Record("app", publication.Record, publication.Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: publication.Auto}}); err != nil {
+			t.Fatal(err)
+		}
+		brokenRecord(t, unread, publication.Chosen)
+		if _, err := app.Take(app.ctx, "app"); err == nil || !strings.Contains(err.Error(), unread+": record publication-chosen") {
+			t.Errorf("a start without the state of %s: %v", unread, err)
+		}
+	}
 	over, end := context.WithCancel(app.ctx)
 	end()
 	if _, _, err := app.Publish(over, "app", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}}); status.Code(callerror.Answer(err)) != codes.Canceled {
@@ -748,7 +815,9 @@ func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
 		}
 	}()
 	done := make(chan error, 1)
-	go func() { done <- change(opRealize, "app", "") }()
+	go func() {
+		done <- errors.Join(change(opRealize, "app", ""), change(opTransition, "app", "stopped"), change(opTransition, "app", "running"))
+	}()
 	select {
 	case err := <-done:
 		if err != nil || len(driver.realized) != 1 {
@@ -759,7 +828,7 @@ func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
 	}
 	for _, name := range []spec.Name{publication.Record, publication.Chosen} {
 		var ports publication.Set
-		if found, err := recorded("app", name, &ports); found || err != nil {
+		if _, err := recorded("app", name, &ports); len(ports) > 0 || err != nil {
 			t.Errorf("a record %s of no ports: %v, %v", name, ports, err)
 		}
 	}

@@ -220,4 +220,9 @@ func TestADriverIsAlwaysGivenThePortsItHas(t *testing.T) {
 	if err := cmd.Restore(t.Context(), spec.WireArtifactRef{}, "", nil); !errors.Is(err, host.failRecorded) {
 		t.Errorf("a restore without the state: %v", err)
 	}
+	asked := len(host.calls)
+	host.failOnly = publication.Record
+	if err := cmd.Transition(t.Context(), "running"); !errors.Is(err, host.failRecorded) || len(host.calls) != asked {
+		t.Errorf("a start without its ports: %v", err)
+	}
 }
