@@ -49,7 +49,7 @@ require (
 	github.com/opencharly/plugin-privilege v0.2026360.329
 	github.com/opencharly/plugin-process v0.2026361.1218
 	github.com/opencharly/plugin-restart v0.2026362.2233
-	github.com/opencharly/plugin-review v0.2026363.218
+	github.com/opencharly/plugin-review v0.2026363.806
 	github.com/opencharly/plugin-secret v0.2026361.141
 	github.com/opencharly/plugin-secret-service v0.2026361.622
 	github.com/opencharly/plugin-service v0.2026361.1428
@@ -59,9 +59,9 @@ require (
 	github.com/opencharly/plugin-stop v0.2026362.2105
 	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-user v0.2026361.1357
-	github.com/opencharly/plugin-volume v0.2026363.408
-	github.com/opencharly/sdk v0.2026362.2347
-	github.com/opencharly/spec v0.2026362.1625
+	github.com/opencharly/plugin-volume v0.2026363.830
+	github.com/opencharly/sdk v0.2026363.747
+	github.com/opencharly/spec v0.2026363.655
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247
 	github.com/opencontainers/image-spec v1.1.1
 	go.yaml.in/yaml/v4 v4.0.0
