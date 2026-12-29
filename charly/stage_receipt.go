@@ -118,8 +118,8 @@ func (s *stageHost) Claim(ctx context.Context, identity spec.Ref, items []spec.G
 }
 
 // End drops the leases of the deployment (D-HW-12).
-func (s *stageHost) End(ctx context.Context, identity spec.Ref) error {
-	return s.endLeases(ctx, identity)
+func (s *stageHost) End(_ context.Context, identity spec.Ref) error {
+	return s.endLeases(identity)
 }
 
 // Ready runs the node's ready checks (§16.5): a node with none is ready, and a node with one needs core's check

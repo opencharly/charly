@@ -81,13 +81,9 @@ func (s *stageHost) extendLeases(ctx context.Context, identity spec.Ref, items [
 	return lease.Extend(ctx, store, identity, items, s.leaseCounts)
 }
 
-// endLeases drops the leases of identity.
-func (s *stageHost) endLeases(ctx context.Context, identity spec.Ref) (err error) {
-	release, err := lockHost(ctx, leaseLockName)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, release()) }()
+// endLeases drops the leases of identity. It compares nothing, so it takes no lock of its own: the deployment's lock
+// keeps its end and its claims apart (D-DEP-4), and another's claim reads either record.
+func (s *stageHost) endLeases(identity spec.Ref) error {
 	store, err := hostStateStore()
 	if err != nil {
 		return err

@@ -161,7 +161,9 @@ func conflicts(asks, have []spec.Lease) []string {
 	return out
 }
 
-// deployments lists the deployments the state has records of, without claimant.
+// deployments lists the deployments the state knows, without claimant: those with a directory of records, and those
+// with a lock file of core. A commit of a deployment's state swaps its directory, so for a moment only the lock file
+// names it; reading its leases then waits for the commit (D-HW-12).
 func deployments(store *statestore.Store, claimant spec.Ref) ([]spec.Ref, error) {
 	entries, err := os.ReadDir(store.Dir())
 	if errors.Is(err, os.ErrNotExist) {
@@ -172,9 +174,14 @@ func deployments(store *statestore.Store, claimant spec.Ref) ([]spec.Ref, error)
 	}
 	var out []spec.Ref
 	for _, e := range entries {
+		name, locked := e.Name(), false
+		if !e.IsDir() {
+			name, locked = strings.CutSuffix(name, ".lock")
+		}
 		// A name with a leading dot is the store's own, such as the directory of a commit under way.
-		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && spec.Ref(e.Name()) != claimant {
-			out = append(out, spec.Ref(e.Name()))
+		identity := spec.Ref(name)
+		if (e.IsDir() || locked) && !strings.HasPrefix(name, ".") && identity != claimant && !slices.Contains(out, identity) {
+			out = append(out, identity)
 		}
 	}
 	return out, nil

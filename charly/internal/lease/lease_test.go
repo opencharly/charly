@@ -243,9 +243,13 @@ func TestAConflictNamesAResourceOnce(t *testing.T) {
 	if err := Claim(t.Context(), s, "a", asks(exclusive, "gpu0"), always); err != nil {
 		t.Fatal(err)
 	}
+	// a is known by its records and by its lock file, and is one holder.
+	if err := os.WriteFile(filepath.Join(s.Dir(), "a.lock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	item := spec.GrantItem{Need: "gpu0", Lease: &spec.Lease{Resource: "gpu0", Mode: exclusive}}
 	err := Claim(t.Context(), s, "b", []spec.GrantItem{item, item}, always)
-	if err == nil || !strings.HasSuffix(err.Error(), "a holds gpu0 (D-HW-8)") {
+	if err == nil || !strings.HasSuffix(err.Error(), "a holds gpu0 (D-HW-8)") || strings.Count(err.Error(), "a holds") != 1 {
 		t.Errorf("the conflict is %v, want it to name gpu0 once", err)
 	}
 }

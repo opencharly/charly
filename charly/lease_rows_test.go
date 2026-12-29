@@ -196,3 +196,57 @@ func TestALeaseCountsWhereTheDriverServesNoStatus(t *testing.T) {
 		t.Error("the lease of a deployment whose driver serves no status does not count")
 	}
 }
+
+// A holder is seen while its plugin commits its state, which swaps the directory of its records (D-HW-12).
+func TestAHolderIsSeenWhileItsStateIsCommitted(t *testing.T) {
+	ownStateStore(t)
+	aHostWithDrivers(t, "resource: {gpu0: {}}\n", "podman")
+	s := &stageHost{ctx: t.Context()}
+	items := []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}
+	release, err := lockDeployment("web") // its command holds web, so its lease counts
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := release(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := s.Claim(t.Context(), "web", items); err != nil {
+		t.Fatal(err)
+	}
+	store, err := hostStateStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := store.Get(spec.StateKey{Identity: "web", Name: "leases"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	var commits sync.WaitGroup
+	commits.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			revision, err := store.Revision("web")
+			if err == nil {
+				err = store.Commit(spec.CommitInput{Identity: "web", Revision: revision, Record: []spec.StateRecord{{Name: "leases", Value: record}}})
+			}
+			if err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	})
+	defer commits.Wait()
+	defer close(done)
+	for i := range 2000 {
+		if err := s.Claim(t.Context(), "db", items); err == nil {
+			t.Fatalf("claim %d took what web holds", i)
+		}
+	}
+}
