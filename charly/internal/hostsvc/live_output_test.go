@@ -62,15 +62,15 @@ func TestAPluginGetsOutputWhenItIsWritten(t *testing.T) {
 	}
 }
 
-// TestAPluginGetsTheOutputOfACommandThatIsCut, before the reason it was cut for.
+// TestAPluginGetsTheOutputOfACommandThatIsCut, also what it says as it stops, and then the reason it was cut for.
 func TestAPluginGetsTheOutputOfACommandThatIsCut(t *testing.T) {
 	for _, name := range []string{"over a socket", "built in"} {
 		t.Run(name, func(t *testing.T) {
 			call, cut := context.WithCancel(t.Context())
 			defer cut()
 			out := &firstLine{seen: cut}
-			exit, err := executors(t, call)[name].Run(aCall(t), "echo first; sleep 300; echo last", "", spec.Stdio{Out: out})
-			if status.Code(err) != codes.Canceled || out.said != "first\n" {
+			exit, err := executors(t, call)[name].Run(aCall(t), "trap 'echo last; exit' TERM; echo first; while :; do sleep 0.05; done", "", spec.Stdio{Out: out})
+			if status.Code(err) != codes.Canceled || out.said != "first\nlast\n" {
 				t.Errorf("exit %d, error %v, stdout %q", exit, err, out.said)
 			}
 		})
