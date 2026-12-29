@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -249,7 +250,8 @@ func (j *schemaJudge) chosen(n *yaml.Node, shapes []cue.Value, path string) (cue
 }
 
 // untagged is the alternative at of shapes, which has no tag of its own, for a mapping that writes no tag of
-// another: it has to write a field only that one declares.
+// another: it has to write a field only that one declares. Where no field tells the forms apart, as beside a form of
+// named entries only, the mapping is the form that takes the most of its keys, and its own fields are judged.
 func (j *schemaJudge) untagged(n *yaml.Node, shapes []cue.Value, at int, path string) (cue.Value, bool) {
 	others := slices.Delete(slices.Clone(shapes), at, at+1)
 	var own, tag []string
@@ -267,6 +269,9 @@ func (j *schemaJudge) untagged(n *yaml.Node, shapes []cue.Value, at int, path st
 	}
 	slices.Sort(own)
 	slices.Sort(tag)
+	if len(own) == 0 || len(tag) == 0 {
+		return slices.MaxFunc(shapes, func(a, b cue.Value) int { return cmp.Compare(declares(a, n), declares(b, n)) }), true
+	}
 	j.fail(n, path, "write %s, or a field of the form without it: %s", strings.Join(slices.Compact(tag), " or "), strings.Join(own, ", "))
 	return cue.Value{}, false
 }

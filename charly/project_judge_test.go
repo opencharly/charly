@@ -12,6 +12,7 @@ import (
 )
 
 const judgedSchema = `
+#Entry: {at?: string}
 #Judged: {
 	description?: string
 	port?:        int & >0 & <65536
@@ -22,6 +23,7 @@ const judgedSchema = `
 	size?:        {percent!: int} | {least?: int, most?: int}
 	show?:        *["one", "two"] | [...("one" | "two")]
 	step?:        [...{run!: string, guard!: string}]
+	mounts?:      *{default: {}} | {[=~"^[a-z]+$"]: #Entry}
 }
 `
 
@@ -65,6 +67,7 @@ func TestAValueIsJudgedByTheAlternativeItIsWrittenAs(t *testing.T) {
 		"the form with no tag":                  {"size: {most: 3}\n", ""},
 		"its wrong value":                       {"size: {most: big}\n", "charly.yml:1: web: size.most: conflicting values"},
 		"of no form":                            {"size: {medium: 3}\n", "charly.yml:1: web: size: write percent, or a field of the form without it: least, most"},
+		"a named entry's unknown field":         {"mounts: {data: {sise: 1}}\n", `charly.yml:1: web: mounts.data: "sise" is no field here`},
 		"a mapping":                             {"port: {a: 1}\n", "charly.yml:1: web: port: is a mapping, where none can be"},
 		"a list":                                {"port: [1]\n", "charly.yml:1: web: port: is a list, where none can be"},
 		"a single value":                        {"place: /a\n", "charly.yml:1: web: place: is a single value, where only a list can be"},
