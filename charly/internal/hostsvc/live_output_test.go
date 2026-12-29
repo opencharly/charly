@@ -106,9 +106,6 @@ func (w watchedExec) Exec(stream pb.Charly_ExecServer) error {
 // TestACallEndsWhenThePluginReadsNoMore (D-PROTO-8), and not before its command has: one that writes for ever, and one
 // that writes nothing and has to be killed.
 func TestACallEndsWhenThePluginReadsNoMore(t *testing.T) {
-	was := execGrace
-	t.Cleanup(func() { execGrace = was })
-	execGrace = time.Second // much shorter than that of the command, so the order of the two ends is sure
 	for name, c := range map[string]struct {
 		socket bool
 		script string
@@ -122,7 +119,7 @@ func TestACallEndsWhenThePluginReadsNoMore(t *testing.T) {
 			defer cut()
 			server := watchedExec{&Server{OnVenue: func(context.Context, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
 				return call, specexec.ShellExecutor{}, nil
-			}}, make(chan error, 1)}
+			}, execGrace: time.Second}, make(chan error, 1)} // much shorter than that of the command, so the order of the two ends is sure
 			ctx := aCall(t)
 			var stream pb.Charly_ExecClient = startBidiStream(ctx, func(s *bidiStream) error { return server.Exec(s) })
 			if c.socket {
