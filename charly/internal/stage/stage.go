@@ -101,9 +101,10 @@ const (
 // #StatusOutput (D-DEP-11). Without that record the deployment was never realized.
 const Moved spec.Name = "moved"
 
-// Placed is the name under which the deployment's state keeps the deployment that it runs inside, or its own identity when
-// it runs in none. It is a map of one #GrantKey, empty while the deployment has no place.
-const Placed spec.Name = "place"
+// Placed is the name under which the state of a deployment or of a volume keeps the deployment that it is realized inside,
+// or its own identity when that is none. It is a map of one #GrantKey, empty while it has no place.
+// A driver keeps records under the same identities, and that of the volumes has one named place.
+const Placed spec.Name = "inside"
 
 // DriverRecord is the name under which the state keeps the driver that realized a deployment, its subsystem and
 // word as #SelectedDriver writes them. Every later method of the deployment goes to it until it is absent (D-DRV-1).

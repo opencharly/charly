@@ -159,7 +159,7 @@ func TestTheWayToANestedDeployment(t *testing.T) {
 	_, _, copied := servingDriver(ctx, opCopy, call, "a.here")
 	_, entered := call.venueAt(ctx, p, p.named["a.here"], opExec)
 	for row, err := range map[string]error{"copy": copied, "exec": entered} {
-		if err == nil || !strings.HasPrefix(err.Error(), row+": a.here: record place: ") {
+		if err == nil || !strings.HasPrefix(err.Error(), row+": a.here: record inside: ") {
 			t.Errorf("%s: a place that cannot be read: %v", row, err)
 		}
 	}
