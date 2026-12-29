@@ -533,7 +533,7 @@ func TestOneAddressAndPortHasOneHolder(t *testing.T) {
 func TestADeploymentIsWhereItsNodeSays(t *testing.T) {
 	publishing(t, "a: {pod: {description: d, from: web, in: {pod: {description: d, from: web}}}, by: {pod: {description: d, from: web}}}\n", "")
 	load := theProject.outcome.Load().project
-	known := []spec.Ref{"a", "a.in", "a.in.deep", "ab"}
+	known := []spec.Ref{"a.in", "a", "a.in.deep", "ab"}
 	for other, want := range map[spec.Ref]spec.Ref{"a": "", "a.in": "a", "a.by": "", "a.gone": "a", "a.in.deep": "a.in", "a.in.gone": "a.in", "abc": "", "gone": ""} {
 		got, transports := placeOf([]*loadedProject{load}, known, other)
 		if got != want {
@@ -844,6 +844,23 @@ func brokenRecord(t *testing.T, identity string, name spec.Name) {
 	t.Helper()
 	if err := receiptOf(t, identity).Record(spec.Ref(identity), name, map[string]any{"at": 1, "state": 1}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestAStartNeedsTheLocalDocument: it may say where another deployment is. A call that has ended blames no document.
+func TestAStartNeedsTheLocalDocument(t *testing.T) {
+	publishing(t, "app: {pod: {description: d, from: web}}\n", "mine: [\n")
+	app := receiptOf(t, "app")
+	if err := app.Record("app", publication.Record, publication.Set{"page": {Address: "127.0.0.1", Port: 41000, Mode: publication.Derived}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Take(app.ctx, "app"); err == nil || !strings.Contains(err.Error(), "app: start: the local document does not load") {
+		t.Errorf("a start whose others are not known: %v", err)
+	}
+	over, end := context.WithCancel(app.ctx)
+	end()
+	if err := noLocalDocument(over, "app", "why"); !errors.Is(err, context.Canceled) {
+		t.Errorf("a call that is over: %v", err)
 	}
 }
 
