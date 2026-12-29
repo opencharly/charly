@@ -35,15 +35,15 @@ require (
 	github.com/opencharly/plugin-http v0.2026361.2105
 	github.com/opencharly/plugin-init v0.2026363.1510
 	github.com/opencharly/plugin-interface v0.2026361.1357
-	github.com/opencharly/plugin-isolation v0.2026360.342
+	github.com/opencharly/plugin-isolation v0.2026363.2051
 	github.com/opencharly/plugin-kernel-param v0.2026361.801
 	github.com/opencharly/plugin-log v0.2026362.2349
 	github.com/opencharly/plugin-marketplace v0.2026363.1236
 	github.com/opencharly/plugin-mcp v0.2026363.432
 	github.com/opencharly/plugin-memory v0.2026363.1519
 	github.com/opencharly/plugin-mount v0.2026361.921
-	github.com/opencharly/plugin-network v0.2026360.343
-	github.com/opencharly/plugin-os v0.2026357.411
+	github.com/opencharly/plugin-network v0.2026363.2051
+	github.com/opencharly/plugin-os v0.2026363.2052
 	github.com/opencharly/plugin-package v0.2026361.923
 	github.com/opencharly/plugin-parameter v0.2026357.749
 	github.com/opencharly/plugin-pipeline v0.2026360.129
