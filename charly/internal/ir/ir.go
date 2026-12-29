@@ -2,6 +2,7 @@
 package ir
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -76,13 +77,15 @@ func Compile(s Stack) ([]spec.Action, error) {
 	return c.out, errors.Join(errs...)
 }
 
-// ArtifactCheck is the first check of the phase `artifact` of the part of the stack the start artifact does not have, or
-// "" when there is none. The checks of the other part ran when that artifact was built.
-func (s Stack) ArtifactCheck() string {
-	for _, one := range s.Merged()[min(s.Has, len(s.Candy)):] {
+// Check is the first check that `charly check box` runs on an artifact of the stack, or "" when there is none: each of
+// the whole stack, of every phase, but one whose `on:` names another node (D-CHK-5).
+func (s Stack) Check() string {
+	for _, one := range s.Merged() {
 		for _, step := range list(one.Body["step"]) {
-			if of := object(step); text(of["phase"]) == "artifact" { // of a check alone: a harness looks at a deployment
-				return text(of["check"])
+			of := object(step)
+			words := cmp.Or(text(of["check"]), text(of["harness_check"]))
+			if words != "" && object(of["on"])["node"] == nil {
+				return words
 			}
 		}
 	}

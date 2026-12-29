@@ -153,6 +153,9 @@ unmade: {description: d, from: src, file: {/a: {copy: files/none}, /b: {copy: fi
 checked: {description: d, from: src, step: [{check: it is there, file: {path: /a}}]}
 oncheck: {description: d, from: checked}
 living: {description: d, from: src, step: [{check: it lives, phase: deployment, file: {path: /a}}]}
+coming: {description: d, from: src, step: [{check: it comes up, phase: ready, file: {path: /a}}]}
+judged: {description: d, from: src, step: [{harness_check: it looks right}]}
+elsewhere: {description: d, from: src, step: [{check: the other one answers, file: {path: /a}, on: {node: here}}]}
 disk: {source: {description: d, disk: {url: 'https://example.org/a.img'}, os: deb}}
 ofdisk: {description: d, from: disk}
 `
@@ -312,7 +315,7 @@ func TestABoxThatCannotBeBuilt(t *testing.T) {
 		}
 	}
 	for _, box := range []string{"checked", "oncheck"} {
-		want := `checked: unavailable: the check "it is there" looks at the artifact` // D-PROTO-29, and D-VERB-7: it writes no phase
+		want := `checked: unavailable: the check "it is there" runs on the box` // D-PROTO-29, and D-VERB-7: it writes no phase
 		if _, err := build(`{"identity":"` + box + `","form":"image"}`); err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("%s: %v, want %s", box, err, want)
 		}
@@ -323,8 +326,15 @@ func TestABoxThatCannotBeBuilt(t *testing.T) {
 	if _, err := build(`{"identity":"here","form":"image"}`); err != nil {
 		t.Errorf("a box for the platform of this host: %v", err)
 	}
-	if _, err := build(`{"identity":"living","form":"image"}`); err != nil {
-		t.Errorf("a box whose check looks at a deployment: %v", err)
+	// `charly check box` runs every check of the box's stack but one whose `on:` names another node (D-CHK-5).
+	for box, check := range map[string]string{"living": "it lives", "coming": "it comes up", "judged": "it looks right"} {
+		_, err := build(`{"identity":"` + box + `","form":"image"}`)
+		if want := box + `: unavailable: the check "` + check + `"`; err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("%s: %v", box, err)
+		}
+	}
+	if _, err := build(`{"identity":"elsewhere","form":"image"}`); err != nil {
+		t.Errorf("a box whose check is of another node: %v", err)
 	}
 }
 

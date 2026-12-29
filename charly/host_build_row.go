@@ -155,8 +155,8 @@ func (p *loadedProject) buildInput(ctx context.Context, box *linkedNode, store *
 	if err != nil {
 		return in, err
 	}
-	if check := stack.ArtifactCheck(); check != "" {
-		return in, callerror.Errorf("unavailable", "the check %q looks at the artifact, which no box has before it passed (D-PROTO-29), and core cannot run a check yet", check)
+	if check := stack.Check(); check != "" {
+		return in, callerror.Errorf("unavailable", "the check %q runs on the box's artifact, which is the box's only once it passed (D-PROTO-29, D-CHK-5), and core cannot run a check yet", check)
 	}
 	if in.Ir, err = ir.Compile(stack); err != nil {
 		return in, err

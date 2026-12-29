@@ -339,7 +339,7 @@ func TestOfTwoEntriesWithOneNameTheMostSpecificStands(t *testing.T) {
 }
 
 // TestAStepOfAnOverrideAdds: a step has no name, so it replaces no other one (D-SRC-2). What an override adds counts
-// for the check of the artifact and for the accounts, as what the candy itself writes.
+// for the checks of the box and for the accounts, as what the candy itself writes.
 func TestAStepOfAnOverrideAdds(t *testing.T) {
 	s := stack(t, `{step: [{run: one, command: one, guard: {creates: /a}}], os_override: {debian: {
   step: [{run: two, command: two, guard: {creates: /b}}, {check: there, phase: artifact, file: {path: /a}}], user: {ada: {}}}}}`)
@@ -347,8 +347,8 @@ func TestAStepOfAnOverrideAdds(t *testing.T) {
 	if out := lines(t, got); err != nil || !strings.Contains(out, `"command":"one"`) || !strings.Contains(out, `"command":"two"`) {
 		t.Errorf("got %s, %v", out, err)
 	}
-	if got := s.ArtifactCheck(); got != "there" {
-		t.Errorf("the check of the artifact is %q", got)
+	if got := s.Check(); got != "there" {
+		t.Errorf("the check of the box is %q", got)
 	}
 	if got := object(s.Merged()[0].Body["user"])["ada"]; got == nil || s.Candy[0].Body["user"] != nil {
 		t.Errorf("the accounts are %v, and the written body has %v", got, s.Candy[0].Body["user"])
