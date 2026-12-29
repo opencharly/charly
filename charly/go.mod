@@ -59,7 +59,7 @@ require (
 	github.com/opencharly/plugin-stop v0.2026362.2105
 	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-user v0.2026361.1357
-	github.com/opencharly/plugin-volume v0.2026363.830
+	github.com/opencharly/plugin-volume v0.2026363.1003
 	github.com/opencharly/sdk v0.2026363.747
 	github.com/opencharly/spec v0.2026363.655
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247
