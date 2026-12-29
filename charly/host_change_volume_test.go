@@ -219,6 +219,16 @@ func TestTheVolumesOfANestedDeployment(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	of = func(name string) ([]stage.Mounted, error) { // as its next realization does
+		t.Helper()
+		n := load.named[spec.Ref(name)]
+		in, err := load.nodeInput(t.Context(), n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, got, _, err := newStageHost(inTheProject(t), hostCoreCall{Context: inTheProject(t)}, load, n).Place(t.Context(), stage.Deployment{Identity: spec.Ref(name), Body: in.Body, Reference: in.Reference})
+		return got, err
+	}
 	record("outer.next", map[string]spec.GrantKey{"at": {Identity: "outer.next"}}) // it was realized on the host
 	const says = "outer.next runs on the host and cannot mount the volume outer.own.made, which is realized in outer"
 	if _, err := of("outer.next"); err == nil || !strings.Contains(err.Error(), says) {

@@ -99,8 +99,8 @@ func (c hostCoreCall) deploymentFor(ctx context.Context, load *loadedProject, n 
 	}, nil
 }
 
-// mountedFor is the volume behind each mount of the deployment n, which runs inside runs: the node its `name` references, or the implicit
-// inner volume of the mount (D-VOL-2), each with its references and the driver the host selects for volumes
+// mountedFor is the volume behind each mount of the deployment n, which runs inside runs: the node its `name` references,
+// or the implicit inner volume of the mount (D-VOL-2), each with its references and the driver the host selects for volumes
 // (D-DEF-3, D-DRV-1). A deployment written inside another is given the directory where that one mounts the same
 // volume. Any other volume has to be realized where the deployment runs, which is where the deployment runs that the
 // volume is written in, or the host for one written in none; else the mount is refused (D-VOL-8).
@@ -192,7 +192,8 @@ func (n *linkedNode) around() *linkedNode {
 
 // runsIn is the deployment that n runs inside, nil when it runs in none and for no node. A deployment stays where a driver
 // realized it, or a volume of its own, until both are absent, wherever a document has it by then (D-DRV-1, D-VOL-8), and
-// before that it is the one n is written inside: placed says which. Its identity names each deployment that it may be inside of, so the load has them.
+// before that it is the one n is written inside: placed says which. Its identity names each deployment that it may be
+// inside of, so the load has them.
 func (p *loadedProject) runsIn(n *linkedNode) (around *linkedNode, placed bool, err error) {
 	if n == nil {
 		return nil, false, nil

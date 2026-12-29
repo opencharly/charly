@@ -213,6 +213,16 @@ func TestWhatIsHeldIsHeldAtItsAddress(t *testing.T) {
 			}
 		}
 	}
+	want := map[string]spec.GrantKey{}
+	for name := range held.Ports {
+		want[name] = spec.GrantKey{Identity: "web"} // on this host
+		if strings.HasPrefix(name, "a ") {
+			want[name] = spec.GrantKey{Identity: "a"}
+		}
+	}
+	if !reflect.DeepEqual(held.Place, want) {
+		t.Errorf("the places of the holds: %v, want %v", held.Place, want)
+	}
 	here := map[spec.Ref]int{}
 	for _, around := range []spec.Ref{"", "a", "b", "web"} { // it runs inside b and has no port there, nor inside itself
 		others := Others{}

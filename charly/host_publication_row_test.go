@@ -680,7 +680,8 @@ func TestAPinMeanwhile(t *testing.T) {
 }
 
 // TestADeploymentThatMovesInTheTree stays where a driver realized it, until it is absent (D-DRV-1), whatever its later
-// realizations end with. One that no driver has realized goes where the document has it. Its driver, its ports and the ones they are kept from have that one place.
+// realizations end with. One that no driver has realized goes where the document has it. Its driver, its ports and the
+// ones they are kept from have that one place.
 func TestADeploymentThatMovesInTheTree(t *testing.T) {
 	const pins, box = "pod: {description: d, from: web, publish: {page: {port: 41000}}}", "pod: {description: d, from: web"
 	beside, within := "a: {"+box+"}, x: {"+pins+"}}\n", "a: {"+box+", x: {"+pins+"}}}\n"
