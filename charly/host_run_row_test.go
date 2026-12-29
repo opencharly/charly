@@ -206,6 +206,7 @@ const dependentSays = "What this argument takes can depend on the others, and ch
 
 // TestTheSchemaOfTheArgumentsIsWhatCoreTakes: a caller that goes by it sends what core accepts, and the other way round.
 func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
+	t.Parallel()
 	const form = "// It.\n#XSubcommand: schema.#CommandRow & {deadline: \"1500ms\", argument: close(%s)}\n#Form: *\"x\" | \"y\"\n#Few: [...#Low]\n#Low: =~\"^[a-z]+$\"\n#Count: int & >=1\n#Any: _\n#Args: {\n// W.\nwhat!: string\n// F.\nform: #Form}\n"
 	for argument, c := range map[string]struct {
 		schema string
@@ -315,6 +316,7 @@ func TestTheSchemaOfTheArgumentsIsWhatCoreTakes(t *testing.T) {
 // TestNoSchemaRefusesWhatCoreTakes: types of each sort, alone, in a list, and beside a list with a rule, against values
 // of each sort.
 func TestNoSchemaRefusesWhatCoreTakes(t *testing.T) {
+	t.Parallel()
 	var arguments strings.Builder
 	for i, of := range []string{"string", "int", "float", "number", "uint8", `"a"`, "3", `=~"^a"`, `!=""`, `>"a"`, ">=1", "!=3", "string & net.IPv4", `string & strings.HasPrefix("a")`, "strings.MinRunes(2)",
 		"string & #Any", "#S", "#L", "#U", "#E", "schema.#Name", "schema.#Ref", "[...string]", "[...int]", "[string, ...string]", "[string, int]", `list.Contains("a") & [...string]`, "list.UniqueItems() & [...string]", "string | int", "string | [...string]"} {
@@ -688,6 +690,7 @@ func TestTheListOfCommandsEndsWithItsCall(t *testing.T) {
 // TestTheSchemaRefusesNothingThatCoreTakes where one argument refers to another: in its type, its default, a condition, or
 // something between the two.
 func TestTheSchemaRefusesNothingThatCoreTakes(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ arguments, byDefault, sent string }{
 		{`a?: string;b?: [...a]`, ``, `{"a":"x","b":["x"]}`},
 		{`a?: string;b?: a | [...string]`, ``, `{"a":"x","b":"x"}`},

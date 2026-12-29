@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/storeroot"
 )
 
@@ -29,28 +30,37 @@ func TestMain(m *testing.M) {
 	} else {
 		code = m.Run()
 	}
-	_ = os.RemoveAll(home) // os.Exit runs no deferred call
+	if err := storekit.RemoveView(home); err != nil { // the views in its cache are read-only; os.Exit runs no deferred call
+		fmt.Fprintln(os.Stderr, "TestMain:", err)
+		code = 1
+	}
 	os.Exit(code)
 }
 
-// prepareTests puts the roots below home, so no test reads or writes those of the user who runs it. The cache is one of
-// them: its store has one index, which each project of a test would make longer for every charly of the user. The
-// variables of charly for a root come before those of XDG (D-STORE-1), so an inherited one is cleared.
+// prepareTests puts the roots of charly and what it searches below home, so no test reads or writes those of the user who
+// runs it, or waits for a lock that another charly of that user has. The cache is one of them: its store has one index,
+// which each project of a test would make longer for every charly of the user. The variables of charly come before those
+// of XDG (D-STORE-1), so an inherited one is cleared, but for the runtime root: other programs use that of XDG too.
 func prepareTests(home string) error {
 	// Go's build cache follows XDG_CACHE_HOME, and a build in an empty one compiles every dependency again.
 	if err := pinGoBuildCache(); err != nil {
 		return err
 	}
-	for _, root := range []string{"CONFIG", "DATA", "STATE", "CACHE"} {
-		if err := os.Setenv("XDG_"+root+"_HOME", filepath.Join(home, strings.ToLower(root))); err != nil {
-			return err
-		}
-		if err := os.Unsetenv("CHARLY_" + root + "_HOME"); err != nil {
+	for _, name := range []string{
+		"CHARLY_CACHE_HOME", "CHARLY_CACHE_DIR", "CHARLY_CONFIG_HOME", "CHARLY_CONFIG_DIRS", "CHARLY_DATA_HOME",
+		"CHARLY_DATA_DIRS", "CHARLY_STATE_HOME", "CHARLY_REPO_CACHE",
+	} {
+		if err := os.Unsetenv(name); err != nil {
 			return err
 		}
 	}
-	if err := os.Unsetenv("CHARLY_CACHE_DIR"); err != nil { // the other variable for the cache
-		return err
+	for name, dir := range map[string]string{
+		"XDG_CACHE_HOME": "cache", "XDG_CONFIG_HOME": "config", "XDG_CONFIG_DIRS": "config-dirs", "XDG_DATA_HOME": "data",
+		"XDG_DATA_DIRS": "data-dirs", "XDG_STATE_HOME": "state", "CHARLY_RUNTIME_DIR": "runtime",
+	} {
+		if err := os.Setenv(name, filepath.Join(home, dir)); err != nil {
+			return err
+		}
 	}
 	// The tests ask Go about this module, and not about the workspace around it.
 	return os.Setenv("GOWORK", "off")
@@ -67,13 +77,24 @@ func TestTheRootsAreTheTestsOwn(t *testing.T) {
 	if err := prepareTests(testHome); err != nil {
 		t.Fatal(err)
 	}
-	for _, root := range []storeroot.Root{storeroot.RootConfig, storeroot.RootData, storeroot.RootState, storeroot.RootCache} {
+	for _, root := range []storeroot.Root{storeroot.RootConfig, storeroot.RootData, storeroot.RootState, storeroot.RootCache, storeroot.RootRuntime} {
 		dir, err := storeroot.Dir(root)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !strings.HasPrefix(dir, testHome+string(filepath.Separator)) {
 			t.Errorf("a root of the tests is %s", dir)
+		}
+	}
+	for _, root := range []storeroot.Root{storeroot.RootConfig, storeroot.RootData} {
+		dirs, err := storeroot.Dirs(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, dir := range dirs {
+			if !strings.HasPrefix(dir, testHome+string(filepath.Separator)) {
+				t.Errorf("a directory the tests search is %s", dir)
+			}
 		}
 	}
 }

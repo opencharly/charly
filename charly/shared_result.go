@@ -44,13 +44,16 @@ func (w *sharedWork[K, T]) get(ctx context.Context, key K, produce func(context.
 		case <-r.done:
 		case <-ctx.Done():
 		}
-		w.leave(r)
+		// Asked before this call leaves: the last one to leave ends the work, which may then finish at once.
+		came := false
 		select {
 		case <-r.done:
-			if !r.ended {
-				return r.value, r.err
-			}
+			came = true
 		default:
+		}
+		w.leave(r)
+		if came && !r.ended {
+			return r.value, r.err
 		}
 		// The work may have had the deadline of this call, and its timer fired first.
 		if deadline, bounded := ctx.Deadline(); bounded && !time.Now().Before(deadline) {

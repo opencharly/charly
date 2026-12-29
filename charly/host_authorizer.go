@@ -55,6 +55,10 @@ type hostCoreCall struct {
 	Context context.Context
 	// Caller is the plugin that serves the call, which servedCall takes from the request's context.
 	Caller string
+	// Artifact is the key of the artifact that the call makes, if it makes one (D-PROTO-29).
+	Artifact spec.Digest
+	// Holding is the directory of the store that takes what the call puts, until the call has succeeded.
+	Holding string
 	// found is the node of the call's request, looked up once: what is judged and what is read of it are about the
 	// same node (D-ROLE-7).
 	found *foundNode
