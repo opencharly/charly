@@ -672,13 +672,22 @@ func TestAShellKeepsTheTerminalItTook(t *testing.T) {
 	}
 }
 
-// TestASignalLeavesTheTerminalAsItWas (D-PROTO-26): charly that is ended while a command takes the keys gives them back.
+// TestASignalLeavesTheTerminalAsItWas (D-PROTO-26): charly that is ended while a command takes the keys gives them back,
+// before its plugins stop.
 func TestASignalLeavesTheTerminalAsItWas(t *testing.T) {
 	const child = "CHARLY_TEST_TAKES_KEYS"
 	if os.Getenv(child) != "" {
 		endAtSignals()
 		got := make(chan string, 1)
-		command := keysPlugin(t, true, got)
+		command, was := keysPlugin(t, true, got), stateOf(t, os.Stdin)
+		slow := &pluginInstance{stop: func() { // it may take its time, and the terminal does not wait for it
+			if !reflect.DeepEqual(stateOf(t, os.Stdin), was) {
+				os.Exit(1)
+			}
+		}}
+		if _, err := plugins.instances.get(t.Context(), "slow", func(context.Context) (*pluginInstance, error) { return slow, nil }); err != nil {
+			t.Fatal(err)
+		}
 		go func() { <-got; _ = os.NewFile(3, "ready").Close() }()
 		t.Fatal(dispatchCommand(typedHere(t), command, "text"))
 	}

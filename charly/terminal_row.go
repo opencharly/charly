@@ -43,7 +43,7 @@ func terminalOf(ctx context.Context) terminal {
 // (D-PROTO-26).
 type keysOfTerminal struct {
 	mu   sync.Mutex
-	was  *term.State // how the terminal was before its keys were taken; nil while they are not
+	was  *term.State // how the terminal was before its keys were taken; nil before that
 	over bool        // a signal ends this process, so nobody takes them any more
 }
 
@@ -84,12 +84,10 @@ func (k *keysOfTerminal) take() (err error) {
 func (k *keysOfTerminal) giveBack() error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	was := k.was
-	k.was = nil
-	if was == nil || proc.IsBackgroundTerminal(os.Stdin) {
+	if k.was == nil || proc.IsBackgroundTerminal(os.Stdin) {
 		return nil
 	}
-	if err := term.Restore(int(os.Stdin.Fd()), was); err != nil {
+	if err := term.Restore(int(os.Stdin.Fd()), k.was); err != nil {
 		return fmt.Errorf("the terminal: %w", err)
 	}
 	return nil
