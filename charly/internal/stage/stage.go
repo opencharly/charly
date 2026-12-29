@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/opencharly/charly/charly/internal/publication"
 	"github.com/opencharly/spec/callerror"
@@ -266,8 +267,8 @@ func (c *Command) realized(driver spec.SelectedDriver, leased []spec.GrantItem, 
 }
 
 // grant calls the driver's grant and answers the items it granted (D-HW-3, D-HW-8). A deployment with a need must
-// be served grant, and a need the answer holds no item for is unmet before any effect (D-HW-3, D-VAL-31); a use
-// that nothing grants goes without (D-CAP-1).
+// be served grant, and a need the answer holds no item for, by its type and its name, is unmet before any effect
+// (D-HW-3, D-VAL-31); a use that nothing grants goes without (D-CAP-1).
 func (c *Command) grant(ctx context.Context) ([]spec.GrantItem, error) {
 	d := c.Deployment
 	if !c.Host.Serves(d.Key, "grant") {
@@ -285,40 +286,67 @@ func (c *Command) grant(ctx context.Context) ([]spec.GrantItem, error) {
 	if err := json.Unmarshal(raw, &granted); err != nil {
 		return nil, fmt.Errorf("grant of %s: %w", d.Identity, err)
 	}
-	answered := make(map[string]bool, len(granted.Item))
-	for _, item := range granted.Item {
-		answered[string(item.Need)] = true
-	}
-	for need := range d.Need {
-		if !answered[need] {
-			return nil, callerror.Errorf("unmet", "grant of %s: the need %s has no granted item", d.Identity, need)
+	var unmet []string
+	for _, need := range entries(d.Need) {
+		if !slices.ContainsFunc(granted.Item, need.has) {
+			unmet = append(unmet, need.String())
 		}
+	}
+	if len(unmet) > 0 {
+		slices.Sort(unmet)
+		return nil, callerror.Errorf("unmet", "grant of %s: no granted item for %s", d.Identity, strings.Join(unmet, ", "))
 	}
 	return stricter(granted.Item, d.Need, d.Use), nil
 }
 
-// stricter gives each lease the stricter of the mode its mechanism imposes and the entry's: a need or a use of the
-// item's type with an entry that says `exclusive: true` leases exclusively (D-HW-8).
+// entry is one need or use: its type, its name, empty for a type that is written without one, and what is written for it.
+type entry struct {
+	word, name string
+	fields     any
+}
+
+// entries are the needs or the uses of a deployment, each by its type and its name.
+func entries(written map[string]any) []entry {
+	var all []entry
+	for word, of := range written {
+		names, _ := of.(map[string]any)
+		if len(names) == 0 {
+			all = append(all, entry{word: word})
+		}
+		for name, fields := range names {
+			all = append(all, entry{word, name, fields})
+		}
+	}
+	return all
+}
+
+// has says whether item is one for the entry: any of its type when it has no name (D-HW-9).
+func (e entry) has(item spec.GrantItem) bool {
+	return e.word == string(item.Type) && (e.name == "" || e.name == string(item.Name))
+}
+
+func (e entry) String() string {
+	if e.name == "" {
+		return e.word
+	}
+	return e.word + ": " + e.name
+}
+
+// stricter gives each lease the stricter of the mode its mechanism imposes and the entry's: the item of a need or of a
+// use that says `exclusive: true` is leased exclusively (D-HW-8).
 func stricter(items []spec.GrantItem, need spec.Need, use spec.Use) []spec.GrantItem {
+	asked := slices.DeleteFunc(slices.Concat(entries(need), entries(use)), func(e entry) bool {
+		fields, _ := e.fields.(map[string]any)
+		return fields["exclusive"] != true
+	})
 	for i, item := range items {
-		if item.Lease != nil && (exclusiveEntry(need[string(item.Need)]) || exclusiveEntry(use[string(item.Need)])) {
+		if item.Lease != nil && slices.ContainsFunc(asked, func(e entry) bool { return e.has(item) }) {
 			lease := *item.Lease
 			lease.Mode = "exclusive"
 			items[i].Lease = &lease
 		}
 	}
 	return items
-}
-
-// exclusiveEntry reports whether an entry of one capability type says `exclusive: true`.
-func exclusiveEntry(entries any) bool {
-	of, _ := entries.(map[string]any)
-	for _, entry := range of {
-		if fields, _ := entry.(map[string]any); fields["exclusive"] == true {
-			return true
-		}
-	}
-	return false
 }
 
 // bind makes each binding in memory; nothing is recorded until admit has passed (D-CAP-4). A failure ends the
