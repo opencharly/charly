@@ -69,7 +69,7 @@ import (
 )
 
 func init() {
-	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-alias", Rev: "5ad96ae8cf30301880b90474332aa06e9cf81715", Tag: "v2026.363.1221", Tree: builtinTree("plugin-alias")}, cp_plugin_alias.NewServer())
+	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-alias", Rev: "6f8f7dcebb7411c28224a0eae71e4b2afd930310", Tag: "v2026.363.1628", Tree: builtinTree("plugin-alias")}, cp_plugin_alias.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-marketplace", Rev: "84888f48497bb488a6a197582faf9b6aa7aa5274", Tag: "v2026.363.1236", Tree: builtinTree("plugin-marketplace")}, cp_plugin_marketplace.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-udev", Rev: "7ea0bbe34480ee5681d485ba7275bd7c5ce80fbe", Tag: "v2026.361.1220", Tree: builtinTree("plugin-udev")}, cp_plugin_udev.NewServer())
 	registerCompiledPlugin(builtinPlugin{Repo: "github.com/opencharly/plugin-pod", Rev: "5bd94059311b755b1582e5314c3193f47e26a1e7", Tag: "v2026.362.1808", Tree: builtinTree("plugin-pod")}, cp_plugin_pod.NewServer())
