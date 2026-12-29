@@ -45,37 +45,29 @@ func (e capabilityEntry) String() string {
 	return at
 }
 
-// wantedCapability is a need or a use of a deployment, and the one entry that provides it, where a node does.
+// wantedCapability is a need or a use of a deployment, what it says, and the one entry that provides it, where a node does.
 type wantedCapability struct {
 	capability
 	Needed  bool
 	Entry   capabilityEntry
+	Config  spec.Opaque
 	Provide *capabilityEntry
 }
 
-// wanted are the needs and uses of a deployment: those it writes, those of its box and of all their candies, and the
-// needs that the nodes inside it add (D-CAP-6, D-NEST-7). What one of them needs, the deployment needs. Those of a
-// type that a node provides have the one entry the deployment sees, and in its own stack one node provides a capability,
-// asked for or not, for a provide is fixed (D-CAP-3). What an inner node adds holds as the
-// deployment writes it, where it does.
+// wanted are the needs and uses of a deployment, as the defaults chain resolves them from what it, its box and all
+// their candies write (D-CAP-6, D-DEF-7), and the needs that the nodes inside it add (D-NEST-7). Those of a type that a
+// node provides have the one entry the deployment sees (D-CAP-3).
 func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 	needs, uses, derived := l.capabilities("need", n), l.capabilities("use", n), n.innerNeeds()
 	provides := l.capabilities("provide", append(n.sees(), n)...)
 	all := maps.Clone(derived)
-	for c, written := range uses {
-		all[c] = written
-	}
-	for c, written := range needs {
-		all[c] = append(written, uses[c]...)
+	for _, written := range []map[capability][]capabilityEntry{uses, needs} {
+		for c, entries := range written {
+			all[c] = append(slices.Clone(entries), derived[c]...)
+		}
 	}
 	var out []wantedCapability
 	var errs []error
-	own := l.capabilities("provide", n)
-	for _, c := range slices.SortedFunc(maps.Keys(own), capability.compare) {
-		if by := own[c]; len(by) > 1 && c.Name != "" && l.tableOf(by[0].Writer).bound[c.Type] {
-			errs = append(errs, fmt.Errorf("%s: %s: two nodes of its stack provide the %s %s: %s, and %s (D-CAP-3)", n.at(), n.Identity, c.Type, c.Name, by[0], by[1]))
-		}
-	}
 	for _, c := range slices.SortedFunc(maps.Keys(all), capability.compare) {
 		// The registry or a build gives these, and the load has refused one that nothing gives.
 		all[c] = slices.DeleteFunc(all[c], func(e capabilityEntry) bool {
@@ -86,8 +78,9 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 			continue
 		}
 		table := l.tableOf(all[c][0].Writer)
-		if i := slices.IndexFunc(all[c], func(e capabilityEntry) bool { return l.tableOf(e.Writer).bound[c.Type] != table.bound[c.Type] }); i > 0 {
-			errs = append(errs, fmt.Errorf("%s: %s: %s and %s write the type %s of two versions of its plugin, and a node provides it in one of them only (D-REF-6)", n.at(), n.Identity, all[c][0], all[c][i], c.Type))
+		versions := append(slices.Clone(all[c]), l.ofTheStack(n, c)...)
+		if i := slices.IndexFunc(versions, func(e capabilityEntry) bool { return l.tableOf(e.Writer).bound[c.Type] != table.bound[c.Type] }); i > 0 {
+			errs = append(errs, fmt.Errorf("%s: %s: %s and %s write the type %s of two versions of its plugin, and a node provides it in one of them only (D-REF-6)", n.at(), n.Identity, versions[0], versions[i], c.Type))
 			continue
 		}
 		if c.Name == "" && table.bound[c.Type] {
@@ -104,105 +97,121 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 				w.Provide = &seen[0]
 			}
 			switch {
-			case len(own[c]) > 1: // said above
 			case len(seen) > 1:
 				errs = append(errs, fmt.Errorf("%s: %s: two nodes it sees provide the %s %s: %s, and %s (D-CAP-3)", n.at(), n.Identity, c.Type, c.Name, seen[0], seen[1]))
 			case w.Needed && w.Provide == nil:
 				errs = append(errs, fmt.Errorf("%s: %s: no node provides the %s %s, which %s needs; a deployment sees what its own box and candies provide, the deployments around it and those beside it (D-CAP-3)", n.at(), n.Identity, c.Type, c.Name, w.Entry))
 			}
 		}
-		one, other, err := w.differ(all[c])
+		config, other, err := said(c.Type, all[c])
 		if err != nil {
 			return nil, err
 		}
 		if other != nil {
-			errs = append(errs, fmt.Errorf("%s: %s: %s and %s say different things of the %s %s, and a deployment has one need or use of it (D-CAP-3, D-CAP-6)", n.at(), n.Identity, one, other, c.Type, c.Name))
+			errs = append(errs, fmt.Errorf("%s: %s: %s and %s need the %s %s of this node in two ways (D-NEST-7)", n.at(), n.Identity, derived[c][0], other, c.Type, c.Name))
 		}
+		w.Config = config
 		out = append(out, w)
 	}
-	errs = append(errs, n.anyBesideOne(out)...)
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 	return out, nil
 }
 
-// anyBesideOne are the errors of a use of any of a type beside a use of one by its name: any of them satisfies the first
-// (D-HW-9), and a driver that is asked for the one alone would leave it with nothing. A need of the type satisfies both.
-func (n *linkedNode) anyBesideOne(wanted []wantedCapability) []error {
-	var errs []error
-	for _, w := range wanted {
-		if w.Name != "" || w.Needed {
-			continue
-		}
-		named := slices.DeleteFunc(slices.Clone(wanted), func(other wantedCapability) bool { return other.Type != w.Type || other.Name == "" })
-		if len(named) > 0 && !slices.ContainsFunc(named, func(other wantedCapability) bool { return other.Needed }) {
-			errs = append(errs, fmt.Errorf("%s: %s: %s uses any %s, and %s the %s %s, without which the first would get none; let both use the same (D-HW-9)", n.at(), n.Identity, w.Entry, w.Type, named[0].Entry, w.Type, named[0].Name))
-		}
-	}
-	return errs
-}
-
-// differ finds two entries that do not say the same, with every default applied, and else makes w's entry the one that
-// has a `default:`, which nothing takes where a node provides the capability or the deployment needs it.
-func (w *wantedCapability) differ(entries []capabilityEntry) (one, other *capabilityEntry, err error) {
-	var first spec.Opaque
-	var byDefault any
+// said is what the entries of one capability of a deployment say: the written one, with every default applied, and below
+// it what its inner nodes derive. other is an inner node that derives something else than the first one does.
+func said(word string, entries []capabilityEntry) (config spec.Opaque, other *capabilityEntry, err error) {
+	var first *capabilityEntry
 	for i, e := range entries {
-		said, err := e.resolved(w.Type)
-		if err != nil {
-			return nil, nil, err
-		}
-		value := said["default"]
-		// A `default:` is compared by itself, and what is false says no more than what is left out.
-		said = maps.Clone(said)
-		maps.DeleteFunc(said, func(field string, at any) bool { return field == "default" || at == false })
-		if i == 0 {
-			first = said
-		}
-		if !maps.EqualFunc(first, said, reflect.DeepEqual) {
-			return &entries[0], &e, nil
-		}
 		switch {
-		case value == nil || w.Provide != nil:
-		case one == nil:
-			one, byDefault = &e, value
-		case !reflect.DeepEqual(byDefault, value):
-			return one, &e, nil
+		case e.Derived == nil:
+		case first == nil:
+			first = &entries[i]
+		case !maps.EqualFunc(set(first.Derived), set(e.Derived), reflect.DeepEqual):
+			other = &entries[i]
 		}
 	}
-	if one != nil {
-		w.Entry = *one
+	if entries[0].Derived != nil {
+		return entries[0].Derived, other, nil
 	}
-	return nil, nil, nil
+	config, written, err := entries[0].resolved(word)
+	if err != nil || first == nil {
+		return config, other, err
+	}
+	config = maps.Clone(config)
+	for field, value := range first.Derived {
+		if _, ok := written[field]; !ok {
+			config[field] = value
+		}
+	}
+	return config, other, nil
 }
 
-// capabilities are the entries that deployments have under `need:`, `use:` or `provide:`, each with its box and all
-// their candies, by what an entry names. One that nothing is granted to has none: it runs nothing, and what a volume is
-// from is its content (D-VAL-31, D-VOL-7).
+// set are the fields of an entry that say something: what is false says no more than what is left out.
+func set(entry map[string]any) map[string]any {
+	out := maps.Clone(entry)
+	maps.DeleteFunc(out, func(_ string, at any) bool { return at == false })
+	return out
+}
+
+// capabilities are the entries that deployments have under `need:`, `use:` or `provide:`, by what an entry names. The
+// resolved body of a deployment has those of its box and of all their candies (D-DEF-7). One that nothing is granted to
+// has none: it runs nothing, and what a volume is from is its content (D-VAL-31, D-VOL-7).
 func (l *projectLink) capabilities(under string, deployments ...*linkedNode) map[capability][]capabilityEntry {
 	out := map[capability][]capabilityEntry{}
 	for _, of := range deployments {
 		if of.Project.kinds.Kinds[of.Kind].ungranted {
 			continue
 		}
-		for _, by := range append(slices.Clone(l.stacks[of]), &stackedNode{linkedNode: of}) {
-			types := field(by.Resolved, under)
-			if types == nil {
-				continue
+		types := field(of.Resolved, under)
+		if types == nil {
+			continue
+		}
+		entry := func(at *yaml.Node, c capability, under, name string) {
+			writer, file := l.writerOf(of, at)
+			out[c] = append(out[c], capabilityEntry{Of: of, By: l.holder(of, at), Writer: writer, Under: under, Name: name, File: file, Line: at.Line})
+		}
+		for word, names := range entries(types) {
+			if len(names.Content) == 0 {
+				if at := l.writtenWithoutName(of, under, word.Value); at != nil {
+					entry(at, capability{Type: word.Value}, "", "")
+				}
 			}
-			for word, names := range entries(types) {
-				if len(names.Content) == 0 {
-					if at := l.writtenWithoutName(by.linkedNode, under, word.Value); at != nil {
-						c := capability{Type: word.Value}
-						writer, file := l.writerOf(by.linkedNode, at)
-						out[c] = append(out[c], capabilityEntry{Of: of, By: by.linkedNode, Writer: writer, File: file, Line: at.Line})
-					}
+			for name := range entries(names) {
+				entry(name, capability{Type: word.Value, Name: name.Value, To: l.targets[name]}, under, name.Value)
+			}
+		}
+	}
+	return out
+}
+
+// holder is the node of the stack of a deployment that writes an entry in its own body, or the deployment itself.
+func (l *projectLink) holder(of *linkedNode, key *yaml.Node) *linkedNode {
+	for _, s := range l.stacks[of] {
+		for _, m := range s.made() {
+			if writes(capabilitiesWritten(m.Body), key) {
+				return s.linkedNode
+			}
+		}
+	}
+	return of
+}
+
+// ofTheStack are what the candies and boxes of a deployment's stack write of one capability, merged into it or not.
+func (l *projectLink) ofTheStack(of *linkedNode, c capability) []capabilityEntry {
+	var out []capabilityEntry
+	for _, s := range l.stacks[of] {
+		for _, m := range s.made() {
+			for _, under := range capabilityFields {
+				names := field(field(m.Body, under), c.Type)
+				if names == nil {
+					continue
 				}
 				for name := range entries(names) {
-					c := capability{Type: word.Value, Name: name.Value, To: l.targets[name]}
-					writer, file := l.writerOf(by.linkedNode, name)
-					out[c] = append(out[c], capabilityEntry{Of: of, By: by.linkedNode, Writer: writer, Under: under, Name: name.Value, File: file, Line: name.Line})
+					if name.Value == c.Name {
+						out = append(out, capabilityEntry{Of: of, By: s.linkedNode, Writer: m, File: m.File, Line: name.Line})
+					}
 				}
 			}
 		}
@@ -330,10 +339,7 @@ func (p *loadedProject) capabilitiesOf(n *linkedNode, d *stage.Deployment) error
 	}
 	need, use := map[string]any{}, map[string]any{}
 	for _, w := range wanted {
-		config, err := w.Entry.resolved(w.Type)
-		if err != nil {
-			return err
-		}
+		config := w.Config
 		table := p.tableOf(w.Entry.Writer)
 		if !table.bound[w.Type] {
 			granted := use
@@ -357,7 +363,7 @@ func (p *loadedProject) capabilitiesOf(n *linkedNode, d *stage.Deployment) error
 		case w.To != nil:
 			in.Provide = &spec.BindProvide{Node: p.refs[w.To], Config: spec.Opaque{}}
 		case w.Provide != nil:
-			provided, err := w.Provide.resolved(w.Type)
+			provided, _, err := w.Provide.resolved(w.Type)
 			if err != nil {
 				return err
 			}
@@ -374,17 +380,21 @@ func (p *loadedProject) capabilitiesOf(n *linkedNode, d *stage.Deployment) error
 	return nil
 }
 
-// resolved is an entry with every default applied, those of the schema too (D-DEF-3).
-func (e capabilityEntry) resolved(word string) (spec.Opaque, error) {
-	if e.Derived != nil {
-		return e.Derived, nil
-	}
-	body, err := e.By.body()
+// resolved is an entry with every default applied, those of the schema too (D-DEF-3), and as it is written.
+func (e capabilityEntry) resolved(word string) (config, written spec.Opaque, err error) {
+	body, err := e.Of.body()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	types, _ := body.Value[e.Under].(map[string]any)
 	names, _ := types[word].(map[string]any)
-	config, _ := names[e.Name].(map[string]any)
-	return config, nil
+	config, _ = names[e.Name].(map[string]any)
+	if at := field(field(field(e.Of.Resolved, e.Under), word), e.Name); at != nil {
+		value, err := plain(at)
+		if err != nil {
+			return nil, nil, err
+		}
+		written, _ = value.(map[string]any)
+	}
+	return config, written, nil
 }

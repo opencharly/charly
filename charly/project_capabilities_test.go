@@ -47,7 +47,7 @@ func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 		{name: "a parameter for each reference", of: "run", doc: "a: {description: d, from: src, need: {parameter: {size: {one_of: [s, l]}}}}\nb: {description: d, from: a, provide: {parameter: {size: {value: s}}}}\nrun: {pod: {description: d, from: b, provide: {parameter: {size: {value: l}}}}}\n"},
 		{name: "two defaults, and a provide", of: "run",
 			doc:  "a: {description: d, use: {env: {DB: {default: z}}}}\ndb: {description: d, from: src, require: [a], provide: {env: {DB: {value: x}}}}\nrun: {pod: {description: d, from: db, use: {env: {DB: {default: y}}}, in: {pod: {description: d, from: plain}}}}\n",
-			bind: `{"need":{"type":"env","name":"DB","config":{"default":"z"}},"provide":{"node":"run","config":{"value":"x"}},"deployment":"run"}`,
+			bind: `{"need":{"type":"env","name":"DB","config":{"default":"y"}},"provide":{"node":"run","config":{"value":"x"}},"deployment":"run"}`,
 			need: `{` + engine + `}`},
 		{name: "a secret is its driver's", of: "run", doc: "run: {pod: {description: d, from: plain, need: {secret: {token: {}}}}}\n",
 			bind: `{"need":{"type":"secret","name":"token","config":{}},"deployment":"run"}`},
@@ -116,11 +116,11 @@ func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 			doc: "host: {pod: {description: d, from: plain, in: {local: {description: d, b: {description: d, default: {need: {device: {kvm: {}}}}}}}}}\nrun: {pod: {description: d, from: host, in: {local: {b: {default: {need: {device: {tun: {}}}}}}}}}\n"},
 		{name: "any GPU by a default, and one of a vendor", granted: "gpu amd of run", of: "run", doc: "a: {description: d, from: src, default: {use: {gpu: {}}}}\nrun: {pod: {description: d, from: a, use: {gpu: {amd: {}}}}}\n", use: `{"gpu":{"amd":{"exclusive":false}}}`},
 		{name: "one of a vendor by a default, and any GPU", granted: "gpu amd of run", of: "run", doc: "a: {description: d, from: src, default: {use: {gpu: {amd: {}}}}}\nrun: {pod: {description: d, from: a, use: {gpu: {}}}}\n", use: `{"gpu":{"amd":{"exclusive":false}}}`},
-		{name: "shared, and what a null takes back", of: "run", doc: "a: {description: d, from: src, need: {device: {kvm: {}}}}\ndefault: {need: {device: {kvm: {exclusive: true}}}}\nrun: {pod: {description: d, from: a, need: {device: {kvm: {exclusive: null}}}}}\n", need: `{"device":{"kvm":{"exclusive":false}}}`},
+		{name: "shared, and what a null takes back", of: "run", doc: "a: {description: d, from: src, need: {device: {kvm: {}}}}\ndefault: {need: {device: {kvm: {exclusive: true}}}}\nrun: {pod: {description: d, from: a, need: {device: {kvm: {exclusive: null}}}}}\n", need: `{"device":{"kvm":{}}}`},
 		{name: "any GPU, and a device", granted: "device kvm of run, gpu  of run", of: "run", doc: "run: {pod: {description: d, from: plain, use: {gpu: {}, device: {kvm: {}}}}}\n", use: `{"device":{"kvm":{"exclusive":false}},"gpu":{}}`},
 		{name: "the default of such a candy, taken back", of: "run.in",
 			doc: "host: {pod: {description: d, from: plain, in: {local: {description: d, b: {description: d, default: {need: {device: {kvm: {}}}}}}}}}\nrun: {pod: {description: d, from: host, in: {local: {b: {default: null}}}}}\n"},
-		{name: "any GPU, one of a vendor, and one of them needed", granted: "gpu  of a, gpu amd of web", of: "run", doc: "a: {description: d, use: {gpu: {}}}\nweb: {description: d, from: src, require: [a], use: {gpu: {amd: {}}}}\nrun: {pod: {description: d, from: web, need: {gpu: {nvidia: {}}}}}\n",
+		{name: "any GPU, one of a vendor, and one of them needed", granted: "gpu amd of web", of: "run", doc: "a: {description: d, use: {gpu: {}}}\nweb: {description: d, from: src, require: [a], use: {gpu: {amd: {}}}}\nrun: {pod: {description: d, from: web, need: {gpu: {nvidia: {}}}}}\n",
 			need: `{"gpu":{"nvidia":{"exclusive":false}}}`, use: `{"gpu":{"amd":{"exclusive":false}}}`},
 		{name: "a harness of one's own and of one's default", of: "lib.run", lib: "codex: {harness: {}}\ns: {source: {url: 'https://example.com/x'}}\na: {pod: {description: d, from: s, need: {harness: {codex: {}}}}}\nrun: {pod: {description: d, from: a, need: {harness: {codex: {}}}}}\n",
 			bind: `{"need":{"type":"harness","name":"lib.codex","config":{}},"provide":{"node":"lib.codex","config":{}},"deployment":"lib.run"}`},
@@ -138,6 +138,14 @@ func TestADeploymentHasTheNeedsAndUsesOfItsStack(t *testing.T) {
 			need: `{"device":{"tun":{"exclusive":false}}}`},
 		{name: "a type of an alias", of: "run", doc: "a: {pod: {description: d, from: plain, need: {device: &d {kvm: {}}}, use: {device: *d}}}\nrun: {pod: {description: d, from: a, use: {device: {tun: {}}}}}\n",
 			need: `{"device":{"kvm":{"exclusive":false}}}`, use: `{"device":{"tun":{"exclusive":false}}}`, granted: "device tun of run"},
+		{name: "two amounts, the deployment's holds", of: "run", doc: "web: {description: d, from: src, need: {memory: {ram: {size: 2G}}}}\nrun: {pod: {description: d, from: web, need: {memory: {ram: {size: 1G}}}}}\n",
+			need: `{"memory":{"ram":{"exclusive":false,"size":"1G"}}}`},
+		{name: "a need of the deployment over a use with a default", of: "run", doc: "web: {description: d, from: src, use: {env: {DB: {default: y}}}}\ndb: {description: d, from: src, provide: {env: {DB: {value: x}}}}\nrun: {pod: {description: d, from: web, need: {env: {DB: {}}}}, side: {pod: {description: d, from: db}}}\n",
+			bind: `{"need":{"type":"env","name":"DB","config":{}},"provide":{"node":"run.side","config":{"value":"x"}},"deployment":"run"}`},
+		{name: "a use of the deployment over a need of the box", of: "run", doc: "web: {description: d, from: src, need: {env: {DB: {}}}}\nrun: {pod: {description: d, from: web, use: {env: {DB: {default: y}}}}}\n",
+			bind: `{"need":{"type":"env","name":"DB","config":{"default":"y"}},"deployment":"run"}`},
+		{name: "two provides of one stack, the later holds", of: "run", doc: "a: {description: d, provide: {env: {DB: {value: x}}}}\nweb: {description: d, from: src, require: [a], need: {env: {DB: {}}}, provide: {env: {DB: {value: y}}}}\nrun: {pod: {description: d, from: web}}\n",
+			bind: `{"need":{"type":"env","name":"DB","config":{}},"provide":{"node":"run","config":{"value":"y"}},"deployment":"run"}`},
 		{name: "a pod beside", of: "run", doc: "run: {pod: {description: d, from: plain}, side: {pod: {description: d, from: plain}}}\n"},
 		{name: "a cluster on a host", of: "run", doc: "run: {local: {description: d, connect: {shell: {}}, in: {kubernetes: {description: d}}}}\n"},
 		{name: "a pod in a cluster, which its driver drives", of: "run", doc: "run: {kubernetes: {description: d, in: {pod: {description: d, from: plain}}}}\n"},
@@ -215,21 +223,6 @@ func TestANeedOfAnyNamesItsNode(t *testing.T) {
 	}
 }
 
-// TestAnyGPUBesideOneByName: on a host with another GPU, the use of any would get none without a word (D-HW-9).
-func TestAnyGPUBesideOneByName(t *testing.T) {
-	l, err := stackedLink(t, capabilitySource+"a: {description: d, use: {gpu: {}}}\nweb: {description: d, from: src, require: [a], use: {gpu: {amd: {}}}}\nrun: {pod: {description: d, from: web}}\n", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	eachIsValid(t, l)
-	said := fmt.Sprint(errors.Join(l.rules()...))
-	for _, want := range []string{"run: a (", ":3) in run uses any gpu, and web (", ":4) in run the gpu amd", "D-HW-9"} {
-		if !strings.Contains(said, want) {
-			t.Errorf("it says %q, want %q", said, want)
-		}
-	}
-}
-
 func orEmpty(s string) string {
 	if s == "" {
 		return "{}"
@@ -246,8 +239,8 @@ func jsonOf(t *testing.T, v any) string {
 	return string(data)
 }
 
-// TestTheLoadRefusesACapabilityNoOneProvideBinds: an unbound need, two provides, and two entries that say different
-// things are errors that name the nodes (D-CAP-3).
+// TestTheLoadRefusesACapabilityNoOneProvideBinds: an unbound need, and provides of two deployments, are errors that
+// name the nodes (D-CAP-3).
 func TestTheLoadRefusesACapabilityNoOneProvideBinds(t *testing.T) {
 	const web = "web: {description: d, from: src, require: [a], need: {env: {DB: {}}}}\nrun: {pod: {description: d, from: web}}\n"
 	for _, c := range []struct {
@@ -258,28 +251,12 @@ func TestTheLoadRefusesACapabilityNoOneProvideBinds(t *testing.T) {
 		{"only a node inside it provides it", "a: {description: d, need: {env: {DB: {}}}}\ndb: {description: d, from: src, provide: {env: {DB: {value: x}}}}\nweb: {description: d, from: src, require: [a]}\nrun: {pod: {description: d, from: web, in: {pod: {description: d, from: db}}}}\n",
 			[]string{"run: no node provides the env DB, which a ("}},
 		{"a need of what another uses", "a: {description: d, use: {env: {DB: {default: y}}}}\n" + web, []string{"run: no node provides the env DB, which web ("}},
-		{"two provides", "a: {description: d, provide: {env: {DB: {value: x}}}}\n" + strings.Replace(web, "from: web", "from: web, provide: {env: {DB: {value: y}}}", 1),
-			[]string{"run: two nodes of its stack provide the env DB: a (", ", and run ("}},
-		{"two provides that nothing asks for", "db: {description: d, from: src, provide: {env: {DB: {value: x}}}}\nrun: {pod: {description: d, from: db, provide: {env: {DB: {value: y}}}}}\n",
-			[]string{"run: two nodes of its stack provide the env DB: db (", ", and run ("}},
 		{"two deployments provide it", "db: {description: d, from: src, provide: {env: {DB: {value: x}}}}\nweb: {description: d, from: src, need: {env: {DB: {}}}}\nrun: {pod: {description: d, from: web}, one: {pod: {description: d, from: db}}, two: {pod: {description: d, from: db}}}\n",
 			[]string{"run: two nodes it sees provide the env DB: db (", " in run.one, and db (", " in run.two (D-CAP-3)"}},
-		{"two provides and two defaults", "a: {description: d, provide: {env: {DB: {value: x}}}, use: {env: {DB: {default: y}}}}\nweb: {description: d, from: src, require: [a], use: {env: {DB: {default: z}}}}\nrun: {pod: {description: d, from: web, provide: {env: {DB: {value: y}}}}}\n",
-			[]string{"run: two nodes of its stack provide the env DB: a (", ", and run ("}},
-		{"two defaults", "a: {description: d, use: {env: {DB: {default: y}}}}\nweb: {description: d, from: src, require: [a], use: {env: {DB: {default: z}}}}\nrun: {pod: {description: d, from: web}}\n",
-			[]string{"run: a (", " and web (", " say different things of the env DB"}},
 		{"two defaults of what another needs", "a: {description: d, use: {env: {DB: {default: y}}}}\nb: {description: d, use: {env: {DB: {default: z}}}}\nweb: {description: d, from: src, require: [a, b], need: {env: {DB: {}}}}\nrun: {pod: {description: d, from: web}}\n",
-			[]string{"run: no node provides the env DB, which web (", "run: a (", " and b (", " say different things of the env DB"}},
-		{"two protocols, one provided", "a: {description: d, provide: {endpoint: {q: {port: 1, protocol: http}}}, use: {endpoint: {q: {protocol: http}}}}\nweb: {description: d, from: src, require: [a], use: {endpoint: {q: {protocol: mcp}}}}\nrun: {pod: {description: d, from: web}}\n",
-			[]string{"run: a (", " and web (", " say different things of the endpoint q"}},
-		{"a need and a use of two protocols", "a: {description: d, provide: {endpoint: {q: {port: 1, protocol: http}}}, use: {endpoint: {q: {protocol: mcp}}}}\nweb: {description: d, from: src, require: [a], need: {endpoint: {q: {protocol: http}}}}\nrun: {pod: {description: d, from: web}}\n",
-			[]string{"run: web (", " and a (", " say different things of the endpoint q"}},
-		{"a need to share, and a use of its own", "a: {description: d, need: {device: {kvm: {}}}}\nweb: {description: d, from: src, require: [a]}\nrun: {pod: {description: d, from: web, use: {device: {kvm: {exclusive: true}}}}}\n",
-			[]string{"run: a (", " and run (", " say different things of the device kvm"}},
+			[]string{"run: no node provides the env DB, which web ("}},
 		{"a candy of a host", "a: {description: d, need: {env: {DB: {}}}}\nrun: {local: {description: d, connect: {shell: {}}, require: [a]}}\n",
 			[]string{"run: no node provides the env DB, which a ("}},
-		{"two sizes", "web: {description: d, from: src, need: {memory: {ram: {size: 2G}}}}\nrun: {pod: {description: d, from: web, need: {memory: {ram: {size: 4G}}}}}\n",
-			[]string{"run: web (", ":3) in run and run (", ":4) say different things of the memory ram"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			l, err := stackedLink(t, capabilitySource+c.doc, nil)
@@ -379,10 +356,6 @@ func TestAFaultIsSaidOfTheDocumentThatWritesIt(t *testing.T) {
 	const box = "s: {source: {url: 'https://example.com/x'}}\nb: {description: d, from: s}\n"
 	const harness = "codex: {harness: {}}\nrun: {pod: {description: d, from: plain}}\n"
 	for _, c := range []struct{ name, of, root, lib, local, want string }{
-		{name: "any GPU by the default of a box", root: "a: {description: d, from: src, use: {gpu: {amd: {}}},\n default: {use: {gpu: {}}}}\nrun: {pod: {description: d, from: a,\n use: {gpu: {nvidia: null}}}}\n",
-			want: "run (charly.yml:5) uses any gpu"},
-		{name: "any GPU by the local document", root: "a: {description: d, from: src, use: {gpu: {amd: {}}}}\nrun: {pod: {description: d, from: a}}\n", local: "\n\ndefault: {use: {gpu: {}}}\n",
-			want: "run (local.yml:3) uses any gpu"},
 		{name: "a harness of a document's default", root: harness + "default: {need: {harness: {codex: {}}}}\n"},
 		{name: "a harness of the local document's default, which the project needs too", root: "codex: {harness: {}}\nrun: {pod: {description: d, from: plain, need: {harness: {codex: {}}}}}\n", local: "default: {need: {harness: {codex: {}}}}\n", want: `run (local.yml:1) names the harness "codex"`},
 		{name: "one that is not there", root: harness + "default: {need: {harness: {codx: {}}}}\n", want: `charly.yml:6: default: "codx" `},
@@ -391,7 +364,7 @@ func TestAFaultIsSaidOfTheDocumentThatWritesIt(t *testing.T) {
 		{name: "a candy inside a taken node", of: "run.in", lib: box + "run: {pod: {description: d, from: b, in: {local: {description: d, c: {description: d,\n default: {need: {env: {DB: {}}}}}}}}}\n",
 			root: "run: {pod: {description: d, from: lib.run, in: {local: {c: {description: e}}}}}\n", want: "run.in (lib/charly.yml:4) needs"},
 		{name: "a candy of the source and its copy in the instance are two", of: "run.in", lib: box + "run: {pod: {description: d, from: b, in: {local: {description: d, c: {description: d, provide: {env: {DB: {value: x}}}}}}}}\n",
-			root: "run: {pod: {description: d, from: lib.run, in: {local: {require: [lib.run.in.c], use: {env: {DB: {}}}}}}}\n", want: "two nodes of its stack provide the env DB"},
+			root: "run: {pod: {description: d, from: lib.run, in: {local: {require: [lib.run.in.c], use: {env: {DB: {}}}}}}}\n"},
 		{name: "one address, taken and written", lib: box + "run: {pod: {description: d, from: b,\n\n\n provide: {endpoint: {q: {port: 1, protocol: http}}}}}\n",
 			root: "run: {pod: {description: d, from: lib.run, provide: {endpoint: {r: {port: 1, protocol: http}}}}}\n", want: "lib/charly.yml:6: run: endpoints r (charly.yml:4) and q"},
 		{name: "a publication by the local document", root: "run: {pod: {description: d, from: plain}}\n", local: "\n\ndefault: {publish: {nope: {port: 3}}}\n", want: `local.yml:3: run: publishes "nope"`},
@@ -424,9 +397,8 @@ func TestAFaultIsSaidOfTheDocumentThatWritesIt(t *testing.T) {
 // TestAComparisonChangesNoEntry: what is false is left out of the comparison only, and the driver still gets it.
 func TestAComparisonChangesNoEntry(t *testing.T) {
 	derived := map[string]any{"exclusive": false, "default": "x"}
-	w := wantedCapability{Provide: &capabilityEntry{}}
-	if one, other, err := w.differ([]capabilityEntry{{Derived: derived}, {Derived: map[string]any{"default": "x"}}}); one != nil || other != nil || err != nil {
-		t.Errorf("%v and %v differ, %v", one, other, err)
+	if _, other, err := said("device", []capabilityEntry{{Derived: derived}, {Derived: map[string]any{"default": "x"}}}); other != nil || err != nil {
+		t.Errorf("%v differs, %v", other, err)
 	}
 	if len(derived) != 2 {
 		t.Errorf("the entry is now %v", derived)
@@ -491,13 +463,14 @@ func TestAMergedStepKeepsItsLines(t *testing.T) {
 func TestABodyThatCannotBeReadIsAnError(t *testing.T) {
 	p, _ := loadOf(t, capabilitySource+"a: {description: d, from: src, need: {gpu: {}}}\nrun: {pod: {description: d, from: a}}\n", "")
 	bad := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: "abc"}
-	a := p.named["a"]
-	own := a.own
-	a.own = &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{{Kind: yaml.ScalarNode, Value: "x"}, bad}}
-	if _, err := p.wanted(p.named["run"]); err == nil || !strings.Contains(err.Error(), "a: ") {
-		t.Errorf("the needs of a stack with such a candy: %v", err)
+	run := p.named["run"]
+	own := run.own
+	run.own = &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{{Kind: yaml.ScalarNode, Value: "x"}, bad}}
+	if _, err := p.wanted(run); err == nil || !strings.Contains(err.Error(), "run: ") {
+		t.Errorf("the needs of a deployment with such a body: %v", err)
 	}
-	a.own = own
+	run.own = own
+	a := p.named["a"]
 	a.lent = []lentEntry{{path: []string{"need", "gpu"}, value: bad, table: a.Project.kinds}}
 	if _, err := a.completed(); err == nil {
 		t.Error("an entry that another project wrote is completed without its value")

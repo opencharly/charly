@@ -83,7 +83,7 @@ tool:
 	}
 	slices.Sort(got)
 	want := []string{
-		"app.guest:7 -> lib/tool", "app.guest:7 -> tool.part", "app:6 -> web",
+		"app.guest:7 -> lib/tool", "app.guest:7 -> tool.part", "app:12 -> codex", "app:6 -> web",
 		"base:1 -> lib/root", "web:10 -> lib/base", "web:11 -> tool", "web:12 -> codex", "web:14 -> app.guest",
 	}
 	if p.Imports["lib"].Key == p.Key {

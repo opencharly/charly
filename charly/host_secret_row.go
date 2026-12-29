@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 
 	"cuelang.org/go/cue"
 	"go.yaml.in/yaml/v4"
@@ -95,7 +96,7 @@ func (l *projectLink) secretFile(n *linkedNode, name spec.Name) spec.HostPath {
 	if src := secretsOf(*n.Resolved)[name]; src != "" {
 		return src
 	}
-	for _, s := range l.stacks[n] {
+	for _, s := range slices.Backward(l.stacks[n]) {
 		if src := secretsOf(*s.Resolved)[name]; src != "" {
 			return src
 		}

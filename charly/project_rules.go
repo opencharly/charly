@@ -17,7 +17,10 @@ func (l *projectLink) rules() []error {
 		errs = append(errs, l.oneStrength(n)...)
 		errs = append(errs, n.oneAccount()...)
 		stack := l.stacks[n]
-		if n.kind() != "box" { // a box is on its own stack
+		switch {
+		case n.deployment():
+			stack = []*stackedNode{{linkedNode: n}} // its body holds what its box and candies provide (D-DEF-7)
+		case n.kind() != "box": // a box is on its own stack
 			stack = append(slices.Clone(stack), &stackedNode{linkedNode: n})
 		}
 		errs = append(errs, l.distinctAddresses(n, stack, reported)...)
@@ -150,7 +153,7 @@ func (l *projectLink) distinctAddresses(n *linkedNode, stack []*stackedNode, rep
 			first[address] = e
 			continue
 		}
-		if pair := [2]*yaml.Node{other.name, e.name}; !reported[pair] {
+		if pair := [2]*yaml.Node{other.name, e.name}; !reported[pair] && !reported[[2]*yaml.Node{e.name, other.name}] {
 			reported[pair] = true
 			errs = append(errs, fmt.Errorf("%s: %s: endpoints %s (%s) and %s have the same address (D-VAL-15)", e.at(), n.Identity, other.name.Value, other.at(), e.name.Value))
 		}
@@ -165,7 +168,7 @@ func (l *projectLink) published(n *linkedNode) []error {
 		return nil
 	}
 	provided := map[string]providedEndpoint{}
-	for _, e := range l.endpointsOf(l.stacks[n]) {
+	for _, e := range l.endpointsOf([]*stackedNode{{linkedNode: n}}) {
 		provided[e.name.Value] = e
 	}
 	var errs []error

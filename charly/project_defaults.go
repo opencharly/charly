@@ -23,7 +23,7 @@ func (l *projectLink) withDefaults(n *linkedNode) *yaml.Node {
 	out = l.loadNames(out)
 	for _, step := range append(l.defaultSteps(n), schemaDefault(forms)) {
 		step = l.loadNames(step)
-		for key, value := range entries(step) {
+		for key, value := range entries(l.sameStrength(n, out, step)) {
 			if own := field(out, key.Value); own != nil && slices.Contains(capabilityFields, key.Value) {
 				merged := l.mergeEntries(n, []string{key.Value}, own, value, ended)
 				out = without(out, func(at string) bool { return at == key.Value })
@@ -64,8 +64,10 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 	if !n.deployment() {
 		return steps
 	}
+	// What a box or a candy writes is a step too (D-DEF-7), that of one that comes later in the stack first.
 	for _, candy := range slices.Backward(l.stacks[n]) {
 		for _, m := range candy.made() {
+			add(capabilitiesWritten(m.Body))
 			step := field(m.Body, "default")
 			if add(step); step != nil && step.Tag == "!!null" {
 				break
@@ -76,6 +78,80 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 		add(step)
 	}
 	return steps
+}
+
+// capabilitiesWritten is what a body writes under `need:`, `use:` and `provide:`.
+func capabilitiesWritten(body *yaml.Node) *yaml.Node {
+	return without(body, func(key string) bool { return !slices.Contains(capabilityFields, key) })
+}
+
+// sameStrength is a step with each entry under `need:` or `use:` moved to the one of the two under which what is more
+// specific, out, has it, and with the fields that form has: one entry is one of the two (D-CAP-6).
+func (l *projectLink) sameStrength(n *linkedNode, out, step *yaml.Node) *yaml.Node {
+	for _, move := range [][2]string{{"use", "need"}, {"need", "use"}} {
+		from, to := field(step, move[0]), field(step, move[1])
+		if from == nil || field(out, move[1]) == nil {
+			continue
+		}
+		for word, names := range entries(resolved(from)) {
+			there := field(field(out, move[1]), word.Value)
+			for name, entry := range entries(names) {
+				if name.Value == "default" || !l.hasName(there, name) {
+					continue
+				}
+				forms := shapesOf(l.entryFields(n, []string{move[1], word.Value}, name))
+				to = added(to, word, name, known(entry, forms, map[*yaml.Node]bool{}))
+				from = take(from, word, name)
+				step = with(with(step, move[0], from), move[1], to)
+			}
+		}
+	}
+	return step
+}
+
+// hasName says whether a map of named entries writes a name.
+func (l *projectLink) hasName(names, sought *yaml.Node) bool {
+	if names == nil {
+		return false
+	}
+	for name := range entries(names) {
+		if l.sameName(name, sought) {
+			return true
+		}
+	}
+	return false
+}
+
+// added is types, a capability field, with an entry more under a type.
+func added(types, word, name, entry *yaml.Node) *yaml.Node {
+	names := &yaml.Node{Kind: yaml.MappingNode, Line: word.Line}
+	if at := field(types, word.Value); at != nil && at.Kind == yaml.MappingNode {
+		names.Content = slices.Clone(at.Content)
+	}
+	names.Content = append(names.Content, name, entry)
+	return with(types, word.Value, names)
+}
+
+// take is types without one entry of a type.
+func take(types, word, name *yaml.Node) *yaml.Node {
+	at := field(types, word.Value)
+	return with(types, word.Value, without(at, func(key string) bool { return key == name.Value }))
+}
+
+// with is a mapping, which may be nil, with a value at a key. The key's own node stays where the mapping had it.
+func with(n *yaml.Node, key string, value *yaml.Node) *yaml.Node {
+	out := &yaml.Node{Kind: yaml.MappingNode}
+	if n != nil && n.Kind == yaml.MappingNode {
+		out.Line, out.Content = n.Line, slices.Clone(n.Content)
+	}
+	for at := 0; at < len(out.Content); at += 2 {
+		if out.Content[at].Value == key {
+			out.Content[at+1] = value
+			return out
+		}
+	}
+	out.Content = append(out.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, value)
+	return out
 }
 
 // instanceLayer is what one written deployment gives a node of its instance: the node of that name it writes, if it

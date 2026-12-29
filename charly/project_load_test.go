@@ -505,7 +505,7 @@ func TestAWordIsServedByTheProjectThatWritesIt(t *testing.T) {
 		{"no name of a type, for which nothing is asked", declare("env:v1", "buzzer:v2") + "one: {pod: {from: lib.app, need: {buzzer: {}}}}\n", lib, "", "one", "buzzer", "<nil> <nil>"},
 		{"no name of a type, of which nothing is provided", declare("env:v1", "buzzer:v2") + "one: {pod: {from: lib.app, provide: {buzzer: {}}}}\n", declare("buzzer:v2") + strings.Replace(lib, "web: {description: d,", "web: {description: d, provide: {buzzer: {}},", 1), "", "one", "buzzer", "<nil> <nil>"},
 		{"the host needs of an inner node's kind", declare("inlet:v1") + "one: {pod: {from: lib.app}}\n", declare("inlet:v2") + lib, "", "one", "device", "map[fuse:map[exclusive:false] kvm:map[exclusive:false] tun:map[exclusive:false]] <nil>"},
-		{"two inner nodes whose kinds need one thing in two ways", declare("inlet:v3") + "one: {pod: {from: lib.app, own: {inlet: {description: d}}}}\n", declare("inlet:v2") + lib, "", "one", "device", "one.own and one.plug say different things of the device kvm"},
+		{"two inner nodes whose kinds need one thing in two ways", declare("inlet:v3") + "one: {pod: {from: lib.app, own: {inlet: {description: d}}}}\n", declare("inlet:v2") + lib, "", "one", "device", "one.own and one.plug need the device kvm of this node in two ways"},
 	} {
 		root := c.root
 		if !strings.HasPrefix(root, "import:") {
