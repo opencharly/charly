@@ -12,6 +12,7 @@ require (
 	github.com/opencharly/plugin-cdp v0.2026361.830
 	github.com/opencharly/plugin-command v0.2026361.821
 	github.com/opencharly/plugin-console v0.2026363.149
+	github.com/opencharly/plugin-cp v0.2026363.40
 	github.com/opencharly/plugin-cpu v0.2026361.227
 	github.com/opencharly/plugin-dbus v0.2026361.725
 	github.com/opencharly/plugin-deploy v0.2026363.16
@@ -34,7 +35,7 @@ require (
 	github.com/opencharly/plugin-isolation v0.2026360.342
 	github.com/opencharly/plugin-kernel-param v0.2026361.801
 	github.com/opencharly/plugin-log v0.2026362.2349
-	github.com/opencharly/plugin-mcp v0.2026362.2222
+	github.com/opencharly/plugin-mcp v0.2026363.432
 	github.com/opencharly/plugin-memory v0.2026360.328
 	github.com/opencharly/plugin-mount v0.2026361.921
 	github.com/opencharly/plugin-network v0.2026360.343
@@ -46,7 +47,7 @@ require (
 	github.com/opencharly/plugin-privilege v0.2026360.329
 	github.com/opencharly/plugin-process v0.2026361.1218
 	github.com/opencharly/plugin-restart v0.2026362.2233
-	github.com/opencharly/plugin-review v0.2026363.218
+	github.com/opencharly/plugin-review v0.2026363.806
 	github.com/opencharly/plugin-secret v0.2026361.141
 	github.com/opencharly/plugin-secret-service v0.2026361.622
 	github.com/opencharly/plugin-service v0.2026361.1428
@@ -56,9 +57,9 @@ require (
 	github.com/opencharly/plugin-stop v0.2026362.2105
 	github.com/opencharly/plugin-storage v0.2026360.328
 	github.com/opencharly/plugin-user v0.2026361.1357
-	github.com/opencharly/plugin-volume v0.2026363.318
-	github.com/opencharly/sdk v0.2026362.2347
-	github.com/opencharly/spec v0.2026362.1625
+	github.com/opencharly/plugin-volume v0.2026363.830
+	github.com/opencharly/sdk v0.2026363.747
+	github.com/opencharly/spec v0.2026363.655
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0

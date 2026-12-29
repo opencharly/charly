@@ -1,0 +1,23 @@
+repo: opencharly/plugin-cp
+
+# The plugin-cp repository: the one plugin candy serving the `cp` word (D-PLUG-1).
+# `module:` names the Go module that serves it and `provide:` is its manifest (D-PLUG-12). The command
+# asks core only for a driver method, `copy`, which a plugin may ask for without a `need:` or `use:` entry
+# (D-ROLE-7).
+plugin-cp:
+    description: |-
+        The plugin serving `subcommand:cp`, the `charly cp <deployment> <from> <to>` command: it copies a
+        file or a directory between this machine and a deployment. It asks core for the node's kind and
+        then for `copy`, which the driver of the deployment serves. The command's grammar is its own typed
+        definition, `#CpSubcommand` in schema/cp.cue (D-CLI-8).
+    module: github.com/opencharly/plugin-cp
+    provide:
+        subcommand: {cp: {}}
+cp-skill:
+    skill:
+        description: Copy a file or a directory to or from a deployment with `charly cp <deployment> <from> <to>`.
+        location: .agents/skills/cp/SKILL.md
+        family: pod-verbs
+        owner: plugin-cp
+        trigger:
+            - "`charly cp` / copy a file to or from a deployment"

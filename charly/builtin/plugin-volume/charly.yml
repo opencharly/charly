@@ -9,3 +9,4 @@ plugin-volume:
     provide:
         kind: {volume: {}}
         driver: {volume: {}}
+        subcommand: {volume: {}}
