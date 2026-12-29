@@ -68,7 +68,7 @@ func (l *projectLink) wanted(n *linkedNode) ([]wantedCapability, error) {
 	var out []wantedCapability
 	var errs []error
 	for _, c := range slices.SortedFunc(maps.Keys(all), capability.compare) {
-		// The registry or a build gives these, and the load has refused one that nothing gives.
+		// The registry or a build binds these, not a realization (§8.3); the load has refused a need of a word nothing serves.
 		all[c] = slices.DeleteFunc(all[c], func(e capabilityEntry) bool {
 			table := l.tableOf(e.Writer)
 			return table.provided[c.Type] && !table.bound[c.Type]

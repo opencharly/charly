@@ -13,8 +13,17 @@ import (
 func (l *projectLink) rules() []error {
 	var errs []error
 	reported := map[[2]*yaml.Node]bool{}
+	errs = append(errs, l.oneStrength(l.local.file, "default", l.local.body)...)
+	judged := map[*project]bool{}
 	for _, n := range l.Order {
-		errs = append(errs, l.oneStrength(n)...)
+		if !judged[n.Project] {
+			judged[n.Project] = true
+			for _, doc := range n.Project.Docs {
+				errs = append(errs, l.oneStrength(doc.File, "default", doc.Directives["default"])...)
+			}
+		}
+		errs = append(errs, l.oneStrength(n.File, n.Identity, n.Body)...)
+		errs = append(errs, l.oneStrength(n.File, n.Identity+": default", field(n.Body, "default"))...)
 		errs = append(errs, n.oneAccount()...)
 		stack := l.stacks[n]
 		switch {
@@ -34,14 +43,14 @@ func (l *projectLink) rules() []error {
 	return errs
 }
 
-// oneStrength: a node names a capability under `need:` or under `use:` (D-VAL-14). A null names none, it takes back
+// oneStrength: a node, and each `default:`, names a capability under `need:` or under `use:` (D-VAL-14). A null names none, it takes back
 // what a less specific step wrote (D-DEF-5).
-func (l *projectLink) oneStrength(n *linkedNode) []error {
+func (l *projectLink) oneStrength(file, who string, body *yaml.Node) []error {
 	type named struct{ under, name string }
 	var errs []error
 	seen := map[capability]named{}
 	for _, under := range []string{"need", "use"} {
-		types := field(n.Body, under)
+		types := field(body, under)
 		if types == nil {
 			continue
 		}
@@ -59,11 +68,11 @@ func (l *projectLink) oneStrength(n *linkedNode) []error {
 				case !again:
 					seen[c] = named{under, name.Value}
 				case first.name == name.Value && first.under == under:
-					errs = append(errs, fmt.Errorf("%s:%d: %s: names %s %s twice under %s: (D-VAL-14)", n.File, name.Line, n.Identity, word.Value, name.Value, under))
+					errs = append(errs, fmt.Errorf("%s:%d: %s: names %s %s twice under %s: (D-VAL-14)", file, name.Line, who, word.Value, name.Value, under))
 				case first.name == name.Value:
-					errs = append(errs, fmt.Errorf("%s:%d: %s: names %s %s under both need: and use: (D-VAL-14)", n.File, name.Line, n.Identity, word.Value, name.Value))
+					errs = append(errs, fmt.Errorf("%s:%d: %s: names %s %s under both need: and use: (D-VAL-14)", file, name.Line, who, word.Value, name.Value))
 				default:
-					errs = append(errs, fmt.Errorf("%s:%d: %s: names one %s twice, as %s under %s: and as %s under %s: (D-VAL-14)", n.File, name.Line, n.Identity, word.Value, first.name, first.under, name.Value, under))
+					errs = append(errs, fmt.Errorf("%s:%d: %s: names one %s twice, as %s under %s: and as %s under %s: (D-VAL-14)", file, name.Line, who, word.Value, first.name, first.under, name.Value, under))
 				}
 			}
 		}

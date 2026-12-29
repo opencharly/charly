@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -115,7 +116,13 @@ const DriverRecord spec.Name = "driver"
 type held struct {
 	Key     spec.Key     `json:"key"`
 	By      spec.Ref     `json:"by"`
+	From    spec.Ref     `json:"from,omitempty"` // the node that provides, none for a default or a type no node provides
 	Binding spec.Binding `json:"binding"`
+}
+
+// same says whether two records are one binding: of one type, one provide and one value (D-CAP-11).
+func same(one, other held) bool {
+	return one.Key == other.Key && one.From == other.From && reflect.DeepEqual(one.Binding, other.Binding)
 }
 
 // grantedItems is what the state records of the items the driver granted: an object, because a state record is
@@ -329,7 +336,11 @@ func (c *Command) bind(ctx context.Context, before map[spec.Name]held) (now []ma
 		if err := json.Unmarshal(raw, &bound); err != nil {
 			return nil, nil, errors.Join(fmt.Errorf("bind of %s: %w", d.Identity, err), c.undo(ctx, now, before))
 		}
-		now = append(now, made{name: recordName(b), held: held{Key: b.Key, By: b.By, Binding: bound.Binding}})
+		var from spec.Ref
+		if b.Input.Provide != nil {
+			from = b.Input.Provide.Node
+		}
+		now = append(now, made{name: recordName(b), held: held{Key: b.Key, By: b.By, From: from, Binding: bound.Binding}})
 	}
 	return now, unbound, nil
 }
@@ -378,7 +389,8 @@ func (c *Command) settle(ctx context.Context, before map[spec.Name]held, now []m
 		after[m.name] = m.held
 	}
 	for name, was := range before {
-		if same, ok := after[name]; ok && reflect.DeepEqual(same.Binding, was.Binding) {
+		// One that is made again is not ended, under whatever name an earlier failure left it.
+		if slices.ContainsFunc(now, func(m made) bool { return same(m.held, was) }) {
 			continue
 		}
 		if err := c.unbind(ctx, c.Deployment.Identity, was); err != nil {
@@ -575,7 +587,7 @@ func (c *Command) Restore(ctx context.Context, artifact spec.WireArtifactRef, pr
 func (c *Command) undo(ctx context.Context, made []made, before map[spec.Name]held) error {
 	var errs []error
 	for _, m := range made {
-		if was, existed := before[m.name]; existed && reflect.DeepEqual(was.Binding, m.held.Binding) {
+		if slices.ContainsFunc(slices.Collect(maps.Values(before)), func(was held) bool { return same(m.held, was) }) {
 			continue
 		}
 		if err := c.unbind(ctx, c.Deployment.Identity, m.held); err != nil {

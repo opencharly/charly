@@ -606,6 +606,31 @@ func TestABindingThatCannotEndStaysRecorded(t *testing.T) {
 	recorded("binding-env-PATH=A=1 ")
 }
 
+// TestOnlyAnotherBindingEndsOne (D-CAP-11): one that is made again is not ended, under whatever name an earlier failure
+// left it, and one of another provide is, whatever its value.
+func TestOnlyAnotherBindingEndsOne(t *testing.T) {
+	kept := held{Key: "type:env", Binding: spec.Binding{"env": "A=1"}}
+	other := held{Key: "type:env", Binding: spec.Binding{"env": "A=2"}}
+	moved := held{Key: "type:env", From: "elsewhere", Binding: spec.Binding{"env": "A=1"}}
+	for name, c := range map[string]struct {
+		before map[spec.Name]held
+		ended  int
+	}{
+		"the one an earlier failure left is made again": {map[spec.Name]held{"binding-env-PATH": other, "binding-env-PATH-was": kept}, 1},
+		"another provide of the same value":             {map[spec.Name]held{"binding-env-PATH": moved}, 1},
+		"the same one":                                  {map[spec.Name]held{"binding-env-PATH": kept}, 0},
+	} {
+		host := newHost()
+		host.record(t, c.before)
+		if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if ended := strings.Count(" "+strings.Join(host.methods(), " "), " unbind"); ended != c.ended {
+			t.Errorf("%s: %d ended, want %d", name, ended, c.ended)
+		}
+	}
+}
+
 func TestABindingUnservedByItsTypeIsNotUnbound(t *testing.T) {
 	host := newHost()
 	host.served["type:env"] = map[string]bool{"bind": true} // unbind not served

@@ -66,12 +66,15 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 	}
 	// What a box or a candy writes is a step too (D-DEF-7), that of one that comes later in the stack first.
 	for _, candy := range slices.Backward(l.stacks[n]) {
+		ended := false
 		for _, m := range candy.made() {
 			add(capabilitiesWritten(m.Body))
-			step := field(m.Body, "default")
-			if add(step); step != nil && step.Tag == "!!null" {
-				break
+			if ended {
+				continue
 			}
+			step := field(m.Body, "default")
+			add(step)
+			ended = step != nil && step.Tag == "!!null" // it takes back the defaults below, and no written entry
 		}
 	}
 	for _, step := range l.documentDefaults(n.home()) {

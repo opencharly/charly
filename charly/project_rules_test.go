@@ -96,3 +96,17 @@ func TestANodeNamesACapabilityOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestADefaultSaysOneStrength (D-VAL-14): a `default:` names a capability under `need:` or under `use:` too.
+func TestADefaultSaysOneStrength(t *testing.T) {
+	const both = "default: {need: {env: {DB: {}}}, use: {env: {DB: {default: y}}}}"
+	for where, doc := range map[string]string{
+		"a document": both + "\nrun: {pod: {description: d, from: plain}}\n",
+		"a candy":    "a: {description: d, " + both + "}\nrun: {pod: {description: d, from: plain}}\n",
+	} {
+		p, _ := loadOf(t, capabilitySource+doc, "")
+		if err := errors.Join(p.rules()...); err == nil || !strings.Contains(err.Error(), "names env DB under both need: and use:") {
+			t.Errorf("%s: %v", where, err)
+		}
+	}
+}
