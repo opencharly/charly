@@ -55,6 +55,13 @@ func (l *projectLink) oneStrength(file, who string, body *yaml.Node) []error {
 			continue
 		}
 		for word, names := range entries(types) {
+			if withoutName(names) { // any entry of the type is a capability too
+				c := capability{Type: word.Value}
+				if _, again := seen[c]; again {
+					errs = append(errs, fmt.Errorf("%s:%d: %s: names %s under both need: and use: (D-VAL-14)", file, word.Line, who, word.Value))
+				}
+				seen[c] = named{under: under}
+			}
 			for name, value := range entries(names) {
 				if name.Value == "default" || value.Tag == "!!null" { // the default of the entries is no name (D-DEF-4)
 					continue

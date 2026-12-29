@@ -21,8 +21,11 @@ func (l *projectLink) withDefaults(n *linkedNode) *yaml.Node {
 	ended := map[*yaml.Node]bool{}
 	n.given = map[*yaml.Node]map[*yaml.Node]bool{}
 	out = l.loadNames(out)
+	// anyOf is under which of `need:` and `use:` the most specific step writes a type without a name.
+	anyOf := map[string]string{}
+	oneAny(anyOf, out)
 	for _, step := range append(l.defaultSteps(n), schemaDefault(forms)) {
-		step = l.loadNames(step)
+		step = oneAny(anyOf, l.loadNames(step))
 		for key, value := range entries(l.sameStrength(n, out, step)) {
 			if own := field(out, key.Value); own != nil && slices.Contains(capabilityFields, key.Value) {
 				merged := l.mergeEntries(n, []string{key.Value}, own, value, ended)
@@ -47,6 +50,14 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 			steps = append(steps, step)
 		}
 	}
+	// A `default: null` ends every `default:` less specific than it (D-DEF-5).
+	ended := false
+	addDefault := func(step *yaml.Node) {
+		if !ended && step != nil {
+			add(step)
+			ended = step.Tag == "!!null"
+		}
+	}
 	for i, layer := range n.layers() {
 		if layer.node != nil && layer.node != n {
 			add(shared(layer.node.Body))
@@ -58,7 +69,7 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 			if i > 0 {
 				step = shared(step)
 			}
-			add(step)
+			addDefault(step)
 		}
 	}
 	if !n.deployment() {
@@ -66,19 +77,13 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 	}
 	// What a box or a candy writes is a step too (D-DEF-7), that of one that comes later in the stack first.
 	for _, candy := range slices.Backward(l.stacks[n]) {
-		ended := false
 		for _, m := range candy.made() {
 			add(capabilitiesWritten(m.Body))
-			if ended {
-				continue
-			}
-			step := field(m.Body, "default")
-			add(step)
-			ended = step != nil && step.Tag == "!!null" // it takes back the defaults below, and no written entry
+			addDefault(field(m.Body, "default"))
 		}
 	}
 	for _, step := range l.documentDefaults(n.home()) {
-		add(step)
+		addDefault(step)
 	}
 	return steps
 }
@@ -86,6 +91,35 @@ func (l *projectLink) defaultSteps(n *linkedNode) []*yaml.Node {
 // capabilitiesWritten is what a body writes under `need:`, `use:` and `provide:`.
 func capabilitiesWritten(body *yaml.Node) *yaml.Node {
 	return without(body, func(key string) bool { return !slices.Contains(capabilityFields, key) })
+}
+
+// oneAny is a step without each type that it writes without a name under the other of `need:` and `use:` than what
+// is more specific writes it under, and records what it writes first: any entry of a type is one capability (D-CAP-6).
+func oneAny(anyOf map[string]string, step *yaml.Node) *yaml.Node {
+	for _, under := range []string{"need", "use"} {
+		types := field(step, under)
+		if types == nil {
+			continue
+		}
+		for word, names := range entries(resolved(types)) {
+			if !withoutName(names) {
+				continue
+			}
+			switch first, written := anyOf[word.Value]; {
+			case !written:
+				anyOf[word.Value] = under
+			case first != under:
+				step = with(step, under, without(field(step, under), func(key string) bool { return key == word.Value }))
+			}
+		}
+	}
+	return step
+}
+
+// withoutName says whether the entries of a type are written without a name, as `gpu: {}` is.
+func withoutName(names *yaml.Node) bool {
+	names = resolved(names)
+	return names.Kind == yaml.MappingNode && len(names.Content) == 0
 }
 
 // sameStrength is a step with each entry under `need:` or `use:` moved to the one of the two under which what is more

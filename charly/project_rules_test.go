@@ -99,6 +99,11 @@ func TestANodeNamesACapabilityOnce(t *testing.T) {
 
 // TestADefaultSaysOneStrength (D-VAL-14): a `default:` names a capability under `need:` or under `use:` too.
 func TestADefaultSaysOneStrength(t *testing.T) {
+	// A type written without a name is a capability too.
+	p, _ := loadOf(t, capabilitySource+"run: {pod: {description: d, from: plain, need: {gpu: {}}, use: {gpu: {}}}}\n", "")
+	if err := errors.Join(p.rules()...); err == nil || !strings.Contains(err.Error(), "names gpu under both need: and use:") {
+		t.Errorf("a type without a name: %v", err)
+	}
 	const both = "default: {need: {env: {DB: {}}}, use: {env: {DB: {default: y}}}}"
 	for where, doc := range map[string]string{
 		"a document": both + "\nrun: {pod: {description: d, from: plain}}\n",
