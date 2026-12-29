@@ -1,0 +1,27 @@
+# The plugin-udev repository: the one plugin candy serving the `udev` word (D-PLUG-1).
+#
+# A first-party command plugin whose candy is the repository root's charly.yml (D-PLUG-1):
+# `module:` names the Go module that serves it, and `provide:` is its manifest (the one word
+# `udev`, D-PROTO-5).
+repo: opencharly/plugin-udev
+
+plugin-udev:
+    description: |-
+        The `udev` command: manages the udev rules that give rootless containers access to the host's
+        GPU devices. `generate` prints the rules for the DRM card nodes, the AMD KFD node and the VFIO
+        group nodes to standard output; `install` writes
+        `/etc/udev/rules.d/99-charly-container-access.rules` and reloads udev (requires sudo);
+        `remove` deletes it and reloads udev (requires sudo); `status` reports the GPU devices, the
+        user's groups and the rules file, with the commands that fix what is missing.
+    module: github.com/opencharly/plugin-udev
+    provide:
+        subcommand: {udev: {}}
+
+udev-skill:
+    skill:
+        description: GPU device access rules — `charly udev generate/install/remove/status` and the udev rules for rootless container GPU access.
+        location: .agents/skills/udev/SKILL.md
+        family: automation
+        owner: plugin-udev
+        trigger:
+            - "`charly udev` / GPU device access rules / container GPU troubleshooting"

@@ -1,0 +1,26 @@
+repo: opencharly/plugin-marketplace
+
+plugin-marketplace:
+    description: |-
+        The kind `marketplace`, which says how a corpus of skills is published to the agent harnesses, and the
+        command `charly marketplace`, which writes that corpus.
+    module: github.com/opencharly/plugin-marketplace
+    provide:
+        kind: {marketplace: {}}
+        subcommand: {marketplace: {}}
+    use:
+        host: {node: {}}
+    on:
+        - host: {}
+    step:
+        - check: the marketplace command names the subcommand it serves
+          command: charly marketplace --help
+          stdout: {contains: generate}
+
+marketplace-skill:
+    skill:
+        description: Publishing the skills of a project to the agent harnesses with `charly marketplace generate`.
+        location: .agents/skills/marketplace/SKILL.md
+        family: internals
+        owner: plugin-marketplace
+        trigger: [Marketplace corpus generation / charly marketplace generate / publishing skills to harnesses]
