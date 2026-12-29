@@ -12,7 +12,7 @@ require (
 	github.com/opencharly/plugin-builder v0.2026361.239
 	github.com/opencharly/plugin-cache v0.2026361.657
 	github.com/opencharly/plugin-candy v0.2026363.2144
-	github.com/opencharly/plugin-cdp v0.2026361.830
+	github.com/opencharly/plugin-cdp v0.2026363.2325
 	github.com/opencharly/plugin-command v0.2026361.821
 	github.com/opencharly/plugin-console v0.2026363.149
 	github.com/opencharly/plugin-cp v0.2026363.40
@@ -65,8 +65,8 @@ require (
 	github.com/opencharly/plugin-udev v0.2026361.1220
 	github.com/opencharly/plugin-user v0.2026361.1357
 	github.com/opencharly/plugin-volume v0.2026363.1003
-	github.com/opencharly/sdk v0.2026363.2046
-	github.com/opencharly/spec v0.2026363.2116
+	github.com/opencharly/sdk v0.2026363.2322
+	github.com/opencharly/spec v0.2026363.2333
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247
 	github.com/opencontainers/image-spec v1.1.1
 	go.yaml.in/yaml/v4 v4.0.0
