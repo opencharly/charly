@@ -27,6 +27,7 @@ type kindRow struct {
 	Drive         []string    // the inner kinds its own driver drives (D-DRV-1)
 	Deployment    bool        // it has a row in the table of the deployment kinds
 	OnlyInner     bool        // it never stands at the top or beside another node (D-NEST-6)
+	Applies       bool        // at the top it only connects, so an inner one applies to the node around it (D-NEST-6)
 	forms         []cue.Value // the body's alternatives
 	inner         []cue.Value // those of a node written inside another, which may differ (D-NEST-6)
 }
@@ -446,11 +447,12 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 			}
 		}
 		if declared, ok := rows[word]; ok {
-			var nesting struct{ Admit, Beside, Drive []string }
+			var nesting struct{ Admit, Beside, Drive, Top []string }
 			if err := declared.Decode(&nesting); err != nil {
 				return t, fmt.Errorf("document schema: kind %s: %w", word, err)
 			}
 			row.Admit, row.Beside, row.Drive, row.Deployment = nesting.Admit, nesting.Beside, nesting.Drive, true
+			row.Applies = slices.Equal(nesting.Top, []string{"connect"})
 			maps.Copy(t.deployField, row.Fields)
 		}
 		t.Kinds[word] = row

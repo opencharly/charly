@@ -15,7 +15,7 @@ func stackedLink(t *testing.T, root string, trees map[string]string) (*projectLi
 		if !ok {
 			return "", "", fmt.Errorf("%s has no tag %q", repo, at)
 		}
-		return writeTree(t, map[string]string{"charly.yml": tree}), pluginKey(repo, at), nil
+		return writeTree(t, map[string]string{"charly.yml": tree + "\nrepo: " + strings.TrimPrefix(repo, "github.com/") + "\n"}), pluginKey(repo, at), nil
 	})
 	if err != nil {
 		return nil, err

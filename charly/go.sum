@@ -155,8 +155,8 @@ github.com/opencharly/plugin-process v0.2026361.1218 h1:teoDrjiflDIlA+Z215Cf3peP
 github.com/opencharly/plugin-process v0.2026361.1218/go.mod h1:uJVvxwHzNFj4MDylT5Vmb+r+9Bqx3TzEpAYFTZX366E=
 github.com/opencharly/plugin-restart v0.2026362.2233 h1:+7RPz2VFIpTnM7vLezgrhcg+qSbWzdUGey9/unB/Ac8=
 github.com/opencharly/plugin-restart v0.2026362.2233/go.mod h1:dqiqFBKiPUY4vgYp7R4VUyqF6szJELU4rHBz7I2Qddc=
-github.com/opencharly/plugin-review v0.2026361.639 h1:95b8kXxrJJQpSv2pmAxq+21Z+S4V7ORZXG8fQLr4vVk=
-github.com/opencharly/plugin-review v0.2026361.639/go.mod h1:ICxjNDBM3aI7/e4pSrrmK7Qqob/a6N+l91Q9no2a+cc=
+github.com/opencharly/plugin-review v0.2026363.218 h1:zv/vA0oN6EwX+5VykImCDhrqEbgCABE7EDoSMICraM4=
+github.com/opencharly/plugin-review v0.2026363.218/go.mod h1:WbfUnbZPh2yUT/aWLz9T5y2mKQHh8eGI5whU48S3l/o=
 github.com/opencharly/plugin-secret v0.2026361.141 h1:oNTzFIKLuC3y1rHSX2rWmUJDhzI3z++AMKuVUXFbk4g=
 github.com/opencharly/plugin-secret v0.2026361.141/go.mod h1:/V7uze9Tbg/wqiNtHuJYBqe3yvS0oITox49a5YT5YVs=
 github.com/opencharly/plugin-secret-service v0.2026361.622 h1:xacM9B5Q45GjIWgRj0unLIEsrhR8TZRbqtbKsab6VR0=

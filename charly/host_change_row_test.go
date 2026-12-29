@@ -94,6 +94,12 @@ func (d *changeDriver) Restore(_ context.Context, in *pb.RestoreInput, _ ...grpc
 // asks core for them.
 func changeProject(t *testing.T, driver *changeDriver, methods ...spec.Word) (*loadedProject, context.Context, []byte) {
 	t.Helper()
+	return changeProjectOf(t, "app: {pod: {description: d, from: web}}\n", driver, methods...)
+}
+
+// changeProjectOf is changeProject with these deployments instead of `app`.
+func changeProjectOf(t *testing.T, deployments string, driver pb.CharlyClient, methods ...spec.Word) (*loadedProject, context.Context, []byte) {
+	t.Helper()
 	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: ""}))
 	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
 	store := hostStateStore
@@ -107,7 +113,7 @@ func changeProject(t *testing.T, driver *changeDriver, methods ...spec.Word) (*l
 	builtinPlugins = append(schemaBuiltins(), podman)
 	running(t, pluginKey(podman.Repo, "b0"), driver, "driver:podman", methods...)
 
-	p, _ := loadOf(t, "app: {pod: {description: d, from: web}}\nweb: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
+	p, _ := loadOf(t, deployments+"web: {description: d, from: lib.base}\n", "base: {source: {url: 'https://example.com/x'}}\n")
 	theProject.outcome.Store(&loadOutcome{project: p})
 	t.Cleanup(func() { theProject.outcome.Store(nil) })
 	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:x"}, APIs: []spec.Word{"x"}}, "subcommand:x", "")
