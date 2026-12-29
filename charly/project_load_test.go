@@ -538,7 +538,7 @@ func TestAWordIsServedByTheProjectThatWritesIt(t *testing.T) {
 		}
 		got := fmt.Sprint(d.Need[c.need], " ")
 		for _, b := range d.Bind {
-			owner, err := newStageHost(t.Context(), p, p.named[spec.Ref(c.of)]).typeOwner(b.Key, b.By)
+			owner, err := newStageHost(t.Context(), hostCoreCall{}, p, p.named[spec.Ref(c.of)]).typeOwner(b.Key, b.By)
 			if err != nil {
 				t.Fatal(err)
 			}

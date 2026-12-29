@@ -266,7 +266,7 @@ func TestTheVolumesOfAMountCarryWhatTheyReference(t *testing.T) {
 		}
 	}
 	got := of("app")
-	if len(got) != 2 || got[0].Identity != "seed" || got[0].Inner || got[0].Driver["volume"] != "volume" || got[0].Reference["lib.base"].Kind != "source" || !got[1].Inner {
+	if len(got) != 2 || got[0].Identity != "seed" || got[0].Inner || got[0].Reference["lib.base"].Kind != "source" || !got[1].Inner {
 		t.Errorf("the volume of a from: %+v", got)
 	}
 	if side := of("app.side"); len(side) != 2 || side[1].Identity != "app.side.own" || !side[1].Inner || side[1].Place != nil {

@@ -11,7 +11,8 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
-// VolumeKey is the registry key of the volume kind: its methods go to the driver the host selects for volumes.
+// VolumeKey is the registry key of the volume kind: the methods of a volume go to the driver that realized it, or
+// to the one the host selects for volumes (D-DRV-1).
 const VolumeKey spec.Key = "kind:volume"
 
 // Mounted is the volume behind one mount of a deployment (D-VOL-2): a node of its own, or the implicit inner
@@ -21,13 +22,11 @@ type Mounted struct {
 	Identity spec.Ref    `json:"identity"`
 	Body     spec.Opaque `json:"body"`
 	Inner    bool        `json:"inner,omitempty"` // it goes with the deployment (D-VOL-5)
-	// what the volume's `from:` and other references resolve to (D-DEF-3, D-VOL-7), and the driver the host
-	// selects for volumes (D-DRV-1)
+	// what the volume's `from:` and other references resolve to (D-DEF-3, D-VOL-7)
 	// Place is where the volume is when the deployment it is written in mounts it already: core realizes, starts
 	// and removes nothing of it (D-VOL-8).
 	Place     *spec.VolumePlace        `json:"place,omitempty"`
 	Reference map[string]spec.Resolved `json:"reference,omitempty"`
-	Driver    spec.SelectedDriver      `json:"driver,omitempty"`
 }
 
 // reference is the volume's references; the method table takes an empty map, never none.
@@ -79,9 +78,13 @@ func (c *Command) realizeVolume(ctx context.Context, m Mounted, parent spec.Venu
 		return place, fmt.Errorf("volume %s: %w", m.Identity, err)
 	}
 	defer func() { err = errors.Join(err, end()) }()
+	driver, err := c.Host.Driver(ctx, m.Identity)
+	if err != nil {
+		return place, fmt.Errorf("volume %s: %w", m.Identity, err)
+	}
 
 	raw, err := c.Host.Arms(ctx, VolumeKey, "realize", m.Identity, spec.RealizeInput{
-		Identity: m.Identity, Body: m.Body, Binding: []spec.Binding{}, Reference: m.reference(), Driver: m.Driver,
+		Identity: m.Identity, Body: m.Body, Binding: []spec.Binding{}, Reference: m.reference(), Driver: driver,
 		Parent: parent, // it is realized where the deployment runs (D-VOL-8)
 	}, nil)
 	if err != nil {
@@ -94,6 +97,9 @@ func (c *Command) realizeVolume(ctx context.Context, m Mounted, parent spec.Venu
 	if out.Volume == nil {
 		return place, callerror.Errorf("internal", "volume %s: the driver answered no place", m.Identity)
 	}
+	if err := c.Host.Record(m.Identity, DriverRecord, driver); err != nil {
+		return place, err
+	}
 	return *out.Volume, c.move(ctx, m, "running")
 }
 
@@ -101,6 +107,9 @@ func (c *Command) move(ctx context.Context, m Mounted, to string) error {
 	in := spec.TransitionInput{Identity: m.Identity, Body: m.Body, Reference: m.reference(), To: to}
 	if _, err := c.Host.Call(ctx, VolumeKey, m.Identity, "transition", m.Identity, in); err != nil {
 		return fmt.Errorf("volume %s: %w", m.Identity, err)
+	}
+	if to == "absent" {
+		return c.forgetDriver(m.Identity)
 	}
 	return nil
 }

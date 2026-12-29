@@ -52,7 +52,7 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s: %w", method, req.Identity, err)
 	}
-	cmd := &stage.Command{Host: newStageHost(ctx, load, n), Deployment: d}
+	cmd := &stage.Command{Host: newStageHost(ctx, call, load, n), Deployment: d}
 	switch method {
 	case opRealize:
 		if cmd.Deployment.Parent, err = call.venueAround(ctx, load, n); err != nil {
@@ -86,40 +86,32 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 }
 
 // deploymentFor is what core derives of the deployment node n from the load for the stage sequencer (D-ROLE-7): its
-// kind key, identity, body, resolved references and the driver its subsystem selects (D-DRV-1). mountedFor,
-// capabilitiesOf and venueAround add what a realization mounts, binds and runs in, and no other method takes the last.
-// The load gives no artifact or IR yet — core has no producer for them.
+// kind key, identity, body and resolved references. mountedFor, capabilitiesOf and venueAround add what a realization
+// mounts, binds and runs in, and no other method takes the last. The load gives no artifact or IR yet — core has no
+// producer for them.
 func (c hostCoreCall) deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (stage.Deployment, error) {
 	in, err := c.nodeInput(ctx, load, n)
 	if err != nil {
 		return stage.Deployment{}, err
 	}
-	_, word, err := selectedPlugin(ctx, n.subsystem())
-	if err != nil {
-		return stage.Deployment{}, err
-	}
+
 	return stage.Deployment{
 		Key:       spec.Key(string(ClassKind) + ":" + string(n.word())),
 		Identity:  load.refs[n],
 		Body:      in.Body,
 		Reference: in.Reference,
-		Driver:    spec.SelectedDriver{n.subsystem(): word},
 	}, nil
 }
 
 // mountedFor is the volume behind each mount of the deployment n: the node its `name` references, or the implicit
-// inner volume of the mount (D-VOL-2), each with its references and the driver the host selects for volumes
-// (D-DEF-3, D-DRV-1). A deployment written inside another is given the directory where that one mounts the same
+// inner volume of the mount (D-VOL-2), each with its references
+// (D-DEF-3). A deployment written inside another is given the directory where that one mounts the same
 // volume. Any other volume has to be realized where the deployment runs, which is where the deployment runs that the
 // volume is written in, or the host for one written in none; else the mount is refused (D-VOL-8).
 func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n *linkedNode, d stage.Deployment) ([]stage.Mounted, error) {
 	mounts, _ := d.Body["mount"].(map[string]any)
 	if len(mounts) == 0 {
 		return nil, nil
-	}
-	_, word, err := selectedPlugin(ctx, "volume")
-	if err != nil {
-		return nil, err
 	}
 	out := make([]stage.Mounted, 0, len(mounts))
 	for _, key := range slices.Sorted(maps.Keys(mounts)) {
@@ -135,7 +127,7 @@ func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n *li
 		}
 		m := stage.Mounted{
 			Mount: spec.Name(key), Identity: in.Identity, Body: in.Body, Inner: volume.Parent == n, // written in it, or the implicit one (D-VOL-5)
-			Reference: in.Reference, Driver: spec.SelectedDriver{"volume": word},
+			Reference: in.Reference,
 		}
 		var path string
 		if around := n.around(); around != nil {

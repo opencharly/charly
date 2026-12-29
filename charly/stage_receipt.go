@@ -18,29 +18,31 @@ import (
 // deployment's lock and answers its ready checks (§16.5). It satisfies that package's Host interface.
 type stageHost struct {
 	ctx  context.Context // the call's context, carrying the locks the command holds
+	call hostCoreCall
 	load *loadedProject
 	n    *linkedNode // the deployment node the request is about
 }
 
 // newStageHost is the receipt of the call ctx belongs to (D-PROTO-12), for the deployment node n of load (D-ROLE-7).
-func newStageHost(ctx context.Context, load *loadedProject, n *linkedNode) *stageHost {
-	return &stageHost{ctx: withDeploymentLocks(ctx), load: load, n: n}
+func newStageHost(ctx context.Context, call hostCoreCall, load *loadedProject, n *linkedNode) *stageHost {
+	return &stageHost{ctx: withDeploymentLocks(ctx), call: call, load: load, n: n}
 }
 
 // ownerOfKey finds the plugin a call for key goes to. A kind key names the deployment's kind: the driver methods
-// of its node go to the driver the load selects for its subsystem (D-DRV-1, D-ROLE-7). Every other key goes to
-// the plugin that serves it in the project of the node by — the capability type's for `bind` and `unbind` (D-CAP-4,
-// D-REF-6, D-PLUG-5).
-func (s *stageHost) ownerOfKey(key spec.Key, by spec.Ref) (provider, error) {
+// of its node go to the driver of its deployment (D-DRV-1, D-ROLE-7), those of a volume to that of the volume
+// identity. Every other key goes to the plugin that serves it in the project of the node by — the capability type's for
+// `bind` and `unbind` (D-CAP-4, D-REF-6, D-PLUG-5).
+func (s *stageHost) ownerOfKey(key spec.Key, by, identity spec.Ref) (provider, error) {
 	role, word, ok := strings.Cut(string(key), ":")
 	if !ok || word == "" || strings.Contains(word, ":") {
 		return provider{}, callerror.Errorf("invalid", "key %q is not <role>:<word> (D-ROLE-6)", key)
 	}
 	if key == stage.VolumeKey {
-		return driverOf(s.ctx, "volume")
+		return deploymentDriver(s.ctx, "volume", []spec.Ref{identity})
 	}
 	if ProviderClass(role) == ClassKind {
-		return driverOf(s.ctx, s.n.subsystem())
+		records, subsystem := s.load.drivenBy(s.n)
+		return deploymentDriver(s.ctx, subsystem, records)
 	}
 	owner, err := s.typeOwner(key, by)
 	if err != nil {
@@ -68,14 +70,14 @@ func (s *stageHost) typeOwner(key spec.Key, by spec.Ref) (servingPlugin, error) 
 
 // Serves reports whether the owner of key serves method: an optional method is never called (D-ROLE-1).
 func (s *stageHost) Serves(key spec.Key, by spec.Ref, method string) (bool, error) {
-	prov, err := s.ownerOfKey(key, by)
+	prov, err := s.ownerOfKey(key, by, s.load.refs[s.n])
 	return err == nil && prov.serves(method), err
 }
 
 // Call sends one method of key, about a deployment, with its derived input, and answers its output. Input and
 // answer are held to the method table definitions (callProvider, D-PROTO-6).
 func (s *stageHost) Call(ctx context.Context, key spec.Key, by spec.Ref, method string, identity spec.Ref, input any) (json.RawMessage, error) {
-	prov, err := s.ownerOfKey(key, by)
+	prov, err := s.ownerOfKey(key, by, identity)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +95,7 @@ func (s *stageHost) Call(ctx context.Context, key spec.Key, by spec.Ref, method 
 // Arms is Call for a streaming row — `realize`, `capture` and `restore`: each arm of the driver's #Stream goes to
 // send as it comes (D-PROTO-10), and the answer is the row's output.
 func (s *stageHost) Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error) {
-	prov, err := s.ownerOfKey(key, identity)
+	prov, err := s.ownerOfKey(key, identity, identity)
 	if err != nil {
 		return nil, err
 	}
@@ -123,23 +125,21 @@ func (s *stageHost) Await(identity spec.Ref) (func() error, error) {
 	return holdVolume(s.ctx, identity)
 }
 
-// Claim takes the leases of a deployment (D-HW-12), which core does not do yet (opencharly/charly#1719): a grant that
-// needs one is `unavailable`.
-func (s *stageHost) Claim(_ context.Context, identity spec.Ref, items []spec.GrantItem) error {
-	leased := 0
-	for _, item := range items {
-		if item.Lease != nil {
-			leased++
-		}
-	}
-	if leased == 0 {
-		return nil
-	}
-	return callerror.Errorf("unavailable", "claim of %s: %d granted item(s) carry a lease, which core does not record yet (opencharly/charly#1719)", identity, leased)
+// Extend adds the leases of the granted items to those of the deployment, right after grant and before admit
+// (D-HW-12).
+func (s *stageHost) Extend(ctx context.Context, identity spec.Ref, items []spec.GrantItem) (bool, error) {
+	return s.extendLeases(ctx, identity, items)
 }
 
-// End gives the leases of a deployment back. Claim takes none, so there is none to give back.
-func (s *stageHost) End(context.Context, spec.Ref, string) error { return nil }
+// Claim records the leases of the items as those of the deployment (D-HW-12).
+func (s *stageHost) Claim(ctx context.Context, identity spec.Ref, items []spec.GrantItem) error {
+	return s.claimLeases(ctx, identity, items)
+}
+
+// End drops the leases of the deployment (D-HW-12).
+func (s *stageHost) End(_ context.Context, identity spec.Ref) error {
+	return s.endLeases(identity)
+}
 
 // Ready runs the node's ready checks (§16.5): a node with none is ready, and a node with one needs core's check
 // runner, which core does not have yet.
