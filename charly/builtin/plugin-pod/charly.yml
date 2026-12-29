@@ -1,0 +1,9 @@
+repo: opencharly/plugin-pod
+
+plugin-pod:
+    description: |-
+        The kind `pod`: a container that runs a box, with its own storage and its published endpoints.
+        It is written with the same fields as a virtual machine, and the driver that the local document selects runs it.
+    module: github.com/opencharly/plugin-pod
+    provide:
+        kind: {pod: {}}

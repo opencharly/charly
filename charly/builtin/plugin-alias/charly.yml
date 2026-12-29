@@ -1,0 +1,43 @@
+repo: opencharly/plugin-alias
+
+# The plugin-alias repository: the one plugin candy serving the `alias` word (D-PLUG-1).
+#
+# A first-party command plugin whose candy is the repository root's charly.yml (D-PLUG-12):
+# `module:` names the Go module that serves it, and `provide:` is its manifest (the one word `alias`,
+# D-PROTO-5).
+plugin-alias:
+    description: |-
+        The plugin serving `subcommand:alias`, the `charly alias` command: the host command aliases a
+        deployment's stack declares (D-CANDY-12). `install <deployment>` resolves the deployment from the
+        local document and its stack's `alias:` maps from the candy nodes of the load, merged per key, and
+        writes one wrapper for each to `~/.local/bin` (or `--dest`). Each wrapper runs its command through
+        `charly cmd <deployment> <command>` (D-CLI-3). `add` writes one explicit alias for a deployment;
+        `list`, `remove` and `uninstall` manage the wrappers. The command's grammar is its own typed
+        definition, `#AliasSubcommand` in schema/alias.cue (D-CLI-8); core reads the command line by it.
+    module: github.com/opencharly/plugin-alias
+    provide:
+        subcommand: {alias: {}}
+    step:
+        - check: the alias command is one Go module at the repository root with its typed command definition
+          command: |
+            set -eu
+            test -f go.mod
+            grep -q '^module github.com/opencharly/plugin-alias$' go.mod
+            grep -q '#AliasSubcommand: schema.#CommandTable' schema/alias.cue
+            grep -q 'subcommand: {alias: {}}' charly.yml
+        - check: the wrapper runs its command through `charly cmd` and no retired path remains
+          command: |
+            set -eu
+            grep -q 'exec charly cmd %s %s "$@"' alias.go
+            if grep -rn 'charly shell\|box labels\|HostBuild\|kong' --include='*.go' --exclude='*_test.go' .; then
+              echo "a retired path is still in the Go source"; exit 1
+            fi
+            echo "alias-wrapper-cmd-ok"
+alias-skill:
+    skill:
+        description: Host command aliases a deployment's stack declares — `charly alias install/add/list/remove/uninstall`, and the wrappers that run through `charly cmd <deployment>`.
+        location: .agents/skills/alias/SKILL.md
+        family: automation
+        owner: plugin-alias
+        trigger:
+            - "host command alias / `charly alias` / wrapper script that runs a command through `charly cmd`"
