@@ -79,7 +79,7 @@ func TestPortsNobodyUsesAreGivenUp(t *testing.T) {
 		if !errors.Is(err, broken) && !errors.Is(err, errSettle) || !reflect.DeepEqual(host.settled, c.want) {
 			t.Errorf("%s: %v, settled with %v, want %v", c.name, err, host.settled, c.want)
 		}
-		if left := host.left == 1; left != reflect.DeepEqual(c.want, []string{givenUp}) {
+		if left := host.left == 1; left == reflect.DeepEqual(c.want, []string{stands}) { // until something was realized there
 			t.Errorf("%s: its place was given up %d times", c.name, host.left)
 		}
 		if _, moved := host.records[Moved]; moved {

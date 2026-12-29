@@ -31,6 +31,7 @@ type fakeHost struct {
 	fail         map[string]error // by method of a Call
 	failPlace    error
 	left         int                // how often a place was given up
+	volume       string             // what the driver of the volumes answers, which fails without
 	failKey      map[spec.Key]error // by the key of a Call
 	failLock     error
 	failRecorded error
@@ -90,6 +91,12 @@ func (f *fakeHost) Call(_ context.Context, key spec.Key, method string, _ spec.R
 }
 
 func (f *fakeHost) Arms(ctx context.Context, key spec.Key, method string, identity spec.Ref, input any, send func(arm []byte) error) (json.RawMessage, error) {
+	if key == VolumeKey {
+		if f.volume == "" {
+			return nil, errVolume
+		}
+		return json.RawMessage(f.volume), nil
+	}
 	raw, err := f.Call(ctx, key, method, identity, input)
 	if err != nil {
 		return nil, err

@@ -193,8 +193,8 @@ func (n *linkedNode) around() *linkedNode {
 }
 
 // runsIn is the deployment that n runs inside, nil when it runs in none and for no node. A deployment stays where a driver
-// was first asked to realize it until it is absent, wherever a document has it by then (D-DRV-1), and before that it is the
-// one n is written inside. Its identity names each deployment that it may be inside of, so the load has them.
+// realized it, or a volume of its own, until both are absent, wherever a document has it by then (D-DRV-1, D-VOL-8), and
+// before that it is the one n is written inside. Its identity names each deployment that it may be inside of, so the load has them.
 func (p *loadedProject) runsIn(n *linkedNode) (*linkedNode, error) {
 	if n == nil {
 		return nil, nil

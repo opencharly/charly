@@ -99,6 +99,31 @@ func TestTheVolumesOfADeploymentFailWhereTheDriverOrTheStateDoes(t *testing.T) {
 	}
 }
 
+// TestADeploymentIsWhereItsVolumeIs (D-VOL-8): the place of a deployment whose realization fails is given up while no
+// volume of its own was realized there. One that is a node of its own is none of its own.
+func TestADeploymentIsWhereItsVolumeIs(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		arms  string // what the driver of the volume answers
+		inner bool
+		left  int
+	}{
+		{"its own", `{"volume":{"directory":"/v"}}`, true, 0},
+		{"its own, with an answer that cannot be read", `{}`, true, 0},
+		{"a node of its own", `{"volume":{"directory":"/v"}}`, false, 1},
+		{"its own, which failed", "", true, 1},
+	} {
+		host := newHost()
+		host.volume = c.arms
+		host.fail["admit"] = errVolume
+		d := deployment()
+		d.Mounted = []Mounted{{Mount: "data", Identity: "web.data", Inner: c.inner}}
+		if _, _, err := (&Command{Host: host, Deployment: d}).Realize(t.Context(), nil); err == nil || host.left != c.left {
+			t.Errorf("%s: %v, its place was given up %d times, want %d", c.name, err, host.left, c.left)
+		}
+	}
+}
+
 func TestATransitionFailsWhereAVolumeOrTheStateDoes(t *testing.T) {
 	recorded := map[spec.Name]json.RawMessage{volumes: json.RawMessage(`{"item":[{"mount":"data","identity":"web.data","inner":true}]}`)}
 	for _, c := range []struct{ fail, to, want string }{
@@ -203,9 +228,13 @@ func TestAbsentClearsTheRecordAndSaysWhatFailed(t *testing.T) {
 		{"", ""},
 	} {
 		h := &volumeHost{fail: c.fail, state: recorded(), Host: servingHost{}}
+		h.state[Placed] = json.RawMessage(`{"at":{"identity":"a"}}`)
 		err := (&Command{Host: h, Deployment: Deployment{Key: "kind:pod", Identity: "web"}}).Transition(t.Context(), "absent")
 		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%q: %v, want %q", c.fail, err, c.want)
+		}
+		if kept := string(h.state[Placed]) != "{}"; kept != (c.fail != "") { // while a volume is left, it is where that is
+			t.Errorf("%q: its place is %s", c.fail, h.state[Placed])
 		}
 		if c.fail == "" && string(h.state[volumes]) != `{"item":[]}` {
 			t.Errorf("the record after absent is %s", h.state[volumes])

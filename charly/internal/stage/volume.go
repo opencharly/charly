@@ -87,6 +87,7 @@ func (c *Command) realizeVolume(ctx context.Context, m Mounted, parent spec.Venu
 	if err != nil {
 		return place, fmt.Errorf("volume %s: %w", m.Identity, err)
 	}
+	c.made = c.made || m.Inner
 	var out spec.RealizeOutput
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return place, fmt.Errorf("volume %s: %w", m.Identity, err)

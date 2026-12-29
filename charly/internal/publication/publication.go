@@ -24,6 +24,7 @@ import (
 const (
 	Record spec.Name = "publication"        // where the driver last realized it
 	Chosen spec.Name = "publication-chosen" // what is held for it: a driver has it to bind, or may have bound it
+	Places spec.Name = "publication-place"  // where each that is held is: a #GrantKey under the name it is held by
 )
 
 // The words of a record's mode.
@@ -33,15 +34,25 @@ const (
 	Auto    = "auto"
 )
 
-// Set is where endpoints are published: by their names, or by the address and port what is held.
+// Set is where endpoints are published: by their names, or what is held (Held).
 type Set map[string]spec.PublicationRecord
 
-// And is the set of what is held, with the places of one more choice.
-func (s Set) And(chosen Set) Set {
-	out := Set{}
-	maps.Copy(out, s)
-	for _, r := range chosen {
-		out[at(r.Address, r.Port)] = r
+// Held is what is held for a deployment, each under a name of its own, and where it is: the deployment that it runs
+// inside, or the deployment itself on this host. An attempt that failed may have been at another place than the next one.
+type Held struct {
+	Ports Set
+	Place map[string]spec.GrantKey
+}
+
+// And is what is held, with the ports of one more set, for the deployment which runs inside around, "" for none.
+func (h Held) And(identity, around spec.Ref, ports Set) Held {
+	out := Held{Set{}, map[string]spec.GrantKey{}}
+	for name, r := range h.Ports {
+		out.Ports[name], out.Place[name] = r, h.Place[name]
+	}
+	for _, r := range ports {
+		name := strings.TrimSpace(string(around) + " " + at(r.Address, r.Port))
+		out.Ports[name], out.Place[name] = r, spec.GrantKey{Identity: cmp.Or(around, identity)}
 	}
 	return out
 }
@@ -106,30 +117,29 @@ func (o Others) at(address string, port int) spec.Ref {
 
 // Of adds the ports of another deployment from its state, which a realization or a start of it may change meanwhile. That
 // gives up its hold on them last (Choice), so the hold is read first: where there is none any more, the rest is written.
-// It is here when its addresses are those of the deployment that chooses.
-func (o Others) Of(other spec.Ref, here bool, ports func(spec.Name) (Set, error), stopped func() (bool, error)) error {
-	chosen, err := ports(Chosen)
-	if err != nil {
-		return err
-	}
-	stands, err := ports(Record)
-	if err != nil {
+// It runs inside parent, and the one that chooses inside around, "" for none: their addresses are the same ones when
+// that is the same.
+func (o Others) Of(other, parent, around spec.Ref, read func(name spec.Name, into any) error, stopped func() (bool, error)) error {
+	var held Held
+	var stands Set
+	if err := errors.Join(read(Chosen, &held.Ports), read(Places, &held.Place), read(Record, &stands)); err != nil {
 		return err
 	}
 	rests, err := stopped()
 	if err != nil {
 		return err
 	}
-	o.Hold(other, here, chosen, false)
-	o.Hold(other, here, stands, rests)
+	for name, r := range held.Ports {
+		o.hold(other, held.Place[name].Identity == cmp.Or(around, other), false, r)
+	}
+	for _, r := range stands {
+		o.hold(other, parent == around, rests, r)
+	}
 	return nil
 }
 
-// Hold adds the ports of a set that another deployment has, or had until it was stopped.
-func (o Others) Hold(other spec.Ref, here bool, s Set, stopped bool) {
-	for _, r := range s {
-		o[r.Port] = append(o[r.Port], Holder{other, here, stopped, r})
-	}
+func (o Others) hold(other spec.Ref, here, stopped bool, r spec.PublicationRecord) {
+	o[r.Port] = append(o[r.Port], Holder{other, here, stopped, r})
 }
 
 // Got says of each port of a stopped deployment that another one has it now: at the same address, or an `auto` one

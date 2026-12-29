@@ -421,12 +421,12 @@ func TestARealizationHoldsWhereItsDeploymentRuns(t *testing.T) {
 	set := func(port int, mode string) publication.Set {
 		return publication.Set{"page": {Address: "127.0.0.1", Port: port, Mode: mode}}
 	}
-	bound := publication.Set{}.And(set(41001, publication.Auto))
-	chosen := bound.And(set(45000, publication.Pinned))
-	for state, want := range map[string]publication.Set{"running": chosen.And(set(41000, publication.Auto)), "stopped": chosen} {
+	bound := publication.Held{}.And("on.app", "on", set(41001, publication.Auto))
+	chosen := bound.And("on.app", "on", set(45000, publication.Pinned))
+	for state, want := range map[string]publication.Held{"running": chosen.And("on.app", "on", set(41000, publication.Auto)), "stopped": chosen} {
 		publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", "")
 		app := receiptOf(t, "on.app")
-		if err := errors.Join(app.Record("on.app", publication.Record, set(41000, publication.Auto)), app.Record("on.app", publication.Chosen, bound), app.Record("on.app", stage.Moved, spec.StatusOutput{State: state})); err != nil {
+		if err := errors.Join(app.Record("on.app", publication.Record, set(41000, publication.Auto)), app.Record("on.app", publication.Chosen, bound.Ports), app.Record("on.app", publication.Places, bound.Place), app.Record("on.app", stage.Moved, spec.StatusOutput{State: state})); err != nil {
 			t.Fatal(err)
 		}
 		_, choice, err := app.Publish(app.ctx, "on.app", spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1", "port": 45000}}})
@@ -439,7 +439,7 @@ func TestARealizationHoldsWhereItsDeploymentRuns(t *testing.T) {
 		if err := choice.GiveUp(); err != nil {
 			t.Fatal(err)
 		}
-		if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held, bound) {
+		if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, bound.Ports) {
 			t.Errorf("%s, given up: %v, %v", state, held, err)
 		}
 	}
@@ -608,21 +608,21 @@ func TestAnotherKeepsThePortItWasGiven(t *testing.T) {
 func TestAStartHoldsWhatAnEarlierFailureMayHaveBound(t *testing.T) {
 	publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", "")
 	app := receiptOf(t, "on.app")
-	stands, bound := onPort(41000, publication.Auto), publication.Set{}.And(onPort(41001, publication.Auto))
-	if err := errors.Join(app.Record("on.app", publication.Record, stands), app.Record("on.app", publication.Chosen, bound)); err != nil {
+	stands, bound := onPort(41000, publication.Auto), publication.Held{}.And("on.app", "on", onPort(41001, publication.Auto))
+	if err := errors.Join(app.Record("on.app", stage.Placed, map[string]spec.GrantKey{"at": {Identity: "on"}}), app.Record("on.app", publication.Record, stands), app.Record("on.app", publication.Chosen, bound.Ports), app.Record("on.app", publication.Places, bound.Place)); err != nil {
 		t.Fatal(err)
 	}
 	ports, err := app.Take(app.ctx, "on.app")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held, bound.And(stands)) {
+	if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held, bound.And("on.app", "on", stands)) {
 		t.Errorf("while it starts: %v, %v", held, err)
 	}
 	if err := ports.GiveUp(); err != nil {
 		t.Fatal(err)
 	}
-	if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held, bound) {
+	if _, held, err := portsOf("on.app"); err != nil || !reflect.DeepEqual(held.Ports, bound.Ports) {
 		t.Errorf("when the driver was not asked: %v, %v", held, err)
 	}
 }
@@ -684,16 +684,18 @@ func TestADeploymentThatMovesInTheTree(t *testing.T) {
 		for how, does := range map[string]struct {
 			first, next step
 			portless    bool // it publishes nothing at first
-			moves       bool // no driver was asked, so it has no place yet
+			moves       bool // nothing was realized, so it has no place yet
+			both        bool // a driver was asked at both places, and neither has realized it
 		}{
 			"realized twice":                   {first: realized, next: realized},
 			"realized, then failed":            {first: realized, next: failed},
 			"realized, then given up":          {first: realized, next: givenUp},
 			"realized, then started again":     {first: realized, next: startedAgain},
-			"failed, then realized":            {first: failed, next: realized},
+			"failed, then realized":            {first: failed, next: realized, moves: true},
+			"failed, then failed again":        {first: failed, next: failed, moves: true, both: true},
 			"without a port, then realized":    {first: realized, next: realized, portless: true},
 			"given up, then realized":          {first: givenUp, next: realized, moves: true},
-			"failed without a port, then with": {first: failed, next: realized, portless: true},
+			"failed without a port, then with": {first: failed, next: realized, portless: true, moves: true},
 		} {
 			tree := func(of string) string { // a.y is always inside a
 				return strings.Replace(of, "from: web", "from: web, y: {"+pins+"}", 1) + "b: {" + pins + "}\n"
@@ -721,7 +723,10 @@ func TestADeploymentThatMovesInTheTree(t *testing.T) {
 			if err := change(opRealize, there, ""); err == nil || !strings.Contains(err.Error(), "which a.x has (D-PUB-2)") {
 				t.Errorf("%s, %s: %s gets the port of a.x: %v", from, how, there, err)
 			}
-			if err := errors.Join(change(opRealize, elsewhere, ""), change(opTransition, elsewhere, "absent")); err != nil {
+			if err := change(opRealize, elsewhere, ""); does.both != (err != nil) || does.both && !strings.Contains(err.Error(), "which a.x has (D-PUB-2)") {
+				t.Errorf("%s, %s: %s at the other place: %v", from, how, elsewhere, err)
+			}
+			if err := change(opTransition, elsewhere, "absent"); err != nil {
 				t.Errorf("%s, %s: %v", from, how, err)
 			}
 			if err := errors.Join(change(opTransition, "a.x", "absent"), change(opRealize, c.there, ""), change(opRealize, "a.x", "")); err != nil {
@@ -1181,11 +1186,11 @@ func TestADeploymentWithoutPortsWaitsForNobody(t *testing.T) {
 func TestADeploymentThatPublishesNoMoreHoldsNothing(t *testing.T) {
 	_, change, _ := publishing(t, "app: {pod: {description: d, from: web}}\n", "")
 	app := receiptOf(t, "app")
-	held := publication.Set{}.And(onPort(41000, publication.Auto))
+	held := publication.Held{}.And("app", "", onPort(41000, publication.Auto)).Ports
 	if err := errors.Join(app.Record("app", publication.Chosen, held), change(opRealize, "app", "")); err != nil {
 		t.Fatal(err)
 	}
-	if _, held, err := portsOf("app"); err != nil || len(held) != 0 {
+	if _, held, err := portsOf("app"); err != nil || len(held.Ports) != 0 {
 		t.Errorf("held %v, %v", held, err)
 	}
 }

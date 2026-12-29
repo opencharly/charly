@@ -52,11 +52,11 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	if err != nil {
 		return nil, none, fmt.Errorf("%s: publish: %w", identity, err)
 	}
-	stands, chosen, err := portsOf(identity)
+	stands, had, err := portsOf(identity)
 	if err != nil {
 		return nil, none, err
 	}
-	if len(endpoints) == 0 && len(stands) == 0 && len(chosen) == 0 {
+	if len(endpoints) == 0 && len(stands) == 0 && len(had.Ports) == 0 {
 		return body, none, nil
 	}
 	within, err := portRange(ctx)
@@ -95,22 +95,22 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 		return nil, none, err
 	}
 	// Where one that runs stands is held too: a realization that fails late leaves its former revision running there.
-	beside := chosen
+	beside := had
 	stopped, err := isStopped(identity)
 	if err != nil {
 		return nil, none, err
 	}
 	if !stopped {
-		beside = beside.And(stands)
+		beside = beside.And(identity, around, stands)
 	}
-	choice, err = s.hold(identity, beside, chosen, ports)
+	choice, err = s.hold(identity, beside.And(identity, around, ports), had, ports)
 	return ports.In(body), choice, err
 }
 
 // Take holds the ports that a deployment stands with, for its start (D-HW-12). The start is refused when another
 // deployment has got one since this one was stopped.
 func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publication.Choice, err error) {
-	stands, chosen, err := portsOf(identity)
+	stands, had, err := portsOf(identity)
 	if err != nil || len(stands) == 0 {
 		return choice, err
 	}
@@ -130,26 +130,31 @@ func (s *stageHost) Take(ctx context.Context, identity spec.Ref) (choice publica
 	if got := others.Got(stands); len(got) > 0 {
 		return choice, callerror.Errorf("conflict", "%s: start: %s since this one was stopped: stop that one, or realize this one again with another port", identity, strings.Join(got, ", "))
 	}
-	return s.hold(identity, chosen, chosen, stands)
+	return s.hold(identity, had.And(identity, around, stands), had, stands)
 }
 
-// hold keeps the ports for the deployment beside those of a set. Given up, before is held.
-func (s *stageHost) hold(identity spec.Ref, beside, before, ports publication.Set) (publication.Choice, error) {
-	if err := s.Record(identity, publication.Chosen, beside.And(ports)); err != nil {
+// hold keeps what is held for the deployment, and its ports are among that. Given up, before is held. What says where each
+// is stays then: it is more than is held, and says the same of what is.
+func (s *stageHost) hold(identity spec.Ref, held, before publication.Held, ports publication.Set) (publication.Choice, error) {
+	if err := s.Record(identity, publication.Places, held.Place); err != nil {
 		return publication.Choice{}, err
 	}
-	return publication.Choice{Ports: ports, Before: before, Write: func(name spec.Name, set publication.Set) error {
+	if err := s.Record(identity, publication.Chosen, held.Ports); err != nil {
+		return publication.Choice{}, err
+	}
+	return publication.Choice{Ports: ports, Before: before.Ports, Write: func(name spec.Name, set publication.Set) error {
 		return s.Record(identity, name, set)
 	}}, nil
 }
 
 // portsOf are the ports a deployment has: those it stands with, and those that are held for it beside them.
-func portsOf(identity spec.Ref) (stands, chosen publication.Set, err error) {
-	if _, err := recorded(identity, publication.Record, &stands); err != nil {
-		return nil, nil, err
+func portsOf(identity spec.Ref) (stands publication.Set, held publication.Held, err error) {
+	for name, into := range map[spec.Name]any{publication.Record: &stands, publication.Chosen: &held.Ports, publication.Places: &held.Place} {
+		if _, err := recorded(identity, name, into); err != nil {
+			return nil, held, err
+		}
 	}
-	_, err = recorded(identity, publication.Chosen, &chosen)
-	return stands, chosen, err
+	return stands, held, nil
 }
 
 func isStopped(identity spec.Ref) (bool, error) {
@@ -200,9 +205,9 @@ func (s *stageHost) held(around spec.Ref, others publication.Others) error {
 		if err != nil {
 			return err
 		}
-		if err := others.Of(other, parent == around, func(name spec.Name) (ports publication.Set, err error) {
-			_, err = recorded(other, name, &ports)
-			return ports, err
+		if err := others.Of(other, parent, around, func(name spec.Name, into any) error {
+			_, err := recorded(other, name, into)
+			return err
 		}, func() (bool, error) { return isStopped(other) }); err != nil {
 			return err
 		}

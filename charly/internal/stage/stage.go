@@ -81,6 +81,7 @@ type Deployment struct {
 type Command struct {
 	Host       Host
 	Deployment Deployment
+	made       bool // the deployment, or a volume of its own, was realized at its place
 }
 
 // bindings is the name under which the deployment's state keeps its bindings, and grants the name under which it
@@ -129,8 +130,9 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	}
 	defer func() { err = errors.Join(err, end()) }()
 
-	// place and publish: whatever reads the body reads its ports (D-PUB-3). The place and the ports are given up when the
-	// driver has not been asked to realize them, and held when that fails, because the driver may have used them.
+	// place and publish: whatever reads the body reads its ports (D-PUB-3). The ports are given up when the driver has not
+	// been asked to realize them, and held when that fails, because the driver may have used them. The place is given up
+	// while nothing was realized there, so that a deployment whose first attempt failed can be moved (D-DRV-1).
 	parent, mounted, leave, err := c.Host.Place(ctx, d)
 	if err != nil {
 		return out, "", err
@@ -140,7 +142,10 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	asked := false
 	defer func() {
 		if !asked {
-			err = errors.Join(err, ports.GiveUp(), leave())
+			err = errors.Join(err, ports.GiveUp())
+		}
+		if !c.made {
+			err = errors.Join(err, leave())
 		}
 	}()
 	if err != nil {
@@ -210,6 +215,7 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	if err != nil {
 		return fail(err)
 	}
+	c.made = true
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return fail(fmt.Errorf("realize of %s: %w", d.Identity, err))
 	}
@@ -412,7 +418,7 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 		return err
 	}
 	if to == "absent" {
-		if err := c.Host.Record(d.Identity, Placed, map[string]spec.GrantKey{}); err != nil {
+		if err := c.Host.Record(d.Identity, publication.Places, map[string]spec.GrantKey{}); err != nil {
 			return err
 		}
 		for _, m := range mounted {
@@ -423,6 +429,10 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 			}
 		}
 		if err := c.Host.Record(d.Identity, volumes, mountedVolumes{Item: []Mounted{}}); err != nil {
+			return err
+		}
+		// Last: until each volume of its own is gone, the deployment is where they are (D-VOL-8).
+		if err := c.Host.Record(d.Identity, Placed, map[string]spec.GrantKey{}); err != nil {
 			return err
 		}
 	}
