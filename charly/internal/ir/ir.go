@@ -257,9 +257,7 @@ func (c *compiler) services(one candy) error {
 		c.last[name] = one.Identity             // one the start artifact has is never added
 	}
 	c.done = union(c.done, done)
-	if wrote != nil {
-		c.wrote = union(c.wrote, wrote)
-	}
+	c.wrote = union(c.wrote, wrote) // a candy that has services wrote them
 	return errors.Join(errs...)
 }
 

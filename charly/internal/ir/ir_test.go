@@ -463,3 +463,30 @@ func TestAnAddressThatIsNoneIsNotOfTheHost(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// TestACandyWithoutServicesBetweenTwoKeepsBoth: what was written and what the schema filled in before it stay.
+func TestACandyWithoutServicesBetweenTwoKeepsBoth(t *testing.T) {
+	s := stack(t, `{}`, `{}`, `{}`)
+	for i, one := range []struct{ written, full string }{
+		{`{service: {s: {exec: x, restart: never}}}`, `{service: {s: {exec: x, restart: never, working_dir: /d}}}`},
+		{`{package: [a]}`, `{package: [a]}`},
+		{`{service: {s: {env: {K: v}}}}`, `{service: {s: {env: {K: v}, restart: always}}}`},
+	} {
+		s.Candy[i].Written, s.Candy[i].Body = body(t, one.written), body(t, one.full)
+	}
+	want := []string{`"restart":"never"`, `"working_dir":"/d"`, `"exec":"x"`}
+	got, err := Compile(s)
+	out := lines(t, got)
+	label, lerr := Label(s)
+	data, merr := json.Marshal(label)
+	for _, of := range []string{out, string(data)} {
+		for _, one := range want {
+			if !strings.Contains(of, one) {
+				t.Errorf("no %s in %s", one, of)
+			}
+		}
+	}
+	if err != nil || lerr != nil || merr != nil {
+		t.Error(err, lerr, merr)
+	}
+}
