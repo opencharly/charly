@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,11 +33,15 @@ type fakeHost struct {
 	failReady    error
 	failClaim    error
 	failEnd      error
+	holds        bool  // the deployment holds a lease from before
+	failNarrow   error // the refusal of Claim
+	failDriver   error
+	failName     spec.Name // the record that fails, when failRecord is set; "" for every one
 	releaseErr   error
 	arms         map[string][][]byte // the arms a streaming method sends, as #Stream JSON
 	calls        []call
 	claims       [][]spec.GrantItem
-	ends         []string
+	ends         int
 	records      map[spec.Name]json.RawMessage
 	locked       int
 	unlocked     int
@@ -104,21 +109,41 @@ func (f *fakeHost) Lock(spec.Ref) (func() error, error) {
 	return func() error { f.unlocked++; return f.releaseErr }, nil
 }
 
+// Extend says that the deployment holds a lease where the items carry one or the test says it holds one, and records
+// its call only then.
+func (f *fakeHost) Extend(_ context.Context, _ spec.Ref, items []spec.GrantItem) (bool, error) {
+	if len(items) == 0 && !f.holds {
+		return false, nil
+	}
+	f.calls = append(f.calls, call{key: "lease", method: "extend"})
+	if f.failClaim != nil {
+		return false, f.failClaim
+	}
+	return true, nil
+}
+
 func (f *fakeHost) Claim(_ context.Context, _ spec.Ref, items []spec.GrantItem) error {
 	f.calls = append(f.calls, call{key: "lease", method: "claim"})
 	if f.failClaim != nil {
 		return f.failClaim
 	}
+	if f.failNarrow != nil {
+		return f.failNarrow
+	}
 	f.claims = append(f.claims, items)
 	return nil
 }
 
-func (f *fakeHost) End(_ context.Context, _ spec.Ref, outcome string) error {
+func (f *fakeHost) Driver(context.Context, spec.Ref) (spec.SelectedDriver, error) {
+	return spec.SelectedDriver{"pod": "podman"}, f.failDriver
+}
+
+func (f *fakeHost) End(context.Context, spec.Ref) error {
 	f.calls = append(f.calls, call{key: "lease", method: "end"})
 	if f.failEnd != nil {
 		return f.failEnd
 	}
-	f.ends = append(f.ends, outcome)
+	f.ends++
 	return nil
 }
 
@@ -128,7 +153,7 @@ func (f *fakeHost) Ready(_ context.Context, _ spec.Ref, _ spec.VenueOutput) erro
 }
 
 func (f *fakeHost) Record(_ spec.Ref, name spec.Name, value any) error {
-	if f.failRecord != nil {
+	if f.failRecord != nil && (f.failName == "" || f.failName == name) {
 		return f.failRecord
 	}
 	raw, err := json.Marshal(value)
@@ -221,7 +246,6 @@ func TestTheDerivedInputsAreTheLoads(t *testing.T) {
 	d.Artifact = spec.WireArtifactRef{Form: "image", Digest: "sha256:aa"}
 	d.Ir = []spec.Action{{"file": map[string]any{"/a": "b"}}}
 	d.Parent = spec.VenueOutput{"address": "10.0.0.1"}
-	d.Driver = spec.SelectedDriver{"driver": "podman"}
 	d.Need = spec.Need{"gpu": map[string]any{"count": 1}}
 	d.Use = spec.Use{"net": map[string]any{"name": "shop"}}
 	host.outputs["grant"] = json.RawMessage(`{"item":[{"need":"gpu","grant":{"card":0}}]}`)
@@ -234,7 +258,7 @@ func TestTheDerivedInputsAreTheLoads(t *testing.T) {
 		t.Errorf("grant got %#v, want %#v", host.calls[0].input, wantGrant)
 	}
 	wantRealize := spec.RealizeInput{
-		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: d.Driver,
+		Artifact: d.Artifact, Identity: d.Identity, Body: d.Body, Ir: d.Ir, Parent: d.Parent, Driver: spec.SelectedDriver{"pod": "podman"},
 		Binding: []spec.Binding{{"env": "A=1"}}, Reference: d.Reference,
 	}
 	if got, ok := host.calls[2].input.(spec.AdmitInput); !ok || !reflect.DeepEqual(got, spec.AdmitInput(wantRealize)) {
@@ -252,6 +276,10 @@ func TestTheDerivedInputsAreTheLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantTransition := spec.TransitionInput{Identity: d.Identity, Body: d.Body, Reference: d.Reference, To: "running"}
+	// A start of a deployment that was granted no lease claims none.
+	if len(host.calls) != 1 {
+		t.Fatalf("calls are %v, want the transition", host.methods())
+	}
 	if got, ok := host.calls[0].input.(spec.TransitionInput); !ok || !reflect.DeepEqual(got, wantTransition) {
 		t.Errorf("transition got %#v, want %#v", host.calls[0].input, wantTransition)
 	}
@@ -296,7 +324,7 @@ func TestAMethodNotServedIsNeverCalled(t *testing.T) {
 	if got := strings.Join(host.methods(), " "); got != "realize" {
 		t.Errorf("the calls are %v, want realize alone", host.methods())
 	}
-	encoded, _ := json.Marshal(spec.RealizeInput{Identity: "web", Binding: []spec.Binding{}})
+	encoded, _ := json.Marshal(spec.RealizeInput{Identity: "web", Binding: []spec.Binding{}, Driver: spec.SelectedDriver{"pod": "podman"}})
 	if rev != digest(encoded) {
 		t.Errorf("without admit the revision is %q, want the digest of the input %q", rev, digest(encoded))
 	}
@@ -373,15 +401,15 @@ func TestTheGrantedItemsAreClaimedAfterGrantAndBeforeAdmit(t *testing.T) {
 	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
-	want := "grant claim bind admit realize activate"
+	want := "grant extend bind admit realize activate claim"
 	if got := strings.Join(host.methods(), " "); got != want {
 		t.Errorf("the calls are %s, want %s", got, want)
 	}
 	if len(host.claims) != 1 || len(host.claims[0]) != 1 || host.claims[0][0].Lease.Resource != "gpu0" {
 		t.Errorf("the claimed items are %#v", host.claims)
 	}
-	if len(host.ends) != 0 {
-		t.Errorf("the leases were ended on success: %v", host.ends)
+	if host.ends != 0 {
+		t.Errorf("the leases were ended on success: %d", host.ends)
 	}
 	var granted struct {
 		Item []spec.GrantItem `json:"item"`
@@ -391,7 +419,7 @@ func TestTheGrantedItemsAreClaimedAfterGrantAndBeforeAdmit(t *testing.T) {
 	}
 }
 
-func TestARefusedClaimEndsTheLeases(t *testing.T) {
+func TestARefusedClaimLeavesTheLeases(t *testing.T) {
 	host := newHost()
 	grantWithLease(host)
 	boom := errors.New("boom")
@@ -400,36 +428,43 @@ func TestARefusedClaimEndsTheLeases(t *testing.T) {
 	if _, _, err := cmd.Realize(context.Background(), nil); !errors.Is(err, boom) {
 		t.Fatalf("the error is %v, want boom", err)
 	}
-	if got := strings.Join(host.methods(), " "); got != "grant claim end" {
-		t.Errorf("the calls are %s, want the claim refused and the leases ended", got)
-	}
-	if len(host.ends) != 1 || host.ends[0] != "failure" {
-		t.Errorf("the ends are %v, want one failure", host.ends)
+	if got := strings.Join(host.methods(), " "); got != "grant extend" || host.ends != 0 {
+		t.Errorf("the calls are %s and %d ends, want the claim refused and nothing ended", got, host.ends)
 	}
 }
 
-func TestAFailureAfterTheClaimEndsTheLeasesWithFailure(t *testing.T) {
+// A failure behind the claim leaves the leases as they were extended: nothing is ended or narrowed (D-HW-12).
+func TestAFailureAfterTheClaimNarrowsNothing(t *testing.T) {
 	boom := errors.New("boom")
-	for name, tc := range map[string]struct {
-		set func(*fakeHost)
-	}{
-		"bind":     {func(h *fakeHost) { h.fail["bind"] = boom }},
-		"admit":    {func(h *fakeHost) { h.fail["admit"] = boom }},
-		"realize":  {func(h *fakeHost) { h.fail["realize"] = boom }},
-		"activate": {func(h *fakeHost) { h.fail["activate"] = boom }},
-	} {
+	for _, name := range []string{"bind", "admit", "realize", "activate"} {
 		t.Run(name, func(t *testing.T) {
 			host := newHost()
 			grantWithLease(host)
-			tc.set(host)
+			host.fail[name] = boom
 			cmd := &Command{Host: host, Deployment: deployment()}
 			if _, _, err := cmd.Realize(context.Background(), nil); !errors.Is(err, boom) {
 				t.Fatalf("the error is %v, want boom", err)
 			}
-			if len(host.ends) != 1 || host.ends[0] != "failure" {
-				t.Errorf("the ends are %v, want one failure", host.ends)
+			if len(host.claims) != 0 || host.ends != 0 {
+				t.Errorf("the claims are %v and %d ends, want neither", host.claims, host.ends)
 			}
 		})
+	}
+}
+
+// A realization that is granted no lease gives up the ones held before, after it has succeeded (D-HW-12).
+func TestARealizationWithoutALeaseGivesUpTheHeldOnes(t *testing.T) {
+	host := newHost()
+	host.holds = true
+	cmd := &Command{Host: host, Deployment: deployment()}
+	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(host.methods(), " "); got != "grant extend bind admit realize activate claim" {
+		t.Errorf("the calls are %s, want the old leases held until the end", got)
+	}
+	if len(host.claims) != 1 || len(host.claims[0]) != 0 {
+		t.Errorf("the claims are %v, want one of nothing", host.claims)
 	}
 }
 
@@ -605,7 +640,7 @@ func TestAnAdmitWithoutRevisionUsesTheDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	encoded, _ := json.Marshal(spec.RealizeInput{Identity: "web", Binding: []spec.Binding{}})
+	encoded, _ := json.Marshal(spec.RealizeInput{Identity: "web", Binding: []spec.Binding{}, Driver: spec.SelectedDriver{"pod": "podman"}})
 	if rev != digest(encoded) {
 		t.Errorf("the revision is %q, want the digest of the input %q", rev, digest(encoded))
 	}
@@ -668,8 +703,8 @@ func TestTransitionToAbsentEndsTheBindingsFirst(t *testing.T) {
 	if err := json.Unmarshal(host.records[bindings], &after); err != nil || len(after) != 0 {
 		t.Errorf("the recorded bindings are %s (%v), want none", host.records[bindings], err)
 	}
-	if len(host.ends) != 1 || host.ends[0] != "success" {
-		t.Errorf("the ends are %v, want one success", host.ends)
+	if host.ends != 1 {
+		t.Errorf("the ends are %d, want one", host.ends)
 	}
 }
 
@@ -694,8 +729,8 @@ func TestTransitionToStoppedKeepsTheBindingsAndEndsTheLeases(t *testing.T) {
 	if got := strings.Join(host.methods(), " "); got != "transition end" {
 		t.Errorf("the calls are %s, want transition and the leases ended", got)
 	}
-	if len(host.ends) != 1 || host.ends[0] != "success" {
-		t.Errorf("the ends are %v, want one success", host.ends)
+	if host.ends != 1 {
+		t.Errorf("the ends are %d, want one", host.ends)
 	}
 }
 
@@ -708,8 +743,8 @@ func TestATransitionToRunningKeepsTheLeases(t *testing.T) {
 	if got := strings.Join(host.methods(), " "); got != "transition" {
 		t.Errorf("the calls are %s, want transition alone", got)
 	}
-	if len(host.ends) != 0 {
-		t.Errorf("the leases ended on a transition to running: %v", host.ends)
+	if host.ends != 0 {
+		t.Errorf("the leases ended on a transition to running: %d", host.ends)
 	}
 }
 
@@ -982,5 +1017,192 @@ func TestTheDeploymentLockIsHeldForTheWholeCommand(t *testing.T) {
 	}
 	if err := release(); err != nil {
 		t.Errorf("the lock is not released: %v", err)
+	}
+}
+
+// A start and a restore claim the resources the realization recorded, and a refused claim stops them before the
+// driver is asked (D-HW-12).
+func TestAStartAndARestoreClaimTheRecordedResourcesFirst(t *testing.T) {
+	boom := errors.New("boom")
+	for name, run := range map[string]func(*Command) error{
+		"start": func(c *Command) error { return c.Transition(context.Background(), "running") },
+		"restore": func(c *Command) error {
+			return c.Restore(context.Background(), spec.WireArtifactRef{}, "sha256:p", nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := newHost()
+			host.served["kind:pod"]["restore"] = true
+			host.failClaim = boom
+			raw, err := json.Marshal(grantedItems{Item: []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			host.records[claims] = raw
+			if err := run(&Command{Host: host, Deployment: deployment()}); !errors.Is(err, boom) {
+				t.Fatalf("the error is %v, want the refused claim", err)
+			}
+			if got := strings.Join(host.methods(), " "); got != "claim" {
+				t.Errorf("the calls are %q, want only the claim", got)
+			}
+		})
+	}
+}
+
+// A lease is taken at the stricter of the mode its mechanism imposes and the entry's (D-HW-8), and recorded so for a
+// later start.
+func TestAnExclusiveEntryLeasesExclusively(t *testing.T) {
+	for name, tc := range map[string]struct {
+		need spec.Need
+		use  spec.Use
+		want string
+	}{
+		"an exclusive need": {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": true}}}, want: "exclusive"},
+		"an exclusive use":  {use: spec.Use{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": true}}}, want: "exclusive"},
+		"a shared need":     {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{}}}, want: "shared"},
+		"exclusive: false":  {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": false}}}, want: "shared"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := newHost()
+			host.outputs["grant"] = json.RawMessage(`{"item":[{"need":"gpu","grant":{},"lease":{"resource":"gpu0","mode":"shared"}}]}`)
+			d := deployment()
+			d.Need, d.Use = tc.need, tc.use
+			cmd := &Command{Host: host, Deployment: d}
+			if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
+				t.Fatal(err)
+			}
+			if len(host.claims) != 1 || host.claims[0][0].Lease.Mode != tc.want {
+				t.Errorf("the claimed items are %#v, want %s", host.claims, tc.want)
+			}
+			if record := string(host.records[grants]); !strings.Contains(record, tc.want) {
+				t.Errorf("the granted record is %s, want %s", record, tc.want)
+			}
+		})
+	}
+}
+
+// An item without a lease stays one, however its entry is written.
+func TestAnExclusiveEntryGivesNoLeaseToAnItemWithout(t *testing.T) {
+	host := newHost()
+	host.outputs["grant"] = json.RawMessage(`{"item":[{"need":"gpu","grant":{}}]}`)
+	d := deployment()
+	d.Need = spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": true}}}
+	cmd := &Command{Host: host, Deployment: d}
+	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(host.records[grants]), "lease") {
+		t.Errorf("the granted record is %s", host.records[grants])
+	}
+}
+
+// A refused start or restore never reaches the driver, and a refused narrowing fails the realization.
+func TestARefusedClaimStopsWhatFollows(t *testing.T) {
+	boom := errors.New("boom")
+	record := json.RawMessage(`{"item":[{"need":"gpu","grant":{},"lease":{"resource":"gpu0","mode":"exclusive"}}]}`)
+	for name, run := range map[string]func(*Command) error{
+		"start":   func(c *Command) error { return c.Transition(context.Background(), "running") },
+		"restore": func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := newHost()
+			host.records[claims], host.failNarrow = record, boom
+			host.served["kind:pod"]["restore"] = true
+			if err := run(&Command{Host: host, Deployment: deployment()}); !errors.Is(err, boom) {
+				t.Fatalf("the error is %v, want boom", err)
+			}
+			if got := strings.Join(host.methods(), " "); got != "claim" {
+				t.Errorf("the calls are %s, want the refused claim alone", got)
+			}
+		})
+	}
+	host := newHost()
+	grantWithLease(host)
+	host.failNarrow = boom
+	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(context.Background(), nil); !errors.Is(err, boom) {
+		t.Errorf("the error of a realization whose narrowing is refused: %v, want boom", err)
+	}
+}
+
+// A realization whose driver cannot be told reaches none (D-DRV-1).
+func TestARealizationWithoutADriverReachesNone(t *testing.T) {
+	boom := errors.New("boom")
+	host := newHost()
+	host.failDriver = boom
+	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(context.Background(), nil); !errors.Is(err, boom) || len(host.calls) != 0 {
+		t.Errorf("%v, asked %v", err, host.methods())
+	}
+}
+
+// leases are granted items with the given resources, each at the given mode.
+func leases(of ...string) json.RawMessage {
+	var items []string
+	for i := 0; i < len(of); i += 2 {
+		items = append(items, `{"need":"gpu","lease":{"resource":"`+of[i]+`","mode":"`+of[i+1]+`"}}`)
+	}
+	return json.RawMessage(`{"item":[` + strings.Join(items, ",") + `]}`)
+}
+
+// taken is what the last claim took, as resource and mode.
+func taken(f *fakeHost) string {
+	last := f.claims[len(f.claims)-1]
+	out := make([]string, 0, len(last))
+	for _, item := range last {
+		out = append(out, string(item.Lease.Resource)+" "+item.Lease.Mode)
+	}
+	return strings.Join(out, ", ")
+}
+
+// A start takes what the realization recorded. After a realize that failed, the driver may have replaced part of
+// what ran, so it takes what was recorded and what was granted; a realization that succeeds narrows it, and an absent
+// deployment takes nothing (D-HW-12).
+func TestAStartAfterAFailedRealizeTakesBoth(t *testing.T) {
+	host := newHost()
+	command := &Command{Host: host, Deployment: deployment()}
+	realize := func(granted json.RawMessage, fails error) {
+		t.Helper()
+		host.outputs["grant"] = granted
+		host.fail["realize"] = fails
+		if _, _, err := command.Realize(context.Background(), nil); !errors.Is(err, fails) {
+			t.Fatal(err)
+		}
+	}
+	start := func(want string) {
+		t.Helper()
+		if err := command.Transition(context.Background(), "running"); err != nil {
+			t.Fatal(err)
+		}
+		if got := taken(host); got != want {
+			t.Errorf("a start takes %q, want %q", got, want)
+		}
+	}
+	boom := errors.New("boom")
+	realize(leases("gpu0", "exclusive", "disk", "shared"), nil)
+	start("gpu0 exclusive, disk shared")
+	realize(leases("gpu1", "exclusive", "gpu0", "shared", "disk", "exclusive"), boom)
+	start("gpu1 exclusive, gpu0 exclusive, disk exclusive")
+	realize(leases("gpu2", "shared"), boom)
+	start("gpu2 shared, gpu1 exclusive, gpu0 exclusive, disk exclusive")
+	realize(leases("gpu1", "shared"), nil)
+	start("gpu1 shared")
+	// what a new grant asks shared stays shared once it is realized, whatever was held before
+	realize(leases("gpu1", "exclusive"), nil)
+	realize(leases("gpu1", "shared"), nil)
+	start("gpu1 shared")
+	if err := command.Transition(context.Background(), "absent"); err != nil {
+		t.Fatal(err)
+	}
+	realize(leases("gpu3", "shared"), boom)
+	start("gpu3 shared")
+}
+
+// A realization that cannot record what a start would take asks the driver for nothing, and one that cannot record
+// what it realized says so.
+func TestARealizationThatCannotRecordItsClaimsFails(t *testing.T) {
+	boom := errors.New("boom")
+	host := newHost()
+	host.failRecord, host.failName = boom, claims
+	if _, _, err := (&Command{Host: host, Deployment: deployment()}).Realize(context.Background(), nil); !errors.Is(err, boom) || slices.Contains(host.methods(), "realize") {
+		t.Errorf("%v, asked %v", err, host.methods())
 	}
 }

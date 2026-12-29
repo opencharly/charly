@@ -21,7 +21,8 @@ func askDriver(ctx context.Context, call hostCoreCall, row string) ([]byte, erro
 	asked, load, n := call.found.ref, call.found.load, call.found.n
 	ctx, end := call.within(ctx)
 	defer end()
-	driver, err := driverOf(ctx, n.subsystem())
+	records, subsystem := load.drivenBy(n)
+	driver, err := deploymentDriver(ctx, subsystem, records)
 	if err != nil {
 		return nil, fmt.Errorf("%s of %q: %w", row, asked, err)
 	}
