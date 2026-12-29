@@ -514,7 +514,7 @@ func TestACapabilityIsAsTheMostSpecificCandyWritesIt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := string(data); got != is.want && !(is.want == `{}` && got == `null`) {
+			if got := string(data); got != is.want && (is.want != `{}` || got != `null`) {
 				t.Errorf("%s then %s: %s is %s, want %s", c.earlier, c.later, field, got, is.want)
 			}
 		}

@@ -1,0 +1,9 @@
+repo: opencharly/plugin-podman
+
+plugin-podman:
+    description: |-
+        The pod driver `podman`: moves a deployment's container between running, stopped and absent,
+        reports its status, venue and log, copies files into and out of it, and holds a terminal on its console.
+    module: github.com/opencharly/plugin-podman
+    provide:
+        driver: {podman: {}}
