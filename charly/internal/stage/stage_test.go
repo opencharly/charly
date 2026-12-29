@@ -194,7 +194,7 @@ func (f *fakeHost) record(t *testing.T, recorded map[spec.Name]held) {
 
 // grantWithLease makes grant answer one granted item that holds a lease.
 func grantWithLease(f *fakeHost) {
-	f.outputs["grant"] = json.RawMessage(`{"item":[{"need":"gpu","grant":{"card":0},"lease":{"resource":"gpu0","mode":"exclusive"}}]}`)
+	f.outputs["grant"] = json.RawMessage(`{"item":[{"type":"gpu","grant":{"card":0},"lease":{"resource":"gpu0","mode":"exclusive"}}]}`)
 }
 
 func deployment() Deployment {
@@ -246,9 +246,9 @@ func TestTheDerivedInputsAreTheLoads(t *testing.T) {
 	d.Artifact = spec.WireArtifactRef{Form: "image", Digest: "sha256:aa"}
 	d.Ir = []spec.Action{{"file": map[string]any{"/a": "b"}}}
 	d.Parent = spec.VenueOutput{"address": "10.0.0.1"}
-	d.Need = spec.Need{"gpu": map[string]any{"count": 1}}
+	d.Need = spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"count": 1}}}
 	d.Use = spec.Use{"net": map[string]any{"name": "shop"}}
-	host.outputs["grant"] = json.RawMessage(`{"item":[{"need":"gpu","grant":{"card":0}}]}`)
+	host.outputs["grant"] = json.RawMessage(`{"item":[{"type":"gpu","name":"nvidia","grant":{"card":0}}]}`)
 	cmd := &Command{Host: host, Deployment: d}
 	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
 		t.Fatal(err)
@@ -351,7 +351,7 @@ func TestARealizationWithNeedsAndNoGrantIsRefused(t *testing.T) {
 	host := newHost()
 	delete(host.served["kind:pod"], "grant")
 	d := deployment()
-	d.Need = spec.Need{"gpu": map[string]any{"count": 1}}
+	d.Need = spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"count": 1}}}
 	cmd := &Command{Host: host, Deployment: d}
 	if _, _, err := cmd.Realize(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "no such method") {
 		t.Fatalf("the error is %v, want unmet", err)
@@ -364,7 +364,7 @@ func TestARealizationWithNeedsAndNoGrantIsRefused(t *testing.T) {
 func TestANeedWithoutAGrantedItemIsUnmetBeforeAnyEffect(t *testing.T) {
 	host := newHost()
 	d := deployment()
-	d.Need = spec.Need{"gpu": map[string]any{"count": 1}}
+	d.Need = spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"count": 1}}}
 	cmd := &Command{Host: host, Deployment: d}
 	if _, _, err := cmd.Realize(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "no granted item") {
 		t.Fatalf("the error is %v, want unmet", err)
@@ -414,7 +414,7 @@ func TestTheGrantedItemsAreClaimedAfterGrantAndBeforeAdmit(t *testing.T) {
 	var granted struct {
 		Item []spec.GrantItem `json:"item"`
 	}
-	if err := json.Unmarshal(host.records[grants], &granted); err != nil || len(granted.Item) != 1 || granted.Item[0].Need != "gpu" {
+	if err := json.Unmarshal(host.records[grants], &granted); err != nil || len(granted.Item) != 1 || granted.Item[0].Type != "gpu" {
 		t.Errorf("the granted items recorded are %s (%v), want one object with the one item", host.records[grants], err)
 	}
 }
@@ -770,7 +770,7 @@ func TestATransitionWithoutTheMethodIsRefused(t *testing.T) {
 
 func TestARealizationWithNothingGrantedClearsTheGrantedRecord(t *testing.T) {
 	host := newHost()
-	old, _ := json.Marshal(grantedItems{Item: []spec.GrantItem{{Need: "old", Grant: spec.Opaque{"x": 1}}}})
+	old, _ := json.Marshal(grantedItems{Item: []spec.GrantItem{{Type: "old", Grant: spec.Opaque{"x": 1}}}})
 	host.records[grants] = old
 	cmd := &Command{Host: host, Deployment: deployment()}
 	if _, _, err := cmd.Realize(context.Background(), nil); err != nil {
@@ -1034,7 +1034,7 @@ func TestAStartAndARestoreClaimTheRecordedResourcesFirst(t *testing.T) {
 			host := newHost()
 			host.served["kind:pod"]["restore"] = true
 			host.failClaim = boom
-			raw, err := json.Marshal(grantedItems{Item: []spec.GrantItem{{Need: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}})
+			raw, err := json.Marshal(grantedItems{Item: []spec.GrantItem{{Type: "gpu", Lease: &spec.Lease{Resource: "gpu0", Mode: "exclusive"}}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1060,11 +1060,13 @@ func TestAnExclusiveEntryLeasesExclusively(t *testing.T) {
 		"an exclusive need": {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": true}}}, want: "exclusive"},
 		"an exclusive use":  {use: spec.Use{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": true}}}, want: "exclusive"},
 		"a shared need":     {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{}}}, want: "shared"},
+		"another gpu":       {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{}}}, use: spec.Use{"gpu": map[string]any{"amd": map[string]any{"exclusive": true}}}, want: "shared"},
+		"another type":      {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{}}}, use: spec.Use{"device": map[string]any{"nvidia": map[string]any{"exclusive": true}}}, want: "shared"},
 		"exclusive: false":  {need: spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": false}}}, want: "shared"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			host := newHost()
-			host.outputs["grant"] = json.RawMessage(`{"item":[{"need":"gpu","grant":{},"lease":{"resource":"gpu0","mode":"shared"}}]}`)
+			host.outputs["grant"] = json.RawMessage(`{"item":[{"type":"gpu","name":"nvidia","grant":{},"lease":{"resource":"gpu0","mode":"shared"}}]}`)
 			d := deployment()
 			d.Need, d.Use = tc.need, tc.use
 			cmd := &Command{Host: host, Deployment: d}
@@ -1081,10 +1083,45 @@ func TestAnExclusiveEntryLeasesExclusively(t *testing.T) {
 	}
 }
 
+// TestANeedIsMetByAnItemOfItsTypeAndName (D-VAL-31, D-HW-3), a type without a name by any of the type (D-HW-9), and the
+// refusal names each need that is not.
+func TestANeedIsMetByAnItemOfItsTypeAndName(t *testing.T) {
+	const kvm, gpu = `{"type":"device","name":"kvm","grant":{}}`, `{"type":"gpu","name":"nvidia","grant":{}}`
+	devices := map[string]any{"kvm": map[string]any{}, "tun": map[string]any{}}
+	for name, c := range map[string]struct {
+		need  spec.Need
+		items []string
+		unmet string
+	}{
+		"both of one type":       {spec.Need{"device": devices}, []string{kvm, `{"type":"device","name":"tun","grant":{}}`}, ""},
+		"one of two":             {spec.Need{"device": devices}, []string{kvm}, "device: tun"},
+		"the name of another":    {spec.Need{"device": devices}, []string{kvm, `{"type":"gpu","name":"tun","grant":{}}`}, "device: tun"},
+		"none, and each is said": {spec.Need{"gpu": map[string]any{}, "device": devices}, nil, "device: kvm, device: tun, gpu"},
+		"any of the type":        {spec.Need{"gpu": map[string]any{}}, []string{gpu}, ""},
+		"none of the type":       {spec.Need{"gpu": map[string]any{}}, []string{kvm}, "gpu"},
+		"an item without a name": {spec.Need{"device": map[string]any{"kvm": nil}}, []string{`{"type":"device","grant":{}}`}, "device: kvm"},
+	} {
+		host := newHost()
+		host.outputs["grant"] = json.RawMessage(`{"item":[` + strings.Join(c.items, ",") + `]}`)
+		d := deployment()
+		d.Need = c.need
+		_, _, err := (&Command{Host: host, Deployment: d}).Realize(t.Context(), nil)
+		if c.unmet == "" {
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if err == nil || !strings.HasSuffix(err.Error(), "unmet: grant of web: no granted item for "+c.unmet) || strings.Join(host.methods(), " ") != "grant" {
+			t.Errorf("%s: %v after %v, want %s", name, err, host.methods(), c.unmet)
+		}
+	}
+}
+
 // An item without a lease stays one, however its entry is written.
 func TestAnExclusiveEntryGivesNoLeaseToAnItemWithout(t *testing.T) {
 	host := newHost()
-	host.outputs["grant"] = json.RawMessage(`{"item":[{"need":"gpu","grant":{}}]}`)
+	host.outputs["grant"] = json.RawMessage(`{"item":[{"type":"gpu","name":"nvidia","grant":{}}]}`)
 	d := deployment()
 	d.Need = spec.Need{"gpu": map[string]any{"nvidia": map[string]any{"exclusive": true}}}
 	cmd := &Command{Host: host, Deployment: d}
@@ -1099,7 +1136,7 @@ func TestAnExclusiveEntryGivesNoLeaseToAnItemWithout(t *testing.T) {
 // A refused start or restore never reaches the driver, and a refused narrowing fails the realization.
 func TestARefusedClaimStopsWhatFollows(t *testing.T) {
 	boom := errors.New("boom")
-	record := json.RawMessage(`{"item":[{"need":"gpu","grant":{},"lease":{"resource":"gpu0","mode":"exclusive"}}]}`)
+	record := json.RawMessage(`{"item":[{"type":"gpu","grant":{},"lease":{"resource":"gpu0","mode":"exclusive"}}]}`)
 	for name, run := range map[string]func(*Command) error{
 		"start":   func(c *Command) error { return c.Transition(context.Background(), "running") },
 		"restore": func(c *Command) error { return c.Restore(context.Background(), spec.WireArtifactRef{}, "", nil) },
@@ -1138,7 +1175,7 @@ func TestARealizationWithoutADriverReachesNone(t *testing.T) {
 func leases(of ...string) json.RawMessage {
 	var items []string
 	for i := 0; i < len(of); i += 2 {
-		items = append(items, `{"need":"gpu","lease":{"resource":"`+of[i]+`","mode":"`+of[i+1]+`"}}`)
+		items = append(items, `{"type":"gpu","lease":{"resource":"`+of[i]+`","mode":"`+of[i+1]+`"}}`)
 	}
 	return json.RawMessage(`{"item":[` + strings.Join(items, ",") + `]}`)
 }
