@@ -631,6 +631,27 @@ func TestTheKeysAreGivenBack(t *testing.T) {
 	}
 }
 
+// TestATerminalThatCannotBeChangedIsAnError, before the call and after it.
+func TestATerminalThatCannotBeChangedIsAnError(t *testing.T) {
+	_, window := sizedTerminal(t)
+	file, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	standardFiles(t, file, window)
+	called := func() error { t.Error("the command runs"); return nil }
+	if err := new(keysOfTerminal).with(called); err == nil || !strings.HasPrefix(err.Error(), "the terminal: ") {
+		t.Errorf("the keys are not taken: %v", err)
+	}
+	os.Stdin = window
+	why := errors.New("the call")
+	lost := func() error { os.Stdin = file; return why }
+	if err := new(keysOfTerminal).with(lost); !errors.Is(err, why) || !strings.Contains(err.Error(), "\nthe terminal: ") {
+		t.Errorf("the keys are not given back: %v", err)
+	}
+}
+
 // TestAShellKeepsTheTerminalItTook (D-PROTO-26): a call that ends in the background changes nothing, and is not stopped.
 func TestAShellKeepsTheTerminalItTook(t *testing.T) {
 	if !inOwnSession(t) {

@@ -100,13 +100,13 @@ func terminalOfCaller(term *hostsvc.Terminal, stop context.CancelCauseFunc) term
 			if err == nil {
 				arm, err = receivedArm(raw)
 			}
-			if err == nil && arm.Resize == nil && (arm.Chunk == nil || arm.Chunk.Stream != "stdin") {
+			switch {
+			case err != nil:
+			case arm.Resize == nil && (arm.Chunk == nil || arm.Chunk.Stream != "stdin"):
 				err = callerror.Errorf("invalid", "#Stream: a caller sends `stdin` and the size of its window, and nothing else")
-			}
-			if err == nil && first {
+			case first:
 				window = arm.Resize != nil
-			}
-			if err == nil && arm.Resize != nil && !window {
+			case arm.Resize != nil && !window:
 				err = callerror.Errorf("invalid", "#Stream: the caller has no terminal, because its first message gave no size (D-PROTO-26)")
 			}
 			if err != nil {

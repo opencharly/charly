@@ -521,6 +521,28 @@ func TestACallerSendsOnlyInput(t *testing.T) {
 	}
 }
 
+// TestACallerWithoutATerminalSendsInput: each chunk after the first message, which says that there is no terminal.
+func TestACallerWithoutATerminalSendsInput(t *testing.T) {
+	client, ctx, dir := askingForCommands(t)
+	made, _ := exec.CallHeaderFromContext(ctx)
+	running(t, "github.com/opencharly/plugin-x@b0", overSocket(t, streamServer{run: func(stream pb.Charly_RunServer) error {
+		for {
+			frame, err := stream.Recv()
+			if err != nil {
+				return err
+			}
+			if string(frame.GetStreamJson()) == `{"chunk":{"stream":"stdin","data":"aW4="}}` {
+				return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":3}}`)})
+			}
+		}
+	}}), "subcommand:old", "run")
+	out, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`"}`,
+		`{"chunk":{"stream":"stdin","data":""}}`, `{"chunk":{"stream":"stdin","data":"aW4="}}`)
+	if err != nil || out != `{"exit":{"exit_status":3}}` {
+		t.Errorf("%s, %v", out, err)
+	}
+}
+
 func sameJSON(t *testing.T, a, b string) bool {
 	t.Helper()
 	compact := func(text string) string {

@@ -52,13 +52,18 @@ var typedKeys keysOfTerminal
 
 // during takes the keys for as long as call runs, and leaves the terminal as it was. For a command that a plugin
 // started it takes none, because the caller hands on what it gets, and none where there is no window.
-func (k *keysOfTerminal) during(ctx context.Context, call func() error) (err error) {
-	if _, called := ctx.Value(terminalKey{}).(terminal); !called && windowSize() != nil {
-		if err := k.take(); err != nil {
-			return err
-		}
-		defer func() { err = errors.Join(err, k.giveBack()) }()
+func (k *keysOfTerminal) during(ctx context.Context, call func() error) error {
+	if _, called := ctx.Value(terminalKey{}).(terminal); called || windowSize() == nil {
+		return call()
 	}
+	return k.with(call)
+}
+
+func (k *keysOfTerminal) with(call func() error) (err error) {
+	if err := k.take(); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, k.giveBack()) }()
 	return call()
 }
 
@@ -139,8 +144,8 @@ func typedInput(in io.Reader, size func() *terminalResize) func(context.Context,
 					}
 				}
 			}()
-		} else if !send(terminalArm{Chunk: &terminalChunk{Stream: "stdin", Data: []byte{}}}) {
-			return
+		} else {
+			send(terminalArm{Chunk: &terminalChunk{Stream: "stdin", Data: []byte{}}})
 		}
 		buf := make([]byte, 32<<10)
 		for {
