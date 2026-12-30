@@ -41,6 +41,18 @@ func rowsOf(ctx context.Context, s *Server) map[string]func(header, request []by
 			_, err := s.Commit(ctx, &pb.CommitInput{Commit: request, HeaderJson: header})
 			return err
 		},
+		"list": func(header, request []byte) error {
+			_, err := s.List(ctx, &pb.ListInput{List: request, HeaderJson: header})
+			return err
+		},
+		"delete": func(header, request []byte) error {
+			_, err := s.Delete(ctx, &pb.DeleteInput{Delete: request, HeaderJson: header})
+			return err
+		},
+		"forward": func(header, request []byte) error {
+			_, err := s.Forward(ctx, &pb.ForwardInput{Forward: request, HeaderJson: header})
+			return err
+		},
 		"resolve": func(header, request []byte) error {
 			_, err := s.Resolve(ctx, &pb.ResolveInput{Resolve: request, HeaderJson: header})
 			return err
