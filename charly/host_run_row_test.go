@@ -462,7 +462,7 @@ func TestACommandStartsAnother(t *testing.T) {
 		return nil
 	}}), "subcommand:x", "run")
 	out, err := started(t, client, made, "subcommand:x", `{"config":{"what":"web","near":9007199254740993},"directory":"`+dir+`/sub","format":"json"}`,
-		`{"resize":{"height":24,"width":80}}`, `{"chunk":{"stream":"stdin","data":"aW4="}}`)
+		`{"resize":{"height":24,"width":80}}`, `{"chunk":{"stream":"stdin","data":"aW4="}}`, `{"resize":{"height":50,"width":132}}`)
 	if err != nil || out != `{"chunk":{"stream":"stdout","data":"b3V0"}}{"chunk":{"stream":"stderr","data":"ZXJy"}}{"exit":{"exit_status":3}}` {
 		t.Errorf("%s, %v", out, err)
 	}
@@ -470,7 +470,7 @@ func TestACommandStartsAnother(t *testing.T) {
 	if !sameJSON(t, string(first.GetInputJson()), want) {
 		t.Errorf("the command got %s\nwant %s", first.GetInputJson(), want)
 	}
-	if !slices.Contains(got, `{"resize":{"height":24,"width":80}}`) || !slices.Contains(got, `{"chunk":{"stream":"stdin","data":"aW4="}}`) {
+	if !slices.Contains(got, `{"resize":{"height":24,"width":80}}`) || !slices.Contains(got, `{"chunk":{"stream":"stdin","data":"aW4="}}`) || !slices.Contains(got, `{"resize":{"height":50,"width":132}}`) {
 		t.Errorf("what was sent to it: %s", got)
 	}
 	var header spec.CallHeader
@@ -497,6 +497,11 @@ func TestACallerSendsOnlyInput(t *testing.T) {
 			t.Errorf("%s: %v", frame, err)
 		}
 	}
+	// The first message says that there is no terminal (D-PROTO-26).
+	if _, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`"}`,
+		`{"chunk":{"stream":"stdin","data":""}}`, `{"resize":{"height":24,"width":80}}`); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "the caller has no terminal") {
+		t.Errorf("a size after a first message without one: %v", err)
+	}
 	made.Key = "subcommand:x.old"
 	stream, err := client.Run(t.Context())
 	if err != nil {
@@ -513,6 +518,28 @@ func TestACallerSendsOnlyInput(t *testing.T) {
 	}
 	if _, err := stream.Recv(); status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "a frame after the first carries one stream arm") {
 		t.Errorf("a second header: %v", err)
+	}
+}
+
+// TestACallerWithoutATerminalSendsInput: each chunk after the first message, which says that there is no terminal.
+func TestACallerWithoutATerminalSendsInput(t *testing.T) {
+	client, ctx, dir := askingForCommands(t)
+	made, _ := exec.CallHeaderFromContext(ctx)
+	running(t, "github.com/opencharly/plugin-x@b0", overSocket(t, streamServer{run: func(stream pb.Charly_RunServer) error {
+		for {
+			frame, err := stream.Recv()
+			if err != nil {
+				return err
+			}
+			if string(frame.GetStreamJson()) == `{"chunk":{"stream":"stdin","data":"aW4="}}` {
+				return stream.Send(&pb.TerminalFrame{StreamJson: []byte(`{"exit":{"exit_status":3}}`)})
+			}
+		}
+	}}), "subcommand:old", "run")
+	out, err := started(t, client, made, "subcommand:x.old", `{"config":{"args":[]},"directory":"`+dir+`"}`,
+		`{"chunk":{"stream":"stdin","data":""}}`, `{"chunk":{"stream":"stdin","data":"aW4="}}`)
+	if err != nil || out != `{"exit":{"exit_status":3}}` {
+		t.Errorf("%s, %v", out, err)
 	}
 }
 

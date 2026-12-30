@@ -90,7 +90,8 @@ func (c pluginCommand) start(ctx context.Context, in spec.RunInput) error {
 // sends ends the command by stop.
 func terminalOfCaller(term *hostsvc.Terminal, stop context.CancelCauseFunc) terminal {
 	input := func(_ context.Context, send func(terminalArm) bool) {
-		for {
+		window := false
+		for first := true; ; first = false {
 			raw, err := term.Next()
 			if errors.Is(err, io.EOF) {
 				return
@@ -99,8 +100,14 @@ func terminalOfCaller(term *hostsvc.Terminal, stop context.CancelCauseFunc) term
 			if err == nil {
 				arm, err = receivedArm(raw)
 			}
-			if err == nil && arm.Resize == nil && (arm.Chunk == nil || arm.Chunk.Stream != "stdin") {
+			switch {
+			case err != nil:
+			case arm.Resize == nil && (arm.Chunk == nil || arm.Chunk.Stream != "stdin"):
 				err = callerror.Errorf("invalid", "#Stream: a caller sends `stdin` and the size of its window, and nothing else")
+			case first:
+				window = arm.Resize != nil
+			case arm.Resize != nil && !window:
+				err = callerror.Errorf("invalid", "#Stream: the caller has no terminal, because its first message gave no size (D-PROTO-26)")
 			}
 			if err != nil {
 				stop(fmt.Errorf("run: %w", err))

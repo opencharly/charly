@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +16,7 @@ import (
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/climodel"
 	"github.com/opencharly/spec/exitcode"
+	"github.com/opencharly/spec/proc"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 	"golang.org/x/term"
@@ -21,7 +24,8 @@ import (
 
 // terminal is where the input of a command comes from and its output goes (D-PROTO-10).
 type terminal struct {
-	// input sends what is typed and the window's size, in their order, and returns when the input has ended.
+	// input sends what is typed and the window's size, in their order, and returns when the input has ended. Its first
+	// message says whether there is a window (D-PROTO-26).
 	input    func(ctx context.Context, send func(terminalArm) bool)
 	out, err io.Writer
 }
@@ -37,6 +41,121 @@ func terminalOf(ctx context.Context) terminal {
 	return hostTerminal()
 }
 
+// keysOfTerminal hands each key of the terminal of this process on as it is typed, Ctrl-C too, and shows none
+// (D-PROTO-26).
+type keysOfTerminal struct {
+	mu   sync.Mutex
+	was  *term.State // how the terminal was before its keys were taken; nil while they are not
+	over bool        // a signal ends this process, so nobody takes them any more
+}
+
+// typedKeys are taken for the command that somebody typed. endAtSignals gives them back when a signal ends charly.
+var typedKeys keysOfTerminal
+
+// during takes the keys for as long as call runs, and leaves the terminal as it was. For a command that a plugin
+// started it takes none, because the caller hands on what it gets, and none where there is no window.
+func (k *keysOfTerminal) during(ctx context.Context, call func() error) error {
+	if _, called := ctx.Value(terminalKey{}).(terminal); called || windowSize() == nil {
+		return call()
+	}
+	return k.with(call)
+}
+
+func (k *keysOfTerminal) with(call func() error) (err error) {
+	if err := k.take(); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, k.giveBack()) }()
+	return call()
+}
+
+// take changes nothing in the background, because the kernel stops a process that changes its terminal from there. While
+// the keys are taken, a write to a standard error that nobody reads is an error: it would end the program at once.
+func (k *keysOfTerminal) take() (err error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.over || proc.IsBackgroundTerminal(os.Stdin) {
+		return nil
+	}
+	if k.was, err = term.MakeRaw(int(os.Stdin.Fd())); err != nil {
+		return fmt.Errorf("the terminal: %w", err)
+	}
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	return nil
+}
+
+// again takes the keys after a stop, in which the shell has set the terminal up for itself.
+func (k *keysOfTerminal) again() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.was == nil || proc.IsBackgroundTerminal(os.Stdin) {
+		return nil
+	}
+	_, err := term.MakeRaw(int(os.Stdin.Fd()))
+	return err
+}
+
+// giveBack leaves the terminal to a shell that has taken it meanwhile and set it up for itself.
+func (k *keysOfTerminal) giveBack() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	was := k.was
+	if k.was = nil; was == nil {
+		return nil
+	}
+	signal.Reset(syscall.SIGPIPE)
+	if proc.IsBackgroundTerminal(os.Stdin) {
+		return nil
+	}
+	if err := term.Restore(int(os.Stdin.Fd()), was); err != nil {
+		return fmt.Errorf("the terminal: %w", err)
+	}
+	return nil
+}
+
+// end gives the keys back for good.
+func (k *keysOfTerminal) end() {
+	k.mu.Lock()
+	k.over = true
+	k.mu.Unlock()
+	_ = k.giveBack()
+}
+
+// hear gives the keys back at a signal that ends this process, before anything else that may take its time, and takes
+// them again when the process goes on after a stop. SIGQUIT still ends it with the stacks of its goroutines.
+func (k *keysOfTerminal) hear() {
+	until, done := proc.UntilSignal(context.Background())
+	go func() {
+		<-until.Done()
+		k.end()
+		done()
+	}()
+	heard := make(chan os.Signal, 2)
+	signal.Notify(heard, syscall.SIGCONT, syscall.SIGQUIT)
+	go func() {
+		for sig := range heard {
+			if sig == syscall.SIGCONT {
+				_ = k.again() // it was possible before, and giveBack says when the terminal is gone
+				continue
+			}
+			k.end()
+			signal.Reset(sig)
+			_ = syscall.Kill(syscall.Getpid(), syscall.SIGQUIT)
+		}
+	}()
+}
+
+// logLine is what this process says itself on its standard error, as a terminal shows it while its keys are taken: then
+// the end of a line does not go back to the first column by itself.
+func (k *keysOfTerminal) logLine(b []byte) []byte {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.was == nil || !term.IsTerminal(int(os.Stderr.Fd())) {
+		return b
+	}
+	return bytes.ReplaceAll(b, []byte("\n"), []byte("\r\n"))
+}
+
 // hostTerminal is the terminal of this process. A read from the terminal by a process in its background fails
 // instead of stopping the process, so such a command gets no input.
 func hostTerminal() terminal {
@@ -44,8 +163,12 @@ func hostTerminal() terminal {
 	return terminal{input: typedInput(os.Stdin, windowSize), out: os.Stdout, err: os.Stderr}
 }
 
-// windowSize is the size of the window of this process, nil when there is no window.
+// windowSize is the size of the window of this process, nil when there is none: its input and its output are both one
+// (D-PROTO-26).
 func windowSize() *terminalResize {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return nil
+	}
 	width, height, _ := term.GetSize(int(os.Stdout.Fd())) // none where it fails
 	if width == 0 || height == 0 {
 		return nil
@@ -53,13 +176,14 @@ func windowSize() *terminalResize {
 	return &terminalResize{Height: height, Width: width}
 }
 
-// typedInput is the input of a terminal: the size of its window, each change of it, and what is read from in.
+// typedInput is the input of a command that somebody types: the size of its window and each change of it, or an empty
+// chunk where there is no window, and then what is read from in.
 func typedInput(in io.Reader, size func() *terminalResize) func(context.Context, func(terminalArm) bool) {
 	return func(ctx context.Context, send func(terminalArm) bool) {
 		if now := size(); now != nil {
-			send(terminalArm{Resize: now})
 			changed := make(chan os.Signal, 1)
 			signal.Notify(changed, syscall.SIGWINCH)
+			send(terminalArm{Resize: cmp.Or(size(), now)}) // the size from when its changes are heard
 			go func() {
 				defer signal.Stop(changed)
 				for {
@@ -73,6 +197,8 @@ func typedInput(in io.Reader, size func() *terminalResize) func(context.Context,
 					}
 				}
 			}()
+		} else {
+			send(terminalArm{Chunk: &terminalChunk{Stream: "stdin", Data: []byte{}}})
 		}
 		buf := make([]byte, 32<<10)
 		for {

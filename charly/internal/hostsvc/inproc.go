@@ -1,12 +1,13 @@
 package hostsvc
 
 // inproc.go — a pb.CharlyClient over a pb.CharlyServer in the same process. Unary rows call the
-// server directly; streaming rows run the server's streaming method over channels. Only the tests
-// of this package use it.
+// server directly; streaming rows run the server's streaming method over channels.
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"runtime/debug"
 	"sync"
 
 	"google.golang.org/grpc"
@@ -226,6 +227,7 @@ type bidiStreamClient struct {
 	toClient chan *pb.TerminalFrame
 	ended    <-chan struct{} // the server method has returned
 	err      error           // what it returned, there once it has ended
+	panicked string          // why it panicked, and where
 	once     sync.Once
 }
 
@@ -255,6 +257,9 @@ func (c *bidiStreamClient) Recv() (*pb.TerminalFrame, error) {
 		return f, nil
 	default:
 	}
+	if c.panicked != "" {
+		panic(c.panicked)
+	}
 	if c.err != nil {
 		return nil, c.err
 	}
@@ -262,7 +267,8 @@ func (c *bidiStreamClient) Recv() (*pb.TerminalFrame, error) {
 }
 
 // startBidiStream runs the server method in a goroutine and returns the client side. As over a socket, the context of the
-// server side ends with the method.
+// server side ends with the method. A panic of the method goes on in Recv, so that the caller can leave things as they
+// were, as with a method that is called directly.
 func startBidiStream(ctx context.Context, run func(s *bidiStream) error) *bidiStreamClient {
 	served, end := context.WithCancel(ctx)
 	s := &bidiStream{
@@ -275,6 +281,11 @@ func startBidiStream(ctx context.Context, run func(s *bidiStream) error) *bidiSt
 	go func() {
 		defer close(ended) // and toClient stays open: a message of a command that was cut may still wait
 		defer end()
+		defer func() {
+			if why := recover(); why != nil {
+				cli.panicked = fmt.Sprintf("%v\n\n%s", why, debug.Stack())
+			}
+		}()
 		cli.err = run(s)
 	}()
 	return cli

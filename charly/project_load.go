@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -238,7 +237,7 @@ func (p *loadedProject) validate(ctx context.Context, store *storekit.Store) err
 
 func (v loadVerdict) print() {
 	for _, warning := range v.Warning {
-		fmt.Fprintln(os.Stderr, "warning:", warning)
+		fmt.Fprintln(invocationLog{}, "warning:", warning)
 	}
 }
 

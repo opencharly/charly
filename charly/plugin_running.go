@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -120,7 +119,7 @@ func pluginBinary(ctx context.Context, p servingPlugin) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("plugin %s: %w", p.Key, err)
 	}
-	fmt.Fprintf(os.Stderr, "plugin %s: %s, built from %s\n", p.Key, built.Digest, p.Dir)
+	fmt.Fprintf(invocationLog{}, "plugin %s: %s, built from %s\n", p.Key, built.Digest, p.Dir)
 	return built.ViewPath, nil
 }
 

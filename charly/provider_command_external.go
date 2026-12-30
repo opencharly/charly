@@ -114,7 +114,16 @@ func (c pluginCommand) run(ctx context.Context, call commandCall) error {
 		defer func() { _ = release() }()
 		ctx = held
 	}
-	if _, err := callProvider(ctx, prov, opRun, "", params); err != nil {
+	calls := func() error {
+		_, err := callProvider(ctx, prov, opRun, "", params)
+		return err
+	}
+	if call.Row.Interactive {
+		err = typedKeys.during(ctx, calls)
+	} else {
+		err = calls()
+	}
+	if err != nil {
 		return fmt.Errorf("command %q: %w", typedName(c.word), err)
 	}
 	return nil
