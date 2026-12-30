@@ -115,14 +115,16 @@ func endable(id string) context.CancelFunc {
 	return end
 }
 
-// TestExecIsRefusedWhileANodeIsResolved (D-ROLE-8) by its own name.
-func TestExecIsRefusedWhileANodeIsResolved(t *testing.T) {
+// TestAVenueIsRefusedWhileANodeIsResolved (D-ROLE-8) by the name of the row.
+func TestAVenueIsRefusedWhileANodeIsResolved(t *testing.T) {
 	_, _, header, id := terminalProject(t, &terminalDriver{}, "venue")
 	call, _ := hostCoreCallByID(id)
 	call.Context = context.WithValue(call.Context, resolvingKey{}, true)
 	recordCoreCall(id, call)
-	if _, _, err := hostVenue(withHostCaller(t.Context(), "user@v1"), opExec, "app", header); err == nil || !strings.Contains(err.Error(), "exec: a node is being resolved") {
-		t.Error(err)
+	for _, row := range []string{"exec", "forward"} {
+		if _, _, err := hostVenue(withHostCaller(t.Context(), "user@v1"), row, "app", header); err == nil || !strings.Contains(err.Error(), row+": a node is being resolved") {
+			t.Errorf("%s: %v", row, err)
+		}
 	}
 }
 
@@ -171,11 +173,23 @@ func TestAHostWithoutADriverSaysSo(t *testing.T) {
 	}
 }
 
-// TestACheckOfADeploymentThatIsGoneIsRefused: a check may work in the venue it observes, and there is none.
-func TestACheckOfADeploymentThatIsGoneIsRefused(t *testing.T) {
+// TestARequestWithoutAVenueIsRefusedByItsRow: a check of a deployment that is gone, one that observes none, and a call
+// that core has not issued.
+func TestARequestWithoutAVenueIsRefusedByItsRow(t *testing.T) {
 	servedProject(t)
-	ctx, header := asking(t, servingPlugin{Key: "look@v1", Provide: []spec.Key{"verb:look"}}, "verb:look", "gone")
-	if _, _, err := hostVenue(ctx, opExec, "", header); err == nil || !strings.Contains(err.Error(), `exec of "gone": it is no node of the call`) {
-		t.Error(err)
+	look := servingPlugin{Key: "look@v1", Provide: []spec.Key{"verb:look"}}
+	for _, row := range []string{"exec", "forward"} {
+		for about, says := range map[string]string{
+			"gone": row + ` of "gone": it is no node of the call`,
+			"":     row + ": the request names no deployment",
+		} {
+			ctx, header := asking(t, look, "verb:look", about)
+			if _, _, err := hostVenue(ctx, row, "", header); err == nil || !strings.Contains(err.Error(), says) {
+				t.Errorf("%v, want it to say %q", err, says)
+			}
+		}
+		if _, _, err := hostVenue(withHostCaller(t.Context(), look.Key), row, "web", []byte(`{"call_id":"unknown"}`)); err == nil || !strings.Contains(err.Error(), row+`: call "unknown" is not`) {
+			t.Errorf("%s in an unknown call: %v", row, err)
+		}
 	}
 }
