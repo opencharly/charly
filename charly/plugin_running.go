@@ -27,13 +27,14 @@ func builtinsAlone(builtin []builtinPlugin) (*projectRegistry, error) {
 }
 
 // askKind calls the method of a kind on the plugin that serves it. A kind without rules of its own leaves
-// `validate` out of its description, and core does not call it (D-ROLE-1): it has nothing to say.
+// `validate` out of its description, and one that never had another form `migrate`. Core does not call these (D-ROLE-1):
+// the kind has nothing to say, and out stays as it is.
 func askKind(ctx context.Context, p servingPlugin, method, kind string, identity spec.Ref, in, out any) error {
 	prov, err := providerIn(ctx, p, ClassKind, kind)
 	if err != nil {
 		return err
 	}
-	if method == opValidate && !prov.serves(method) {
+	if (method == opValidate || method == opMigrate) && !prov.serves(method) {
 		return nil
 	}
 	payload, err := json.Marshal(in)

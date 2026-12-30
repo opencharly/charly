@@ -57,12 +57,13 @@ var allowedOpencharlyPrefixes = []string{
 const allowedSDKStorePrefix = "github.com/opencharly/sdk/storekit"
 
 // allowedSDKHostPackages are the exact sdk packages the host may use: the root package's in-proc executor
-// for a built-in plugin (D-PROTO-3, D-CORE-4), and download, by which core resolves a download that carries no
-// `sha256` (D-STORE-5) into the same store entry a plugin finds. Exact paths, never a prefix: a new sdk import in core
-// is a reviewed decision.
+// for a built-in plugin (D-PROTO-3, D-CORE-4), download, by which core resolves a download that carries no `sha256`
+// (D-STORE-5) into the same store entry a plugin finds, and the editor that keeps a document's comments (D-SCH-13).
+// Exact paths, never a prefix: a new sdk import in core is a reviewed decision.
 var allowedSDKHostPackages = []string{
 	"github.com/opencharly/sdk",
 	"github.com/opencharly/sdk/download",
+	"github.com/opencharly/sdk/yamledit",
 }
 
 // residualSDKImportSites names each file of core, by its path below charly/, that imports another sdk package: the

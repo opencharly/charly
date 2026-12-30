@@ -48,7 +48,7 @@ func kindOf(made []*linkedNode) string {
 
 // word is the word of the kind's registry key: what a document writes, less the namespace of a plugin outside
 // the first-party set (D-PLUG-7).
-func (n *linkedNode) word() spec.Word {
+func (n *documentNode) word() spec.Word {
 	return bareWord(n.Kind)
 }
 

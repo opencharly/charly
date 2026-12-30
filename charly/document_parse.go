@@ -98,6 +98,7 @@ type documentNode struct {
 	Line          int
 	Key           *yaml.Node // its name as written
 	Body          *yaml.Node
+	Whole         *yaml.Node // the body with every key that stands in it, whatever the schema knows
 	Inner, Beside []*documentNode
 	forms         []cue.Value // the alternatives of its body, with the fields that what it writes adds
 }
@@ -206,6 +207,7 @@ func (p *documentParser) node(name, value *yaml.Node) *documentNode {
 		p.fail(name, "node %q: the body of %s is a mapping", name.Value, n.Kind)
 		return n
 	}
+	n.Whole = n.Body
 	row, body := p.table.Kinds[n.Kind], *n.Body
 	forms, at, err := row.formsWith(n.Body)
 	fields := maps.Clone(row.Fields)

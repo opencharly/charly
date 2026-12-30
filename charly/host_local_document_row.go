@@ -82,17 +82,44 @@ func unchangedSince(file string, read spec.Digest) error {
 	return nil
 }
 
-// replaceLocalDocument compares and writes in one step that no other `put` comes between. A document that is a
-// link stays one: what it points to is replaced.
+// replaceLocalDocument compares and writes in one step that no other `put` comes between.
 func replaceLocalDocument(ctx context.Context, file string, data []byte, read spec.Digest) (digest spec.Digest, err error) {
-	release, err := lockHost(ctx, "local_document")
+	err = replaceDocuments(ctx, "local_document", newDocument{File: file, Read: read, Data: data})
 	if err != nil {
 		return "", err
 	}
-	defer func() { err = errors.Join(err, release()) }()
-	if err := unchangedSince(file, read); err != nil {
-		return "", err
+	return spec.Digest(contentDigest(data)), nil
+}
+
+// newDocument is what is to stand in File in the place of what was read there.
+type newDocument struct {
+	File string
+	Read spec.Digest
+	Data []byte
+}
+
+// replaceDocuments writes documents if none of them has changed since it was read, in one step that no other one with
+// the same lock comes between. A document that is a link stays one: what it points to is replaced.
+func replaceDocuments(ctx context.Context, lock string, documents ...newDocument) (err error) {
+	release, err := lockHost(ctx, lock)
+	if err != nil {
+		return err
 	}
+	defer func() { err = errors.Join(err, release()) }()
+	for _, d := range documents {
+		if err := unchangedSince(d.File, d.Read); err != nil {
+			return err
+		}
+	}
+	for _, d := range documents {
+		if err := writeDocument(d.File, d.Data); err != nil {
+			return callerror.Errorf("unavailable", "%s: %s", lock, err)
+		}
+	}
+	return nil
+}
+
+func writeDocument(file string, data []byte) error {
 	mode := fs.FileMode(0o600)
 	target, err := filepath.EvalSymlinks(file)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -104,16 +131,13 @@ func replaceLocalDocument(ctx context.Context, file string, data []byte, read sp
 		}
 	}
 	if err != nil {
-		return "", callerror.Errorf("unavailable", "local_document: %s", err)
+		return err
 	}
 	// The first write on a machine finds no config directory.
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		return "", callerror.Errorf("unavailable", "local_document: %s", err)
+		return err
 	}
-	if err := atomicfile.Write(target, data, mode); err != nil {
-		return "", callerror.Errorf("unavailable", "local_document: %s", err)
-	}
-	return spec.Digest(contentDigest(data)), nil
+	return atomicfile.Write(target, data, mode)
 }
 
 // judgeLocalDocument runs the stages up to Validate over data as the local document in file (D-PROTO-19).
