@@ -96,10 +96,10 @@ func hostCallerDrives(caller string) bool {
 	return false
 }
 
-// venueCall is the call that a host `exec` is made for, and the deployment in whose venue it runs. A check that names
-// none means the venue it observes (D-VENUE-5).
-func venueCall(ctx context.Context, identity spec.Ref, headerJSON []byte) (hostCoreCall, spec.Ref, error) {
-	call, err := servedCall(ctx, opExec, headerJSON)
+// venueCall is the call that a host `exec` or `forward` is made for, and the deployment whose venue it is about. A check
+// that names none means the venue it observes (D-VENUE-5).
+func venueCall(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (hostCoreCall, spec.Ref, error) {
+	call, err := servedCall(ctx, row, headerJSON)
 	if err != nil {
 		return call, "", err
 	}
@@ -107,32 +107,32 @@ func venueCall(ctx context.Context, identity spec.Ref, headerJSON []byte) (hostC
 		identity = spec.Ref(call.Identity)
 	}
 	if identity == "" {
-		return call, "", callerror.Errorf("invalid", "%s: the request names no deployment, and the call of %s observes none (D-VENUE-5)", opExec, call.Key)
+		return call, "", callerror.Errorf("invalid", "%s: the request names no deployment, and the call of %s observes none (D-VENUE-5)", row, call.Key)
 	}
 	call.found = &foundNode{}
-	_, err = call.askedNode(opExec, identity)
+	_, err = call.askedNode(row, identity)
 	return call, identity, err
 }
 
-// hostVenue is the context of the call that a host `exec` is made for, and the venue of the deployment as its driver
-// gives it, reached through those of the deployments around it (D-VENUE-5, D-NEST-5).
-func hostVenue(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error) {
-	call, identity, err := venueCall(ctx, identity, headerJSON)
+// hostVenue is the context of the call that a host `exec` or `forward` is made for, and the venue of the deployment as its
+// driver gives it, reached through those of the deployments around it (D-VENUE-5, D-NEST-5).
+func hostVenue(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error) {
+	call, identity, err := venueCall(ctx, row, identity, headerJSON)
 	if err != nil {
 		return nil, nil, err
 	}
 	ctx, end := call.within(ctx)
 	defer end()
-	if err := reachable(call, opExec, identity); err != nil {
+	if err := reachable(call, row, identity); err != nil {
 		return nil, nil, err
 	}
-	venue, err := call.venueAt(ctx, call.found.load, call.found.n, opExec)
+	venue, err := call.venueAt(ctx, call.found.load, call.found.n, row)
 	if err != nil {
 		return nil, nil, err
 	}
 	ex, err := specexec.VenueFromOutput(venue)
 	if err != nil {
-		return nil, nil, callerror.Errorf("unmet", "%s of %q: %s", opExec, identity, err)
+		return nil, nil, callerror.Errorf("unmet", "%s of %q: %s", row, identity, err)
 	}
 	return call.Context, ex, nil
 }

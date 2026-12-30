@@ -125,7 +125,7 @@ func TestTheVenueACommandRunsIn(t *testing.T) {
 		"an api that names no deployment": {draw, "web", "", "", codes.InvalidArgument},
 	} {
 		ctx, header := asking(t, c.caller, string(c.caller.Provide[0]), c.about)
-		call, venue, err := venueCall(ctx, c.venue, header)
+		call, venue, err := venueCall(ctx, opExec, c.venue, header)
 		if status.Code(err) != c.code || err == nil && (venue != c.want || call.found.ref != c.want || projectOf(call.Context) != theProject) {
 			t.Errorf("%s: %q, %v; want %q, %s", name, venue, err, c.want, c.code)
 		}
@@ -140,7 +140,7 @@ func TestTheVenueACommandRunsIn(t *testing.T) {
 		"another plugin's call":          {withHostCaller(t.Context(), look.Key), header},
 		"a caller core has no record of": {t.Context(), header},
 	} {
-		if _, _, err := venueCall(ask.ctx, "web", ask.header); status.Code(err) != codes.InvalidArgument {
+		if _, _, err := venueCall(ask.ctx, opExec, "web", ask.header); status.Code(err) != codes.InvalidArgument {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

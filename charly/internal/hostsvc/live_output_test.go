@@ -37,7 +37,7 @@ func (f *firstLine) Write(p []byte) (int, error) {
 // call is the call it serves.
 func executors(t *testing.T, call context.Context) map[string]*specexec.Executor {
 	t.Helper()
-	server := &Server{OnVenue: func(context.Context, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
+	server := &Server{OnVenue: func(context.Context, string, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
 		return call, specexec.ShellExecutor{}, nil
 	}}
 	return map[string]*specexec.Executor{
@@ -117,7 +117,7 @@ func TestACallEndsWhenThePluginReadsNoMore(t *testing.T) {
 			t.Parallel()
 			call, cut := context.WithCancel(t.Context())
 			defer cut()
-			server := watchedExec{&Server{OnVenue: func(context.Context, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
+			server := watchedExec{&Server{OnVenue: func(context.Context, string, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
 				return call, specexec.ShellExecutor{}, nil
 			}, execGrace: time.Second}, make(chan error, 1)} // much shorter than that of the command, so the order of the two ends is sure
 			ctx := aCall(t)

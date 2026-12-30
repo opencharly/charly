@@ -49,7 +49,7 @@ func (f *fakeVenue) GetFile(_ context.Context, remotePath string, _ bool, _ spec
 	return []byte(v), nil
 }
 func (f *fakeVenue) RunCapture(context.Context, string) (string, string, int, error) {
-	return "", "", -1, errors.New("not used")
+	return f.stdout, f.stderr, f.exit, f.err
 }
 func (f *fakeVenue) RunWith(ctx context.Context, _ string, stdio spec.Stdio) (int, error) {
 	if f.waits {
@@ -142,8 +142,8 @@ func arms(t *testing.T, frames []*pb.TerminalFrame) (stdout, stderr string, exit
 }
 
 // inVenue lets every caller into ex, for a call that goes on.
-func inVenue(ex spec.DeployExecutor) func(context.Context, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
-	return func(context.Context, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
+func inVenue(ex spec.DeployExecutor) func(context.Context, string, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
+	return func(context.Context, string, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
 		return context.Background(), ex, nil
 	}
 }
@@ -161,7 +161,7 @@ func TestExecStreamsOutputAndExit(t *testing.T) {
 }
 
 func TestExecRunsInNoVenueItIsNotGiven(t *testing.T) {
-	s := &Server{OnVenue: func(_ context.Context, identity spec.Ref, _ []byte) (context.Context, spec.DeployExecutor, error) {
+	s := &Server{OnVenue: func(_ context.Context, _ string, identity spec.Ref, _ []byte) (context.Context, spec.DeployExecutor, error) {
 		return nil, nil, callerror.Errorf("not_found", "no command in %s", identity)
 	}}
 	st := &fakeExecStream{ctx: context.Background(), toRecv: []*pb.TerminalFrame{inputFrame(t, "web", []string{"sh", "-c", "echo bad"}, "")}}
@@ -269,7 +269,7 @@ func TestACommandThatDidNotRunIsAnError(t *testing.T) {
 func TestACommandEndsWithTheCallItRunsFor(t *testing.T) {
 	call, end := context.WithTimeout(t.Context(), 10*time.Millisecond)
 	defer end()
-	s := &Server{OnVenue: func(context.Context, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
+	s := &Server{OnVenue: func(context.Context, string, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
 		return call, &fakeVenue{waits: true}, nil
 	}}
 	stream, cancel := context.WithTimeout(t.Context(), 30*time.Second)

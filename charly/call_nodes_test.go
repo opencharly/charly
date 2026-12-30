@@ -350,7 +350,7 @@ func TestAPluginReachesItsDeploymentsOfTheLocalDocument(t *testing.T) {
 			if err != nil || scope.OwnsKind(ref) != owned {
 				t.Errorf("%s: the state of %s is its own = %v, %v", c.key, ref, !owned, err)
 			}
-			if _, _, err := venueCall(ctx, ref, header); err != nil {
+			if _, _, err := venueCall(ctx, opExec, ref, header); err != nil {
 				t.Errorf("%s: exec in %s: %v", c.key, ref, err)
 			}
 		}
@@ -392,7 +392,7 @@ func TestALocalDocumentThatDoesNotLoadIsTold(t *testing.T) {
 		if err := errors.Join(os.RemoveAll(file), spoil()); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := venueCall(ctx, "mine", header); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
+		if _, _, err := venueCall(ctx, opExec, "mine", header); err == nil || !strings.Contains(err.Error(), "the local document does not load") {
 			t.Errorf("%s: %v", name, err)
 		}
 		if _, err := hostCallScope(ctx, "get", "", header); err != nil {
@@ -400,7 +400,7 @@ func TestALocalDocumentThatDoesNotLoadIsTold(t *testing.T) {
 		}
 	}
 	withoutAHome(t)
-	if _, _, err := venueCall(ctx, "mine", header); err == nil || !strings.Contains(err.Error(), "resolve config root") {
+	if _, _, err := venueCall(ctx, opExec, "mine", header); err == nil || !strings.Contains(err.Error(), "resolve config root") {
 		t.Errorf("a host without a place for it: %v", err)
 	}
 }

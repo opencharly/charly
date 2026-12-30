@@ -30,38 +30,43 @@ func inTheVenueOf(t *testing.T, venue string, methods ...spec.Word) (*specexec.E
 	return specexec.NewInProcExecutor(host, "app"), ctx, driver
 }
 
-// TestACommandRunsInTheVenueTheDriverGives (D-VENUE-5). The driver is asked each time, because a deployment that starts
-// again may be somewhere else.
-func TestACommandRunsInTheVenueTheDriverGives(t *testing.T) {
+// TestAPluginWorksInTheVenueTheDriverGives (D-VENUE-5): a command runs there, and a port of it has an address. The driver
+// is asked each time, because a deployment that starts again may be somewhere else.
+func TestAPluginWorksInTheVenueTheDriverGives(t *testing.T) {
 	plugin, ctx, driver := inTheVenueOf(t, `{"shell":{},"access":["exec","copy","log","forward"]}`, "venue")
-	for range 2 {
-		if out, said, exit, err := plugin.RunCapture(ctx, "echo here; echo there >&2; exit 3"); out != "here\n" || said != "there\n" || exit != 3 || err != nil {
-			t.Errorf("stdout %q, stderr %q, exit %d, error %v", out, said, exit, err)
-		}
+	if out, said, exit, err := plugin.RunCapture(ctx, "echo here; echo there >&2; exit 3"); out != "here\n" || said != "there\n" || exit != 3 || err != nil {
+		t.Errorf("stdout %q, stderr %q, exit %d, error %v", out, said, exit, err)
+	}
+	if at, err := plugin.Forward(ctx, "db", 5432); at != "db:5432" || err != nil { // in a shell it is that address itself
+		t.Errorf("the address %q, error %v", at, err)
 	}
 	if driver.venueAsks != 2 || driver.venueFor != "app" {
 		t.Errorf("the driver was asked %d times for two requests, the last time about %q", driver.venueAsks, driver.venueFor)
 	}
 }
 
-// TestAVenueIsRefusedByItsReason: `exec` is held to what the driver serves and to what its venue does (D-VENUE-2).
+// TestAVenueIsRefusedByItsReason: `exec` and `forward` are held to what the driver serves and to what its venue does
+// (D-VENUE-2). %s is the row in what they say.
 func TestAVenueIsRefusedByItsReason(t *testing.T) {
 	for name, c := range map[string]struct {
 		venue   string
 		methods []spec.Word
 		says    string
 	}{
-		"the driver gives no venue":      {`{"shell":{},"access":["exec","forward"]}`, []spec.Word{"copy"}, "unmet: exec of app: the driver driver:podman serves no venue row"},
-		"the venue lacks the access":     {aVenue("copy"), []spec.Word{"venue"}, "invalid: exec of app: the venue container does not serve"},
-		"nothing runs a command there":   {`{"kube":{"context":"c","namespace":"web"},"access":["exec","copy","log","forward"]}`, []spec.Word{"venue"}, `unmet: exec of "app": venue kube: this arm defines no exec executor`},
-		"the way to it lacks the access": {`{"shell":{},"via":{"shell":{},"access":["copy"]},"access":["exec"]}`, []spec.Word{"venue"}, `unmet: exec of "app": venue shell does not serve exec`},
+		"the driver gives no venue":      {`{"shell":{},"access":["exec","forward"]}`, []spec.Word{"copy"}, "unmet: %s of app: the driver driver:podman serves no venue row"},
+		"the venue lacks the access":     {aVenue("copy"), []spec.Word{"venue"}, "invalid: %s of app: the venue container does not serve"},
+		"nothing runs a command there":   {`{"kube":{"context":"c","namespace":"web"},"access":["exec","copy","log","forward"]}`, []spec.Word{"venue"}, `unmet: %s of "app": venue kube: this arm defines no exec executor`},
+		"the way to it lacks the access": {`{"shell":{},"via":{"shell":{},"access":["copy"]},"access":["exec","forward"]}`, []spec.Word{"venue"}, `unmet: %s of "app": venue shell does not serve exec`},
 		"the answer is no venue at all":  {`{"access":["exec","forward"]}`, []spec.Word{"venue"}, "invalid: method.venue.output"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			plugin, ctx, _ := inTheVenueOf(t, c.venue, c.methods...)
-			_, _, _, err := plugin.RunCapture(ctx, "true")
-			if err == nil || !strings.Contains(err.Error(), c.says) {
-				t.Errorf("exec: %v, want it to say %q", err, c.says)
+			_, _, _, ran := plugin.RunCapture(ctx, "true")
+			_, reached := plugin.Forward(ctx, "", 80)
+			for row, err := range map[string]error{"exec": ran, "forward": reached} {
+				if says := strings.ReplaceAll(c.says, "%s", row); err == nil || !strings.Contains(err.Error(), says) {
+					t.Errorf("%s: %v, want it to say %q", row, err, says)
+				}
 			}
 		})
 	}
@@ -84,7 +89,7 @@ func TestWhatEndsAnExec(t *testing.T) {
 				endRequest()
 			}
 		}()
-		if _, _, err := hostVenue(request, "app", header); err == nil || !strings.Contains(err.Error(), "canceled") {
+		if _, _, err := hostVenue(request, opExec, "app", header); err == nil || !strings.Contains(err.Error(), "canceled") {
 			t.Errorf("%s ended while the driver was asked: %v", ends, err)
 		}
 	}
@@ -92,7 +97,7 @@ func TestWhatEndsAnExec(t *testing.T) {
 	driver := &terminalDriver{venue: `{"shell":{},"access":["exec"]}`}
 	_, _, header, id := terminalProject(t, driver, "venue")
 	endCall := endable(id)
-	command, _, err := hostVenue(withHostCaller(t.Context(), "user@v1"), "app", header)
+	command, _, err := hostVenue(withHostCaller(t.Context(), "user@v1"), opExec, "app", header)
 	if err != nil || command.Err() != nil {
 		t.Fatalf("the command: %v, and its context: %v", err, command)
 	}
@@ -116,7 +121,7 @@ func TestExecIsRefusedWhileANodeIsResolved(t *testing.T) {
 	call, _ := hostCoreCallByID(id)
 	call.Context = context.WithValue(call.Context, resolvingKey{}, true)
 	recordCoreCall(id, call)
-	if _, _, err := hostVenue(withHostCaller(t.Context(), "user@v1"), "app", header); err == nil || !strings.Contains(err.Error(), "exec: a node is being resolved") {
+	if _, _, err := hostVenue(withHostCaller(t.Context(), "user@v1"), opExec, "app", header); err == nil || !strings.Contains(err.Error(), "exec: a node is being resolved") {
 		t.Error(err)
 	}
 }
@@ -149,10 +154,10 @@ func TestTheNodeThatIsFoundIsTheOneThatIsUsed(t *testing.T) {
 	running(t, pod.Key, changingKind{t: t, file: file, then: others + "mine: {description: d, from: store}\n"}, "kind:pod", "validate", "resolve")
 	pod.Provide = []spec.Key{"kind:pod"}
 	ctx, header := asking(t, pod, "kind:pod", "")
-	if _, ex, err := hostVenue(ctx, "mine", header); err != nil || ex == nil {
+	if _, ex, err := hostVenue(ctx, opExec, "mine", header); err != nil || ex == nil {
 		t.Errorf("the venue of the pod that was found: %v, %v", ex, err)
 	}
-	if _, _, err := hostVenue(ctx, "mine", header); err == nil || !strings.Contains(err.Error(), "which is no deployment") {
+	if _, _, err := hostVenue(ctx, opExec, "mine", header); err == nil || !strings.Contains(err.Error(), "which is no deployment") {
 		t.Errorf("the next request finds a candy: %v", err)
 	}
 }
@@ -170,7 +175,7 @@ func TestAHostWithoutADriverSaysSo(t *testing.T) {
 func TestACheckOfADeploymentThatIsGoneIsRefused(t *testing.T) {
 	servedProject(t)
 	ctx, header := asking(t, servingPlugin{Key: "look@v1", Provide: []spec.Key{"verb:look"}}, "verb:look", "gone")
-	if _, _, err := hostVenue(ctx, "", header); err == nil || !strings.Contains(err.Error(), `exec of "gone": it is no node of the call`) {
+	if _, _, err := hostVenue(ctx, opExec, "", header); err == nil || !strings.Contains(err.Error(), `exec of "gone": it is no node of the call`) {
 		t.Error(err)
 	}
 }

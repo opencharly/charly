@@ -114,7 +114,7 @@ func TestTheWayToANestedDeployment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, got, err := hostVenue(ctx, spec.Ref(identity), header); err != nil || !reflect.DeepEqual(got, way) {
+		if _, got, err := hostVenue(ctx, opExec, spec.Ref(identity), header); err != nil || !reflect.DeepEqual(got, way) {
 			t.Errorf("exec in %s runs through %+v, %v, want %+v", identity, got, err, way)
 		}
 	}

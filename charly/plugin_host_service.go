@@ -50,8 +50,8 @@ func coreHostServerFor(caller string) *hostsvc.Server {
 	by := func(ctx context.Context) context.Context { return withHostCaller(ctx, caller) }
 	return &hostsvc.Server{
 		Store: hostStateStore,
-		OnVenue: func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error) {
-			return hostVenue(by(ctx), identity, headerJSON)
+		OnVenue: func(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error) {
+			return hostVenue(by(ctx), row, identity, headerJSON)
 		},
 		ScopeFor: func(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (*statestore.Scope, error) {
 			return hostCallScope(by(ctx), row, identity, headerJSON)

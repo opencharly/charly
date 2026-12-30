@@ -2,9 +2,8 @@
 // plugin on CHARLY_HOST_SOCKET (D-PROTO-1, D-PROTO-13).
 //
 // It does not import charly's package main, so it is compiled and tested on its own. A Server answers from pieces the
-// contract defines: `exec` over a spec.DeployExecutor, `get`, `put` and `commit` over spec/statestore. The rows
-// `project`, `closure`, `step` and `report`, and every one it relays, go through a function the host gives it. The row
-// `forward` is answered `unimplemented`.
+// contract defines: `exec` and `forward` over a spec.DeployExecutor, `get`, `put` and `commit` over spec/statestore. The
+// rows `project`, `closure`, `step` and `report`, and every one it relays, go through a function the host gives it.
 package hostsvc
 
 import (
@@ -35,10 +34,10 @@ type Server struct {
 
 	// Store opens the store `get`, `put` and `commit` work on. A nil callback answers them `unavailable`.
 	Store func() (*statestore.Store, error)
-	// OnVenue gives the context of the call that an `exec` on identity is made for, with which the command ends, and the
-	// venue it runs in, which is the one of the call when the request names none (D-VENUE-5). An error says that there is
-	// no such venue. A nil callback answers it `unavailable`.
-	OnVenue func(ctx context.Context, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error)
+	// OnVenue gives the context of the call that an `exec` or `forward` on identity is made for, with which the command or
+	// the address ends, and the venue it is about, which is the one of the call when the request names none (D-VENUE-5).
+	// An error says that there is no such venue. A nil callback answers it `unavailable`.
+	OnVenue func(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (context.Context, spec.DeployExecutor, error)
 	// ScopeFor derives the state scope of a request for row from its call header (D-PROTO-12). identity is the
 	// deployment whose state it names, if any. An error refuses the request (D-ROLE-7).
 	ScopeFor func(ctx context.Context, row string, identity spec.Ref, headerJSON []byte) (*statestore.Scope, error)
@@ -178,11 +177,8 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 	if err := json.Unmarshal(first.GetInputJson(), &in); err != nil {
 		return callerror.Errorf("invalid", "exec: %s", err)
 	}
-	if s.OnVenue == nil {
-		return callerror.Errorf("unavailable", "host runs no command in a venue")
-	}
 	ctx := stream.Context()
-	call, ex, err := s.OnVenue(ctx, in.Identity, first.GetHeaderJson())
+	call, ex, err := s.venue(ctx, "exec", in.Identity, first.GetHeaderJson())
 	if err != nil {
 		return err
 	}
