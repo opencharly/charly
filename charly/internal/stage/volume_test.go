@@ -216,6 +216,8 @@ type inputHost struct {
 	realized, moved any
 }
 
+func (h *inputHost) Recorded(spec.Ref, spec.Name, any) (bool, error) { return false, nil }
+
 func (h *inputHost) Arms(_ context.Context, _ spec.Key, _ string, _ spec.Ref, input any, _ func([]byte) error) (json.RawMessage, error) {
 	h.realized = input
 	return json.RawMessage(`{"volume":{"directory":"/v"}}`), nil
@@ -291,5 +293,102 @@ func TestAVolumeWhoseDriverCannotBeForgottenIsAnError(t *testing.T) {
 	cmd := &Command{Host: &volumeHost{fail: "record"}, Deployment: Deployment{Identity: "web"}}
 	if err := cmd.move(t.Context(), Mounted{Mount: "data", Identity: "web.data", Inner: true}, "absent"); !errors.Is(err, errVolume) {
 		t.Errorf("the move is %v", err)
+	}
+}
+
+// A start runs the volumes the last realization mounted and no other (D-VOL-8), and the removal of the deployment takes
+// every inner volume that a realization of it mounted (D-VOL-5), whatever is mounted by then.
+func TestAStartRunsOnlyWhatIsMountedAndTheRemovalTakesEveryInnerVolume(t *testing.T) {
+	host := newHost()
+	host.served[VolumeKey] = map[string]bool{"realize": true, "transition": true}
+	host.volume = `{"volume":{"directory":"/v"}}`
+	cmd := &Command{Host: host, Deployment: deployment()}
+	orders := Mounted{Mount: "orders", Identity: "web.orders", Inner: true}
+	data := Mounted{Mount: "data", Identity: "web.data", Inner: true}
+	logs := Mounted{Mount: "logs", Identity: "shared-logs"}
+	realize := func(mounted ...Mounted) {
+		t.Helper()
+		cmd.Deployment.Mounted = mounted
+		if _, _, err := cmd.Realize(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	moved := func(to, want string) {
+		t.Helper()
+		host.calls = nil
+		if err := cmd.Transition(t.Context(), to); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range host.calls {
+			if c.key == VolumeKey && c.method == "transition" {
+				got = append(got, string(c.input.(spec.TransitionInput).Identity))
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s moves the volumes %q, want %q", to, got, want)
+		}
+	}
+	realize(orders, logs)
+	realize(data)
+	moved("running", "web.data")
+	// a realization that fails leaves the record: what ran before may still run
+	host.fail["realize"] = errors.New("boom")
+	cmd.Deployment.Mounted = nil
+	if _, _, err := cmd.Realize(t.Context(), nil); err == nil {
+		t.Fatal("the realization did not fail")
+	}
+	delete(host.fail, "realize")
+	moved("running", "web.data")
+	realize()
+	moved("running", "")
+	realize(orders)
+	realize()
+	moved("absent", "web.orders web.data")
+	moved("absent", "")
+}
+
+// A realization without a mount writes a record only over one that runs volumes, and says when it cannot.
+func TestARealizationWithoutMountsRecordsOverVolumesOnly(t *testing.T) {
+	host := newHost()
+	cmd := &Command{Host: host, Deployment: deployment()}
+	if err := cmd.unmountVolumes(); err != nil {
+		t.Fatal(err)
+	}
+	if raw, ok := host.records[volumes]; ok {
+		t.Errorf("a deployment that never had a volume records %s", raw)
+	}
+	if err := host.Record("web", volumes, mountedVolumes{Item: []Mounted{{Mount: "data", Identity: "web.data"}}}); err != nil {
+		t.Fatal(err)
+	}
+	host.failRecord, host.failName = errVolume, volumes
+	if _, _, err := cmd.Realize(t.Context(), nil); !errors.Is(err, errVolume) {
+		t.Errorf("the record cannot be written: %v", err)
+	}
+	host.failRecord, host.failRecorded = nil, errVolume
+	if err := cmd.unmountVolumes(); !errors.Is(err, errVolume) {
+		t.Errorf("the record cannot be read: %v", err)
+	}
+	cmd.Deployment.Mounted = []Mounted{{Mount: "data", Identity: "shared"}}
+	if _, err := cmd.realizeVolumes(t.Context()); !errors.Is(err, errVolume) {
+		t.Errorf("before the volumes are made: %v", err)
+	}
+}
+
+// A deployment stays where it is while an inner volume it no longer mounts is still there (D-DRV-1, D-VOL-5).
+func TestAFormerVolumeKeepsItsDeploymentWhereItIs(t *testing.T) {
+	former := mountedVolumes{Former: []Mounted{{Mount: "data", Identity: "web.data", Inner: true}}}
+	got, err := Stays("web", func(id spec.Ref, name spec.Name, into any) (bool, error) {
+		switch {
+		case name == DriverRecord && id == "web.data":
+			return true, json.Unmarshal([]byte(`{"volume":"volume"}`), into)
+		case name == volumes:
+			*into.(*mountedVolumes) = former
+			return true, nil
+		}
+		return false, nil
+	})
+	if err != nil || !got {
+		t.Errorf("the deployment does not stay where its former volume is: %t, %v", got, err)
 	}
 }

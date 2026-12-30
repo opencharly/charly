@@ -44,7 +44,19 @@ func (m Mounted) reference() map[string]spec.Resolved {
 const volumes spec.Name = "volumes"
 
 type mountedVolumes struct {
-	Item []Mounted `json:"item"`
+	Item   []Mounted `json:"item"`             // what a start runs (D-VOL-8)
+	Former []Mounted `json:"former,omitempty"` // no longer mounted; its inner volumes go with the deployment (D-VOL-5)
+}
+
+// held are all the volumes of the record.
+func (m mountedVolumes) held() []Mounted { return append(slices.Clone(m.Item), m.Former...) }
+
+// mounting is the record once own is what is mounted: what was mounted before stays in it, for the removal.
+func (m mountedVolumes) mounting(own []Mounted) mountedVolumes {
+	former := slices.DeleteFunc(m.held(), func(was Mounted) bool {
+		return slices.ContainsFunc(own, func(is Mounted) bool { return is.Identity == was.Identity })
+	})
+	return mountedVolumes{Item: own, Former: former}
 }
 
 // realizeVolumes makes the volume of each mount and sets it running, and answers the places by mount name
@@ -55,7 +67,11 @@ func (c *Command) realizeVolumes(ctx context.Context) (map[string]spec.VolumePla
 		return nil, nil
 	}
 	own := slices.DeleteFunc(slices.Clone(d.Mounted), func(m Mounted) bool { return m.Place != nil })
-	if err := c.Host.Record(d.Identity, volumes, mountedVolumes{Item: own}); err != nil {
+	had, err := c.recordedVolumes()
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Host.Record(d.Identity, volumes, had.mounting(own)); err != nil {
 		return nil, err
 	}
 	places := make(map[string]spec.VolumePlace, len(d.Mounted))
@@ -129,7 +145,7 @@ func Stays(identity spec.Ref, recorded func(identity spec.Ref, name spec.Name, i
 		return false, err
 	}
 	realized := []spec.Ref{identity}
-	for _, m := range had.Item {
+	for _, m := range had.held() {
 		if m.Inner {
 			realized = append(realized, m.Identity)
 		}
@@ -143,9 +159,22 @@ func Stays(identity spec.Ref, recorded func(identity spec.Ref, name spec.Name, i
 	return false, nil
 }
 
-// recordedVolumes are the volumes the deployment's last realization mounted.
-func (c *Command) recordedVolumes() ([]Mounted, error) {
+// unmountVolumes records, once realize has succeeded, that a deployment without any mount runs no volume any more.
+// What it mounted before stays recorded, for its removal.
+func (c *Command) unmountVolumes() error {
+	if len(c.Deployment.Mounted) > 0 {
+		return nil // realizeVolumes recorded them
+	}
+	had, err := c.recordedVolumes()
+	if err != nil || len(had.Item) == 0 {
+		return err
+	}
+	return c.Host.Record(c.Deployment.Identity, volumes, had.mounting([]Mounted{}))
+}
+
+// recordedVolumes are the deployment's volumes as its state records them.
+func (c *Command) recordedVolumes() (mountedVolumes, error) {
 	var had mountedVolumes
 	_, err := c.Host.Recorded(c.Deployment.Identity, volumes, &had)
-	return had.Item, err
+	return had, err
 }

@@ -255,13 +255,16 @@ func (c *Command) Realize(ctx context.Context, send func(arm []byte) error) (out
 	return out, revision, ports.Done() // it runs, whatever becomes of this
 }
 
-// realized records what the driver has realized: who it is (D-DRV-1), and the leases and the ports that a start takes
-// (D-HW-12).
+// realized records what the driver has realized: who it is (D-DRV-1), and the leases, the volumes and the ports that a
+// start takes (D-HW-12, D-VOL-8).
 func (c *Command) realized(driver spec.SelectedDriver, leased []spec.GrantItem, ports publication.Choice) error {
 	if err := c.Host.Record(c.Deployment.Identity, DriverRecord, driver); err != nil {
 		return err
 	}
 	if err := c.Host.Record(c.Deployment.Identity, claims, grantedItems{Item: leased}); err != nil {
+		return err
+	}
+	if err := c.unmountVolumes(); err != nil {
 		return err
 	}
 	return ports.Stand()
@@ -471,7 +474,7 @@ func (c *Command) Transition(ctx context.Context, to string) (err error) {
 		if ports, err = c.take(ctx); err != nil {
 			return err
 		}
-		for _, m := range mounted { // before every start (D-VOL-8)
+		for _, m := range mounted.Item { // before every start (D-VOL-8)
 			if err := c.move(ctx, m, to); err != nil {
 				return errors.Join(err, ports.GiveUp())
 			}
@@ -509,14 +512,14 @@ func (c *Command) giveBack(ctx context.Context) error {
 
 // leave removes the volumes made for a deployment that is absent, and what the state records of its ports, its driver and
 // the leases it was granted.
-func (c *Command) leave(ctx context.Context, mounted []Mounted) error {
+func (c *Command) leave(ctx context.Context, mounted mountedVolumes) error {
 	identity := c.Deployment.Identity
 	for _, name := range []spec.Name{publication.Record, publication.Last, publication.Claims} {
 		if err := c.Host.Record(identity, name, publication.Set{}); err != nil {
 			return err
 		}
 	}
-	for _, m := range mounted {
+	for _, m := range mounted.held() {
 		if m.Inner { // a node of its own stays (D-VOL-5)
 			if err := c.move(ctx, m, "absent"); err != nil {
 				return err
