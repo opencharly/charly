@@ -13,10 +13,15 @@ func CheckInput(method string, request []byte) error {
 
 // checkRequest holds the header and the request of a row to their definitions (D-PROTO-6).
 func checkRequest(row string, headerJSON, request []byte) error {
+	return readRequest(row, headerJSON, request, new(any))
+}
+
+// readRequest is checkRequest, and decodes the request into dst: a field left out has the default of its definition.
+func readRequest(row string, headerJSON, request []byte, dst any) error {
 	if err := check("#CallHeader", headerJSON); err != nil {
 		return err
 	}
-	return CheckInput(row, request)
+	return read("method."+row+".input", request, dst)
 }
 
 // CheckOutput is CheckInput for the answer.
@@ -31,8 +36,12 @@ func CheckCallerRequest(method string, request []byte) error {
 
 // check is the answer `invalid` to a message its definition refuses.
 func check(definition string, message []byte) error {
-	var held any
-	if err := climodel.DecodeReceivedJSON(definition, message, &held); err != nil {
+	return read(definition, message, new(any))
+}
+
+// read is check, and decodes the message into dst.
+func read(definition string, message []byte, dst any) error {
+	if err := climodel.DecodeReceivedJSON(definition, message, dst); err != nil {
 		return callerror.Errorf("invalid", "%s", err)
 	}
 	return nil

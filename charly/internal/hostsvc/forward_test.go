@@ -82,6 +82,14 @@ func open(address spec.Address) bool {
 	return true
 }
 
+// TestAPortIsOnTheLoopbackOfTheVenue where the request names no host, as `#ForwardInput` has it.
+func TestAPortIsOnTheLoopbackOfTheVenue(t *testing.T) {
+	out, err := (&Server{OnVenue: inVenue(specexec.ShellExecutor{})}).Forward(t.Context(), &pb.ForwardInput{Forward: []byte(`{"identity":"web","port":80}`), HeaderJson: []byte(aHeader)})
+	if got := string(out.GetForward()); err != nil || got != `{"address":"127.0.0.1:80"}` {
+		t.Errorf("%s, %v", got, err)
+	}
+}
+
 // TestForwardSaysWhyThereIsNoAddress: an answer of core as it is, and a venue that cannot give one.
 func TestForwardSaysWhyThereIsNoAddress(t *testing.T) {
 	gone := func(context.Context, string, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {

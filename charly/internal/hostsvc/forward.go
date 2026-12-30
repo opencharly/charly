@@ -20,12 +20,9 @@ func (s *Server) Forward(ctx context.Context, in *pb.ForwardInput) (*pb.ForwardO
 }
 
 func (s *Server) forward(ctx context.Context, headerJSON, request []byte) ([]byte, error) {
-	if err := checkRequest("forward", headerJSON, request); err != nil {
-		return nil, err
-	}
 	var in spec.ForwardInput
-	if err := json.Unmarshal(request, &in); err != nil {
-		return nil, callerror.Errorf("invalid", "forward: %s", err)
+	if err := readRequest("forward", headerJSON, request, &in); err != nil {
+		return nil, err
 	}
 	call, ex, err := s.venue(ctx, "forward", in.Identity, headerJSON)
 	if err != nil {
