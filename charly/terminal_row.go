@@ -131,10 +131,7 @@ func (k *keysOfTerminal) hear() {
 		done()
 	}()
 	heard := make(chan os.Signal, 2)
-	signal.Notify(heard, syscall.SIGCONT)
-	if !signal.Ignored(syscall.SIGQUIT) {
-		signal.Notify(heard, syscall.SIGQUIT)
-	}
+	signal.Notify(heard, syscall.SIGCONT, syscall.SIGQUIT)
 	go func() {
 		for sig := range heard {
 			if sig == syscall.SIGCONT {
