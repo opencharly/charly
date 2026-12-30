@@ -29,6 +29,7 @@ _deploymentKind: {
 _#InnerNode: {vm: {vm!: {from!: string}}, agent: {agent!: {from!: string}}}
 _checkField: {check?: string}
 _capabilityType: {}
+_driverRow: {}
 _verb: {}
 _stepAlt: {}
 `

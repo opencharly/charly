@@ -8,7 +8,7 @@ require (
 	github.com/alecthomas/kong v1.17.0
 	github.com/klauspost/compress v1.20.0
 	github.com/opencharly/plugin-alias v0.2026363.1628
-	github.com/opencharly/plugin-box v0.2026363.2202
+	github.com/opencharly/plugin-box v0.2026363.2352
 	github.com/opencharly/plugin-builder v0.2026361.239
 	github.com/opencharly/plugin-cache v0.2026361.657
 	github.com/opencharly/plugin-candy v0.2026363.2144
@@ -17,7 +17,7 @@ require (
 	github.com/opencharly/plugin-console v0.2026363.149
 	github.com/opencharly/plugin-cp v0.2026363.40
 	github.com/opencharly/plugin-cpu v0.2026361.227
-	github.com/opencharly/plugin-dbus v0.2026361.725
+	github.com/opencharly/plugin-dbus v0.2026363.2353
 	github.com/opencharly/plugin-deploy v0.2026363.2136
 	github.com/opencharly/plugin-device v0.2026363.1450
 	github.com/opencharly/plugin-display v0.2026363.2119
