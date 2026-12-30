@@ -39,10 +39,12 @@ func (aroundDriver) Venue(context.Context, *pb.VenueInput, ...grpc.CallOption) (
 }
 
 // publishing is changeProject with a load of its own: root holds the deployments of the box `web`, and local is the
-// local document. The ports of the tests are below those that the kernel gives to outgoing connections
-// (net.ipv4.ip_local_port_range, from 32768), so no program of the host has one by chance.
+// local document.
 func publishing(t *testing.T, root, local string) (driver *changeDriver, change func(method, identity, to string) error, published func(identity string) (spec.PublicationSet, error)) {
 	t.Helper()
+	// No program has a port, so that a test with fixed ports binds none; one that holds a port asks the host again.
+	portFree = func(publication.Endpoint, int) bool { return true }
+	t.Cleanup(func() { portFree = hostFree })
 	driver = &changeDriver{}
 	endpoint := slices.IndexFunc(builtinPlugins, func(p builtinPlugin) bool { return p.Repo == "github.com/opencharly/plugin-endpoint" })
 	own := builtinPlugins[endpoint]
@@ -66,6 +68,9 @@ func publishing(t *testing.T, root, local string) (driver *changeDriver, change 
 	}
 	return driver, change, published
 }
+
+// hostFree is what core asks outside the tests.
+var hostFree = portFree
 
 // loadedOf is the load of root, beside a library whose `base` is a source that core builds a box from.
 func loadedOf(t *testing.T, root string) *loadedProject {
@@ -531,6 +536,7 @@ func TestAFailedChoiceIsHeldAndNeverPreferred(t *testing.T) {
 		t.Fatal(err)
 	}
 	driver, _, _ := publishing(t, "app: {pod: {description: d, from: web, publish: {page: {}}}}\non: {pod: {description: d, from: web, other: {pod: {description: d, from: web, publish: {page: {}}}}}}\n", fmt.Sprintf("port_range: {from: %d, to: %d}\n", port, port))
+	portFree = hostFree
 	driver.is("app", "running")
 	body := spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}}
 	app, other := receiptOf(t, "app"), receiptOf(t, "on.other")
@@ -1228,6 +1234,7 @@ func TestAnAddressWrittenAsANameIsTheOneItBinds(t *testing.T) {
 	taken := program.Addr().(*net.TCPAddr).Port
 	driver, change, published := publishing(t, "other: {pod: {description: d, from: web, publish: {admin: {port: 21235, address: localhost}}}}\nboth: {pod: {description: d, from: web, publish: {page: {port: 21236}, admin: {port: 21236, address: localhost}}}}\nauto: {pod: {description: d, from: web, publish: {page: {port: auto, address: localhost}}}}\n",
 		fmt.Sprintf("port_range: {from: %d, to: %d}\n", taken, taken))
+	portFree = hostFree
 	if err := change(opRealize, "other", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -1551,6 +1558,7 @@ func TestOnlyADeploymentOfThisHostAvoidsItsPrograms(t *testing.T) {
 	port := program.Addr().(*net.TCPAddr).Port
 	publishing(t, "app: {pod: {description: d, from: web, publish: {page: {}}}, beside: {pod: {description: d, from: web, publish: {page: {}}}}}\nouter: {pod: {description: d, from: web, inner: {pod: {description: d, from: web, publish: {page: {}}}}}}\n"+
 		"two: {pod: {description: d, from: web, publish: {page: {}, voice: {}}}}\n", fmt.Sprintf("port_range: {from: %d, to: %d}\n", port, port))
+	portFree = hostFree
 	body := spec.Opaque{"publish": map[string]any{"page": map[string]any{"address": "127.0.0.1"}}}
 	for _, name := range []spec.Ref{"app", "app.beside"} {
 		host := receiptOf(t, string(name))

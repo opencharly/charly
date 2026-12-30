@@ -16,6 +16,10 @@ import (
 	"github.com/opencharly/spec/spec"
 )
 
+// portFree is how core learns whether a program of this host has a port. It is a variable for the tests, which write
+// fixed ports and must pass whatever else runs on the host.
+var portFree = publication.Free
+
 // hostPublicationRow answers `get publication`: the address of each endpoint a deployment of the call publishes, from
 // its state (D-PUB-4). A deployment that is not realized has none.
 func hostPublicationRow(ctx context.Context, identity spec.Ref, headerJSON []byte) (spec.PublicationSet, error) {
@@ -71,7 +75,7 @@ func (s *stageHost) Publish(ctx context.Context, identity spec.Ref, body spec.Op
 	free, around := func(publication.Endpoint, int) bool { return true }, s.load.refs[outer]
 	address := func(e *publication.Endpoint) error { return e.Inside(around) }
 	if around == "" { // inside another deployment the names, addresses and programs are not those of this host
-		free, address = publication.Free, func(e *publication.Endpoint) error { return e.Resolve(ctx, net.DefaultResolver) }
+		free, address = portFree, func(e *publication.Endpoint) error { return e.Resolve(ctx, net.DefaultResolver) }
 	}
 	for i := range endpoints {
 		if err := address(&endpoints[i]); err != nil {
