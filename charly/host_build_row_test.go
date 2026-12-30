@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"cuelabs.dev/go/oci/ociregistry"
@@ -37,6 +38,7 @@ type baker struct {
 	answer spec.Digest // in place of the key of what it made
 	keeps  bool        // puts nothing into the store
 	fails  int         // ends so many calls with an error, after its `put`
+	mu     sync.Mutex  // deployments of one box, realized at once, each ask for its build
 }
 
 func (b *baker) Build(ctx context.Context, in *pb.BuildInput, _ ...grpc.CallOption) (*pb.BuildOutput, error) {
@@ -44,6 +46,8 @@ func (b *baker) Build(ctx context.Context, in *pb.BuildInput, _ ...grpc.CallOpti
 	if err := json.Unmarshal(in.GetBuild(), &asked); err != nil {
 		return nil, err
 	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.built = append(b.built, asked)
 	var made spec.Digest
 	if !b.keeps {
@@ -86,6 +90,19 @@ func (b *baker) Build(ctx context.Context, in *pb.BuildInput, _ ...grpc.CallOpti
 	}
 	out, err := json.Marshal(spec.BuildOutput{Artifact: spec.WireArtifactRef{Form: asked.Form, Digest: made}})
 	return &pb.BuildOutput{Build: out}, err
+}
+
+// imagesIn is a registry with one image, and an image store of the test's own.
+func imagesIn(t *testing.T) {
+	t.Helper()
+	debianIn(t)
+	cache := t.TempDir()
+	t.Setenv("CHARLY_CACHE_HOME", cache)
+	t.Cleanup(func() { // the views in it are read-only
+		if err := storekit.RemoveView(cache); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 // debianIn is a registry with one image, whose only account beside root is ada.
@@ -170,16 +187,10 @@ var boxFiles = map[string]string{
 // a command does.
 func bakery(t *testing.T, document string) (*baker, *loadedProject, func(request string) (spec.BuildOutput, error)) {
 	t.Helper()
-	debianIn(t)
-	for _, root := range []string{"CHARLY_CONFIG_HOME", "CHARLY_CACHE_HOME", "CHARLY_STATE_HOME"} {
+	imagesIn(t)
+	for _, root := range []string{"CHARLY_CONFIG_HOME", "CHARLY_STATE_HOME"} {
 		t.Setenv(root, t.TempDir())
 	}
-	cache := os.Getenv("CHARLY_CACHE_HOME")
-	t.Cleanup(func() { // the views in it are read-only
-		if err := storekit.RemoveView(cache); err != nil {
-			t.Error(err)
-		}
-	})
 	files := map[string]string{"charly.yml": strings.ReplaceAll(document, "OTHER", map[string]string{"amd64": "arm64", "arm64": "amd64"}[runtime.GOARCH])}
 	for name, text := range boxFiles {
 		files[name] = text

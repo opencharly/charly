@@ -186,7 +186,7 @@ func needsDefinition(key spec.Key) bool {
 // documentRows are the rows core writes from a scope's registry, by the table they stand in.
 type documentRows struct {
 	kind, deploymentKind, verb, capability []string
-	driver, command                        []string
+	driver, driverRow, command             []string
 	candy                                  string // the import that defines the candy
 	candyField                             []string
 }
@@ -304,7 +304,7 @@ func (r *documentRows) add(p wordPlugin, key spec.Key, from string, defined map[
 	case role == "driver":
 		r.driver = append(r.driver, written)
 		if needsDefinition(key) {
-			return false, need(definitionOf(word, "Driver"))
+			return row(&r.driverRow, spread, definitionOf(word, "Driver"))
 		}
 	}
 	return false, nil
@@ -321,7 +321,7 @@ func quoted(words []string) string {
 
 // source is the CUE file with its rows in their tables.
 func (r *documentRows) source(imports []string) string {
-	for _, table := range [][]string{r.kind, r.deploymentKind, r.verb, r.capability, r.driver, r.command} {
+	for _, table := range [][]string{r.kind, r.deploymentKind, r.verb, r.capability, r.driver, r.driverRow, r.command} {
 		slices.SortFunc(table, cmp.Compare[string])
 	}
 	check := ""
@@ -335,6 +335,7 @@ func (r *documentRows) source(imports []string) string {
 		"VERBS", strings.Join(r.verb, ""),
 		"TYPES", strings.Join(r.capability, ""),
 		"DRIVERS", strings.Join(r.driver, ", "),
+		"DRIVERROWS", strings.Join(r.driverRow, ""),
 		"COMMANDS", strings.Join(r.command, ""),
 		"CHECK", check,
 		"FIELDS", quoted(r.candyField),
@@ -437,6 +438,10 @@ _deploymentStepAlt: {
 _labelStepAlt: {for intent, a in _stepAlt if schema.#LabelStepAlt[intent] != _|_ {(intent): a}}
 #LabelStep: or([for _, a in _labelStepAlt {a}])
 
+// The driver table: the rows of spec, and those of the plugins (D-DRV-1).
+_driverRow: {
+	for w, r in schema._driver {(w): r}
+DRIVERROWS}
 _scopeDriver:   [DRIVERS]
 #DriverWord:     or(schema._driverWord) | or(_scopeDriver)
 #PackageManager: or(schema._packageManagerWord)

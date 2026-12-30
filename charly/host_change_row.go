@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/opencharly/charly/charly/internal/publication"
 	"github.com/opencharly/charly/charly/internal/stage"
+	"github.com/opencharly/sdk/storekit"
 	"github.com/opencharly/spec/callerror"
 	"github.com/opencharly/spec/spec"
 )
@@ -47,6 +49,9 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 	ctx, end := call.within(ctx)
 	defer end()
 	d, err := call.deploymentFor(ctx, load, n)
+	if err == nil && method == opRealize {
+		d.Artifact, err = artifactFor(ctx, load, n)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s: %w", method, req.Identity, err)
 	}
@@ -82,9 +87,9 @@ func hostChangeRow(ctx context.Context, method, key string, payload, headerJSON 
 }
 
 // deploymentFor is what core derives of the deployment node n from the load for the stage sequencer (D-ROLE-7): its
-// kind key, identity, body and resolved references. stageHost.Place adds the parent's venue and what a realization
-// mounts, and capabilitiesOf what it binds; no other method takes the last two. The load gives no artifact or IR yet —
-// core has no producer for them.
+// kind key, identity, body and resolved references. artifactFor adds what a realization runs, stageHost.Place the
+// parent's venue and what it mounts, and capabilitiesOf what it binds; no other method takes those. The load gives no
+// IR yet — core has no producer for it.
 func (c hostCoreCall) deploymentFor(ctx context.Context, load *loadedProject, n *linkedNode) (stage.Deployment, error) {
 	in, err := c.nodeInput(ctx, load, n)
 	if err != nil {
@@ -99,10 +104,33 @@ func (c hostCoreCall) deploymentFor(ctx context.Context, load *loadedProject, n 
 	}, nil
 }
 
+// artifactFor is the artifact the deployment n runs, in the form the row of its driver declares (D-FORM-3). It is the
+// first stage of a realization: a box the store has no artifact of is built. The row of a cluster's driver declares no
+// form, because its workloads run the image form. It is empty for a deployment made from no box or source.
+func artifactFor(ctx context.Context, load *loadedProject, n *linkedNode) (spec.WireArtifactRef, error) {
+	none, from := spec.WireArtifactRef{}, load.runs(n)
+	if from == nil {
+		return none, nil
+	}
+	records, subsystem := load.drivenBy(n)
+	driver, err := driverWord(ctx, subsystem, records) // the recorded one, else the one the host selects (D-DRV-1)
+	if err != nil {
+		return none, err
+	}
+	if forms := n.Project.kinds.driverForms[driver]; len(forms) > 0 && !slices.Contains(forms, formImage) {
+		return none, callerror.Errorf("unavailable", "the driver %s runs a %s, and core builds none yet", driver, strings.Join(forms, " or a "))
+	}
+	store, err := storekit.Open()
+	if err != nil {
+		return none, callerror.Errorf("unavailable", "%s", err)
+	}
+	return load.imageOf(ctx, store, from.To)
+}
+
 // mountedFor is the volume behind each mount of the deployment n, which runs inside runs: the node its `name` references,
-// or the implicit inner volume of the mount (D-VOL-2), each with its references (D-DEF-3). A deployment written inside
-// another is given the directory where that one mounts the same
-// volume. Any other volume has to be realized where the deployment runs, see isIn; else the mount is refused (D-VOL-8).
+// or the implicit inner volume of the mount (D-VOL-2), each with its references and the image it starts as (D-DEF-3,
+// D-VOL-7). A deployment written inside another is given the directory where that one mounts the same volume. Any other
+// volume has to be realized where the deployment runs, see isIn; else the mount is refused (D-VOL-8).
 func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n, runs *linkedNode, d stage.Deployment) ([]stage.Mounted, error) {
 	mounts, _ := d.Body["mount"].(map[string]any)
 	if len(mounts) == 0 {
@@ -137,6 +165,11 @@ func (c hostCoreCall) mountedFor(ctx context.Context, load *loadedProject, n, ru
 		} else if at != runs {
 			return nil, callerror.Errorf("unmet", "%s runs %s and cannot mount the volume %s, which is realized %s; a deployment mounts a volume realized where it runs, or one that the deployment it is written in mounts (D-VOL-8)",
 				load.refs[n], load.place(runs), in.Identity, load.place(at))
+		}
+		if m.Place == nil {
+			if m.Artifact, err = artifactFor(ctx, of, volume); err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, m)
 	}

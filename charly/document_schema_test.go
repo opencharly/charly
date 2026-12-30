@@ -187,6 +187,19 @@ func TestAPluginOwesTheDefinitionOfEachWord(t *testing.T) {
 	}
 }
 
+// TestTheFormOfADriverComesFromItsRow (D-FORM-3, D-DRV-1), whether spec has the row or the driver's own plugin.
+func TestTheFormOfADriverComesFromItsRow(t *testing.T) {
+	schema, err := composeDocumentSchema(append(schemaScope(), schemaPlugin("odd", "#OddDriver: {subsystem: \"pod\", form: [\"disk\"]}\n", "driver:odd.odd")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for driver, want := range map[string][]string{"podman": {"image"}, "libvirt": {"disk"}, "kind": nil, "odd.odd": {"disk"}} {
+		if got := schema.Kinds.driverForms[driver]; !slices.Equal(got, want) {
+			t.Errorf("%s runs %v, want %v", driver, got, want)
+		}
+	}
+}
+
 // TestAScopeNeedsNoKindBeyondTheCandy: a scope without a deployment kind, a driver or a source composes,
 // parses the document of a plugin repository and judges its nodes.
 func TestAScopeNeedsNoKindBeyondTheCandy(t *testing.T) {

@@ -145,36 +145,40 @@ func (d *changeDriver) Restore(_ context.Context, in *pb.RestoreInput, _ ...grpc
 	return &logStream{frames: d.frames(`{}`), err: d.err}, nil
 }
 
-// changeProject is a project with a deployment node `app` (kind pod) and a candy `web` it is made from, a running
+// changeProject is a project with a deployment node `app` (kind pod) and a source `lib.base` it runs, a running
 // driver plugin serving the change rows for the `podman` driver, a state root of its own and a command whose call
 // asks core for them.
 func changeProject(t *testing.T, driver *changeDriver, methods ...spec.Word) (*loadedProject, context.Context, []byte) {
 	t.Helper()
-	return changeProjectOf(t, "app: {pod: {description: d, from: web}}\nweb: {description: d, from: lib.base}\n", driver, methods...)
+	return changeProjectOf(t, "app: {pod: {description: d, from: lib.base}}\n", driver, methods...)
 }
 
-// changeProjectOf is changeProject with these documents of the root instead of `app` and `web`.
-func changeProjectOf(t *testing.T, root string, driver pb.CharlyClient, methods ...spec.Word) (*loadedProject, context.Context, []byte) {
+// changeProjectOf is changeProject with these deployments instead of `app`.
+func changeProjectOf(t *testing.T, deployments string, driver pb.CharlyClient, methods ...spec.Word) (*loadedProject, context.Context, []byte) {
 	t.Helper()
 	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: "driver: {vm: krun}\n"}))
 	aStateRoot(t)
+	imagesIn(t)
 	before := builtinPlugins
 	t.Cleanup(func() { builtinPlugins = before })
-	podman := builtinPlugin{Repo: "github.com/opencharly/plugin-podman", Rev: "b0", Tag: "v0", Tree: fstest.MapFS{
-		spec.UnifiedFileName: {Data: []byte("podman:\n  module: m\n  provide: {driver: {podman: {}}}\n")},
-	}}
+	vm := builtinOf(schemaPlugin("vm", `#VmKind: {create: {schema.#MachineFields...}, top: ["create"], admit: [], beside: ["pod"]}`+"\n", "kind:vm"))
 	krun := builtinPlugin{Repo: "github.com/opencharly/plugin-krun", Rev: "b0", Tag: "v0", Tree: fstest.MapFS{
 		spec.UnifiedFileName: {Data: []byte("krun:\n  module: m\n  provide: {driver: {krun: {}}}\n")},
 	}}
-	vm := builtinOf(schemaPlugin("vm", `#VmKind: {create: {schema.#MachineFields...}, top: ["create"], admit: [], beside: ["pod"]}`+"\n", "kind:vm"))
-	builtinPlugins = append(schemaBuiltins(), podman, krun, vm)
+	extra := []builtinPlugin{krun, vm}
 	if env := slices.IndexFunc(before, func(p builtinPlugin) bool { return p.Repo == "github.com/opencharly/plugin-env" }); env >= 0 {
-		builtinPlugins = append(builtinPlugins, before[env])
+		extra = append(extra, before[env])
 	}
-	running(t, pluginKey(podman.Repo, "b0"), driver, "driver:podman", methods...)
+	if !strings.Contains(deployments, "web: {") {
+		deployments += "web: {description: d, from: lib.base}\n"
+	}
+	p, list, err := withTheVolumePluginAnd(t, extra, deployments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	builtinPlugins = list
+	running(t, pluginKey("github.com/opencharly/plugin-podman", "b0"), driver, "driver:podman", methods...)
 	running(t, pluginKey(krun.Repo, "b0"), driver, "driver:krun", methods...)
-
-	p, _ := loadWith(t, builtinPlugins, root, "base: {source: {url: 'https://example.com/x'}}\n")
 	theProject.outcome.Store(&loadOutcome{project: p})
 	t.Cleanup(func() { theProject.outcome.Store(nil) })
 	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:x"}, APIs: []spec.Word{"x"}}, "subcommand:x", "")
@@ -203,9 +207,9 @@ func TestTheRealizeRowRunsTheStagesAndAnswersTheVenue(t *testing.T) {
 		t.Fatalf("the driver was asked %d times", len(driver.realized))
 	}
 	in := driver.realized[0]
-	ref, ok := in.Reference["web"]
-	if in.Identity != p.refs[p.named["app"]] || in.Body["description"] != "d" || in.Body["from"] != "web" || in.Driver["pod"] != "podman" ||
-		!ok || ref.Value["resolved"] != "web" || ref.Kind != "candy" {
+	ref, ok := in.Reference["lib.base"]
+	if in.Identity != p.refs[p.named["app"]] || in.Body["description"] != "d" || in.Body["from"] != "lib.base" || in.Driver["pod"] != "podman" ||
+		!ok || ref.Kind != "source" || in.Artifact.Form != formImage || in.Artifact.Digest == "" {
 		t.Errorf("the driver was asked %+v", in)
 	}
 }

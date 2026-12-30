@@ -28,7 +28,8 @@ type Mounted struct {
 	Place     *spec.VolumePlace        `json:"place,omitempty"`
 	Reference map[string]spec.Resolved `json:"reference,omitempty"`
 	// At is where its driver realizes it: the deployment around the one that mounts it, or its own identity on the host.
-	At spec.GrantKey `json:"-"`
+	At       spec.GrantKey        `json:"-"`
+	Artifact spec.WireArtifactRef `json:"-"` // the image its `from:` starts it as; only `realize` takes it (D-VOL-7)
 }
 
 // reference is the volume's references; the method table takes an empty map, never none.
@@ -86,6 +87,7 @@ func (c *Command) realizeVolume(ctx context.Context, m Mounted, parent spec.Venu
 	}
 
 	raw, err := c.Host.Arms(ctx, VolumeKey, "realize", m.Identity, spec.RealizeInput{
+		Artifact: m.Artifact,
 		Identity: m.Identity, Body: m.Body, Binding: []spec.Binding{}, Reference: m.reference(), Driver: driver,
 		Parent: parent, // it is realized where the deployment runs (D-VOL-8)
 	}, nil)

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -18,31 +20,41 @@ import (
 	"google.golang.org/grpc"
 )
 
-// withTheVolumePlugin is a load of root with the built-in volume plugin in the place of the schema's volume kind,
+// systems are the nodes that a source needs for a box on it.
+const systems = "deb: {os: {description: d, family: debian, package_manager: apt, base_user: ada, init: {container: sup, system: sup}}}\n" +
+	"sup: {init: {description: d, format: supervisord, unit_dir: /etc/supervisor/conf.d}}\n"
+
+// withTheVolumePlugin is a load of root with the built-in plugins of volumes, sources and systems in their place,
 // beside a stand-in pod driver, so that its kind judges and its driver makes what a test asks. Every other kind is
 // the stand-in of the schema. The project that root imports as `lib` has a source, and the nodes of lib.
 func withTheVolumePlugin(t *testing.T, root string, lib ...string) (*loadedProject, []builtinPlugin, error) {
 	t.Helper()
-	var volume builtinPlugin
+	return withTheVolumePluginAnd(t, nil, root, lib...)
+}
+
+// withTheVolumePluginAnd is withTheVolumePlugin with more built-in plugins.
+func withTheVolumePluginAnd(t *testing.T, extra []builtinPlugin, root string, lib ...string) (*loadedProject, []builtinPlugin, error) {
+	t.Helper()
+	var real []builtinPlugin
 	for _, b := range builtinPlugins {
-		if b.Repo == "github.com/opencharly/plugin-volume" {
-			volume = b
+		if slices.Contains([]string{"plugin-volume", "plugin-source", "plugin-os", "plugin-init"}, path.Base(b.Repo)) {
+			real = append(real, b)
 		}
 	}
 	podman := builtinPlugin{Repo: "github.com/opencharly/plugin-podman", Rev: "b0", Tag: "v0", Tree: fstest.MapFS{
 		spec.UnifiedFileName: {Data: []byte("podman:\n  module: m\n  provide: {driver: {podman: {}}}\n")},
 	}}
-	list := []builtinPlugin{podman, volume}
+	list := append(append([]builtinPlugin{podman}, extra...), real...)
 	for _, p := range schemaScope() {
 		switch p.Label {
-		case "plugin-volume":
+		case "plugin-volume", "plugin-source":
 		case "plugin-pod": // a pod admits a volume written in it (D-VOL-2); the stand-in of the schema does not
 			list = append(list, builtinOf(schemaPlugin("pod", `#PodKind: {create: {schema.#MachineFields...}, top: ["create"], admit: ["pod", "local", "inlet", "volume"], beside: ["pod"]}`+"\n", "kind:pod")))
 		default:
 			list = append(list, builtinOf(p))
 		}
 	}
-	dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + root, "lib/charly.yml": "repo: acme/lib\nbase: {source: {url: 'https://example.com/x'}}\n" + strings.Join(lib, "")})
+	dir := writeTree(t, map[string]string{"charly.yml": "import: {lib: {path: lib}}\n" + root, "lib/charly.yml": "repo: acme/lib\nbase: {source: {oci: 'docker.io/library/debian:slim', os: deb}}\n" + systems + strings.Join(lib, "")})
 	r, err := openProject(dir, filepath.Join(dir, "none.yml"), list, repoSource{}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -56,6 +68,9 @@ func withTheVolumePlugin(t *testing.T, root string, lib ...string) (*loadedProje
 	})
 	if err != nil {
 		return nil, list, err
+	}
+	if p.named["web"] != nil { // the box whose image a deployment runs and its volumes start as
+		bakes(t, p)
 	}
 	return p, list, nil
 }
@@ -78,10 +93,10 @@ func TestTheVolumesOfADeploymentAreRealizedAndRemovedWithIt(t *testing.T) {
 	t.Setenv("CHARLY_DATA_HOME", data)
 	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: ""}))
 	aStateRoot(t)
-	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	imagesIn(t)
 	before := builtinPlugins
 	t.Cleanup(func() { builtinPlugins = before })
-	p, list, err := withTheVolumePlugin(t, "app: {pod: {description: d, from: web, mount: {data: {name: shared}, cache: {path: /cache}, site: {path: /srv, name: app.site}}, site: {volume: {description: d}}}}\n"+
+	p, list, err := withTheVolumePlugin(t, "app: {pod: {description: d, from: lib.base, mount: {data: {name: shared}, cache: {path: /cache}, site: {path: /srv, name: app.site}}, site: {volume: {description: d}}}}\n"+
 		"web: {description: d, from: lib.base}\nshared: {volume: {description: d}}\n")
 	if err != nil {
 		t.Fatal(err)
@@ -320,13 +335,21 @@ func TestAVolumeStaysWhereItWasRealized(t *testing.T) {
 	}
 }
 
+// bakes makes a baker the running plugin of the boxes of a project.
+func bakes(t *testing.T, p *loadedProject) {
+	t.Helper()
+	kind := p.named["web"].Plugin
+	knowCaller(t, kind)
+	running(t, kind.Key, &baker{t: t, key: kind.Key}, "kind:candy", opBuild)
+}
+
 // TestTheVolumesOfAMountCarryWhatTheyReference (D-DEF-3, D-DRV-1, D-VOL-7): a volume with a `from:` reaches its
 // driver with what that names and with the driver the host selects for volumes, and a beside deployment is its own root
 // and has its volumes.
 func TestTheVolumesOfAMountCarryWhatTheyReference(t *testing.T) {
 	t.Setenv("CHARLY_CONFIG_HOME", writeTree(t, map[string]string{spec.UnifiedFileName: ""}))
 	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
-	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	imagesIn(t)
 	before := builtinPlugins
 	t.Cleanup(func() { builtinPlugins = before })
 	p, list, err := withTheVolumePlugin(t, "web: {description: d, from: lib.base, mount: {logs: {path: /log}}}\n"+
@@ -383,7 +406,7 @@ func TestAMountFindsTheVolumeOfTheLocalDocument(t *testing.T) {
 	t.Setenv("CHARLY_DATA_HOME", data)
 	t.Setenv("CHARLY_CONFIG_HOME", config)
 	t.Setenv("CHARLY_STATE_HOME", t.TempDir())
-	t.Setenv("CHARLY_CACHE_HOME", t.TempDir())
+	imagesIn(t)
 	store := hostStateStore
 	t.Cleanup(func() { hostStateStore = store })
 	hostStateStore = statestore.OpenDefault
@@ -403,10 +426,10 @@ func TestAMountFindsTheVolumeOfTheLocalDocument(t *testing.T) {
 	ctx, header := asking(t, servingPlugin{Key: "user@v1", Provide: []spec.Key{"subcommand:x"}}, "subcommand:x", "")
 	for _, c := range []struct{ local, op, payload, refused string }{
 		{"", opRealize, `{"identity":"app"}`, `names the volume "later", which no node is yet`},
-		{"later: {source: {url: 'https://example.com/x'}}\n", opRealize, `{"identity":"app"}`, `names the volume "later", which is of the kind source`},
+		{"later: {source: {description: d, oci: 'docker.io/library/debian:slim'}}\n", opRealize, `{"identity":"app"}`, `names the volume "later", which is of the kind source`},
 		{"later: {volume: {description: d}}\n", opRealize, `{"identity":"app"}`, ""},
 		{"later: {volume: {description: d}}\n", opTransition, `{"identity":"app","to":"stopped"}`, ""},
-		{"later: {source: {url: 'https://example.com/x'}}\n", opTransition, `{"identity":"app","to":"stopped"}`, ""},
+		{"later: {source: {description: d, oci: 'docker.io/library/debian:slim'}}\n", opTransition, `{"identity":"app","to":"stopped"}`, ""},
 		{"", opTransition, `{"identity":"app","to":"absent"}`, ""},
 	} {
 		if err := os.WriteFile(filepath.Join(config, spec.UnifiedFileName), []byte(c.local), 0o600); err != nil {
@@ -541,4 +564,22 @@ func TestADeploymentWhoseVolumesAreUnknownIsNotRealized(t *testing.T) {
 	}
 	theProject.outcome.Store(&loadOutcome{project: p})
 	refused("app", "no box")
+}
+
+// TestAVolumeStartsAsTheContentOfABoxAlone (D-VOL-7): the implicit volume of a mount without a path is made from the
+// box of its deployment, and from nothing when the deployment runs a source.
+func TestAVolumeStartsAsTheContentOfABoxAlone(t *testing.T) {
+	for from, want := range map[string]string{"web": "web", "lib.base": ""} {
+		p, _, err := withTheVolumePlugin(t, "app: {pod: {description: d, from: "+from+", mount: {data: {}}}}\nweb: {description: d, from: lib.base, mount: {data: {path: /data}}}\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if of := field(p.named["app.data"].Resolved, "from"); of != nil {
+			got = of.Value
+		}
+		if got != want {
+			t.Errorf("the volume of a pod from %s starts as %q, want %q", from, got, want)
+		}
+	}
 }

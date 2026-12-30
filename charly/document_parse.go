@@ -81,6 +81,7 @@ type kindTable struct {
 	checkField  map[string]cue.Value // the fields every check has
 	verbs       map[string]cue.Value // what each verb checks
 	driverTypes map[string]bool      // the capability types whose keys are drivers
+	driverForms map[string][]string  // the forms the row of each driver declares (D-FORM-3)
 	typeRefs    map[string][]string  // the kinds the keys of a capability type name (DESIGN pattern S9, a reference field)
 	provided    map[string]bool      // the capability types a node, a plugin or a pipeline provides
 	bound       map[string]bool      // those that bind when a deployment is realized
@@ -373,6 +374,23 @@ func editDistance(a, b string) int {
 	return prev[len(b)]
 }
 
+// fieldOfRows is the list of words in one field of each row of a table, for the rows that have the field.
+func fieldOfRows(rows map[string]cue.Value, name string) (map[string][]string, error) {
+	out := map[string][]string{}
+	for word, row := range rows {
+		value := row.LookupPath(cue.ParsePath(name))
+		if !value.Exists() {
+			continue
+		}
+		var words []string
+		if err := value.Decode(&words); err != nil {
+			return nil, fmt.Errorf("document schema: %s of %s: %w", name, word, err)
+		}
+		out[word] = words
+	}
+	return out, nil
+}
+
 // kindTableOf reads the table from the composed document schema: the directives of #Document, the kinds
 // of #NodeAlt and of the inner nodes, and what each deployment kind's row admits.
 func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, error) {
@@ -409,6 +427,13 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 		return t, err
 	}
 	delete(t.steps, checkIntent)
+	drivers, err := read(cue.MakePath(cue.Hid("_driverRow", pkg)))
+	if err != nil {
+		return t, err
+	}
+	if t.driverForms, err = fieldOfRows(drivers, "form"); err != nil {
+		return t, err
+	}
 	types, err := read(cue.MakePath(cue.Hid("_capabilityType", pkg)))
 	if err != nil {
 		return t, err
@@ -416,10 +441,10 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 	if err := rowsOf(read, "_boundType", pkg, &t.applied); err != nil {
 		return t, err
 	}
-	if err := rowsOf(read, "_driver", pkg, &t.drivers); err != nil {
+	if err := rowsOf(read, "_driverRow", pkg, &t.drivers); err != nil {
 		return t, err
 	}
-	t.driverTypes, t.typeRefs = map[string]bool{}, map[string][]string{}
+	t.driverTypes = map[string]bool{}
 	t.provided, t.bound = map[string]bool{}, map[string]bool{}
 	for word, row := range types {
 		_, t.bound[word] = t.applied[word]
@@ -427,13 +452,9 @@ func kindTableOf(ctx *cue.Context, document cue.Value, pkg string) (kindTable, e
 		if refersTo(row.LookupPath(cue.ParsePath("key")), "#DriverWord") {
 			t.driverTypes[word] = true
 		}
-		if ref := row.LookupPath(cue.ParsePath("ref")); ref.Exists() {
-			var kinds []string
-			if err := ref.Decode(&kinds); err != nil {
-				return t, fmt.Errorf("document schema: capability type %s: %w", word, err)
-			}
-			t.typeRefs[word] = kinds
-		}
+	}
+	if t.typeRefs, err = fieldOfRows(types, "ref"); err != nil {
+		return t, err
 	}
 	kinds, err := read(cue.ParsePath("#NodeAlt"))
 	if err != nil {

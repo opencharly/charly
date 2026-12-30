@@ -69,9 +69,10 @@ func box(name string, via spec.VenueOutput) spec.VenueOutput {
 	return v
 }
 
-const nestedDeployments = "a: {pod: {description: d, from: web, here: {local: {description: d}},\n" +
-	"  b: {pod: {description: d, from: web, c: {pod: {description: d, from: web, in-c: {local: {description: d}}}}}}},\n" +
-	"  side: {pod: {description: d, from: web}}}\n" +
+// nestedDeployments start from a source, which a realization fetches: no box is built.
+const nestedDeployments = "a: {pod: {description: d, from: lib.base, here: {local: {description: d}},\n" +
+	"  b: {pod: {description: d, from: lib.base, c: {pod: {description: d, from: lib.base, in-c: {local: {description: d}}}}}}},\n" +
+	"  side: {pod: {description: d, from: lib.base}}}\n" +
 	"host: {local: {description: d, connect: {shell: {}}}}\n"
 
 // TestANestedDeploymentIsRealizedThroughItsParentsVenue (D-NEST-5): its driver is given the venue of the deployment

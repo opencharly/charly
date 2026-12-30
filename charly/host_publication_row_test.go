@@ -67,7 +67,7 @@ func publishing(t *testing.T, root, local string) (driver *changeDriver, change 
 	if err := os.WriteFile(filepath.Join(os.Getenv("CHARLY_CONFIG_HOME"), spec.UnifiedFileName), []byte(local), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p, _ := loadOf(t, root+publishedBox, "base: {source: {url: 'https://example.com/x'}}\n")
+	p := loadedOf(t, root+publishedBox)
 	theProject.outcome.Store(&loadOutcome{project: p})
 	change = func(method, identity, to string) error {
 		request := fmt.Sprintf(`{"identity":%q}`, identity)
@@ -81,6 +81,16 @@ func publishing(t *testing.T, root, local string) (driver *changeDriver, change 
 		return hostPublicationRow(ctx, spec.Ref(identity), header)
 	}
 	return driver, change, published
+}
+
+// loadedOf is the load of root, beside a library whose `base` is a source that core builds a box from.
+func loadedOf(t *testing.T, root string) *loadedProject {
+	t.Helper()
+	p, _, err := withTheVolumePlugin(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 // ports are what the driver was last asked to publish, by the name of the endpoint.
@@ -420,7 +430,7 @@ func TestAStartAfterAFailedRealizationTakesBothPorts(t *testing.T) {
 // documentIs gives the project another document, with the box of publishing.
 func documentIs(t *testing.T, root string) {
 	t.Helper()
-	p, _ := loadOf(t, root+publishedBox, "base: {source: {url: 'https://example.com/x'}}\n")
+	p := loadedOf(t, root+publishedBox)
 	theProject.outcome.Store(&loadOutcome{project: p})
 }
 
@@ -778,7 +788,7 @@ func TestAPlaceIsThatOfTheRealization(t *testing.T) {
 		}
 	}
 	project := func(root string) {
-		p, _ := loadOf(t, root, "base: {source: {url: 'https://example.com/x'}}\n")
+		p := loadedOf(t, root)
 		theProject.outcome.Store(&loadOutcome{project: p})
 	}
 	must(change(opRealize, "a.in", ""))
@@ -950,7 +960,7 @@ func TestADeploymentThatMovesInTheTree(t *testing.T) {
 				t.Fatalf("%s, %s: %v", from, how, err)
 			}
 			if moved == nil {
-				moved, _ = loadOf(t, tree(c.is)+publishedBox, "base: {source: {url: 'https://example.com/x'}}\n")
+				moved = loadedOf(t, tree(c.is)+publishedBox)
 			}
 			theProject.outcome.Store(&loadOutcome{project: moved})
 			if err := does.next(driver, change); err != nil {
@@ -1058,7 +1068,7 @@ func TestAPortIsHeldAsALeaseIs(t *testing.T) {
 		}
 	}
 	project := func(root string) {
-		p, _ := loadOf(t, root+publishedBox, "base: {source: {url: 'https://example.com/x'}}\n")
+		p := loadedOf(t, root+publishedBox)
 		theProject.outcome.Store(&loadOutcome{project: p})
 	}
 	must(change(opRealize, "on.app", ""))
@@ -1142,7 +1152,7 @@ func TestOneThatWasRemovedElsewhereMoves(t *testing.T) {
 	if err := change(opRealize, "a.x", ""); err != nil {
 		t.Fatal(err)
 	}
-	p, _ := loadOf(t, around+", "+x+"}}\n"+publishedBox, "base: {source: {url: 'https://example.com/x'}}\n")
+	p := loadedOf(t, around+", "+x+"}}\n"+publishedBox)
 	theProject.outcome.Store(&loadOutcome{project: p})
 	for _, c := range []struct {
 		state  string
@@ -1187,15 +1197,27 @@ func TestNoNameOfADeploymentIsInTheWay(t *testing.T) {
 	}
 }
 
+// pickyBaker is the pickyKind that also builds.
+type pickyBaker struct {
+	pickyKind
+	baker *baker
+}
+
+func (p pickyBaker) Build(ctx context.Context, in *pb.BuildInput, _ ...grpc.CallOption) (*pb.BuildOutput, error) {
+	return p.baker.Build(ctx, in)
+}
+
 // TestAPortIsNeverOneThatADocumentPins (D-PUB-3), in the project or in the local document, also through an alias, and
 // before the deployment that pins it is realized.
 func TestAPortIsNeverOneThatADocumentPins(t *testing.T) {
-	const box = "base: {source: {url: 'https://example.com/x'}}\nweb: {description: d, from: base, provide: {endpoint: {page: {port: 8080}, admin: {port: 9090}}}}\n"
+	const box = "base: {source: {description: d, oci: 'docker.io/library/debian:slim', os: deb}}\n" + systems + "web: {description: d, from: base, provide: {endpoint: {page: {port: 8080}, admin: {port: 9090}}}}\n"
 	driver, change, _ := publishing(t, "on: {pod: {description: d, from: web, app: {pod: {description: d, from: web, publish: {page: {port: auto}}}}}}\nfront: {pod: {description: d, from: web, publish: {admin: &pin {port: 40000}}}}\nback: {pod: {description: d, from: web, publish: {admin: *pin}}}\n",
 		"port_range: {from: 40000, to: 40002}\n"+box+"mine: {pod: {description: d, from: web, publish: {page: {port: 40001}}}}\non: {pod: {description: d, from: web, own: {pod: {description: d, from: web, publish: {page: {port: auto}}}}}}\n")
 	for _, key := range []spec.Key{"kind:candy", "kind:source", "kind:pod"} {
 		running(t, hostPlugin(t, key).Key, pickyKind{}, key, opValidate, opResolve)
 	}
+	candy := hostPlugin(t, "kind:candy") // it also builds the box that the local document declares
+	running(t, candy.Key, pickyBaker{baker: &baker{t: t, key: candy.Key}}, "kind:candy", opValidate, opResolve, opBuild)
 	if err := change(opRealize, "on.app", ""); err != nil {
 		t.Fatal(err)
 	} else if ports(t, driver)["page"].Port.Pinned != 40002 {

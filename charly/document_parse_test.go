@@ -31,6 +31,7 @@ _checkField: {check?: string}
 _boundType: {}
 _driver: {}
 _capabilityType: {}
+_driverRow: {}
 _verb: {}
 _stepAlt: {}
 `
