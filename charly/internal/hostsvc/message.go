@@ -11,12 +11,8 @@ func CheckInput(method string, request []byte) error {
 	return check("method."+method+".input", request)
 }
 
-// checkRequest holds the header and the request of a row to their definitions (D-PROTO-6).
-func checkRequest(row string, headerJSON, request []byte) error {
-	return readRequest(row, headerJSON, request, new(any))
-}
-
-// readRequest is checkRequest, and decodes the request into dst: a field left out has the default of its definition.
+// readRequest holds the header and the request of a row to their definitions (D-PROTO-6), and decodes the request into
+// dst: a field left out has the default of its definition.
 func readRequest(row string, headerJSON, request []byte, dst any) error {
 	if err := check("#CallHeader", headerJSON); err != nil {
 		return err

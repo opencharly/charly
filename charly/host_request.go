@@ -132,7 +132,7 @@ func hostVenue(ctx context.Context, row string, identity spec.Ref, headerJSON []
 	}
 	ex, err := specexec.VenueFromOutput(venue)
 	if err != nil {
-		return nil, nil, callerror.Errorf("unmet", "%s of %q: %s", row, identity, err)
+		return nil, nil, callerror.Errorf("unmet", "%s of %q needs a command there: %s", row, identity, err)
 	}
 	return call.Context, ex, nil
 }

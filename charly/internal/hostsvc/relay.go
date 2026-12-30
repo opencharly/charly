@@ -203,7 +203,7 @@ func (serve hostRow) answer(ctx context.Context, row string, payload, headerJSON
 	if serve == nil {
 		return nil, callerror.Errorf("unavailable", "the host does not serve the %s row", row)
 	}
-	if err := checkRequest(row, headerJSON, payload); err != nil {
+	if err := readRequest(row, headerJSON, payload, new(any)); err != nil {
 		return nil, err
 	}
 	out, err := serve(ctx, payload, headerJSON)

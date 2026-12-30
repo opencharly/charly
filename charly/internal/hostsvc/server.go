@@ -170,12 +170,9 @@ func (s *Server) exec(stream pb.Charly_ExecServer) error {
 	if err != nil {
 		return err
 	}
-	if err := checkRequest("exec", first.GetHeaderJson(), first.GetInputJson()); err != nil {
-		return err
-	}
 	var in spec.ExecInput
-	if err := json.Unmarshal(first.GetInputJson(), &in); err != nil {
-		return callerror.Errorf("invalid", "exec: %s", err)
+	if err := readRequest("exec", first.GetHeaderJson(), first.GetInputJson(), &in); err != nil {
+		return err
 	}
 	ctx := stream.Context()
 	call, ex, err := s.venue(ctx, "exec", in.Identity, first.GetHeaderJson())
@@ -283,12 +280,9 @@ func (s *Server) state(ctx context.Context, row string, identity spec.Ref, heade
 
 // Get answers the `get` row (D-PROTO-13): one store entry by its key, in the caller's scope.
 func (s *Server) Get(ctx context.Context, in *pb.GetInput) (*pb.GetOutput, error) {
-	if err := checkRequest("get", in.GetHeaderJson(), in.GetGet()); err != nil {
-		return nil, err
-	}
 	var key spec.StoreKeyWire
-	if err := json.Unmarshal(in.GetGet(), &key); err != nil {
-		return nil, callerror.Errorf("invalid", "get: #StoreKey: %s", err)
+	if err := readRequest("get", in.GetHeaderJson(), in.GetGet(), &key); err != nil {
+		return nil, err
 	}
 	switch {
 	case key.Secret != "":
@@ -398,12 +392,9 @@ func (s *Server) putArtifact(ctx context.Context, dir spec.Directory, headerJSON
 
 // Put answers the `put` row: one store write, in the caller's scope.
 func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error) {
-	if err := checkRequest("put", in.GetHeaderJson(), in.GetPut()); err != nil {
-		return nil, err
-	}
 	var put spec.PutInputWire
-	if err := json.Unmarshal(in.GetPut(), &put); err != nil {
-		return nil, callerror.Errorf("invalid", "put: #PutInput: %s", err)
+	if err := readRequest("put", in.GetHeaderJson(), in.GetPut(), &put); err != nil {
+		return nil, err
 	}
 	if name, named := put.Key.(string); named && put.Secret != nil {
 		return s.putSecret(ctx, spec.Name(name), *put.Secret, in.GetHeaderJson())
@@ -431,12 +422,9 @@ func (s *Server) Put(ctx context.Context, in *pb.PutInput) (*pb.PutOutput, error
 
 // List answers the `list` row (D-PROTO-20): the names of the entries of one store, in the caller's scope.
 func (s *Server) List(ctx context.Context, in *pb.ListInput) (*pb.ListOutput, error) {
-	if err := checkRequest("list", in.GetHeaderJson(), in.GetList()); err != nil {
-		return nil, err
-	}
 	var list spec.ListInput
-	if err := json.Unmarshal(in.GetList(), &list); err != nil {
-		return nil, callerror.Errorf("invalid", "list: #ListInput: %s", err)
+	if err := readRequest("list", in.GetHeaderJson(), in.GetList(), &list); err != nil {
+		return nil, err
 	}
 	if list.Store != "secret" {
 		store, scope, err := s.state(ctx, "list", "", in.GetHeaderJson())
@@ -458,12 +446,9 @@ func (s *Server) List(ctx context.Context, in *pb.ListInput) (*pb.ListOutput, er
 
 // Delete answers the `delete` row (D-PROTO-20): one entry of a store goes, in the caller's scope.
 func (s *Server) Delete(ctx context.Context, in *pb.DeleteInput) (*pb.DeleteOutput, error) {
-	if err := checkRequest("delete", in.GetHeaderJson(), in.GetDelete()); err != nil {
-		return nil, err
-	}
 	var entry spec.DeleteInputWire
-	if err := json.Unmarshal(in.GetDelete(), &entry); err != nil {
-		return nil, callerror.Errorf("invalid", "delete: #DeleteInput: %s", err)
+	if err := readRequest("delete", in.GetHeaderJson(), in.GetDelete(), &entry); err != nil {
+		return nil, err
 	}
 	if entry.Secret == "" {
 		store, scope, err := s.state(ctx, "delete", "", in.GetHeaderJson())
@@ -483,12 +468,9 @@ func (s *Server) Delete(ctx context.Context, in *pb.DeleteInput) (*pb.DeleteOutp
 
 // Commit answers the `commit` row: the transaction `put` cannot express, in the caller's scope.
 func (s *Server) Commit(ctx context.Context, in *pb.CommitInput) (*pb.CommitOutput, error) {
-	if err := checkRequest("commit", in.GetHeaderJson(), in.GetCommit()); err != nil {
-		return nil, err
-	}
 	var of spec.CommitInput
-	if err := json.Unmarshal(in.GetCommit(), &of); err != nil {
-		return nil, callerror.Errorf("invalid", "commit: #CommitInput: %s", err)
+	if err := readRequest("commit", in.GetHeaderJson(), in.GetCommit(), &of); err != nil {
+		return nil, err
 	}
 	store, scope, err := s.state(ctx, "commit", of.Identity, in.GetHeaderJson())
 	if err != nil {

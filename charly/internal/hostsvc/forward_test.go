@@ -2,6 +2,7 @@ package hostsvc
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -80,6 +81,50 @@ func open(address spec.Address) bool {
 	}
 	_ = conn.Close()
 	return true
+}
+
+// hangingVenue runs a command until its context ends.
+type hangingVenue struct {
+	fakeVenue
+	began, ended chan struct{}
+}
+
+func (v *hangingVenue) RunCapture(ctx context.Context, _ string) (string, string, int, error) {
+	close(v.began)
+	<-ctx.Done()
+	close(v.ended)
+	return "", "", -1, errors.New("cut")
+}
+
+// TestWhatEndsAForward (D-PROTO-8): the venue is asked no longer than the request and its call go on.
+func TestWhatEndsAForward(t *testing.T) {
+	for name, client := range map[string]func(*Server) pb.CharlyClient{
+		"over a socket": func(s *Server) pb.CharlyClient { return overASocket(t, s) },
+		"built in":      func(s *Server) pb.CharlyClient { return NewInProcClient(s) },
+	} {
+		for _, ends := range []string{"the request", "the call"} {
+			request, endRequest := context.WithCancel(aCall(t))
+			defer endRequest()
+			call, endCall := context.WithCancel(t.Context())
+			defer endCall()
+			venue := &hangingVenue{began: make(chan struct{}), ended: make(chan struct{})}
+			server := &Server{OnVenue: func(context.Context, string, spec.Ref, []byte) (context.Context, spec.DeployExecutor, error) {
+				return call, venue, nil
+			}}
+			go func() {
+				<-venue.began
+				if ends == "the call" {
+					endCall()
+				} else {
+					endRequest()
+				}
+			}()
+			if _, err := specexec.NewInProcExecutor(client(server), "web").Forward(request, "", 80); err == nil || !strings.Contains(err.Error(), "canceled") {
+				t.Errorf("%s, %s ends: %v", name, ends, err)
+			}
+			<-venue.ended // or the limit of the run ends the test
+		}
+	}
 }
 
 // TestAPortIsOnTheLoopbackOfTheVenue where the request names no host, as `#ForwardInput` has it.

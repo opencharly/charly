@@ -28,8 +28,15 @@ func (s *Server) forward(ctx context.Context, headerJSON, request []byte) ([]byt
 	if err != nil {
 		return nil, err
 	}
-	address, err := specexec.Forward(call, ex, in.Host, in.Port)
-	if err != nil {
+	open, end := context.WithCancelCause(call)
+	answered := context.AfterFunc(ctx, func() { end(context.Cause(ctx)) }) // nobody gets the address of a request that is over
+	address, err := specexec.Forward(open, ex, in.Host, in.Port)
+	switch {
+	case !answered():
+		return nil, context.Cause(ctx)
+	case call.Err() != nil:
+		return nil, context.Cause(call)
+	case err != nil:
 		return nil, callerror.Errorf("unavailable", "forward: port %d of the venue %q: %s", in.Port, in.Identity, err)
 	}
 	return json.Marshal(spec.ForwardOutput{Address: address})

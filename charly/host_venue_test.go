@@ -55,8 +55,8 @@ func TestAVenueIsRefusedByItsReason(t *testing.T) {
 	}{
 		"the driver gives no venue":      {`{"shell":{},"access":["exec","forward"]}`, []spec.Word{"copy"}, "unmet: %s of app: the driver driver:podman serves no venue row"},
 		"the venue lacks the access":     {aVenue("copy"), []spec.Word{"venue"}, "invalid: %s of app: the venue container does not serve"},
-		"nothing runs a command there":   {`{"kube":{"context":"c","namespace":"web"},"access":["exec","copy","log","forward"]}`, []spec.Word{"venue"}, `unmet: %s of "app": venue kube: this arm defines no exec executor`},
-		"the way to it lacks the access": {`{"shell":{},"via":{"shell":{},"access":["copy"]},"access":["exec","forward"]}`, []spec.Word{"venue"}, `unmet: %s of "app": venue shell does not serve exec`},
+		"nothing runs a command there":   {`{"kube":{"context":"c","namespace":"web"},"access":["exec","copy","log","forward"]}`, []spec.Word{"venue"}, `unmet: %s of "app" needs a command there: venue kube: this arm defines no exec executor`},
+		"the way to it lacks the access": {`{"shell":{},"via":{"shell":{},"access":["copy"]},"access":["exec","forward"]}`, []spec.Word{"venue"}, `unmet: %s of "app" needs a command there: venue shell does not serve exec`},
 		"the answer is no venue at all":  {`{"access":["exec","forward"]}`, []spec.Word{"venue"}, "invalid: method.venue.output"},
 	} {
 		t.Run(name, func(t *testing.T) {
