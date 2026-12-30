@@ -46,7 +46,7 @@ require (
 	github.com/opencharly/plugin-os v0.2026363.2052
 	github.com/opencharly/plugin-package v0.2026364.159
 	github.com/opencharly/plugin-parameter v0.2026363.2141
-	github.com/opencharly/plugin-pipeline v0.2026360.129
+	github.com/opencharly/plugin-pipeline v0.2026364.216
 	github.com/opencharly/plugin-pod v0.2026363.2143
 	github.com/opencharly/plugin-podman v0.2026363.1720
 	github.com/opencharly/plugin-port v0.2026364.155
@@ -56,15 +56,15 @@ require (
 	github.com/opencharly/plugin-review v0.2026363.806
 	github.com/opencharly/plugin-secret v0.2026361.141
 	github.com/opencharly/plugin-secret-service v0.2026361.622
-	github.com/opencharly/plugin-service v0.2026361.1428
-	github.com/opencharly/plugin-skill v0.2026358.1520
-	github.com/opencharly/plugin-source v0.2026358.933
+	github.com/opencharly/plugin-service v0.2026364.212
+	github.com/opencharly/plugin-skill v0.2026364.213
+	github.com/opencharly/plugin-source v0.2026364.212
 	github.com/opencharly/plugin-start v0.2026362.2105
 	github.com/opencharly/plugin-stop v0.2026362.2105
-	github.com/opencharly/plugin-storage v0.2026360.328
+	github.com/opencharly/plugin-storage v0.2026364.215
 	github.com/opencharly/plugin-udev v0.2026361.1220
-	github.com/opencharly/plugin-user v0.2026361.1357
-	github.com/opencharly/plugin-volume v0.2026363.1003
+	github.com/opencharly/plugin-user v0.2026364.216
+	github.com/opencharly/plugin-volume v0.2026364.215
 	github.com/opencharly/sdk v0.2026363.2322
 	github.com/opencharly/spec v0.2026364.140
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247
