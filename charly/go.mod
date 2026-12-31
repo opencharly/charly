@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d
-	cuelang.org/go v0.18.0
+	cuelang.org/go v0.18.1
 	github.com/alecthomas/kong v1.17.0
 	github.com/klauspost/compress v1.20.0
 	github.com/opencharly/plugin-alias v0.2026363.1628
@@ -65,8 +65,8 @@ require (
 	github.com/opencharly/plugin-udev v0.2026361.1220
 	github.com/opencharly/plugin-user v0.2026361.1357
 	github.com/opencharly/plugin-volume v0.2026363.1003
-	github.com/opencharly/sdk v0.2026363.2322
-	github.com/opencharly/spec v0.2026363.2333
+	github.com/opencharly/sdk v0.2026365.814
+	github.com/opencharly/spec v0.2026365.209
 	github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247
 	github.com/opencontainers/image-spec v1.1.1
 	go.yaml.in/yaml/v4 v4.0.0

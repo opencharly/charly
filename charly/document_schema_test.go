@@ -15,7 +15,7 @@ import (
 func schemaPlugin(name, body string, keys ...spec.Key) wordPlugin {
 	return wordPlugin{Label: "plugin-" + name, Keys: keys, Tree: fstest.MapFS{
 		"charly.yml":              {},
-		"cue.mod/module.cue":      {Data: []byte("module: \"github.com/opencharly/plugin-" + name + "\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n")},
+		"cue.mod/module.cue":      {Data: []byte("module: \"github.com/opencharly/plugin-" + name + "\"\nlanguage: version: \"v0.18.1\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n")},
 		"schema/" + name + ".cue": {Data: []byte("package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n" + body + "\n_text: schema.#Text\n")},
 	}}
 }

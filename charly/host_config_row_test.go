@@ -20,7 +20,7 @@ import (
 func TestAPluginReadsItsOwnSection(t *testing.T) {
 	module := func(schema string) fstest.MapFS {
 		return fstest.MapFS{
-			"cue.mod/module.cue": {Data: []byte("module: \"example.com/keep\"\nlanguage: version: \"v0.18.0\"\n")},
+			"cue.mod/module.cue": {Data: []byte("module: \"example.com/keep\"\nlanguage: version: \"v0.18.1\"\n")},
 			"schema/keep.cue":    {Data: []byte("package schema\n\n" + schema + "\n")},
 		}
 	}

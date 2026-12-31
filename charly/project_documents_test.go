@@ -103,13 +103,13 @@ func TestADocumentThatWritesAWordOfTwoRevsIsAnswered(t *testing.T) {
 	beam := func(fields string) map[string]string {
 		return map[string]string{
 			"charly.yml":         "it: {module: m, provide: {kind: {beam: {}}}}\n",
-			"cue.mod/module.cue": "module: \"example.com/beam@v0\"\nlanguage: version: \"v0.18.0\"\n",
+			"cue.mod/module.cue": "module: \"example.com/beam@v0\"\nlanguage: version: \"v0.18.1\"\n",
 			"schema/a.cue":       "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#Beam: {description!: schema.#Text, " + fields + "}\n",
 		}
 	}
 	reaches := func(word, at string) map[string]string {
 		return map[string]string{"charly.yml": "plugin: {beam: '@github.com/opencharly/plugin-beam:" + at + "'}\n" + commandDoc(word),
-			"cue.mod/module.cue": "module: \"example.com/" + word + "@v0\"\nlanguage: version: \"v0.18.0\"\n",
+			"cue.mod/module.cue": "module: \"example.com/" + word + "@v0\"\nlanguage: version: \"v0.18.1\"\n",
 			"schema/a.cue":       "package schema\n\n#" + strings.ToUpper(word[:1]) + word[1:] + "Subcommand: {}\n"}
 	}
 	documents := documentsOf(t, map[string]string{
@@ -159,11 +159,11 @@ func twoRevs(word string, revs ...string) (tools string, repos map[string]map[st
 		at, tool := fmt.Sprintf("v%d", i+1), fmt.Sprintf("%s-%d", word, i+1)
 		repos["github.com/opencharly/plugin-"+word+":"+at] = map[string]string{
 			"charly.yml":         "it: {module: m, provide: {" + role + ": {" + word + ": {}}}}\n",
-			"cue.mod/module.cue": "module: \"example.com/" + word + "@v0\"\nlanguage: version: \"v0.18.0\"\n",
+			"cue.mod/module.cue": "module: \"example.com/" + word + "@v0\"\nlanguage: version: \"v0.18.1\"\n",
 			"schema/a.cue":       "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#" + definition + ": {description!: schema.#Text, " + fields + "}\n",
 		}
 		repos["github.com/acme/plugin-"+tool+":v1"] = map[string]string{"charly.yml": "plugin: {" + word + ": '@github.com/opencharly/plugin-" + word + ":" + at + "'}\n" + commandDoc(tool),
-			"cue.mod/module.cue": "module: \"example.com/" + tool + "@v0\"\nlanguage: version: \"v0.18.0\"\n", "schema/a.cue": fmt.Sprintf("package schema\n\n#%s%dSubcommand: {args!: [...string]}\n", definition, i+1)}
+			"cue.mod/module.cue": "module: \"example.com/" + tool + "@v0\"\nlanguage: version: \"v0.18.1\"\n", "schema/a.cue": fmt.Sprintf("package schema\n\n#%s%dSubcommand: {args!: [...string]}\n", definition, i+1)}
 		tools += tool + ": '@github.com/acme/plugin-" + tool + ":v1', "
 	}
 	return tools, repos
@@ -535,7 +535,7 @@ func TestADocumentIsRefusedForWhatItWrites(t *testing.T) {
 		return "repo: " + cmp.Or(repo, "acme/shop") + "\ndiscover: [box]\n" + directives
 	}
 	broken := func(provide string) map[string]string {
-		return map[string]string{"charly.yml": "it: {module: m, provide: {" + provide + "}}\n", "cue.mod/module.cue": "module: \"example.com/it@v0\"\nlanguage: version: \"v0.18.0\"\n", "schema/a.cue": "#A: {\n"}
+		return map[string]string{"charly.yml": "it: {module: m, provide: {" + provide + "}}\n", "cue.mod/module.cue": "module: \"example.com/it@v0\"\nlanguage: version: \"v0.18.1\"\n", "schema/a.cue": "#A: {\n"}
 	}
 	for name, c := range map[string]struct {
 		own   string // the project's repository, `acme/shop` when none is given
@@ -608,7 +608,7 @@ func TestADocumentIsRefusedForWhatItWrites(t *testing.T) {
 				"door": "it: {description: d, module: example.com/beam, provide: {verb: {beam: {}}}}\n",
 			},
 			files: map[string]string{
-				"box/door/cue.mod/module.cue": "module: \"example.com/beam@v0\"\nlanguage: version: \"v0.18.0\"\n",
+				"box/door/cue.mod/module.cue": "module: \"example.com/beam@v0\"\nlanguage: version: \"v0.18.1\"\n",
 				"box/door/schema/a.cue":       "package schema\n\n#BeamCheck: {lit!: bool}\n",
 			},
 			want: map[string]string{"bad": "yaml"},
@@ -749,7 +749,7 @@ func TestAnOverrideThatIsWrongIsSaidOnce(t *testing.T) {
 func verbPlugin() map[string]string {
 	return map[string]string{
 		"charly.yml":         "glow:\n  module: example.com/glow\n  provide: {verb: {glow: {}}}\n",
-		"cue.mod/module.cue": "module: \"example.com/glow@v0\"\nlanguage: version: \"v0.18.0\"\n",
+		"cue.mod/module.cue": "module: \"example.com/glow@v0\"\nlanguage: version: \"v0.18.1\"\n",
 		"schema/a.cue":       "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#GlowCheck: {src?: schema.#RepositoryRef, from?: schema.#Repo, sub?: {a?: schema.#RepositoryRef, n?: int}}\n",
 	}
 }
@@ -816,7 +816,7 @@ func TestTheKindOfANodeHasNoNamespace(t *testing.T) {
 		"charly.yml": "repo: acme/shop\nplugin: {strata: '@github.com/acme/plugin-strata:v1'}\nw: {strata.status: {description: d}}\n",
 	}, map[string]map[string]string{"github.com/acme/plugin-strata:v1": {
 		"charly.yml":         "it: {module: m, provide: {kind: {status: {}}}}\n",
-		"cue.mod/module.cue": "module: \"example.com/strata@v0\"\nlanguage: version: \"v0.18.0\"\n",
+		"cue.mod/module.cue": "module: \"example.com/strata@v0\"\nlanguage: version: \"v0.18.1\"\n",
 		"schema/a.cue":       "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#Status: {description!: schema.#Text}\n",
 	}})
 	if got := reported(t, documents); refusalOf(documents, "charly.yml") != "" || !strings.Contains(got, "  3:1 w status\n") {

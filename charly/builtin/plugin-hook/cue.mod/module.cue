@@ -1,5 +1,5 @@
 module: "github.com/opencharly/plugin-hook"
 
-language: version: "v0.18.0"
+language: version: "v0.18.1"
 
-deps: "github.com/opencharly/spec@v0": v: "v0.2026363.1418"
+deps: "github.com/opencharly/spec@v0": v: "v0.2026365.209"

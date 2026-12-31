@@ -1,7 +1,7 @@
 cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d h1:VQJY+iqMtWilYwcSgEPqBrwqtb01z3n+w7ALc/xmQvk=
 cuelabs.dev/go/oci/ociregistry v0.0.0-20261026160121-545c0455168d/go.mod h1:ETJsQ880PrjcDPD/fN5ovoVEMYd6IzcWAuAESTZXLnU=
-cuelang.org/go v0.18.0 h1:iVbhmJbtt8cSwOabtdE4wW+BeupAxaPGaNblzRikQxI=
-cuelang.org/go v0.18.0/go.mod h1:9SkZwNtgzQ8wqecf7CK5ik7+IJ4kYWqrZj4qp6CUgqM=
+cuelang.org/go v0.18.1 h1:Podsr/afFN+cPJCZO3zRgoCaoG/c5yGy2DzKve8H1uA=
+cuelang.org/go v0.18.1/go.mod h1:81LJSWawnRlHvOhFrp/3NWtBfiSh7IXrx27qWPO1uoA=
 github.com/Microsoft/go-winio v0.6.3-0.20251027160822-ad3df93bed29 h1:0kQAzHq8vLs7Pptv+7TxjdETLf/nIqJpIB4oC6Ba4vY=
 github.com/Microsoft/go-winio v0.6.3-0.20251027160822-ad3df93bed29/go.mod h1:ZWa7ssZJT30CCDGJ7fk/2SBTq9BIQrrVjrcss0UW2s0=
 github.com/Microsoft/hcsshim v0.15.0-rc.4 h1:aZFX4LH0S20Lgjq0wG61StIClj7im4yzrxIClkaR8Z8=
@@ -193,10 +193,10 @@ github.com/opencharly/plugin-user v0.2026361.1357 h1:ZGvw2Mm9TQ5E7TwAEnetTMvyQHu
 github.com/opencharly/plugin-user v0.2026361.1357/go.mod h1:j3EiGkrhPAdLNvDhCQMxzVs7BLa6ZD85JkGp15fmJmo=
 github.com/opencharly/plugin-volume v0.2026363.1003 h1:tlP6eGSHYigC1hNfqstvmcnisaWx2IY0oG5qZgGoNEw=
 github.com/opencharly/plugin-volume v0.2026363.1003/go.mod h1:4iUWFSPa06Faq4iHInAx8rt338ccYu1XNm6ELzSDk60=
-github.com/opencharly/sdk v0.2026363.2322 h1:/vDo/cPGS4b6/R01nepm/Yh4i5mHboQCXv5vyUiiZOg=
-github.com/opencharly/sdk v0.2026363.2322/go.mod h1:M+5OiNlvBcFE37w8eoPwFsaaBboNc/FzYra2vKhdbEY=
-github.com/opencharly/spec v0.2026363.2333 h1:zF4ifsq4KeOXK0AonBkUFWY7onslAv7fMWkA34S8AzU=
-github.com/opencharly/spec v0.2026363.2333/go.mod h1:HMqCLkde5U4jms4Ph7JrG3rXRcsNmBiFLoUXlvZGN6U=
+github.com/opencharly/sdk v0.2026365.814 h1:f9qogP7xbaITkLIXnFQiDiVd9/Iay2qBp0ZN2o72lMU=
+github.com/opencharly/sdk v0.2026365.814/go.mod h1:eP1RHaU3fWPGx9PEpo4hf//NypfsPoSkwlcRySlglE4=
+github.com/opencharly/spec v0.2026365.209 h1:1FpCbwwAcI6grLA6Pkj2mp/xqcyIoBdnhrfT/qj5jbw=
+github.com/opencharly/spec v0.2026365.209/go.mod h1:pVGEBi3S7IzRqU3ZaXL/2x56TH35IASbaR2AhWNXEic=
 github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247 h1:c50vdnxjrjIROnn9BNSSyW0Ip/yb7QTOSB9DCCtfP4s=
 github.com/opencontainers/go-digest v1.0.1-0.20261015205711-63db54280247/go.mod h1:RqnyioA3pIEZMkSbOIcrw32YSgETfn/VrLuEikEdPNU=
 github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJwooC2xJA040=

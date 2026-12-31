@@ -21,7 +21,7 @@ import (
 func withCommands(definitions, document string) map[string]string {
 	return map[string]string{
 		"charly.yml":         document,
-		"cue.mod/module.cue": "module: \"example.com/commands@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
+		"cue.mod/module.cue": "module: \"example.com/commands@v0\"\nlanguage: version: \"v0.18.1\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
 		"schema/command.cue": "package schema\n\nimport (\n\t\"list\"\n\t\"net\"\n\t\"strings\"\n\t\"github.com/opencharly/spec/schema\"\n)\n\n_used: [schema.#Name, list.MaxItems(9), net.IPv4, strings.MinRunes(1)]\n" + definitions,
 	}
 }

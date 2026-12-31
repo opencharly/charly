@@ -39,12 +39,12 @@ func TestATypeKeyGoesToItsOwnerInTheLoad(t *testing.T) {
 	src := wordSource(t, map[string]map[string]string{
 		"github.com/opencharly/plugin-user:v1": {
 			"charly.yml":         "plugin: {env: '@github.com/opencharly/plugin-env:v1'}\nuser:\n  module: example.com/user\n  provide: {subcommand: {use: {}}}\n",
-			"cue.mod/module.cue": "module: \"example.com/user@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
+			"cue.mod/module.cue": "module: \"example.com/user@v0\"\nlanguage: version: \"v0.18.1\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
 			"schema/command.cue": "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n// Use it.\n#UseSubcommand: schema.#CommandRow & {deadline: \"1m\", argument: close({})}\n",
 		},
 		"github.com/opencharly/plugin-env:v1": {
 			"charly.yml":         "plugin-env:\n  module: example.com/env\n  provide: {type: {env: {}}}\n",
-			"cue.mod/module.cue": "module: \"example.com/env@v0\"\nlanguage: version: \"v0.18.0\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
+			"cue.mod/module.cue": "module: \"example.com/env@v0\"\nlanguage: version: \"v0.18.1\"\ndeps: \"github.com/opencharly/spec@v0\": v: \"v0.0.0\"\n",
 			"schema/env.cue":     "package schema\n\nimport \"github.com/opencharly/spec/schema\"\n\n#EnvType: {}\n_text: schema.#Text\n",
 		},
 	})
