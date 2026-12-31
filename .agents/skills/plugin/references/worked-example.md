@@ -25,7 +25,7 @@ Then write `cue.mod/module.cue`. It names the release of `spec` that `go.mod` ha
 
 ```cue
 module: "example.org/me/plugin-hello"
-language: version: "v0.18.0"
+language: version: "v0.18.1"
 deps: "github.com/opencharly/spec@v0": v: "<the release in go.mod>"
 ```
 
