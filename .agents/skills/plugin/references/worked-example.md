@@ -21,7 +21,7 @@ go get github.com/opencharly/sdk@latest github.com/opencharly/spec@latest
 go mod tidy
 ```
 
-Then write `cue.mod/module.cue`. It names the release of `spec` that `go.mod` has:
+Then write `cue.mod/module.cue`. Its `language: version:` is the CUE language version the toolchain pins (`toolchain.cue`), and its `deps` names the `spec` release that `go.mod` has:
 
 ```cue
 module: "example.org/me/plugin-hello"
@@ -112,6 +112,9 @@ A **verb** answers `check`, and `sdk.CheckRow` does that row for it. This one, o
 has `provide: {verb: {greeting: {}}}` and the schema that `references/schema.md` shows:
 
 ```go
+//go:embed cue.mod schema
+var schema embed.FS
+
 type server struct {
 	*sdk.Meta
 	*sdk.CheckRow
@@ -121,7 +124,7 @@ type server struct {
 func NewServer() pb.CharlyServer {
 	d := spec.DescribeOutput{Module: "example.org/me/plugin-greeting"}
 	d.Method.Verb = map[string][]spec.Word{"greeting": {"check"}}
-	return server{sdk.NewMeta(d), sdk.NewCheckRow(verb{})}
+	return server{sdk.NewMeta(d), sdk.NewCheckRow(verb{}, schema, "schema")}
 }
 
 type verb struct{}
